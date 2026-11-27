@@ -106,6 +106,31 @@ Tool: `scuf-envision/tools/bragi.swift` (`bragi <target>:<hex> …`). Transport:
 Sequence used to change the sleep timer (all acknowledged with status 0, read back correctly):
 `09:01030002` → `09:010e00<ms LE32>` → `09:01030001`. Not yet confirmed: persistence across a controller power cycle, and whether the new timer is honoured without OpenLinkHub's extra `01 03 00 04` step.
 
+## Active onboard profile: controller property 0x6E (found 2026-11-27)
+
+The controller has three onboard profile slots, shown by the colour of its front light; the Profile button steps through
+them. Which slot is active can be **read** over the Bragi control channel (interface 4, page 0xFF42, the same channel GDHub
+uses for battery and the sleep timer): **GET property 0x6E on the controller (target 0x09)**, e.g.
+`scuf-envision/tools/bragi 09:026e`.
+
+| Value | Light colour |
+|---|---|
+| 0 | blue |
+| 1 | red |
+| 2 | green |
+
+How it was found: all 128 properties 0x00–0x7F of target 0x09 read with GETs only (nothing set), the owner pressed
+Profile three times (green → blue → red → green), the properties read after each press. Only 0x6E followed the colour
+(2 → 0 → 1 → 2); the other changes were the battery (0x0F, and 0x73 which answered with the same value after the first
+press), 0x40 (a counter) and 0x53 (a slowly drifting value). Each press steps the slot by +1 modulo 3. The receiver
+(target 0x08) does not have the property (status 5, not supported).
+
+Other values read the same day (controller): 0x02 brightness 330, 0x03 mode 1 (hardware), 0x0E sleep timer 3600000 ms,
+0x0F battery 490 (‰), 0x10 battery status 2, 0x11/0x12 VID 0x1B1C / PID 0x3A05 (the controller's own id), 0x35 = 2.
+
+Use: the app can show the active profile, record it in every Developer-mode report (a paddle's or SAX key's echo depends
+on it), and tell the owner when a Profile press has brought the controller back to the colour it started with.
+
 ## G keys, Start and Profile: what each press sends (captured 2026-11-09)
 
 Two identical passes with `scuf-envision/tools/hidcap` over the Slipstream receiver, factory profile, short presses.
