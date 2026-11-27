@@ -208,10 +208,9 @@ private struct ControllerSideView: View {
     var body: some View {
         let info = layout.images.info(for: side)
         let labelMode: RemapLabel.Mode = device.editor.isEditing ? .editLayout : (device.isRemapping ? .mapping : .live)
-        // Larger hotspots first so small ones on top of them (L3 over the left stick) stay clickable.
-        let controls = layout.controls
-            .filter { $0.view == side }
-            .sorted { layout.radius(of: $0) > layout.radius(of: $1) }
+        // Larger zones first so small ones on top of them (L3 over the left stick) stay clickable; controls that are not on
+        // the drawing yet are left out (their labels too).
+        let controls = ZoneDrawing.drawOrder(layout: layout, side: side, cache: device.zoneGeometry)
         let learningId = device.learn?.currentControl?.id
         let gutters = layout.gutters(for: side)
         let framedFraction = 1 + gutters.left + gutters.right
@@ -221,7 +220,8 @@ private struct ControllerSideView: View {
                 let imgW = geo.size.width / framedFraction
                 let imgH = imgW / info.aspectRatio
                 let originX = gutters.left * imgW
-                let imgSize = CGSize(width: imgW, height: imgH)
+                let view = ViewGeometry(originX: originX, imgW: imgW, imgH: imgH)
+                let scale = view.imageScale(info)
                 ZStack(alignment: .topLeading) {
                     // The menu pops up from here: one invisible view over the whole drawn view, never takes a click.
                     RemapAnchor(presenter: presenter, side: side)
@@ -234,12 +234,12 @@ private struct ControllerSideView: View {
                         Rectangle().fill(.quaternary).frame(width: imgW, height: imgH).offset(x: originX)
                     }
                     ForEach(controls) { c in
-                        let d = 2 * layout.radius(of: c) * imgW
-                        let hotspotW = c.isPill ? d * 2 : d
-                        let centre = CGPoint(x: originX + c.x * imgW, y: c.y * imgH)
+                        let zone = ZoneDrawing.geometry(of: c, layout: layout, cache: device.zoneGeometry)
+                        let frame = ZoneDrawing.hotspotFrame(zone, in: view)
                         HotspotView(
                             control: c,
-                            diameter: d,
+                            zone: zone,
+                            scale: scale,
                             level: levels[c.id],
                             selected: device.remapMenuControl == c.id,
                             mapped: device.mapping.isMapped(c.id),
@@ -251,12 +251,12 @@ private struct ControllerSideView: View {
                             help: hotspotHelp(c),
                             accessibilityText: RemapLabel(label: c.label, id: c.id, mapping: device.mapping, mode: labelMode).fullText,
                             accessibilityID: "remap.hotspot.\(c.id)",
-                            onTap: { hotspotClick(c, at: CGPoint(x: centre.x - hotspotW / 2, y: centre.y + d / 2 + 4)) }
+                            onTap: { hotspotClick(c, at: ZoneDrawing.menuAnchor(frame)) }
                         )
                         .allowsHitTesting(device.dev == nil)
-                        .position(x: centre.x, y: centre.y)
+                        .position(x: frame.midX, y: frame.midY)
                     }
-                    CalloutLayer(controls: controls, layout: layout, size: imgSize, origin: CGPoint(x: originX, y: 0),
+                    CalloutLayer(controls: controls, side: side, layout: layout, view: view,
                                  frameSize: geo.size, device: device, editor: device.editor, learningId: learningId, dev: dev,
                                  presenter: presenter)
                         .allowsHitTesting(device.modeGate.labelsHitTestable)
@@ -286,41 +286,56 @@ private struct MagnifierView: View {
     var dev: DevOverlay?
 
     private let size: CGFloat = 200
-    private let zoom: CGFloat = 3.2
+    private let baseZoom: CGFloat = 3.2
 
     var body: some View {
         let info = layout.images.info(for: control.view)
-        // The crop is `zoom` times wider than the loupe; the hotspot is scaled with it.
+        let zone = ZoneDrawing.geometry(of: control, layout: layout, cache: device.zoneGeometry)
+        let anchor = ZoneDrawing.anchor(of: control, layout: layout, cache: device.zoneGeometry)
+        // The crop is `zoom` times wider than the loupe (lowered when a big zone would not fit); the hotspot is scaled with it.
+        let zoom = ZoneDrawing.loupeZoom(box: zone.box, imageWidth: info.width, base: baseZoom)
         let dw = size * zoom
         let dh = dw / info.aspectRatio
-        let diameter = 2 * layout.radius(of: control) * dw
         VStack(spacing: 4) {
             ZStack {
-                if let img = ControllerImages.image(file: info.file) {
-                    Image(nsImage: img)
-                        .resizable()
-                        .frame(width: dw, height: dh)
-                        .offset(x: size / 2 - control.x * dw, y: size / 2 - control.y * dh)
+                if !control.isPlaced {
+                    Color.gray.opacity(0.35)
+                    Text("Not on the drawing yet")
+                        .font(.callout.weight(.medium))
+                        .multilineTextAlignment(.center)
+                        .foregroundStyle(.secondary)
+                        .padding(24)
                 } else {
-                    Color.gray
+                    if let img = ControllerImages.image(file: info.file) {
+                        Image(nsImage: img)
+                            .resizable()
+                            .frame(width: dw, height: dh)
+                            .offset(x: size / 2 - anchor.x * dw, y: size / 2 - anchor.y * dh)
+                    } else {
+                        Color.gray
+                    }
+                    HotspotView(
+                        control: control,
+                        zone: zone,
+                        scale: info.width > 0 ? dw / info.width : 1,
+                        level: device.mapping.isActive(control.id, device.frame) ? .pressed : nil,
+                        selected: false,
+                        mapped: device.mapping.isMapped(control.id),
+                        learning: dev == nil,
+                        stick: control.kind == .stick ? device.mapping.stickPosition(control.id, device.frame) : nil,
+                        trigger: control.kind == .trigger ? device.mapping.triggerValue(control.id, device.frame) : nil,
+                        coverage: dev == nil ? device.learn?.circleCovered : nil,
+                        dev: dev?.control(control),
+                        help: control.label,
+                        accessibilityText: control.label,
+                        accessibilityID: nil,
+                        onTap: {}
+                    )
+                    .allowsHitTesting(false)
+                    // The crop is centred on the zone centre; a polygon's box is not centred on it.
+                    .offset(x: zone.zone.shape == .polygon ? (zone.box.midX - zone.centre.x) * dw / max(info.width, 1) : 0,
+                            y: zone.zone.shape == .polygon ? (zone.box.midY - zone.centre.y) * dw / max(info.width, 1) : 0)
                 }
-                HotspotView(
-                    control: control,
-                    diameter: diameter,
-                    level: device.mapping.isActive(control.id, device.frame) ? .pressed : nil,
-                    selected: false,
-                    mapped: device.mapping.isMapped(control.id),
-                    learning: dev == nil,
-                    stick: control.kind == .stick ? device.mapping.stickPosition(control.id, device.frame) : nil,
-                    trigger: control.kind == .trigger ? device.mapping.triggerValue(control.id, device.frame) : nil,
-                    coverage: dev == nil ? device.learn?.circleCovered : nil,
-                    dev: dev?.control(control),
-                    help: control.label,
-                    accessibilityText: control.label,
-                    accessibilityID: nil,
-                    onTap: {}
-                )
-                .allowsHitTesting(false)
             }
             .frame(width: size, height: size)
             .clipShape(Circle())
@@ -335,7 +350,9 @@ private struct MagnifierView: View {
 
 private struct HotspotView: View {
     let control: ControlLayout.Control
-    let diameter: CGFloat
+    /// The zone this hotspot is drawn in (from the device's cache) and the points per image pixel of the view it sits in.
+    let zone: ZoneGeometry
+    let scale: CGFloat
     /// Pressed: orange as before remaps. Linked: a dimmer orange (the pad is sending the item this drawing stands for).
     let level: RemapLighting.Level?
     /// The menu of this control is open: outline.
@@ -355,8 +372,17 @@ private struct HotspotView: View {
 
     private var active: Bool { level == .pressed }
 
-    private var width: CGFloat { control.isPill ? diameter * 2 : diameter }
-    private var shape: AnyShape { control.isPill ? AnyShape(Capsule()) : AnyShape(Circle()) }
+    /// The zone's box in points: the frame of the hotspot. For an un-zoned circle d by d, for an un-zoned pill 2d by d.
+    private var width: CGFloat { zone.box.width * scale }
+    private var height: CGFloat { zone.box.height * scale }
+    /// What sizes the contents (dot, ring, glyph, fill) were taken from: the smaller box side (the diameter of a circle).
+    private var diameter: CGFloat { min(width, height) }
+    private var shape: ZoneShape { ZoneShape(geometry: zone) }
+    /// A polygon's centre is not the middle of its box; its contents (stick dot, coverage ring, paused glyph) follow the centre.
+    private var centreOffset: CGSize {
+        guard zone.zone.shape == .polygon else { return .zero }
+        return CGSize(width: (zone.centre.x - zone.box.midX) * scale, height: (zone.centre.y - zone.box.midY) * scale)
+    }
 
     var body: some View {
         ZStack {
@@ -368,7 +394,7 @@ private struct HotspotView: View {
                 if t > 0.02 {
                     ZStack(alignment: .bottom) {
                         Color.clear
-                        Rectangle().fill(Color.orange.opacity(0.7)).frame(height: diameter * t)
+                        Rectangle().fill(Color.orange.opacity(0.7)).frame(height: height * t)
                     }
                     .clipShape(shape)
                     shape.stroke(Color.orange.opacity(0.8), lineWidth: 1)
@@ -384,7 +410,7 @@ private struct HotspotView: View {
                     .fill(Color.orange)
                     .overlay(Circle().stroke(Color.black.opacity(0.5), lineWidth: 0.5))
                     .frame(width: diameter * 0.22, height: diameter * 0.22)
-                    .offset(x: p.x * travel, y: p.y * travel)
+                    .offset(x: p.x * travel + centreOffset.width, y: p.y * travel + centreOffset.height)
             }
 
             if learning {
@@ -398,14 +424,19 @@ private struct HotspotView: View {
             if let cov = coverage, !cov.isEmpty {
                 CoverageRing(covered: cov)
                     .frame(width: diameter * 1.25, height: diameter * 1.25)
+                    .offset(centreOffset)
                     .allowsHitTesting(false)
             }
 
             if selected {
-                shape.stroke(RemapColors.selection, lineWidth: 2).padding(-2)
+                if zone.isLegacy {
+                    shape.stroke(RemapColors.selection, lineWidth: 2).padding(-2)
+                } else {
+                    shape.stroke(RemapColors.selection, lineWidth: 2)
+                }
             }
         }
-        .frame(width: width, height: diameter)
+        .frame(width: width, height: height)
         .contentShape(shape)
         .onTapGesture(perform: onTap)
         .help(help)
@@ -422,7 +453,7 @@ private struct HotspotView: View {
             if let t = pad.trigger, t > 0.02 {
                 ZStack(alignment: .bottomTrailing) {
                     Color.clear
-                    Rectangle().fill(purple.opacity(0.85)).frame(width: width * 0.4, height: diameter * t)
+                    Rectangle().fill(purple.opacity(0.85)).frame(width: width * 0.4, height: height * t)
                 }
                 .clipShape(shape)
             }
@@ -432,7 +463,7 @@ private struct HotspotView: View {
                     .fill(purple)
                     .overlay(Circle().stroke(Color.white.opacity(0.8), lineWidth: 0.75))
                     .frame(width: diameter * 0.18, height: diameter * 0.18)
-                    .offset(x: p.x * travel, y: p.y * travel)
+                    .offset(x: p.x * travel + centreOffset.width, y: p.y * travel + centreOffset.height)
             }
         }
         switch d.highlight {
@@ -441,6 +472,7 @@ private struct HotspotView: View {
                 shape.fill(purple.opacity(0.2))
                 shape.stroke(purple, lineWidth: 3)
                 Text("❚❚").font(.system(size: max(diameter * 0.35, 9), weight: .heavy)).foregroundStyle(purple)
+                    .offset(centreOffset)
             } else {
                 DevPulse(shape: shape)
             }
@@ -457,11 +489,11 @@ private struct HotspotView: View {
         case .skipped?:
             shape.stroke(DevPalette.skipped, lineWidth: 2)
             Path { p in
-                p.move(to: CGPoint(x: width * 0.15, y: diameter * 0.85))
-                p.addLine(to: CGPoint(x: width * 0.85, y: diameter * 0.15))
+                p.move(to: CGPoint(x: width * 0.15, y: height * 0.85))
+                p.addLine(to: CGPoint(x: width * 0.85, y: height * 0.15))
             }
             .stroke(DevPalette.skipped, lineWidth: 1.5)
-            .frame(width: width, height: diameter)
+            .frame(width: width, height: height)
         case .restOutline?:
             shape.stroke(purple.opacity(0.25), lineWidth: 1)
         case nil:
@@ -492,7 +524,7 @@ private struct HotspotAccessibility: ViewModifier {
 
 /// The purple pulse of the control a step asks for.
 private struct DevPulse: View {
-    let shape: AnyShape
+    let shape: ZoneShape
 
     var body: some View {
         TimelineView(.animation) { context in
@@ -512,10 +544,10 @@ private struct DevPulse: View {
 /// active, blue while it is being learned, dimmed when it has no mapping yet.
 private struct CalloutLayer: View {
     let controls: [ControlLayout.Control]
+    let side: ControlLayout.Side
     let layout: ControlLayout
-    /// Size of the controller image; `origin` is where it sits inside the framed area of `frameSize`.
-    let size: CGSize
-    let origin: CGPoint
+    /// Where the controller image sits inside the framed area of `frameSize`, and its drawn size.
+    let view: ViewGeometry
     let frameSize: CGSize
     @ObservedObject var device: EnvisionProDevice
     @ObservedObject var editor: LayoutEditor
@@ -529,32 +561,31 @@ private struct CalloutLayer: View {
         var kind: ControlLayout.LabelAnchor
     }
 
-    private var viewKey: String { controls.first?.view.rawValue ?? "" }
+    private var viewKey: String { side.rawValue }
+    private var size: CGSize { view.size }
+    private var origin: CGPoint { view.origin }
 
     /// Label font for this view: fixed, or scaled by how large the image is drawn versus its pixel size.
     private var fontSize: CGFloat {
-        guard let side = controls.first?.view else { return 10 }
         let natural = layout.images.info(for: side).width
         return CGFloat(layout.font.pointSize(viewScale: natural > 0 ? size.width / natural : 1))
     }
 
+    /// The control's zone from the device's cache, and its centre (the anchor everything that read x, y now reads).
+    private func zone(_ c: ControlLayout.Control) -> ZoneGeometry { ZoneDrawing.geometry(of: c, layout: layout, cache: device.zoneGeometry) }
+    private func anchor(_ c: ControlLayout.Control) -> (x: Double, y: Double) { ZoneDrawing.anchor(of: c, layout: layout, cache: device.zoneGeometry) }
+
     private func point(_ c: ControlLayout.Control) -> CGPoint {
-        CGPoint(x: origin.x + c.x * size.width, y: origin.y + c.y * size.height)
+        let a = anchor(c)
+        return view.toFrame(a.x, a.y)
     }
 
-    private func toFrame(_ fx: Double, _ fy: Double) -> CGPoint {
-        CGPoint(x: origin.x + fx * size.width, y: origin.y + fy * size.height)
-    }
+    private func toFrame(_ fx: Double, _ fy: Double) -> CGPoint { view.toFrame(fx, fy) }
 
-    private func toFraction(_ p: CGPoint) -> (Double, Double) {
-        ((p.x - origin.x) / size.width, (p.y - origin.y) / size.height)
-    }
+    private func toFraction(_ p: CGPoint) -> (Double, Double) { view.toFraction(p) }
 
     private func freePoint(_ c: ControlLayout.Control) -> CGPoint {
-        let r = layout.radius(of: c)
-        let dx = c.labelDx ?? 0
-        let dy = c.labelDy ?? (r * size.width / size.height + 0.06)
-        return toFrame(c.x + dx, c.y + dy)
+        ZoneDrawing.freePoint(c, anchor: anchor(c), geometry: zone(c), view: view)
     }
 
     /// Placements as stored in the layout, ignoring an in-progress drag.
@@ -573,18 +604,11 @@ private struct CalloutLayer: View {
         let gap: CGFloat = fontSize * 2
         let cols = layout.labelColumns?[viewKey]
         for side in ["left", "right"] {
-            let members = controls.filter { $0.labelSide == side && out[$0.id] == nil }.sorted { $0.y < $1.y }
+            let members = controls.filter { $0.labelSide == side && out[$0.id] == nil }
             guard !members.isEmpty, let cols else { continue }
-            var ys = members.map { origin.y + $0.y * size.height }
-            for i in 1..<ys.count where ys[i] < ys[i - 1] + gap { ys[i] = ys[i - 1] + gap }
-            let bottom = origin.y + size.height - 10
-            if let last = ys.last, last > bottom {
-                ys[ys.count - 1] = bottom
-                for i in stride(from: ys.count - 2, through: 0, by: -1) where ys[i] > ys[i + 1] - gap { ys[i] = ys[i + 1] - gap }
-            }
-            for (i, c) in members.enumerated() {
-                let x = origin.x + (side == "left" ? cols.left : cols.right) * size.width
-                out[c.id] = Placed(anchor: CGPoint(x: x, y: max(ys[i], 10)), kind: side == "left" ? .trailing : .leading)
+            let x = origin.x + (side == "left" ? cols.left : cols.right) * size.width
+            for m in ZoneDrawing.columnYs(members.map { (id: $0.id, anchorY: anchor($0).y) }, view: view, gap: gap) {
+                out[m.id] = Placed(anchor: CGPoint(x: x, y: m.y), kind: side == "left" ? .trailing : .leading)
             }
         }
         for c in controls where out[c.id] == nil { out[c.id] = Placed(anchor: freePoint(c), kind: .center) }
@@ -618,7 +642,8 @@ private struct CalloutLayer: View {
     /// hotspot edge in `leaderPoints`).
     private func targetPoint(_ c: ControlLayout.Control) -> CGPoint? {
         guard let dx = c.leaderTargetDx, let dy = c.leaderTargetDy else { return nil }
-        return toFrame(c.x + dx, c.y + dy)
+        let a = anchor(c)
+        return toFrame(a.x + dx, a.y + dy)
     }
 
     private func corners(_ c: ControlLayout.Control, _ p: Placed) -> [CGPoint] {
@@ -667,12 +692,8 @@ private struct CalloutLayer: View {
         let cs = corners(c, p)
         let end = leaderEnd(c, p)
         if let t = targetPoint(c) { return [t] + cs + [end] }
-        let centre = point(c)
-        let first = cs.first ?? end
-        let r = layout.radius(of: c) * size.width
-        let v = CGVector(dx: first.x - centre.x, dy: first.y - centre.y)
-        let len = max((v.dx * v.dx + v.dy * v.dy).squareRoot(), 1)
-        let start = CGPoint(x: centre.x + v.dx / len * r * 0.9, y: centre.y + v.dy / len * r * 0.9)
+        let start = ZoneDrawing.leaderStart(geometry: zone(c), view: view, centre: point(c), toward: cs.first ?? end,
+                                            legacyRadius: layout.radius(of: c))
         return [start] + cs + [end]
     }
 
@@ -687,7 +708,8 @@ private struct CalloutLayer: View {
     /// Drag the point where the leader meets the control.
     private func moveTarget(_ c: ControlLayout.Control, to pt: CGPoint) {
         let (fx, fy) = toFraction(pt)
-        device.updateControl(c.id) { $0.leaderTargetDx = fx - c.x; $0.leaderTargetDy = fy - c.y }
+        let a = anchor(c)
+        device.updateControl(c.id) { $0.leaderTargetDx = fx - a.x; $0.leaderTargetDy = fy - a.y }
     }
 
     private func color(_ c: ControlLayout.Control) -> Color {
@@ -1205,7 +1227,7 @@ private struct CoverageRing: View {
 }
 
 private struct LearningPulse: View {
-    let shape: AnyShape
+    let shape: ZoneShape
 
     var body: some View {
         // TimelineView instead of @State: the SwiftUI @State macro plugin is missing from

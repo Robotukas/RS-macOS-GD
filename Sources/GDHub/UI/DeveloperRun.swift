@@ -63,6 +63,10 @@ struct DevOverlay: Equatable {
     var isRunning = false
     var pad: PadDecodedState?
 
+    init(highlights: [String: DevHighlight] = [:], isPaused: Bool = false, isRunning: Bool = false, pad: PadDecodedState? = nil) {
+        self.highlights = highlights; self.isPaused = isPaused; self.isRunning = isRunning; self.pad = pad
+    }
+
     @MainActor init(_ s: DevSession) {
         highlights = s.highlights
         isPaused = s.isPaused
@@ -84,18 +88,19 @@ struct DevOverlay: Equatable {
 }
 
 /// Which views the drawing shows while a step is on: the view of each wanted control first, then the views of the
-/// linked output controls (paddle -> D-pad, SAX -> A/B/X). Empty = show all views (rest steps, idle, finished).
+/// linked output controls (paddle -> D-pad, SAX -> A/B/X). Empty = show all views (rest steps, idle, finished). A control
+/// that is not on the drawing yet has no view to show: it is skipped (a step that wants only such controls shows the grid).
 enum DevFocus {
     static func sides(overlay: DevOverlay?, layout: ControlLayout) -> [ControlLayout.Side] {
         guard let overlay, overlay.isRunning else { return [] }
         var out: [ControlLayout.Side] = []
         for state in [DevHighlight.wanted, .linked] {
-            for c in layout.controls where overlay.highlights[c.id] == state && !out.contains(c.view) {
+            for c in layout.controls where c.isPlaced && overlay.highlights[c.id] == state && !out.contains(c.view) {
                 out.append(c.view)
             }
         }
         // Wanted controls on two or more views and linked on a third: too much to show; fall back to the grid.
-        let wantedSides = Set(layout.controls.filter { overlay.highlights[$0.id] == .wanted }.map(\.view))
+        let wantedSides = Set(layout.controls.filter { $0.isPlaced && overlay.highlights[$0.id] == .wanted }.map(\.view))
         if wantedSides.isEmpty || out.count > 2 { return [] }
         return out
     }
