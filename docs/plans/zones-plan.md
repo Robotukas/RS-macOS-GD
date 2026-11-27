@@ -199,8 +199,8 @@ polygons turn.
 
 | Phase | Title | Driver replacement? | Exit | Status |
 |---|---|---|---|---|
-| Z6 | Model: follow link, mirror lines, propagation, polygon turning, align maths | No | The tests listed in review fix 15 green; old layouts decode and re-encode unchanged | ▶ current (review folded in: 2 blockers, 11 major, 6 minor) |
-| Z7 | Editor: Shift-click and box selection, Align menu for zones, the Follow box, mirror lines drawn/added/dragged/removed, lines in use lit, follower = move only + Unlink, polygon turn handle | No | Installed app-only; every action seen working on screen; Cancel restores the layout byte for byte | pending |
+| Z6 | Model: follow link, mirror lines, propagation, polygon turning, align maths | No | The tests listed in review fix 15 green; old layouts decode and re-encode unchanged | ✅ done 2026-11-27 (1288 tests; the owner's 27 drawn zones read and write back byte for byte; "picture edges" is the mirrorV value `@picture-edges`; line ids never reused within a run) |
+| Z7 | Editor: Shift-click and box selection, Align menu for zones, the Follow box, mirror lines drawn/added/dragged/removed, lines in use lit, follower = move only + Unlink, polygon turn handle | No | Installed app-only; every action seen working on screen; Cancel restores the layout byte for byte | ▶ current |
 | Z8 | Owner draws, results, docs | No | Owner's OK | pending |
 
 ## Model (Z6)
