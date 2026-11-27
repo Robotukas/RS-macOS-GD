@@ -1,6 +1,6 @@
 # Zones: every control draws where it really is
 
-Status: plan v1 (2026-11-27). Mockup: `docs/mockups/zones.html` v4, **approved by the owner ("OK all", 2026-11-27)**:
+Status: plan v2 (2026-11-27): an independent read-only review against the code raised 18 findings (1 blocker, 11 major, 6 minor), all folded in below under "Review fixes (v2)"; where a section above disagrees with them, the fixes win. Mockup: `docs/mockups/zones.html` v4, **approved by the owner ("OK all", 2026-11-27)**:
 A — a **Labels | Zones** switch inside Edit layout; B — overlapping zones allowed, shown in red, a click in an overlap goes to
 the smaller zone; C — shapes circle, pill, rectangle, polygon (pill and rectangle turn; a polygon starts as 5 points; points
 are dragged, added with **+**, removed with the red **×**, **Remove point** or Delete; at least three stay); D — zones not
@@ -17,8 +17,8 @@ Rule: generic for any device — nothing about the SCUF (ids, counts, shapes) is
 
 | Phase | Title | Driver replacement? | Exit | Status |
 |---|---|---|---|---|
-| Z0 | Plan, independent review folded in | No | Review findings folded in below | ▶ current |
-| Z1 | Model: `Zone` on every control, lenient decoding, geometry (outline, box, centre, area, hit, overlap, containment), the "not placed" flag | No | Tests green; an old layout file and the bundled one decode unchanged; a bad zone never loses the layout; un-zoned controls give today's geometry exactly | pending |
+| Z0 | Plan, independent review folded in | No | Review findings folded in below | ✅ done 2026-11-27 (18 findings, all folded in) |
+| Z1 | Model: `Zone` on every control, lenient decoding, sanitized edits, geometry cache on the device, the "not placed" flag, save safety (no silent save failure, unreadable file kept aside, backup policy) | No | Tests green; an old layout file and the bundled one decode and re-encode byte-identically; a bad or NaN zone never loses the layout or blocks a save; un-zoned controls give today's geometry exactly (1e-9) | ▶ current |
 | Z2 | Drawing from zones: hotspot, lighting, trigger fill, stick dot, pulses, selection, click area, menu anchor, loupe, Developer focus, leader end; unplaced controls hidden | No | Tests green; with no zones drawn the screen looks as today (owner's layout); 125 Hz cost unchanged (geometry cached per layout) | pending |
 | Z3 | Zones editor: the switch, select, move, resize, turn, shape change, polygon points (+, ×, Delete, Remove point), Redraw outline, Reset zone, overlap line, Undo (button and ⌘Z, labels too) | No | Tests green on the pure editor model; installed app-only; every action seen working on screen | pending |
 | Z4 | The list: "not placed" zones above the drawing, drag onto a view, label lands in the near margin, Back to the list | No | Tests green; drag and drop seen working on screen | pending |
@@ -127,3 +127,57 @@ stays green (no new files under the owner's folder; tests never call `beginEditi
 Before every install: copy `envision-pro-layout.json` and `envision-pro-mapping.json` to the rollback folder and compare
 after the relaunch; no `before-edit` file may be left behind. A rollback to an app before zones keeps working: it ignores
 `zone` / `placed` (but a save from it drops them; the layout backups keep them).
+
+## Review fixes (v2) — these win over the sections above
+
+1. **Save safety (blocker).** Every zone edit goes through `Zone.sanitized()`: any non-finite number keeps the previous
+   zone; a polygon centroid falls back to the mean of its points when its area is below 1e-9 px². `saveAsUserLayout`
+   returns success; `lockLayout` clears the before-edit snapshot only on success, otherwise it logs "Layout could not be
+   saved" and keeps the snapshot. Test: a zone holding NaN never blocks a save.
+2. **Leader start for an un-zoned control keeps today's exact formula** (`centre + unit × 0.9 × radius × width`, pills
+   included). A drawn zone starts at 0.9 × the distance from its centre to where the ray meets its outline.
+3. **One anchor for everything that read `c.x`/`c.y`:** `layout.anchor(of:)` (the effective zone centre in fractions; equal
+   to x, y for an un-zoned control) replaces `c.x`/`c.y` in CalloutLayer (`point(c)`, `freePoint`, column stacking,
+   `targetPoint`, `moveTarget` stores the offset from the anchor, presets), MagnifierView and the menu anchor. `freePoint`'s
+   default drop below uses the zone box's bottom (exactly `r·W/H` for an un-zoned control).
+4. **Shared view geometry:** a `ViewGeometry` (origin, size, toFrame, toFraction, image scale) used by CalloutLayer and
+   ZoneEditLayer; the side view's ZStack is named `"side.<side>"` and zone gestures run in that space.
+5. **Zones mode owns the clicks:** CalloutLayer is hit-testable only when `editTarget == .labels`; ZoneEditLayer has a
+   full-frame clear background (deselect, Redraw clicks) and picks the clicked zone from the cached `contains`, smallest
+   area first.
+6. **Redraw:** `editor.$editTarget` is merged into `editorForward`; the list strip and ZoneEditLayer observe the editor;
+   `liveZone` is drawn only by ZoneEditLayer and the dragged control's hotspot is hidden during the drag.
+7. **Undo by bursts:** while editing, `layout.didSet` pushes `oldValue` when no burst is open; a burst closes when the 0.4 s
+   autosave fires, so one drag (or one align across views) is one undo step. Undo sets `isUndoing` so it does not push.
+   The stack is cleared on begin, Cancel, Done, `restoreLayout` and `recoverInterruptedEditIfNeeded`.
+8. **Reset layout is undoable** (pushed, the stack is kept) and shown only in Labels; Zones has Reset zone only.
+9. **Backups:** while editing, only the first save of a session writes a backup (the state before the edit), and Done
+   writes one more; the first build with zones also writes a pinned copy "layout before zones" that the Restore menu
+   always lists.
+10. **Geometry cache on the device:** `private(set) var zoneGeometry: [String: ZoneGeometry]`, rebuilt in `layout.didSet`
+    and passed to the views. No stored properties are added to the Codable types.
+11. **Dropping from the list:** `.onDrop(of: [.plainText])` on the side view's GeometryReader ZStack (not the whole column,
+    which has the title above); payload `gdhub.zone:<id>`, accepted only for an unplaced control. A drop sets `view`, `x`,
+    `y` to the drop point and clears `radius`, `zone`, `placed` (to nil), `labelSide`, `labelDx/Dy`, `leader`,
+    `leaderTarget*`, `leaderEnd*`, then puts the label in the near margin (`labelX/Y/Anchor`).
+12. **Unplaced controls everywhere:** the list strip is also shown in **Mapping**, and a click on a chip opens that control's
+    menu at the chip; guided Learn shows "Not on the drawing yet" in the loupe for an unplaced control; `DevFocus` skips
+    unplaced controls and the step text says "not on the drawing".
+13. **Model details:** `Zone` is `Hashable` (Control is); `Zone.init(from:)` uses `try? decoder.container(keyedBy:)` so
+    `"zone": "circle"` or `"zone": []` cannot throw; an invalid zone is **omitted when encoding** (dropped at the next save,
+    still in the backups). A layout that fails to decode is copied to `layout-backups/unreadable <date>.json` and logged
+    before the bundled layout is used. An un-zoned layout re-encodes byte-identically (nil optionals omitted, sorted keys).
+14. **Shapes drawn natively:** circles with `Path(ellipseIn:)`, pills as a rotated capsule path, rectangles as a rotated
+    rounded rectangle; polygon outlines are used only for contains, overlap and area (and for drawing polygons). The legacy
+    pill is w = 4r, h = 2r, both fractions of the width.
+15. **Polygon centring:** the stick dot, the coverage ring and the paused glyph are offset by (centroid − box midpoint).
+16. **Keys as Layout-menu commands** (the app has no focus target for keys): "Remove point" (⌫), "Undo" (⌘Z, replacing
+    the undo/redo group, enabled only while editing with a non-empty stack — the app has no editable text fields), "Close
+    outline" (Return), "Cancel outline" (Esc).
+17. **Generic:** zone code keys only by `Side.rawValue` and `images.info(for:)`, never switches on a `Side` case and never
+    names a control id. The fixed four views and the `envision-pro-layout.json` name stay as they are (multi-device work).
+18. **Tests added:** a fixture copy of the owner's layout (taken by the install backup, never read from the real folder)
+    decodes and re-encodes byte-identically; `load()` with a malformed zone returns the user's layout; a NaN zone still
+    saves; legacy equivalence for every bundled control (frame, position, menu anchor, leader start, `freePoint`, columns)
+    to 1e-9; undo coalescing (one drag = one step; align across two views = one step); a drop clears the old leader fields;
+    DevFocus with an unplaced control; all controls unplaced → nothing drawn, all listed; backup count after 50 actions.
