@@ -8,6 +8,7 @@ final class RealSupportFolderTests: XCTestCase {
         let real = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
             .appendingPathComponent("GDHub", isDirectory: true).standardizedFileURL.path
         let urls = [ControlLayout.userLayoutURL, ControlLayout.preEditSnapshotURL, ControlLayout.backupsDirectory,
+                    ControlLayout.beforeZonesURL, ControlLayout.backupsDirectory.appendingPathComponent("unreadable 2026-01-01 00-00-00.json"),
                     MappingStore.envisionPro.url, MappingStore.defaultURL(fileName: "dev-runs"), DevTemplates.folderURL]
         for u in urls {
             XCTAssertFalse(u.standardizedFileURL.path.hasPrefix(real), "\(u.path) is in the owner's real folder")

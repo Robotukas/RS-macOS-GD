@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// Codable model of Resources/envision-pro-layout.json.
 struct ControlLayout: Codable {
@@ -98,8 +99,17 @@ struct ControlLayout: Codable {
         /// in image fractions. When set the line ends exactly there instead of at the hotspot edge.
         var leaderTargetDx: Double?
         var leaderTargetDy: Double?
+        /// The area of the view image this control stands for (see `Zone`). nil, or a zone that cannot be used, means
+        /// today's: a circle of `radius` at x, y (a pill when `shape == "pill"`). Left out of the file unless valid.
+        @LenientZone var zone: Zone? = nil
+        /// nil or true: the control is drawn on its view. false: it waits in the list of zones not placed yet
+        /// (view, x, y keep its first placement).
+        var placed: Bool?
 
         var isPill: Bool { shape == "pill" }
+        var isPlaced: Bool { placed != false }
+        /// `zone` when it can be used, else nil (a zone set in code with a NaN or a zero size is not drawn from).
+        var validZone: Zone? { zone.flatMap { $0.isValid ? $0 : nil } }
     }
 
     var device: String
@@ -185,11 +195,20 @@ struct ControlLayout: Codable {
         MappingStore.defaultURL(fileName: "envision-pro-layout.json")
     }
 
-    /// The user's edited layout if one was saved, otherwise the bundled one.
-    static func load() -> ControlLayout? {
-        if let data = try? Data(contentsOf: userLayoutURL),
-           let user = try? JSONDecoder().decode(ControlLayout.self, from: data) {
-            return user
+    private static let log = Logger(subsystem: GDHubID.subsystem, category: "layout")
+
+    /// The user's edited layout if one was saved, otherwise the bundled one. A file that cannot be decoded is copied to
+    /// `layout-backups/unreadable <date>.json` (and logged) before the bundled layout is used, so a later save, which
+    /// replaces the file, can never be the end of the only copy. `note` receives the event-log line when that happened.
+    static func load(note: ((String) -> Void)? = nil) -> ControlLayout? {
+        if let data = try? Data(contentsOf: userLayoutURL) {
+            do {
+                return try JSONDecoder().decode(ControlLayout.self, from: data)
+            } catch {
+                let name = keepUnreadable(data)
+                log.error("layout file could not be read (\(String(describing: error), privacy: .public)); kept as \(name ?? "(copy failed)", privacy: .public)")
+                note?("Layout file could not be read; a copy was kept as \(name ?? "(copy failed)"), using the built-in layout")
+            }
         }
         return loadFromBundle()
     }
@@ -197,6 +216,10 @@ struct ControlLayout: Codable {
     static var backupsDirectory: URL { userLayoutURL.deletingLastPathComponent().appendingPathComponent("layout-backups", isDirectory: true) }
     /// Snapshot of the layout as it was when edit mode began; present on disk only while editing.
     static var preEditSnapshotURL: URL { userLayoutURL.deletingLastPathComponent().appendingPathComponent("envision-pro-layout.before-edit.json") }
+    /// The layout as it was before the first build with zones saved one. Written once, never overwritten, never pruned.
+    static var beforeZonesURL: URL { backupsDirectory.appendingPathComponent(beforeZonesName) }
+    private static let beforeZonesName = "layout before zones.json"
+    private static let unreadablePrefix = "unreadable "
 
     private static func encode(_ layout: ControlLayout) throws -> Data {
         let enc = JSONEncoder()
@@ -204,31 +227,123 @@ struct ControlLayout: Codable {
         return try enc.encode(layout)
     }
 
-    /// Saves the layout, keeping a timestamped copy of the previous file (last 40 kept) unless the
-    /// content is unchanged.
-    func saveAsUserLayout() {
+    private static func stamp(_ date: Date = Date()) -> String {
+        let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd HH-mm-ss"
+        return f.string(from: date)
+    }
+
+    /// A file name in `backupsDirectory` for `prefix` + stamp, numbered when that second is taken.
+    private static func freshBackupURL(prefix: String, now: Date = Date()) -> URL {
+        let fm = FileManager.default
+        var url = backupsDirectory.appendingPathComponent("\(prefix)\(stamp(now)).json")
+        var n = 2
+        while fm.fileExists(atPath: url.path) {
+            url = backupsDirectory.appendingPathComponent("\(prefix)\(stamp(now)) \(n).json")
+            n += 1
+        }
+        return url
+    }
+
+    /// Copies bytes of a layout that cannot be decoded into the backups folder (once per distinct content); returns the
+    /// file name, or nil when the copy failed.
+    @discardableResult
+    static func keepUnreadable(_ data: Data, now: Date = Date()) -> String? {
+        let fm = FileManager.default
+        do {
+            try fm.createDirectory(at: backupsDirectory, withIntermediateDirectories: true)
+            let kept = (try? fm.contentsOfDirectory(at: backupsDirectory, includingPropertiesForKeys: nil)) ?? []
+            for url in kept where url.lastPathComponent.hasPrefix(unreadablePrefix) && (try? Data(contentsOf: url)) == data {
+                return url.lastPathComponent          // already kept (the app was started again with the same file)
+            }
+            let url = freshBackupURL(prefix: unreadablePrefix, now: now)
+            try data.write(to: url, options: .atomic)
+            return url.lastPathComponent
+        } catch {
+            return nil
+        }
+    }
+
+    enum WriteOutcome: Equatable {
+        /// The file was written; `backedUp` says whether the previous file was copied to `layout-backups`.
+        case written(backedUp: Bool)
+        /// The file already held exactly this layout.
+        case unchanged
+        case failed
+    }
+
+    /// Saves the layout and reports whether the file now holds it (an unchanged layout counts as saved). The previous
+    /// file is kept as a timestamped copy (last 40 kept) unless the content is unchanged or `backup` is false: while
+    /// editing, the device asks for a backup only on the first write of a session (the state before the edit) and at
+    /// Done, so an hour of autosaves cannot push every older layout out of the 40.
+    ///
+    /// The first save by a build with zones also writes the pinned copy `layout before zones.json`, once, from the file
+    /// as it was (or the bundled layout when there was none).
+    @discardableResult
+    func saveAsUserLayout(backup: Bool = true) -> Bool { writeUserLayout(backup: backup) != .failed }
+
+    func writeUserLayout(backup: Bool = true) -> WriteOutcome {
         do {
             let fm = FileManager.default
             let dir = Self.userLayoutURL.deletingLastPathComponent()
             try fm.createDirectory(at: dir, withIntermediateDirectories: true)
             let data = try Self.encode(self)
-            if let existing = try? Data(contentsOf: Self.userLayoutURL) {
-                if existing == data { return }
-                try fm.createDirectory(at: Self.backupsDirectory, withIntermediateDirectories: true)
-                let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd HH-mm-ss"
-                let backup = Self.backupsDirectory.appendingPathComponent("layout \(f.string(from: Date())).json")
-                if !fm.fileExists(atPath: backup.path) { try existing.write(to: backup, options: .atomic) }
-                Self.pruneBackups(keep: 40)
+            let existing = try? Data(contentsOf: Self.userLayoutURL)
+            Self.pinBeforeZonesIfNeeded(existing: existing)
+            var backedUp = false
+            if let existing {
+                if existing == data { return .unchanged }
+                if backup {
+                    try fm.createDirectory(at: Self.backupsDirectory, withIntermediateDirectories: true)
+                    try existing.write(to: Self.freshBackupURL(prefix: "layout "), options: .atomic)
+                    backedUp = true
+                    Self.pruneBackups(keep: 40)
+                }
             }
             try data.write(to: Self.userLayoutURL, options: .atomic)
+            return .written(backedUp: backedUp)
         } catch {
-            print("ControlLayout: failed to save user layout: \(error)")
+            Self.log.error("failed to save the user layout: \(String(describing: error), privacy: .public)")
+            return .failed
         }
     }
 
+    /// Writes `layout before zones.json` if it is not there yet: the layout file as it is now when it has no zones or
+    /// placement flags (a file that already has them is not "before"), else the bundled layout. Best effort.
+    private static func pinBeforeZonesIfNeeded(existing: Data?) {
+        let fm = FileManager.default
+        guard !fm.fileExists(atPath: beforeZonesURL.path) else { return }
+        var bytes: Data?
+        if let existing {
+            guard let old = try? JSONDecoder().decode(ControlLayout.self, from: existing),
+                  !old.controls.contains(where: { $0.zone != nil || $0.placed != nil }) else { return }
+            bytes = existing
+        } else if let bundled = loadFromBundle() {
+            bytes = try? encode(bundled)
+        }
+        guard let bytes else { return }
+        do {
+            try fm.createDirectory(at: backupsDirectory, withIntermediateDirectories: true)
+            try bytes.write(to: beforeZonesURL, options: .atomic)
+        } catch {
+            log.error("could not write \(beforeZonesName, privacy: .public): \(String(describing: error), privacy: .public)")
+        }
+    }
+
+    /// The rotating backups, newest first. Not the pinned copy and not the `unreadable` copies.
     static func backups() -> [URL] {
-        let urls = (try? FileManager.default.contentsOfDirectory(at: backupsDirectory, includingPropertiesForKeys: nil)) ?? []
-        return urls.filter { $0.pathExtension == "json" }.sorted { $0.lastPathComponent > $1.lastPathComponent }
+        let urls = (try? FileManager.default.contentsOfDirectory(at: backupsDirectory, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+        func date(_ u: URL) -> Date { (try? u.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast }
+        return urls.filter { $0.pathExtension == "json" && $0.lastPathComponent.hasPrefix("layout ") && $0.lastPathComponent != beforeZonesName }
+            .sorted { a, b in
+                let da = date(a), db = date(b)
+                return da != db ? da > db : a.lastPathComponent > b.lastPathComponent
+            }
+    }
+
+    /// What "Restore layout from backup" lists: the pinned `layout before zones` first (when it exists), then the newest
+    /// `limit` rotating backups.
+    static func restorableBackups(limit: Int = 15) -> [URL] {
+        (FileManager.default.fileExists(atPath: beforeZonesURL.path) ? [beforeZonesURL] : []) + backups().prefix(limit)
     }
 
     private static func pruneBackups(keep: Int) {
