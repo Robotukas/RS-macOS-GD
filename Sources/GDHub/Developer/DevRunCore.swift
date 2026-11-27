@@ -292,7 +292,6 @@ struct DevRunCore {
 
     enum Timing {
         static let still: UInt64 = 300_000_000
-        static let readyTimeout: UInt64 = 5_000_000_000
         static let confirmTimeout: UInt64 = 10_000_000_000
         /// The judge runs on the running stream at most this often.
         static let evalEvery: UInt64 = 100_000_000
@@ -712,6 +711,19 @@ struct DevRunCore {
 
     private mutating func checkSwitch(now: UInt64, a: inout [Action]) {
         guard let started = switchStart, prompt == nil else { return }
+        // A Driver pass of a mapping this driver cannot take stands down by itself (plan S4: "stands down quietly"): the
+        // engine's mapping note already says so, so there is nothing to wait for and no question to ask. (The question
+        // also blanked the window, 2026-11-27.) The App pass before it is the result of the run.
+        if pass > 0, let why = standDownWhy {
+            let words = "Driver pass not run: this driver version cannot take this mapping (\(why)). The App pass is the result of this run."
+            standDownPass = pass
+            standDownNote = words
+            notes.append(words)
+            // As if stopped at the question: the Driver pass has no attempt, so no report is written for it; the App
+            // pass already has its own.
+            finish(complete: false, note: nil, a: &a)
+            return
+        }
         if confirmed(for: target) {
             armedBaseline = target.expectedArmed
             beginSteps(a: &a)
@@ -1405,10 +1417,10 @@ struct DevRunCore {
         case .step(_, let phase):
             switch phase {
             case .ready:
+                // No time limit before the first press (owner, 2026-11-27: "I need to read the text first, but the time is
+                // running while I am reading"). The step's clock starts on the first movement of a wanted control; until
+                // then it waits, and Skip is there for a step the owner does not want to do.
                 evaluateReady(now: now, a: &a)
-                if case .step(_, .ready) = state, let g = cur?.goNs, now >= g, now - g >= Timing.readyTimeout, let r = rs {
-                    noMovement(r, now: now, a: &a)
-                }
             case .window:
                 tickWindow(now: now, a: &a)
             case .release, .judging:
@@ -1418,18 +1430,6 @@ struct DevRunCore {
             break
         }
         emitLive(now: now, a: &a)
-    }
-
-    private mutating func noMovement(_ r: DevResolvedStep, now: UInt64, a: inout [Action]) {
-        guard let c = cur else { return }
-        var att = makeAttempt(c, raw: [])
-        att.windowStartNs = 0
-        att.verdict = .fail("no movement: \(r.step.controls.joined(separator: ", ")) did not move within 5 s of Go")
-        att.metrics.detail = "The controller was still and the path confirmed, but no wanted control moved within 5 s of Go."
-        att.effectivePath.atEnd = observedPathName()
-        append(att, to: c.idx)
-        cur = nil
-        enterStep(at: pos + 1, a: &a)
     }
 
     private mutating func tickWindow(now: UInt64, a: inout [Action]) {
@@ -1767,9 +1767,13 @@ struct DevRunCore {
             guard let r = rs, let c = cur else { return ("", "", nil, nil) }
             switch phase {
             case .ready:
-                if c.goNs != nil { return (r.step.title, "Go. " + r.step.detail, nil, nil) }
+                // The instruction is on screen from the start of the step, so it can be read before anything counts.
+                if c.goNs != nil {
+                    let go = r.step.devKind == .rest ? "" : "Your turn. Take your time: the clock starts on your first press. "
+                    return (r.step.title, go + r.step.detail, nil, nil)
+                }
                 let gate = readyGate(now: now)
-                return ("Let go of everything", gate.why, nil, nil)
+                return (r.step.title, "Read this first. " + gate.why, nil, nil)
             case .window:
                 let total = c.windowStartNs.flatMap { ws in c.windowEndNs.map { $0 >= ws ? $0 - ws : 0 } } ?? UInt64(r.step.windowSeconds * 1e9)
                 if r.step.devKind == .held { return (r.step.title, holdingText(c, r, now: now), total, c.windowStartNs) }

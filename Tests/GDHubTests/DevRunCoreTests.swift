@@ -84,6 +84,11 @@ private final class Rig {
         for a in log.reversed() { if case .setInstruction(let t, let d, _, _) = a { return (t, d) } }
         return nil
     }
+    /// The ring length of the last instruction (nil = no clock shown).
+    var lastRingTotal: UInt64?? {
+        for a in log.reversed() { if case .setInstruction(_, _, let total, _) = a { return .some(total) } }
+        return nil
+    }
 
     // MARK: Setup
 
@@ -453,15 +458,23 @@ final class DevRunCoreTests: XCTestCase {
         XCTAssertTrue(r.reportsWritten[0].complete)
     }
 
-    func testNoMovementWithinFiveSecondsOfGoFailsTheAttempt() {
+    /// Owner, 2026-11-27: the time ran while they were still reading. A step waits for its first press without a limit,
+    /// shows its instruction before Go, and its clock starts on that press.
+    func testAStepWaitsForTheFirstPressWithoutALimit() {
         let r = Rig()
         r.prepare()
         r.start(steps: [Rig.aStep, Rig.bStep])
+        XCTAssertEqual(r.lastInstruction?.title, Rig.aStep.title, "the instruction is shown before Go")
         r.untilGo()
-        r.advance(5100)
-        guard case .fail(let why)? = r.verdict(0) else { return XCTFail("\(String(describing: r.verdict(0)))") }
-        XCTAssertTrue(why.hasPrefix("no movement"), why)
-        XCTAssertEqual(r.core.state, .step(index: 1, phase: .ready))
+        r.advance(60_000)
+        XCTAssertNil(r.verdict(0), "no verdict while waiting for the first press")
+        XCTAssertEqual(r.core.state, .step(index: 0, phase: .ready))
+        XCTAssertEqual(r.lastInstruction?.title, Rig.aStep.title)
+        XCTAssertTrue(r.lastInstruction?.detail.hasPrefix("Your turn.") ?? false, r.lastInstruction?.detail ?? "")
+        XCTAssertEqual(r.lastRingTotal, .some(nil), "no clock before the first press")
+        r.pressA()
+        r.advance(1000)
+        XCTAssertEqual(r.verdict(0), .pass)
     }
 
     func testHeldPadStateComesFromTheSeed() {
@@ -1611,15 +1624,16 @@ final class DevRecordTests: XCTestCase {
         guard case .recorded? = r.verdict(0) else { return XCTFail("\(r.core.state)") }
     }
 
-    func testNoMovementStillFailsAndKeepsWhatWasRecorded() {
+    func testARecordStepWaitsAndSkipKeepsWhatWasRecorded() {
         let r = Rig()
         r.prepare()
         r.start(steps: [recordStep(["paddle_outer_right"], rises: 1), Rig.aStep])
         r.untilGo()
-        r.advance(5100)
-        guard case .fail(let why)? = r.verdict(0) else { return XCTFail("\(String(describing: r.verdict(0)))") }
-        XCTAssertTrue(why.hasPrefix("no movement"), why)
-        XCTAssertEqual(attempt(r)?.receiver?.count, 1, "the baseline report is kept")
+        r.advance(30_000)
+        XCTAssertEqual(r.core.state, .step(index: 0, phase: .ready), "still waiting for the first press")
+        r.send(.skip)
+        r.advance(50)
+        guard case .skipped? = r.verdict(0) else { return XCTFail("\(String(describing: r.verdict(0)))") }
         XCTAssertEqual(r.core.state, .step(index: 1, phase: .ready))
     }
 
@@ -2002,7 +2016,9 @@ final class DevRemapRunTests: XCTestCase {
         XCTAssertEqual(r.core.state, .step(index: 0, phase: .window), "a real D-pad right does")
     }
 
-    func testStoppingAtTheDriverPassQuestionOnAMappingTheDriverCannotTakeStandsTheDriverPassDown() {
+    /// 2026-11-27: the Driver pass of a mapping this driver cannot take stands down by itself, with no question (the
+    /// question also blanked the window). Before, the owner had to press Stop at "Run anyway?".
+    func testADriverPassOnAMappingTheDriverCannotTakeStandsDownWithoutAQuestion() {
         let r = Rig()
         r.mapping.setOutput(.pad(.r3), for: "paddle_outer_right")
         r.prepare()
@@ -2011,10 +2027,9 @@ final class DevRemapRunTests: XCTestCase {
         r.advance(2500)
         let note = "Paddle outer right sends R3: this driver version cannot hide the controller's own press"
         r.send(.status(Rig.status(armed: "inert", path: "driver") { $0.mappingNote = note }))
-        r.advance(10_100)
-        guard case .runAnyway(let text)? = r.prompts.last else { return XCTFail("\(r.prompts)") }
-        XCTAssertEqual(text, "Driver pass cannot be confirmed: \(note). Press Stop to keep the App result, or Reset that remap first.")
-        r.send(.stop)
+        r.advance(300)
+        XCTAssertTrue(r.prompts.isEmpty, "no question: \(r.prompts)")
+        XCTAssertEqual(r.core.state, .finished)
         XCTAssertEqual(r.core.standDownPass, 1)
         let words = "Driver pass not run: this driver version cannot take this mapping (\(note)). The App pass is the result of this run."
         XCTAssertEqual(r.core.standDownNote, words)
@@ -2042,9 +2057,7 @@ final class DevRemapRunTests: XCTestCase {
         r.untilGo()
         r.advance(2500)
         r.send(.status(Rig.status(armed: "inert", path: "driver") { $0.mappingNote = "Paddle outer right sends R3: this driver version cannot hide the controller's own press" }))
-        r.advance(10_100)
-        XCTAssertEqual(r.core.shownPass, 1, "before the stop, the last pass is the shown one")
-        r.send(.stop)
+        r.advance(300)
         XCTAssertEqual(r.core.standDownPass, 1)
         XCTAssertEqual(r.core.shownPass, 0, "the App pass")
         XCTAssertEqual(r.core.results[0].compactMap { $0 }.count, 1)
