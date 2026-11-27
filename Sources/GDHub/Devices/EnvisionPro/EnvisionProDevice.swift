@@ -1,5 +1,6 @@
 import Foundation
 import Combine
+import os
 
 struct LoggedEvent: Identifiable, Equatable {
     let id = UUID()
@@ -29,20 +30,35 @@ final class EnvisionProDevice: ObservableObject, DeviceModule {
     /// crash or relaunch never loses work; Done only locks, Cancel restores the snapshot taken at start.
     @Published var layout: ControlLayout? {
         didSet {
+            zoneGeometry = ZoneGeometry.cache(for: layout, reusing: zoneGeometry)
             if editor.isEditing { scheduleLayoutAutosave() }
             refreshRemapConflict()
         }
     }
+    /// Every control's zone in image pixels (outline, box, centre, area), by control id: rebuilt when the layout changes,
+    /// never per frame, and a control whose zone, x, y, radius and image did not change keeps its geometry. Views and the
+    /// overlap rule read this instead of working shapes out again.
+    private(set) var zoneGeometry: [String: ZoneGeometry] = [:]
     let editor = LayoutEditor()
     private var autosaveWork: DispatchWorkItem?
+    /// True once this edit session has written its one backup (the layout as it was before the edit).
+    private var editSessionBackedUp = false
+    private static let layoutLog = Logger(subsystem: GDHubID.subsystem, category: "layout")
 
     private func scheduleLayoutAutosave() {
         autosaveWork?.cancel()
         let work = DispatchWorkItem { [weak self] in
-            MainActor.assumeIsolated { self?.layout?.saveAsUserLayout() }
+            MainActor.assumeIsolated { self?.autosaveLayoutNow() }
         }
         autosaveWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: work)
+    }
+
+    /// The autosave while editing. Only the first write of a session keeps a backup (the file as it was before the edit);
+    /// the later ones would just fill the 40 slots with the session's own intermediate states.
+    func autosaveLayoutNow() {
+        guard let l = layout else { return }
+        if case .written = l.writeUserLayout(backup: !editSessionBackedUp) { editSessionBackedUp = true }
     }
 
     /// What the screen draws: the controller's report with the button the controller adds for a remapped paddle or SAX key
@@ -163,6 +179,7 @@ final class EnvisionProDevice: ObservableObject, DeviceModule {
 
     init(layout: ControlLayout?, store: MappingStore = .envisionPro) {
         self.layout = layout
+        self.zoneGeometry = ZoneGeometry.cache(for: layout)
         self.store = store
         var startNotes: [String] = []
         self.mapping = store.loadMovingUnreadableAside { startNotes.append($0) }
@@ -392,6 +409,7 @@ final class EnvisionProDevice: ObservableObject, DeviceModule {
         guard modeGate.canBeginEditing else { return }
         layoutBeforeEdit = layout
         layout?.writePreEditSnapshot()
+        editSessionBackedUp = false
         editor.isEditing = true
     }
 
@@ -468,9 +486,24 @@ final class EnvisionProDevice: ObservableObject, DeviceModule {
         autosaveWork?.cancel()
         editor.selection = []
         editor.zoom = 1
-        layout?.saveAsUserLayout()
+        // Done keeps one more backup (the state the last autosave wrote). The before-edit snapshot is deleted only once
+        // the file really holds the layout; otherwise it stays, so the next start can offer the layout from before.
+        if layout?.saveAsUserLayout(backup: true) == false {
+            Self.layoutLog.error("Layout could not be saved; the before-edit snapshot is kept")
+            log("Layout could not be saved")
+            return
+        }
         ControlLayout.clearPreEditSnapshot()
         log("layout saved")
+    }
+
+    /// Sets (or, with nil, resets) a control's zone through `Zone.sanitized`: a zone with a number that is not finite
+    /// keeps the previous one, sizes never reach zero. Returns false when the control is unknown.
+    @discardableResult
+    func setZone(_ zone: Zone?, for id: String) -> Bool {
+        guard layout?.control(id: id) != nil else { return false }
+        updateControl(id) { $0.zone = zone?.sanitized(previous: $0.zone) }
+        return true
     }
 
     func resetLayout() {

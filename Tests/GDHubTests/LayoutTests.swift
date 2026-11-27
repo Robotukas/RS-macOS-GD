@@ -55,4 +55,16 @@ final class LayoutTests: XCTestCase {
         XCTAssertEqual(back.controls[0].leaderPreset, "twoCorners")
         XCTAssertEqual(back.controls[0].leaderAttach, "below")
     }
+
+    func testZoneAndPlacedRoundTripThroughTheUserLayoutFormat() throws {
+        var layout = try XCTUnwrap(ControlLayout.loadFromBundle())
+        layout.controls[0].zone = .polygon([[0.1, 0.1], [0.3, 0.1], [0.3, 0.3], [0.2, 0.4], [0.1, 0.3]])
+        layout.controls[1].zone = .pill(cx: 0.5, cy: 0.5, w: 0.2, h: 0.08, rot: 0.5)
+        layout.controls[2].placed = false
+        let enc = JSONEncoder(); enc.outputFormatting = [.prettyPrinted, .sortedKeys]
+        let back = try JSONDecoder().decode(ControlLayout.self, from: enc.encode(layout))
+        XCTAssertEqual(back.controls, layout.controls)
+        XCTAssertEqual(back.controls[2].placed, false)
+        XCTAssertEqual(try enc.encode(back), try enc.encode(layout), "writing what was read changes nothing")
+    }
 }

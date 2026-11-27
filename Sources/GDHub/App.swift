@@ -233,9 +233,9 @@ struct LayoutCommands: View {
             .keyboardShortcut(".", modifiers: [.command, .shift])
             .disabled(!editor.isEditing)
         Menu("Restore layout from backup") {
-            let backups = ControlLayout.backups().prefix(15)
+            let backups = ControlLayout.restorableBackups(limit: 15)
             if backups.isEmpty { Text("No backups yet") }
-            ForEach(Array(backups), id: \.self) { url in
+            ForEach(backups, id: \.self) { url in
                 Button(url.deletingPathExtension().lastPathComponent) { device.restoreLayout(from: url) }
             }
         }
