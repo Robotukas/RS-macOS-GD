@@ -413,11 +413,38 @@ final class EnvisionProDevice: ObservableObject, DeviceModule {
 
     // MARK: Layout editing
 
+    /// Changes one control and writes the layout once. When what the change touched is something zones are made from (its
+    /// zone, x / y / radius / shape, picture, placement or link) the followers of that control are brought up to date in the
+    /// same write (`ControlLayout.applyingFollows`, with the control as the one explicit change); a label edit costs nothing
+    /// extra. This and `editLayout` are the only callers of the propagation: `didSet`, undo, Cancel, restore, reset and
+    /// recovery put back a layout that is already consistent and never propagate.
     func updateControl(_ id: String, _ change: (inout ControlLayout.Control) -> Void) {
-        guard var l = layout, let i = l.controls.firstIndex(where: { $0.id == id }) else { return }
+        guard let old = layout, let i = old.controls.firstIndex(where: { $0.id == id }) else { return }
+        var l = old
         change(&l.controls[i])
+        if l.controls[i].followInputsDiffer(from: old.controls[i]) { l = l.applyingFollows(old: old, explicit: [id]) }
         layout = l
     }
+
+    /// An action on several controls (Align, Follow / Unlink, Follow the first selected, mirror lines): `body` changes a copy
+    /// of the layout and returns the ids it changed itself (the explicit ones, which are not re-placed); the followers are
+    /// propagated once on that copy and `layout` is assigned once, so the action is one undo step and one autosave. Nothing is
+    /// assigned when the result equals the layout. Returns whether the layout changed. Callers that are discrete editing
+    /// actions wrap this in `discreteEdit` so a still-open burst of an earlier edit cannot swallow them.
+    @discardableResult
+    func editLayout(_ body: (inout ControlLayout) -> Set<String>) -> Bool {
+        guard let old = layout else { return false }
+        var l = old
+        let explicit = body(&l)
+        let result = l.applyingFollows(old: old, explicit: explicit)
+        guard result != old else { return false }
+        layout = result
+        return true
+    }
+
+    /// The highest mirror line number given out per picture in this run, so a removed line's id is not given out again
+    /// (`ControlLayout.addMirrorLine(minimumNumber:)`).
+    var mirrorLineHighWater: [String: Int] = [:]
 
     /// Apply a leader preset ("oneCorner", "twoCorners" or nil for straight) to controls, discarding hand-placed corners.
     func setLeaderPreset(_ preset: String?, for ids: Set<String>) {

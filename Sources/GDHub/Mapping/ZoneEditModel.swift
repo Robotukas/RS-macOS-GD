@@ -56,7 +56,8 @@ enum ZoneEditModel {
 
     /// Where each handle of the zone is, in image pixels. Circle: one on the edge for the radius. Pill / rectangle: length
     /// (end of the long axis), thickness (side) and turn (above the top edge, `turnGap` pixels clear of it), all turned
-    /// with the zone. Polygon: none (its points are the handles).
+    /// with the zone. Polygon: the turn handle only, `turnGap` pixels above the top of its box and over its centroid (its
+    /// points are the other handles).
     static func handlePositions(of g: ZoneGeometry, turnGap: Double) -> [Handle: CGPoint] {
         let z = g.zone, W = Double(g.imageSize.width), c = g.centre
         switch z.shape {
@@ -70,7 +71,7 @@ enum ZoneEditModel {
             }
             return [.length: at(hw, 0), .thickness: at(0, hh), .turn: at(0, -(hh + turnGap))]
         case .polygon:
-            return [:]
+            return [.turn: CGPoint(x: c.x, y: g.box.minY - CGFloat(turnGap))]
         }
     }
 
@@ -79,7 +80,8 @@ enum ZoneEditModel {
     /// The zone after the pointer went from `start` to `now` (image pixels) while dragging `target` of `zone`.
     /// Move shifts the whole zone by the difference. A handle takes the pointer's own position: radius = distance from the
     /// centre; length and thickness = twice the pointer's distance along the zone's own (turned) axes; turn = the angle of
-    /// the pointer around the centre, the handle being "above". A point goes where the pointer is. The result is not
+    /// the pointer around the centre, the handle being "above"; a polygon's turn handle turns its points about the centroid by
+    /// the angle gone since `start`. A point goes where the pointer is. The result is not
     /// sanitized: the device does that when it is written.
     static func apply(_ target: Target, to zone: Zone, imageSize: CGSize, start: CGPoint, now: CGPoint) -> Zone {
         let W = Double(imageSize.width), H = Double(imageSize.height)
@@ -94,6 +96,12 @@ enum ZoneEditModel {
                 out.cx += dx / W
                 out.cy += dy / H
             }
+        case .handle(.turn) where zone.shape == .polygon:
+            // The polygon turns by the angle the pointer has gone round its centroid since the press, applied to the points
+            // as they were at the press (`zone` is the start zone), so the shape never drifts.
+            let c = ZoneGeometry.polygonCentre(ZoneGeometry.outline(of: zone, width: W, height: H))
+            let a = atan2(Double(now.y - c.y), Double(now.x - c.x)) - atan2(Double(start.y - c.y), Double(start.x - c.x))
+            return ZoneFollowModel.turned(zone, by: a, imageSize: imageSize)
         case .handle(let h):
             let cx = zone.cx * W, cy = zone.cy * H
             let dx = Double(now.x) - cx, dy = Double(now.y) - cy

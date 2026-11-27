@@ -105,6 +105,8 @@ struct ControlLayout: Codable, Equatable {
         /// nil or true: the control is drawn on its view. false: it waits in the list of zones not placed yet
         /// (view, x, y keep its first placement).
         var placed: Bool?
+        /// "This zone follows that one" (see `ZoneFollow`). nil = a zone of its own. Left out of the file unless valid.
+        @LenientFollow var follow: ZoneFollow? = nil
 
         var isPill: Bool { shape == "pill" }
         var isPlaced: Bool { placed != false }
@@ -172,6 +174,31 @@ struct ControlLayout: Codable, Equatable {
     var font: LabelFont { labelFont ?? .standard }
     var note: String?
     var controls: [Control]
+    /// Mirror lines per view (`Side.rawValue`) for zones that follow each other (see `MirrorLine`). Absent for a view = the
+    /// one implicit vertical Middle line (`lines(on:)`); a present, empty list = no lines. Left out of the file when nil.
+    @LenientLines var mirrorLines: [String: [MirrorLine]]? = nil
+
+    private enum CodingKeys: String, CodingKey {
+        case device, usb, images, defaultHotspotRadius, labelColumns, labelGutters, labelFont, viewColumns, note, controls, mirrorLines
+    }
+
+    /// Reads the layout exactly as the synthesized decoder did, then drops every follow link to the control itself or in a
+    /// cycle (`droppingBadFollows`), so a hand-edited or damaged file can never make followers chase each other.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        device = try c.decode(String.self, forKey: .device)
+        usb = try c.decode(USB.self, forKey: .usb)
+        images = try c.decode(Images.self, forKey: .images)
+        defaultHotspotRadius = try c.decode(Double.self, forKey: .defaultHotspotRadius)
+        labelColumns = try c.decodeIfPresent([String: LabelColumns].self, forKey: .labelColumns)
+        labelGutters = try c.decodeIfPresent([String: LabelGutters].self, forKey: .labelGutters)
+        labelFont = try c.decodeIfPresent(LabelFont.self, forKey: .labelFont)
+        viewColumns = try c.decodeIfPresent([[String]].self, forKey: .viewColumns)
+        note = try c.decodeIfPresent(String.self, forKey: .note)
+        controls = try c.decode([Control].self, forKey: .controls)
+        _mirrorLines = try c.decode(LenientLines.self, forKey: .mirrorLines)
+        droppingBadFollows()
+    }
 
     var controlsByOrder: [Control] { controls.sorted { $0.order < $1.order } }
 

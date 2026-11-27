@@ -53,14 +53,14 @@ extension EnvisionProDevice {
 
     /// Circle / Pill / Rectangle / Polygon: the zone refitted to its own box (`Zone.converted`); the current shape is a no-op.
     func setZoneShape(_ shape: Zone.Shape) {
-        guard let c = selectedZoneControl, editor.redraw == nil, let g = selectedZoneGeometry, g.zone.shape != shape else { return }
+        guard let c = selectedZoneControl, c.follow == nil, editor.redraw == nil, let g = selectedZoneGeometry, g.zone.shape != shape else { return }
         editor.selectedPoint = nil
         commitZone(Zone.converted(to: shape, from: g), for: c.id)
     }
 
     /// Reset zone: the control's own x, y and radius again.
     func resetSelectedZone() {
-        guard let c = selectedZoneControl, editor.redraw == nil, c.zone != nil else { return }
+        guard let c = selectedZoneControl, c.follow == nil, editor.redraw == nil, c.zone != nil else { return }
         editor.selectedPoint = nil
         commitZone(nil, for: c.id)
     }
@@ -123,7 +123,7 @@ extension EnvisionProDevice {
     /// True when Remove point (the button, the ⌫ command and the red ×) would do something: a polygon with a selected point
     /// and more than three points, not while an outline is being redrawn.
     var canRemoveSelectedPoint: Bool {
-        guard editor.redraw == nil, let g = selectedZoneGeometry, let i = editor.selectedPoint else { return false }
+        guard editor.redraw == nil, selectedZoneControl?.follow == nil, let g = selectedZoneGeometry, let i = editor.selectedPoint else { return false }
         return ZoneEditModel.removed(from: g.zone, point: i) != nil
     }
 
@@ -140,7 +140,7 @@ extension EnvisionProDevice {
     /// of a +, then goes on dragging the new point; this is the same action for the accessibility press.
     @discardableResult
     func insertPoint(after i: Int) -> Bool {
-        guard editor.redraw == nil, let c = selectedZoneControl, let g = selectedZoneGeometry,
+        guard editor.redraw == nil, let c = selectedZoneControl, c.follow == nil, let g = selectedZoneGeometry,
               let r = ZoneEditModel.inserted(into: g.zone, after: i) else { return false }
         editor.selectedPoint = r.index
         commitZone(r.zone, for: c.id)
@@ -158,7 +158,7 @@ extension EnvisionProDevice {
 
     /// Redraw outline of the selected zone: the next clicks on its view are the corners.
     func beginRedraw() {
-        guard let c = selectedZoneControl, editor.redraw == nil else { return }
+        guard let c = selectedZoneControl, c.follow == nil, editor.redraw == nil else { return }
         editor.selectedPoint = nil
         editor.redraw = (c.id, [])
     }
@@ -214,7 +214,8 @@ extension EnvisionProDevice {
             return
         }
         var selected: (id: String, geometry: ZoneGeometry)?
-        if let c = selectedZoneControl, c.view == side, let g = selectedZoneGeometry { selected = (c.id, g) }
+        // A follower can only be moved (its shape is its leader's): it offers no handles, points or + marks.
+        if let c = selectedZoneControl, c.view == side, c.follow == nil, let g = selectedZoneGeometry { selected = (c.id, g) }
         let hit = ZoneEditModel.hit(at: p, view: view, info: info, side: side, layout: l, cache: zoneGeometry,
                                     selected: selected, selectedPoint: editor.selectedPoint)
         func start(_ id: String, _ target: ZoneEditModel.Target, _ zone: Zone, inserted: Bool = false) {
@@ -249,8 +250,15 @@ extension EnvisionProDevice {
         guard let info = layout?.images.info(for: side) else { return d.startZone }
         let scale = max(view.imageScale(info), 1e-9)
         let px = CGPoint(x: (p.x - view.originX) / scale, y: (p.y - view.originY) / scale)
-        return ZoneEditModel.apply(d.target, to: d.startZone, imageSize: CGSize(width: info.width, height: info.height),
-                                   start: d.startPixel, now: px).sanitized(previous: d.startZone) ?? d.startZone
+        let size = CGSize(width: info.width, height: info.height)
+        let z = ZoneEditModel.apply(d.target, to: d.startZone, imageSize: size,
+                                    start: d.startPixel, now: px).sanitized(previous: d.startZone) ?? d.startZone
+        // A follower's axes that are reflected across a line are locked; its delta and free axes move with the hand.
+        if d.target == .move, let c = layout?.control(id: d.controlID), let l = layout {
+            let lock = l.reflectedAxes(of: c)
+            return ZoneFollowModel.lockingMove(z, from: d.startZone, size: size, lockX: lock.x, lockY: lock.y)
+        }
+        return z
     }
 
     /// The pointer moved: once it is `Metrics.dragSlop` points from the press the zone follows it, as `liveZone` only.

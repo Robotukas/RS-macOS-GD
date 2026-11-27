@@ -132,7 +132,12 @@ final class ZoneEditorTests: XCTestCase {
         let pos = Model.handlePositions(of: c, turnGap: 20)
         XCTAssertEqual(pos.count, 1)
         XCTAssertEqual(Double(try XCTUnwrap(pos[.radius]).x), 335 + 33.5, accuracy: 1e-9)
-        XCTAssertTrue(Model.handlePositions(of: try geometry(square()), turnGap: 20).isEmpty)
+        // A polygon's points are its handles; it has the turn handle too (zones part 2), 20 px above its box, over its centroid.
+        let sq = try geometry(square())
+        let sqPos = Model.handlePositions(of: sq, turnGap: 20)
+        XCTAssertEqual(Array(sqPos.keys), [.turn])
+        XCTAssertEqual(Double(try XCTUnwrap(sqPos[.turn]).x), Double(sq.centre.x), accuracy: 1e-9)
+        XCTAssertEqual(Double(try XCTUnwrap(sqPos[.turn]).y), Double(sq.box.minY) - 20, accuracy: 1e-9)
         // A handle applied to the wrong shape changes nothing.
         let same = Model.apply(.handle(.length), to: .circle(cx: 0.5, cy: 0.5, r: 0.05), imageSize: size, start: .zero, now: CGPoint(x: 9, y: 9))
         XCTAssertEqual(same, .circle(cx: 0.5, cy: 0.5, r: 0.05))
