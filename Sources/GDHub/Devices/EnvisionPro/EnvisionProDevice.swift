@@ -36,6 +36,8 @@ final class EnvisionProDevice: ObservableObject, DeviceModule {
                 // Undo: a layout that is about to be replaced is one step unless a burst of edits is already open.
                 if !editor.isUndoing, !editor.undoBurstOpen, let old = oldValue, old != layout { editor.recordUndo(old) }
                 scheduleLayoutAutosave()
+                // Zones: a selection never holds a zone that left the view or a mirror line that is gone.
+                pruneZoneSelection()
             }
             refreshRemapConflict()
         }
@@ -213,8 +215,9 @@ final class EnvisionProDevice: ObservableObject, DeviceModule {
         editorForward = editor.$isEditing.map { _ in () }
             .merge(with: editor.$zoom.map { _ in () },
                    editor.$editTarget.map { _ in () },
-                   editor.$liveZone.map { $0?.id }.removeDuplicates().map { _ in () })
-            .dropFirst(4)
+                   editor.$liveZone.map { $0?.id }.removeDuplicates().map { _ in () },
+                   editor.$liveZones.map { Set($0.keys) }.removeDuplicates().map { _ in () })
+            .dropFirst(5)
             .sink { [weak self] _ in self?.objectWillChange.send() }
     }
 

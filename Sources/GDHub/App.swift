@@ -250,9 +250,10 @@ struct LayoutCommands: View {
             .disabled(!editor.isEditing || editor.selection.isEmpty)
         Divider()
         ForEach(LayoutEditor.AlignAction.allCases, id: \.self) { action in
-            Button("Align: \(action.title)") { editor.perform(action) }
+            // With Zones showing these align the selected zones; otherwise the selected labels.
+            Button("Align: \(action.title)") { device.performAlign(action) }
                 .keyboardShortcut(action.shortcutKey, modifiers: [.command, .option])
-                .disabled(!editor.isEditing || editor.selection.count < action.minimumSelection)
+                .disabled(!device.canPerformAlign(action))
         }
         Divider()
         // Zones: keys are menu commands (the app has no focus target for them); each is enabled only when it does something.

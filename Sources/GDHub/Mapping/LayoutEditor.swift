@@ -53,11 +53,30 @@ final class LayoutEditor: ObservableObject {
     }
 
     @Published var editTarget: EditTarget = .labels
-    /// Zones: the control whose zone is selected, and its selected polygon point.
-    @Published var zoneSelection: String?
+    /// Zones: the controls whose zones are selected, in the order they were picked (the first is the reference of Align and
+    /// of "Follow the first selected"), and the selected polygon point (one selected zone only).
+    @Published var zoneSelection: [String] = []
     @Published var selectedPoint: Int?
+    /// Zones: the selected mirror line. Exclusive with the zone selection.
+    @Published var selectedLine: String?
     /// The zone being dragged, drawn by the zone layer only; written to the layout once, on release.
     @Published var liveZone: (id: String, zone: Zone)?
+    /// While a zone (or a mirror line) is dragged: the dragged zone and every zone that follows it, as the write would leave
+    /// them (`EnvisionProDevice.liveFollowers`). Drawn by the zone layer instead of the layout's; their hotspots are hidden.
+    @Published var liveZones: [String: Zone] = [:]
+    /// The mirror line being dragged and where it is now (a fraction of its picture); written once, on release.
+    @Published var liveLine: (id: String, at: Double)?
+    /// The box being dragged on empty space of a picture (frame points of that picture): zones it touches are selected on release.
+    @Published var zoneMarquee: (side: ControlLayout.Side, rect: CGRect)?
+    /// A message about the last Align / Follow ("2 followers kept: they follow X", a refusal); cleared by the next selection.
+    @Published var zoneNote: String?
+    /// The mirror line drag in progress (from the press on its tag).
+    var lineDrag: LineDrag?
+    /// Shift was held at the press of the Zones layer's gesture (read once there, used at the release).
+    var zonePressShift = false
+
+    /// True while this control's zone is drawn by the zone layer instead of its hotspot.
+    func isLive(_ id: String) -> Bool { liveZones[id] != nil || liveZone?.id == id }
     /// Redraw outline: the control and the points clicked so far, in the pixels of its view image.
     @Published var redraw: (id: String, points: [CGPoint])?
     /// The drag in progress and whether a press of the zone layer is going (the gesture reports its start only once).
@@ -101,6 +120,13 @@ final class LayoutEditor: ObservableObject {
     func switchTarget(_ target: EditTarget) {
         redraw = nil
         liveZone = nil
+        if !liveZones.isEmpty { liveZones = [:] }
+        liveLine = nil
+        lineDrag = nil
+        zoneMarquee = nil
+        zoneNote = nil
+        zonePressShift = false
+        selectedLine = nil
         zoneDrag = nil
         zoneGestureActive = false
         zoneEmptyPress = nil
@@ -113,7 +139,8 @@ final class LayoutEditor: ObservableObject {
     /// Back to nothing selected, Labels and an empty undo stack: when Edit layout begins and when it ends in any way.
     func endEditSession() {
         switchTarget(.labels)
-        zoneSelection = nil
+        zoneSelection = []
+        zoneNote = nil
         clearUndo()
     }
 
@@ -159,6 +186,15 @@ final class LayoutEditor: ObservableObject {
         selection.insert(id)
         perform(action)
     }
+}
+
+/// A mirror line being dragged by its tag: where it was when the press landed and where the pointer was.
+struct LineDrag: Equatable {
+    var lineID: String
+    var side: ControlLayout.Side
+    var startAt: Double
+    var startPoint: CGPoint
+    var moved = false
 }
 
 /// Collects the rendered frame (in the shared "grid" space) of every label pill so alignment can

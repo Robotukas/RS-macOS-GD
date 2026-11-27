@@ -7,6 +7,12 @@ struct ZoneEditBar: View {
     @ObservedObject var device: EnvisionProDevice
     @ObservedObject var editor: LayoutEditor
 
+    /// The least heights of the two Zones rows (row one holds a two-line hint, row two a line of controls).
+    static let rowOneHeight: CGFloat = 34
+    static let rowTwoHeight: CGFloat = 28
+    /// The height kept for the "Too close" line (one caption line), also when it is empty.
+    static let overlapLineHeight: CGFloat = 16
+
     private static let shapes: [(shape: Zone.Shape, title: String)] = [
         (.circle, "Circle"), (.pill, "Pill"), (.rect, "Rectangle"), (.polygon, "Polygon"),
     ]
@@ -14,12 +20,26 @@ struct ZoneEditBar: View {
     var body: some View {
         let control = device.selectedZoneControl
         let geometry = device.selectedZoneGeometry
+        let several = device.selectedZoneControls
         HStack(spacing: 10) {
             Text("Selected:").font(.caption).foregroundStyle(.secondary)
-            Text(control?.label ?? "none")
-                .font(.callout.weight(.bold))
-                .foregroundStyle(control == nil ? Color.secondary : Color(red: 0.55, green: 0.76, blue: 1.0))
-                .accessibilityIdentifier("zones.selected")
+            if several.count > 1 {
+                // Several zones: the first one picked is the reference of Align and of Follow the first selected.
+                Text("\(several.count) zones (first: \(several[0].label))")
+                    .font(.callout.weight(.bold))
+                    .foregroundStyle(Color(red: 0.55, green: 0.76, blue: 1.0))
+                    .accessibilityIdentifier("zones.selectionCount")
+            } else if let info = device.selectedLineInfo {
+                Text("\(info.line.axis == .vertical ? "\u{2194}" : "\u{2195}") \(info.line.name) (mirror line)")
+                    .font(.callout.weight(.bold))
+                    .foregroundStyle(Color(red: 0.79, green: 0.72, blue: 1.0))
+                    .accessibilityIdentifier("zones.selected")
+            } else {
+                Text(control?.label ?? "none")
+                    .font(.callout.weight(.bold))
+                    .foregroundStyle(control == nil ? Color.secondary : Color(red: 0.55, green: 0.76, blue: 1.0))
+                    .accessibilityIdentifier("zones.selected")
+            }
             if let control, let geometry {
                 if editor.redraw != nil {
                     if device.canCloseRedraw {
@@ -30,6 +50,19 @@ struct ZoneEditBar: View {
                     Button("Cancel outline") { device.cancelRedraw() }
                         .help("Stops redrawing and keeps the zone as it was (Esc)")
                         .accessibilityIdentifier("zones.redraw.cancel")
+                } else if control.follow != nil {
+                    // A follower has no shape tools: its shape is its leader's. Its summary and Unlink take their place.
+                    if let summary = device.followSummary(for: control.id) {
+                        Text(summary).font(.callout)
+                            .foregroundStyle(Color(red: 0.79, green: 0.72, blue: 1.0))
+                            .lineLimit(1).truncationMode(.tail)
+                            .frame(maxWidth: 420, alignment: .leading)
+                            .help(summary)
+                            .accessibilityIdentifier("zones.followSummary")
+                    }
+                    Button("Unlink") { device.unlink(control.id) }
+                        .help("Keep the zone as it is now and let it change on its own again")
+                        .accessibilityIdentifier("zones.unlink")
                 } else {
                     HStack(spacing: 4) {
                         ForEach(Self.shapes, id: \.shape) { item in
@@ -56,6 +89,8 @@ struct ZoneEditBar: View {
                             .help("Back to the place and size this button had before zones")
                             .accessibilityIdentifier("zones.reset")
                     }
+                }
+                if editor.redraw == nil {
                     Button("Back to the list") { device.sendSelectedZoneBackToList() }
                         .help("Take this zone off the drawing; the button stays learned and waits in the list to be dropped on a view")
                         .accessibilityIdentifier("zones.unplace")
@@ -71,13 +106,23 @@ struct ZoneEditBar: View {
 
     /// The line at the right of the bar: what the current state lets the owner do.
     static func hint(device: EnvisionProDevice, editor: LayoutEditor) -> String {
+        if let note = editor.zoneNote { return note }
         if let r = editor.redraw {
             let name = device.layout?.control(id: r.id)?.label ?? ""
             return "Redraw outline of \(name): click the corners in order, then click the first point to close it (Return closes, Esc cancels)."
         }
+        if let info = device.selectedLineInfo {
+            return "\(info.line.axis == .vertical ? "Vertical line: mirrors left \u{2194} right" : "Horizontal line: mirrors top \u{2195} bottom"). Drag its tag to move it; Remove line deletes it."
+        }
+        if device.selectedZoneControls.count > 1 {
+            return "Several selected: Align them, or make them follow the first one. Shift-click adds or removes a zone."
+        }
         guard let g = device.selectedZoneGeometry else {
-            return device.unplacedControls.isEmpty ? "Zones: click a zone to change it."
-                : "Zones: click a zone to change it, or drag one from the list onto a view."
+            return device.unplacedControls.isEmpty ? "Zones: click a zone to change it; Shift-click or drag a box to pick several."
+                : "Zones: click a zone to change it (Shift-click or drag a box for several), or drag one from the list onto a view."
+        }
+        if device.selectedZoneControl?.follow != nil {
+            return "This zone follows another: move it, or Unlink to change its shape."
         }
         switch g.zone.shape {
         case .circle:
@@ -112,14 +157,18 @@ struct ZoneOverlapLine: View {
     @ObservedObject var device: EnvisionProDevice
 
     var body: some View {
-        if device.isEditingZones, let layout = device.layout,
-           let line = ZoneEditModel.tooCloseLine(device.zoneTooClose, label: { layout.control(id: $0)?.label ?? $0 }) {
-            Text(line)
-                .font(.caption)
-                .foregroundStyle(Color(red: 1.0, green: 0.36, blue: 0.36))
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal)
-                .accessibilityIdentifier("zones.tooClose")
+        if device.isEditingZones, let layout = device.layout {
+            // The one-line height is kept when there is nothing to say, so the line appearing does not move the drawing.
+            if let line = ZoneEditModel.tooCloseLine(device.zoneTooClose, label: { layout.control(id: $0)?.label ?? $0 }) {
+                Text(line)
+                    .font(.caption)
+                    .foregroundStyle(Color(red: 1.0, green: 0.36, blue: 0.36))
+                    .frame(maxWidth: .infinity, minHeight: ZoneEditBar.overlapLineHeight, alignment: .topLeading)
+                    .padding(.horizontal)
+                    .accessibilityIdentifier("zones.tooClose")
+            } else {
+                Color.clear.frame(height: ZoneEditBar.overlapLineHeight)
+            }
         }
     }
 }
