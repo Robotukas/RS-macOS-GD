@@ -56,6 +56,9 @@ struct ZoneEditBar: View {
                             .help("Back to the place and size this button had before zones")
                             .accessibilityIdentifier("zones.reset")
                     }
+                    Button("Back to the list") { device.sendSelectedZoneBackToList() }
+                        .help("Take this zone off the drawing; the button stays learned and waits in the list to be dropped on a view")
+                        .accessibilityIdentifier("zones.unplace")
                 }
             }
             if device.canUndoEdit {
@@ -72,7 +75,10 @@ struct ZoneEditBar: View {
             let name = device.layout?.control(id: r.id)?.label ?? ""
             return "Redraw outline of \(name): click the corners in order, then click the first point to close it (Return closes, Esc cancels)."
         }
-        guard let g = device.selectedZoneGeometry else { return "Zones: click a zone to change it." }
+        guard let g = device.selectedZoneGeometry else {
+            return device.unplacedControls.isEmpty ? "Zones: click a zone to change it."
+                : "Zones: click a zone to change it, or drag one from the list onto a view."
+        }
         switch g.zone.shape {
         case .circle:
             return "Drag inside to move; drag the white handle to change the size."

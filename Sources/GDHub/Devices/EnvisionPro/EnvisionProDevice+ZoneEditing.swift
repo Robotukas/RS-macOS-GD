@@ -1,5 +1,6 @@
 import Foundation
 import CoreGraphics
+import AppKit
 
 /// The Zones editor's actions (Edit layout, Zones). Each discrete action writes the layout at once and is one undo step; a
 /// drag writes once, on release (`commitZone`). The arithmetic is `ZoneEditModel`'s; the selection state is the editor's.
@@ -62,6 +63,59 @@ extension EnvisionProDevice {
         guard let c = selectedZoneControl, editor.redraw == nil, c.zone != nil else { return }
         editor.selectedPoint = nil
         commitZone(nil, for: c.id)
+    }
+
+    // MARK: The list of zones not placed yet
+
+    /// The controls waiting in the list, in layout order.
+    var unplacedControls: [ControlLayout.Control] { layout.map(ZoneListModel.unplaced) ?? [] }
+
+    /// Back to the list: the selected control is taken off its view (`placed = false`; its zone and label fields stay for
+    /// when it is dropped again) and nothing is selected. One undo step.
+    func sendSelectedZoneBackToList() {
+        guard let c = selectedZoneControl, editor.redraw == nil else { return }
+        editor.selectedPoint = nil
+        selectZone(nil)
+        discreteEdit { updateControl(c.id) { $0.placed = false } }
+    }
+
+    /// True while a chip of the list may be dropped on a view: Zones is showing, no outline is being redrawn, and a chip is
+    /// being dragged whose control is still waiting.
+    var canAcceptZoneDrop: Bool {
+        guard isEditingZones, editor.redraw == nil, let id = editor.draggingZoneID, let c = layout?.control(id: id) else { return false }
+        return !c.isPlaced
+    }
+
+    /// What a view's `onDrop` calls. The text is read asynchronously, so the decision made here is only whether a chip of the
+    /// list is being dragged (anything else returns false); the payload is checked against the layout when it has arrived
+    /// (`dropZone`), and a foreign text that got this far changes nothing.
+    func acceptZoneDrop(providers: [NSItemProvider], side: ControlLayout.Side, at location: CGPoint, view: ViewGeometry) -> Bool {
+        defer { editor.draggingZoneID = nil; if editor.dropTarget != nil { editor.dropTarget = nil } }
+        guard canAcceptZoneDrop, let provider = providers.first(where: { $0.canLoadObject(ofClass: NSString.self) }) else { return false }
+        _ = provider.loadObject(ofClass: NSString.self) { [weak self] object, _ in
+            let text = object as? NSString
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    _ = self?.dropZone(payload: text.map { $0 as String }, side: side, at: location, view: view)
+                }
+            }
+        }
+        return true
+    }
+
+    /// Places the control named by `payload` on `side` where it was dropped (`location` in the view's own space, the one
+    /// `view` describes), selects it, and writes it as one undo step. False (nothing changes) for a payload that is not a
+    /// chip of the list, a control that is placed already or is not in the layout, or when Zones is not showing.
+    @discardableResult
+    func dropZone(payload: String?, side: ControlLayout.Side, at location: CGPoint, view: ViewGeometry) -> Bool {
+        editor.draggingZoneID = nil
+        if editor.dropTarget != nil { editor.dropTarget = nil }
+        guard isEditingZones, editor.redraw == nil, let l = layout, view.imgW > 0, view.imgH > 0,
+              let payload, let id = ZoneListModel.controlID(fromPayload: payload),
+              let placed = ZoneListModel.dropped(id, onto: side, atFraction: view.toFraction(location), in: l) else { return false }
+        discreteEdit { updateControl(id) { $0 = placed } }
+        selectZone(id)
+        return true
     }
 
     // MARK: Polygon points
