@@ -27,6 +27,11 @@ struct ZoneEditLayer: View {
     private static let red = Color(red: 1.0, green: 0.36, blue: 0.36)
     private static let handleStroke = Color(red: 0.11, green: 0.31, blue: 0.85)
     private static let yellow = Color(red: 1.0, green: 0.85, blue: 0.54)
+    private static let lightBlue = Color(red: 0.50, green: 0.70, blue: 1.0)
+    private static let linePurple = Color(red: 0.78, green: 0.49, blue: 1.0)
+    private static let lineBright = Color(red: 0.94, green: 0.82, blue: 1.0)
+    private static let tagOff = Color(red: 0.23, green: 0.16, blue: 0.31)
+    private static let tagOn = Color(red: 0.36, green: 0.24, blue: 0.48)
 
     // MARK: Coordinates
 
@@ -38,9 +43,9 @@ struct ZoneEditLayer: View {
 
     /// The control's zone as it is drawn now: the cache's, or the live one while it is being dragged.
     private func geometry(_ c: ControlLayout.Control) -> ZoneGeometry {
-        if let live = editor.liveZone, live.id == c.id {
+        if let live = editor.liveZones[c.id] ?? editor.liveZone.flatMap({ $0.id == c.id ? $0.zone : nil }) {
             var m = c
-            m.zone = live.zone
+            m.zone = live
             return ZoneGeometry(control: m, in: layout)
         }
         return ZoneDrawing.geometry(of: c, layout: layout, cache: device.zoneGeometry)
@@ -54,7 +59,7 @@ struct ZoneEditLayer: View {
             .onChanged { v in
                 if !editor.zoneGestureActive {
                     editor.zoneGestureActive = true
-                    device.zonePress(at: v.startLocation, side: side, view: view)
+                    device.zonePress(at: v.startLocation, side: side, view: view, frameSize: frameSize)
                 } else {
                     device.zoneDragged(to: v.location, side: side, view: view)
                 }
@@ -70,7 +75,9 @@ struct ZoneEditLayer: View {
     var body: some View {
         let controls = ZoneDrawing.drawOrder(layout: layout, side: side, cache: device.zoneGeometry)
         let bad = Set(device.zoneTooClose.flatMap { [$0.0, $0.1] })
-        let selectedID = editor.zoneSelection
+        let selectedIDs = Set(device.selectedZoneIDs)
+        let single = device.selectedZoneControl
+        let followersOfSelected = Set(single.map { c in layout.followers(of: c.id).map(\.id) } ?? [])
         let redrawing = editor.redraw
         ZStack(alignment: .topLeading) {
             Color.clear
@@ -78,13 +85,17 @@ struct ZoneEditLayer: View {
                 .frame(width: frameSize.width, height: frameSize.height)
                 .gesture(pressGesture)
                 .accessibilityHidden(true)
-            ForEach(controls.filter { $0.id != selectedID }) { c in
-                zoneView(c, selected: false, red: bad.contains(c.id))
+            ForEach(controls.filter { !selectedIDs.contains($0.id) }) { c in
+                zoneView(c, selected: false, red: bad.contains(c.id), ofSelectedLeader: followersOfSelected.contains(c.id))
             }
-            if let c = controls.first(where: { $0.id == selectedID }) {
-                zoneView(c, selected: true, red: bad.contains(c.id))
-                if redrawing == nil { handles(c) }
+            ForEach(controls.filter { selectedIDs.contains($0.id) }) { c in
+                zoneView(c, selected: true, red: bad.contains(c.id), ofSelectedLeader: false)
             }
+            // Mirror lines: above the zones, below the handles.
+            lines()
+            // A follower has no handles: only its move.
+            if let c = single, c.follow == nil, redrawing == nil, controls.contains(where: { $0.id == c.id }) { handles(c) }
+            if let m = editor.zoneMarquee, m.side == side { marqueeBox(m.rect) }
             if let r = redrawing, layout.control(id: r.id)?.view == side {
                 redrawOverlay(r.points)
             }
@@ -95,15 +106,17 @@ struct ZoneEditLayer: View {
     // MARK: Zones
 
     @ViewBuilder
-    private func zoneView(_ c: ControlLayout.Control, selected: Bool, red: Bool) -> some View {
+    private func zoneView(_ c: ControlLayout.Control, selected: Bool, red: Bool, ofSelectedLeader: Bool) -> some View {
         let g = geometry(c)
         let f = ZoneDrawing.hotspotFrame(g, in: view)
         let shape = ZoneShape(geometry: g)
-        let stroke = selected ? Self.blue : (red ? Self.red : Color.white.opacity(0.6))
+        let stroke = selected ? Self.blue : (ofSelectedLeader ? Self.lightBlue : (red ? Self.red : Color.white.opacity(0.6)))
         let fill = selected ? Self.blue.opacity(0.22) : (red ? Self.red.opacity(0.2) : Color.white.opacity(0.08))
+        // A zone that follows another, and the followers of the selected leader, are outlined dashed.
+        let dash: [CGFloat] = (c.follow != nil || ofSelectedLeader) ? [4, 3] : []
         ZStack {
             shape.fill(fill)
-            shape.stroke(stroke, lineWidth: selected ? 2 : 1.2)
+            shape.stroke(stroke, style: StrokeStyle(lineWidth: selected ? 2 : 1.2, dash: dash))
         }
         .frame(width: f.width, height: f.height)
         .accessibilityElement(children: .ignore)
@@ -111,8 +124,68 @@ struct ZoneEditLayer: View {
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
         .accessibilityIdentifier("zones.zone.\(c.id)")
         .accessibilityAction(.default) { device.selectZone(c.id) }
+        .accessibilityAction(named: "Add to selection") { device.addToZoneSelection(c.id) }
         .allowsHitTesting(false)
         .position(x: f.midX, y: f.midY)
+    }
+
+    // MARK: Selection box
+
+    private func marqueeBox(_ r: CGRect) -> some View {
+        Rectangle()
+            .fill(Self.blue.opacity(0.12))
+            .overlay(Rectangle().stroke(Self.blue, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+            .frame(width: r.width, height: r.height)
+            .position(x: r.midX, y: r.midY)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+
+    // MARK: Mirror lines
+
+    /// Every mirror line of this picture, dashed purple across the image, each with its tag. The lines the selected zone
+    /// uses and the selected line are bright; a used line's tag says "(used)". A line being dragged is drawn at its live place.
+    @ViewBuilder
+    private func lines() -> some View {
+        let tags = device.lineTags(side: side, view: view, frameSize: frameSize)
+        let used = device.usedLineIDs
+        ForEach(layout.lines(on: side)) { line in
+            let at = editor.liveLine.flatMap { $0.id == line.id ? $0.at : nil } ?? line.at
+            let bright = used.contains(line.id) || editor.selectedLine == line.id
+            let col = bright ? Self.lineBright : Self.linePurple
+            Path { p in
+                if line.axis == .vertical {
+                    let x = view.originX + CGFloat(at) * view.imgW
+                    p.move(to: CGPoint(x: x, y: view.originY))
+                    p.addLine(to: CGPoint(x: x, y: view.originY + view.imgH))
+                } else {
+                    let y = view.originY + CGFloat(at) * view.imgH
+                    p.move(to: CGPoint(x: view.originX, y: y))
+                    p.addLine(to: CGPoint(x: view.originX + view.imgW, y: y))
+                }
+            }
+            .stroke(col, style: StrokeStyle(lineWidth: bright ? 2 : 1.2, dash: [6, 4]))
+            .allowsHitTesting(false)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(line.axis == .vertical ? "Vertical" : "Horizontal") mirror line \(line.name)")
+            .accessibilityIdentifier("zones.line.\(line.id)")
+            if let tag = tags.first(where: { $0.id == line.id }) {
+                let on = bright
+                Text(tag.text)
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .foregroundStyle(Color(red: 0.94, green: 0.88, blue: 1.0))
+                    .frame(width: tag.frame.width, height: tag.frame.height)
+                    .background(on ? Self.tagOn : Self.tagOff, in: RoundedRectangle(cornerRadius: 4))
+                    .overlay(RoundedRectangle(cornerRadius: 4).stroke(col, lineWidth: 1))
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Mirror line \(line.name)")
+                    .accessibilityAddTraits(editor.selectedLine == line.id ? [.isButton, .isSelected] : .isButton)
+                    .accessibilityIdentifier("zones.lineTag.\(line.id)")
+                    .accessibilityAction(.default) { device.selectLine(line.id) }
+                    .allowsHitTesting(false)
+                    .position(x: tag.frame.midX, y: tag.frame.midY)
+            }
+        }
     }
 
     // MARK: Handles
@@ -149,6 +222,18 @@ struct ZoneEditLayer: View {
             }
         case .polygon:
             polygonHandles(g)
+            // The turn handle floats above the polygon's box over its centroid; a drag turns the points about the centroid.
+            let pos = ZoneEditModel.handlePositions(of: g, turnGap: Double(Metrics.turnGap / max(scale, 1e-9)))
+            if let turn = pos[.turn] {
+                Path { p in
+                    p.move(to: frame(CGPoint(x: turn.x, y: g.box.minY)))
+                    p.addLine(to: frame(turn))
+                }
+                .stroke(Self.blue, lineWidth: 1)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+                handleDot(.turn, at: frame(turn))
+            }
         }
     }
 

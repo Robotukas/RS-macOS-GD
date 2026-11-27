@@ -262,8 +262,8 @@ private struct ControllerSideView: View {
                             onTap: { hotspotClick(c, at: ZoneDrawing.menuAnchor(frame)) }
                         )
                         .allowsHitTesting(device.dev == nil)
-                        // Zones: the zone being dragged is drawn by the zone layer only.
-                        .opacity(device.editor.liveZone?.id == c.id ? 0 : 1)
+                        // Zones: the zone being dragged, and the zones that follow it, are drawn by the zone layer only.
+                        .opacity(device.editor.isLive(c.id) ? 0 : 1)
                         .position(x: frame.midX, y: frame.midY)
                     }
                     CalloutLayer(controls: controls, side: side, layout: layout, view: view,
@@ -744,7 +744,7 @@ private struct CalloutLayer: View {
     }
 
     private func color(_ c: ControlLayout.Control) -> Color {
-        if zonesEditing && editor.zoneSelection == c.id { return Color(red: 0.30, green: 0.62, blue: 1.0) }
+        if zonesEditing && editor.zoneSelection.contains(c.id) { return Color(red: 0.30, green: 0.62, blue: 1.0) }
         if labelsEditing && editor.selection.contains(c.id) { return .yellow }
         if learningId == c.id { return .blue }
         if let h = dev?.highlights[c.id], h != .restOutline { return DevPalette.color(for: h) }
@@ -959,7 +959,8 @@ private struct CalloutLayer: View {
                 if !changed.isEmpty { editor.pillSizes.merge(changed.mapValues(\.size)) { $1 } }
             }
             .onChange(of: editor.alignRequest) { _, request in
-                if let request { align(request.action) }
+                // With Zones showing the Align commands move zones (`EnvisionProDevice.performAlign`), never labels.
+                if let request, !zonesEditing { align(request.action) }
             }
         }
     }
@@ -1155,7 +1156,7 @@ private struct CalloutLayer: View {
         let fs = fontSize
         let mark = devMark(c)
         let dimmed = (dev.map { $0.isRunning && $0.highlights[c.id] == nil } ?? false)
-            || (zonesEditing && editor.zoneSelection != c.id)
+            || (zonesEditing && !editor.zoneSelection.contains(c.id))
         let mode: RemapLabel.Mode = editor.isEditing ? .editLayout : (device.isRemapping ? .mapping : .live)
         let rl = RemapLabel(label: c.label, id: c.id, mapping: device.mapping, mode: mode)
         let remapped = rl.isRemapped
@@ -1448,7 +1449,13 @@ private struct LayoutToolbar: View {
                     .font(.caption).foregroundStyle(.secondary).lineLimit(2)
                     .accessibilityIdentifier("zones.hint")
             }
+            // A stable height: the selection changes what is in the rows, never how tall they are (the drawing above stays put).
+            .frame(minHeight: ZoneEditBar.rowOneHeight, alignment: .center)
             .padding(.horizontal)
+            // The second Zones row: + line buttons, the Follow box, Align and Follow the first selected.
+            ZoneFollowBar(device: device, editor: editor)
+                .frame(minHeight: ZoneEditBar.rowTwoHeight, alignment: .topLeading)
+                .padding(.horizontal)
         }
         if editor.isEditing {
             FontToolbar(device: device)

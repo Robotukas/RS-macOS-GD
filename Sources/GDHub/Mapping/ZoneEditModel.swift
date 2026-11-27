@@ -40,6 +40,13 @@ enum ZoneEditModel {
         static let closeDistance: CGFloat = 8
         /// A press that moves less than this is a click.
         static let dragSlop: CGFloat = 3
+        /// A mirror line's tag: its height, the width of one character and the padding, and how far it is kept from the edge.
+        static let tagHeight: CGFloat = 18
+        static let tagCharWidth: CGFloat = 6.4
+        static let tagPadding: CGFloat = 16
+        static let tagInset: CGFloat = 3
+        /// A press this close (points) to a tag still lands on it.
+        static let tagSlack: CGFloat = 2
     }
 
     enum Handle: String, CaseIterable {
@@ -183,8 +190,76 @@ enum ZoneEditModel {
         case point(Int)
         /// The + after point `i`.
         case insert(Int)
+        /// The tag of a mirror line.
+        case line(String)
         case zone(String)
         case none
+    }
+
+    // MARK: Mirror line tags
+
+    /// A mirror line's tag as drawn and as hit: the text and its frame in the side view's frame (screen points).
+    struct LineTag: Equatable {
+        var id: String
+        var axis: MirrorLine.Axis
+        var text: String
+        var frame: CGRect
+    }
+
+    /// The tag text: the arrow of its direction, its name, and "(used)" when the selected zone mirrors across it.
+    static func lineTagText(_ line: MirrorLine, used: Bool) -> String {
+        (line.axis == .vertical ? "\u{2194} " : "\u{2195} ") + line.name + (used ? " (used)" : "")
+    }
+
+    static func lineTagSize(_ text: String) -> CGSize {
+        CGSize(width: max(34, CGFloat(text.count) * Metrics.tagCharWidth + Metrics.tagPadding), height: Metrics.tagHeight)
+    }
+
+    /// The tags of the lines of one picture, inside the frame (never outside it): a vertical line's tag sits inside the top
+    /// edge of the image, at the line; a horizontal line's tag sits in the right gutter when the picture has one wide enough,
+    /// else inside the image's right edge, at the line. `at` overrides one line's position (the line being dragged) and
+    /// `used` lists the lines the selected zone mirrors across.
+    static func lineTags(lines: [MirrorLine], view: ViewGeometry, frameSize: CGSize, used: Set<String>,
+                         live: (id: String, at: Double)? = nil) -> [LineTag] {
+        var placed: [LineTag] = []
+        for line in lines {
+            let at = live.flatMap { $0.id == line.id ? $0.at : nil } ?? line.at
+            let text = lineTagText(line, used: used.contains(line.id))
+            let size = lineTagSize(text)
+            let inset = Metrics.tagInset
+            var centre: CGPoint
+            if line.axis == .vertical {
+                centre = CGPoint(x: view.originX + CGFloat(at) * view.imgW, y: view.originY + inset + size.height / 2)
+            } else {
+                let gutter = frameSize.width - (view.originX + view.imgW)
+                let x = gutter >= size.width + 2 * inset
+                    ? view.originX + view.imgW + inset + size.width / 2
+                    : view.originX + view.imgW - inset - size.width / 2
+                centre = CGPoint(x: x, y: view.originY + CGFloat(at) * view.imgH)
+            }
+            // Keep the whole tag inside the frame.
+            centre.x = min(max(centre.x, size.width / 2), max(frameSize.width - size.width / 2, size.width / 2))
+            centre.y = min(max(centre.y, size.height / 2), max(frameSize.height - size.height / 2, size.height / 2))
+            func frame(_ c: CGPoint) -> CGRect { CGRect(x: c.x - size.width / 2, y: c.y - size.height / 2, width: size.width, height: size.height) }
+            // Tags of one picture never overlap: a vertical line's tag moves down, a horizontal line's tag moves left, by its
+            // own size plus a gap, until clear (or until the frame's edge stops it). Lines are taken in their order.
+            let gap: CGFloat = 2
+            var guardCount = 0
+            while placed.contains(where: { $0.frame.intersects(frame(centre)) }) && guardCount < 200 {
+                guardCount += 1
+                if line.axis == .vertical {
+                    let next = centre.y + size.height + gap
+                    if next + size.height / 2 > frameSize.height { break }
+                    centre.y = next
+                } else {
+                    let next = centre.x - size.width - gap
+                    if next - size.width / 2 < 0 { break }
+                    centre.x = next
+                }
+            }
+            placed.append(LineTag(id: line.id, axis: line.axis, text: text, frame: frame(centre)))
+        }
+        return placed
     }
 
     /// What a press at `p` (screen points in the view's frame) lands on. The selected zone's own controls come first (the
@@ -192,7 +267,7 @@ enum ZoneEditModel {
     /// point, else nothing.
     static func hit(at p: CGPoint, view: ViewGeometry, info: ControlLayout.ImageInfo, side: ControlLayout.Side,
                     layout: ControlLayout, cache: [String: ZoneGeometry],
-                    selected: (id: String, geometry: ZoneGeometry)?, selectedPoint: Int?) -> Hit {
+                    selected: (id: String, geometry: ZoneGeometry)?, selectedPoint: Int?, lines: [LineTag] = []) -> Hit {
         let scale = view.imageScale(info)
         guard scale > 0 else { return .none }
         func frame(_ px: CGPoint) -> CGPoint { CGPoint(x: view.originX + px.x * scale, y: view.originY + px.y * scale) }
@@ -220,6 +295,11 @@ enum ZoneEditModel {
                 if let b = best { return b.0 }
             }
         }
+        // The tags of the mirror lines come after the selected zone's own controls and before the zones, the nearest centre
+        // winning where two overlap.
+        let onTag = lines.filter { $0.frame.insetBy(dx: -Metrics.tagSlack, dy: -Metrics.tagSlack).contains(p) }
+            .min { hypot($0.frame.midX - p.x, $0.frame.midY - p.y) < hypot($1.frame.midX - p.x, $1.frame.midY - p.y) }
+        if let t = onTag { return .line(t.id) }
         let px = CGPoint(x: (p.x - view.originX) / scale, y: (p.y - view.originY) / scale)
         if let id = pick(at: px, side: side, layout: layout, cache: cache) { return .zone(id) }
         return .none

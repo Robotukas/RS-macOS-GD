@@ -8,9 +8,11 @@ extension EnvisionProDevice {
     /// True while the Zones part of Edit layout is showing.
     var isEditingZones: Bool { editor.isEditing && editor.editTarget == .zones }
 
-    /// The selected control, when it is on a view (an unplaced control has no zone to edit).
+    /// The selected control, when exactly one zone is selected and it is on a view (an unplaced control has no zone to edit;
+    /// with several selected there is no single control, only `selectedZoneIDs`).
     var selectedZoneControl: ControlLayout.Control? {
-        guard isEditingZones, let id = editor.zoneSelection, let c = layout?.control(id: id), c.isPlaced else { return nil }
+        let ids = selectedZoneIDs
+        guard ids.count == 1, let c = layout?.control(id: ids[0]) else { return nil }
         return c
     }
 
@@ -44,11 +46,14 @@ extension EnvisionProDevice {
 
     // MARK: Selection and shape
 
-    /// Selects the control's zone (nil: none). Ignored while an outline is being redrawn.
+    /// Selects the control's zone alone (nil: nothing, a selected line too). Ignored while an outline is being redrawn.
     func selectZone(_ id: String?) {
         guard editor.isEditing, editor.redraw == nil else { return }
-        if editor.zoneSelection != id { editor.zoneSelection = id }
+        let ids = id.map { [$0] } ?? []
+        if editor.zoneSelection != ids { editor.zoneSelection = ids }
         editor.selectedPoint = nil
+        editor.selectedLine = nil
+        editor.zoneNote = nil
     }
 
     /// Circle / Pill / Rectangle / Polygon: the zone refitted to its own box (`Zone.converted`); the current shape is a no-op.
@@ -197,17 +202,30 @@ extension EnvisionProDevice {
 
     // MARK: Pointer (the Zones layer's one gesture)
 
+    /// The mirror line tags of a picture as the layer draws them now (the line being dragged at its live place), for the hit
+    /// test and the drawing alike.
+    func lineTags(side: ControlLayout.Side, view: ViewGeometry, frameSize: CGSize) -> [ZoneEditModel.LineTag] {
+        guard isEditingZones, let l = layout else { return [] }
+        return ZoneEditModel.lineTags(lines: l.lines(on: side), view: view, frameSize: frameSize, used: usedLineIDs, live: editor.liveLine)
+    }
+
     /// A press at `p` (screen points in the side view's frame). In Redraw it is a corner (or the closing click). Otherwise
     /// it lands on, in this order: the red × beside the selected point (removes it), a handle, a polygon point, a + (inserts
-    /// a point and goes on dragging it) of the selected zone, then the smallest zone under it (selected first, then moved
-    /// by the drag), then empty space (released as a click it deselects).
-    func zonePress(at p: CGPoint, side: ControlLayout.Side, view: ViewGeometry) {
+    /// a point and goes on dragging it) of the selected zone, then a mirror line's tag (selects the line; a drag moves it),
+    /// then the smallest zone under it (selected first, then moved by the drag; with Shift it is added to or taken out of the
+    /// selection and nothing is dragged), then empty space (released as a click it deselects, dragged it draws a box).
+    /// `shift` is read once here from the keyboard by default; tests pass it.
+    func zonePress(at p: CGPoint, side: ControlLayout.Side, view: ViewGeometry, frameSize: CGSize? = nil,
+                   shift: Bool = NSEvent.modifierFlags.contains(.shift)) {
         guard isEditingZones, let l = layout else { return }
         let info = l.images.info(for: side)
         let scale = view.imageScale(info)
         let px = CGPoint(x: (p.x - view.originX) / max(scale, 1e-9), y: (p.y - view.originY) / max(scale, 1e-9))
         editor.zoneDrag = nil
         editor.zoneEmptyPress = nil
+        editor.lineDrag = nil
+        editor.zoneMarquee = nil
+        editor.zonePressShift = shift
         if let r = editor.redraw {
             // Only the view the control is on takes the corners.
             if l.control(id: r.id)?.view == side { redrawClick(atPixel: px, scale: scale) }
@@ -216,8 +234,9 @@ extension EnvisionProDevice {
         var selected: (id: String, geometry: ZoneGeometry)?
         // A follower can only be moved (its shape is its leader's): it offers no handles, points or + marks.
         if let c = selectedZoneControl, c.view == side, c.follow == nil, let g = selectedZoneGeometry { selected = (c.id, g) }
+        let tags = lineTags(side: side, view: view, frameSize: frameSize ?? CGSize(width: view.originX + view.imgW, height: view.originY + view.imgH))
         let hit = ZoneEditModel.hit(at: p, view: view, info: info, side: side, layout: l, cache: zoneGeometry,
-                                    selected: selected, selectedPoint: editor.selectedPoint)
+                                    selected: selected, selectedPoint: editor.selectedPoint, lines: tags)
         func start(_ id: String, _ target: ZoneEditModel.Target, _ zone: Zone, inserted: Bool = false) {
             editor.zoneDrag = ZoneDrag(controlID: id, target: target, startZone: zone, startPixel: px, startPoint: p, inserted: inserted)
         }
@@ -235,11 +254,20 @@ extension EnvisionProDevice {
             if let s = selected, let r = ZoneEditModel.inserted(into: s.geometry.zone, after: i) {
                 editor.selectedPoint = r.index
                 start(s.id, .point(r.index), r.zone, inserted: true)
-                editor.liveZone = (s.id, r.zone)
+                setLive(s.id, r.zone)
+            }
+        case .line(let id):
+            if let found = l.mirrorLine(id: id) {
+                selectLine(id)
+                editor.lineDrag = LineDrag(lineID: id, side: side, startAt: found.line.at, startPoint: p)
             }
         case .zone(let id):
-            if editor.zoneSelection != id { selectZone(id) }
-            if let c = l.control(id: id) { start(id, .move, (zoneGeometry[id] ?? l.geometry(of: c)).zone) }
+            if shift {
+                toggleZoneSelection(id)                  // Shift-click: add or take out; no drag
+            } else {
+                if editor.zoneSelection != [id] { selectZone(id) }
+                if let c = l.control(id: id) { start(id, .move, (zoneGeometry[id] ?? l.geometry(of: c)).zone) }
+            }
         case .none:
             editor.zoneEmptyPress = p
         }
@@ -261,29 +289,83 @@ extension EnvisionProDevice {
         return z
     }
 
-    /// The pointer moved: once it is `Metrics.dragSlop` points from the press the zone follows it, as `liveZone` only.
+    /// Where a mirror line is when the pointer is at `p` (a fraction of its picture, kept inside the picture): the line's
+    /// place at the press plus the pointer's travel along its axis.
+    private func draggedLine(_ d: LineDrag, to p: CGPoint, view: ViewGeometry) -> Double {
+        guard let line = layout?.mirrorLine(id: d.lineID)?.line else { return d.startAt }
+        let at = line.axis == .vertical ? d.startAt + Double(p.x - d.startPoint.x) / Double(max(view.imgW, 1e-9))
+                                        : d.startAt + Double(p.y - d.startPoint.y) / Double(max(view.imgH, 1e-9))
+        return min(max(at, 0), 1)
+    }
+
+    /// The box dragged on empty space of `side`, in frame points.
+    private func marqueeRect(from a: CGPoint, to b: CGPoint) -> CGRect {
+        CGRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(a.x - b.x), height: abs(a.y - b.y))
+    }
+
+    /// The pointer moved. A drag of a zone: once it is `Metrics.dragSlop` points from the press the zone follows it, as
+    /// `liveZone` (and its followers as `liveZones`) only. A drag of a mirror line's tag: `liveLine` and the followers it
+    /// moves. A drag from empty space: the selection box.
     func zoneDragged(to p: CGPoint, side: ControlLayout.Side, view: ViewGeometry) {
-        guard isEditingZones, var d = editor.zoneDrag else { return }
-        if !d.moved {
-            guard hypot(p.x - d.startPoint.x, p.y - d.startPoint.y) >= ZoneEditModel.Metrics.dragSlop else { return }
-            d.moved = true
-            editor.zoneDrag = d
+        guard isEditingZones else { return }
+        if var d = editor.zoneDrag {
+            if !d.moved {
+                guard hypot(p.x - d.startPoint.x, p.y - d.startPoint.y) >= ZoneEditModel.Metrics.dragSlop else { return }
+                d.moved = true
+                editor.zoneDrag = d
+            }
+            setLive(d.controlID, draggedZone(d, to: p, side: side, view: view))
+        } else if var d = editor.lineDrag {
+            if !d.moved {
+                guard hypot(p.x - d.startPoint.x, p.y - d.startPoint.y) >= ZoneEditModel.Metrics.dragSlop else { return }
+                d.moved = true
+                editor.lineDrag = d
+            }
+            let at = draggedLine(d, to: p, view: view)
+            editor.liveLine = (d.lineID, at)
+            let zones = mirrorLinePreview(id: d.lineID, at: at)?.zones ?? [:]
+            if editor.liveZones != zones { editor.liveZones = zones }
+        } else if let s = editor.zoneEmptyPress, editor.redraw == nil {
+            guard editor.zoneMarquee != nil || hypot(p.x - s.x, p.y - s.y) >= ZoneEditModel.Metrics.dragSlop else { return }
+            editor.zoneMarquee = (side, marqueeRect(from: s, to: p))
         }
-        let z = draggedZone(d, to: p, side: side, view: view)
-        if editor.liveZone?.zone != z { editor.liveZone = (d.controlID, z) }
+    }
+
+    /// The zones of `side` whose box touches `rect` (frame points), in layout order.
+    func zonesTouching(_ rect: CGRect, side: ControlLayout.Side, view: ViewGeometry) -> [String] {
+        guard let l = layout else { return [] }
+        return l.controls.filter { c in
+            c.view == side && c.isPlaced
+                && ZoneDrawing.hotspotFrame(ZoneDrawing.geometry(of: c, layout: l, cache: zoneGeometry), in: view).intersects(rect)
+        }.map(\.id)
     }
 
     /// The pointer went up. A drag that moved is written once (one undo step); a click on a handle or a zone writes
-    /// nothing; a press on a + writes its new point; a click on empty space deselects.
+    /// nothing; a press on a + writes its new point; a mirror line's tag that moved is written once; a box selects the zones
+    /// it touches (Shift adds them); a click on empty space deselects (not with Shift).
     func zoneReleased(at p: CGPoint, side: ControlLayout.Side, view: ViewGeometry) {
-        let d = editor.zoneDrag, empty = editor.zoneEmptyPress
+        let d = editor.zoneDrag, empty = editor.zoneEmptyPress, line = editor.lineDrag, box = editor.zoneMarquee
+        let shift = editor.zonePressShift
         editor.zoneDrag = nil
         editor.zoneEmptyPress = nil
+        editor.lineDrag = nil
+        editor.zoneMarquee = nil
+        editor.zonePressShift = false
         if let d {
             if d.moved || d.inserted { commitZone(d.moved ? draggedZone(d, to: p, side: side, view: view) : d.startZone, for: d.controlID) }
-            editor.liveZone = nil
-        } else if let s = empty, hypot(p.x - s.x, p.y - s.y) < ZoneEditModel.Metrics.dragSlop {
-            selectZone(nil)
+            clearLive()
+        } else if let line {
+            if line.moved { moveMirrorLine(id: line.lineID, at: draggedLine(line, to: p, view: view)) }
+            clearLive()
+        } else if let s = empty, editor.redraw == nil {
+            if box != nil || hypot(p.x - s.x, p.y - s.y) >= ZoneEditModel.Metrics.dragSlop {
+                let hit = zonesTouching(marqueeRect(from: s, to: p), side: side, view: view)
+                // A box that touches no zone changes nothing (as before: an empty press that turned into a drag never deselected).
+                if shift { setZoneSelection(selectedZoneIDs + hit.filter { !selectedZoneIDs.contains($0) }) }
+                else if !hit.isEmpty { setZoneSelection(hit) }
+            } else if !shift {
+                selectZone(nil)
+            }
         }
     }
 
@@ -299,7 +381,12 @@ extension EnvisionProDevice {
         editor.isUndoing = false
         editor.closeUndoBurst()
         editor.selectedPoint = nil
-        editor.liveZone = nil
+        clearLive()
         editor.zoneDrag = nil
+        editor.lineDrag = nil
+        editor.zoneMarquee = nil
+        editor.selectedLine = nil
+        editor.zoneNote = nil
+        pruneZoneSelection()
     }
 }

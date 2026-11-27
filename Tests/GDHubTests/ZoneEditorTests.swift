@@ -233,7 +233,7 @@ final class ZoneEditorTests: XCTestCase {
         d.zonePress(at: CGPoint(x: 50, y: 50), side: .front, view: natural)
         d.zoneReleased(at: CGPoint(x: 50, y: 50), side: .front, view: natural)
         XCTAssertEqual(d.editor.redraw?.points.count, 1)
-        XCTAssertNotNil(d.editor.zoneSelection, "a click while redrawing never deselects")
+        XCTAssertFalse(d.editor.zoneSelection.isEmpty, "a click while redrawing never deselects")
     }
 
     // MARK: Picking and hits
@@ -385,7 +385,7 @@ final class ZoneEditorTests: XCTestCase {
         let d = try zonesDevice([control("a", radius: 0.05)])
         let start = CGPoint(x: 335, y: 240)
         d.zonePress(at: start, side: .front, view: natural)
-        XCTAssertEqual(d.editor.zoneSelection, "a", "a press selects the zone it lands on")
+        XCTAssertEqual(d.editor.zoneSelection, ["a"], "a press selects the zone it lands on")
         let before = d.layout
         for i in 1...20 {
             d.zoneDragged(to: CGPoint(x: 335 + Double(i) * 5, y: 240 + Double(i) * 2), side: .front, view: natural)
@@ -408,21 +408,21 @@ final class ZoneEditorTests: XCTestCase {
         d.zonePress(at: CGPoint(x: 335, y: 240), side: .front, view: natural)
         d.zoneDragged(to: CGPoint(x: 336, y: 241), side: .front, view: natural)          // within the slop
         d.zoneReleased(at: CGPoint(x: 336, y: 241), side: .front, view: natural)
-        XCTAssertEqual(d.editor.zoneSelection, "a")
+        XCTAssertEqual(d.editor.zoneSelection, ["a"])
         XCTAssertNil(d.layout?.control(id: "a")?.zone)
         XCTAssertTrue(d.editor.undoStack.isEmpty)
         // A click on another zone selects that one; on empty space, none.
         d.zonePress(at: CGPoint(x: 134, y: 96), side: .front, view: natural)
         d.zoneReleased(at: CGPoint(x: 134, y: 96), side: .front, view: natural)
-        XCTAssertEqual(d.editor.zoneSelection, "b")
+        XCTAssertEqual(d.editor.zoneSelection, ["b"])
         d.zonePress(at: CGPoint(x: 600, y: 450), side: .front, view: natural)
         d.zoneReleased(at: CGPoint(x: 600, y: 450), side: .front, view: natural)
-        XCTAssertNil(d.editor.zoneSelection)
+        XCTAssertTrue(d.editor.zoneSelection.isEmpty)
         // An empty press that turns into a drag does not deselect.
         d.selectZone("a")
         d.zonePress(at: CGPoint(x: 600, y: 450), side: .front, view: natural)
         d.zoneReleased(at: CGPoint(x: 640, y: 450), side: .front, view: natural)
-        XCTAssertEqual(d.editor.zoneSelection, "a")
+        XCTAssertEqual(d.editor.zoneSelection, ["a"])
     }
 
     func testDraggingAHandleResizesInThePixelsOfTheView() throws {
@@ -555,7 +555,7 @@ final class ZoneEditorTests: XCTestCase {
         done.lockLayout()
         XCTAssertTrue(done.editor.undoStack.isEmpty)
         XCTAssertEqual(done.editor.editTarget, .labels)
-        XCTAssertNil(done.editor.zoneSelection)
+        XCTAssertTrue(done.editor.zoneSelection.isEmpty)
 
         done.beginEditingLayout()
         XCTAssertTrue(done.editor.undoStack.isEmpty)
