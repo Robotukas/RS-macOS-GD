@@ -139,6 +139,8 @@ struct GDHubApp: App {
         }
         .defaultSize(width: 1200, height: 860)
         .commands {
+            // The app has no editable text field, so ⌘Z is free to undo layout edits (enabled only while editing).
+            CommandGroup(replacing: .undoRedo) { UndoCommand(device: model.envision, editor: model.envision.editor) }
             CommandMenu("Layout") { LayoutCommands(device: model.envision, editor: model.envision.editor) }
             CommandMenu("Controller") { ControllerCommands(control: model.control) }
             CommandMenu("Driver") { DriverCommands(driver: model.driver, device: model.envision) }
@@ -252,6 +254,30 @@ struct LayoutCommands: View {
                 .keyboardShortcut(action.shortcutKey, modifiers: [.command, .option])
                 .disabled(!editor.isEditing || editor.selection.count < action.minimumSelection)
         }
+        Divider()
+        // Zones: keys are menu commands (the app has no focus target for them); each is enabled only when it does something.
+        Button("Remove point") { device.removeSelectedPoint() }
+            .keyboardShortcut(.delete, modifiers: [])
+            .disabled(!device.canRemoveSelectedPoint)
+        Button("Close outline") { device.closeRedraw() }
+            .keyboardShortcut(.return, modifiers: [])
+            .disabled(!device.canCloseRedraw)
+        Button("Cancel outline") { device.cancelRedraw() }
+            .keyboardShortcut(.escape, modifiers: [])
+            .disabled(!device.isEditingZones || editor.redraw == nil)
+    }
+}
+
+/// Edit > Undo (⌘Z): puts the layout back as it was before the last step, labels and zones. Enabled only while editing with
+/// something to undo.
+struct UndoCommand: View {
+    @ObservedObject var device: EnvisionProDevice
+    @ObservedObject var editor: LayoutEditor
+
+    var body: some View {
+        Button("Undo") { device.undoEdit() }
+            .keyboardShortcut("z", modifiers: .command)
+            .disabled(!editor.isEditing || editor.undoStack.isEmpty)
     }
 }
 
