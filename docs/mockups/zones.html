@@ -62,7 +62,7 @@ kbd{font-family:ui-monospace,Menlo,monospace;font-size:.8em;background:#101012;b
 </head>
 <body>
 <main>
-<p class="small">GDHub · mockup · Zones · version 2 · 27 November 2026 · nothing here is built yet · v2: the list of zones from Learning, any device</p>
+<p class="small">GDHub · mockup · Zones · version 2 · 27 November 2026 · nothing here is built yet · v3: polygon points can be removed on the drawing · v2: the list of zones from Learning, any device</p>
 <h1>Draw where each button is</h1>
 <p class="lead">For any device GDHub supports. <b>Every button you add in Learning gets its own zone</b>: the area that lights up when you press it, pulses when a test asks for it, and opens the menu when you click it in Mapping. A new zone waits in a <b>list</b>; you drag it onto the view where the button is (Front, Back, a side), then move it, resize it, turn it or draw its exact outline. The button's <b>label attaches to its zone</b> and works as labels do today: its line ends at the zone and follows it.</p>
 <p class="small">Try it: <b>drag a chip from the blue list onto the picture</b> (here the four paddles and the two SAX keys are learned but not placed yet; <b>Start as a new device</b> puts every zone in the list). Then tap a zone on the drawing. Drag it to move it; drag the white handles to resize; the round handle above turns a pill or rectangle. Pick <b>Polygon</b> to get corner points you can drag; tap a <b>+</b> between two points to add one. <b>Redraw outline</b> lets you click the corners around the button yourself and close by tapping the first one again.</p>
@@ -119,7 +119,7 @@ kbd{font-family:ui-monospace,Menlo,monospace;font-size:.8em;background:#101012;b
 <tr><td>Circle</td><td>Drag inside to move; one handle on the edge for the size.</td><td>A B X Y, View, Menu, G keys, sticks</td></tr>
 <tr><td>Pill</td><td>Drag inside to move; handles for length and thickness; the round handle above turns it.</td><td>Profile, bumpers</td></tr>
 <tr><td>Rectangle</td><td>Same handles as the pill (corners slightly rounded).</td><td>D-pad arms, triggers</td></tr>
-<tr><td>Polygon</td><td>Drag any corner point; tap a <b>+</b> between two points to add one; select a point and <b>Remove point</b> (or <kbd>Delete</kbd>), at least three stay. <b>Redraw outline</b>: click the corners in order, tap the first point to close, <kbd>Esc</kbd> cancels.</td><td>Paddles, SAX keys, anything odd-shaped</td></tr>
+<tr><td>Polygon</td><td>Drag any corner point; tap a <b>+</b> between two points to add one; <b>tap a point and then the red × beside it to remove it</b> (or <b>Remove point</b>, or <kbd>Delete</kbd>), at least three stay. <b>Redraw outline</b>: click the corners in order, tap the first point to close, <kbd>Esc</kbd> cancels.</td><td>Paddles, SAX keys, anything odd-shaped</td></tr>
 </table></div>
 <ul>
 <li><b>For the SCUF nothing changes until you draw:</b> its 31 zones are already placed as today's circles (Profile's as today's pill). <b>Reset zone</b> puts one back to where it was placed first.</li>
@@ -223,6 +223,11 @@ kbd{font-family:ui-monospace,Menlo,monospace;font-size:.8em;background:#101012;b
       for(var i=0;i<p.length;i++){var q=p[(i+1)%p.length], mx=(p[i][0]+q[0])/2, my=(p[i][1]+q[1])/2;
         h+='<g data-add="'+i+'" style="cursor:copy"><circle cx="'+mx+'" cy="'+my+'" r="'+(5/s)+'" fill="#16283f" stroke="#4c9dff" stroke-width="'+(1/s)+'"/><text x="'+mx+'" y="'+(my+3.2/s)+'" font-size="'+(9/s)+'" text-anchor="middle" fill="#d7e8ff" pointer-events="none">+</text></g>';}
       p.forEach(function(pt,i){h+='<circle cx="'+pt[0]+'" cy="'+pt[1]+'" r="'+r+'" '+(i===selPt?'fill="#4c9dff" stroke="#fff"':'fill="#fff" stroke="#1d4ed8"')+' stroke-width="'+(1.5/s)+'" data-pt="'+i+'"/>';});
+      if(selPt>=0 && selPt<p.length){ // the selected point gets a red × beside it: tap it to remove the point (at least three stay)
+        var q=p[selPt], bx=q[0]+14/s, by=q[1]-14/s, ok=p.length>3;
+        h+='<g data-delpt="1" style="cursor:pointer"><circle cx="'+bx+'" cy="'+by+'" r="'+(8/s)+'" fill="'+(ok?'#ff5d5d':'#5a5a62')+'" stroke="#fff" stroke-width="'+(1.2/s)+'"/>'+
+           '<text x="'+bx+'" y="'+(by+3.6/s)+'" font-size="'+(11/s)+'" font-weight="700" text-anchor="middle" fill="#fff" pointer-events="none">×</text></g>';
+      }
     }
     return h;
   }
@@ -244,11 +249,12 @@ kbd{font-family:ui-monospace,Menlo,monospace;font-size:.8em;background:#101012;b
     document.getElementById('redraw').style.display=sel?'':'none';
     document.getElementById('delPt').style.display=(z&&z.shape==='polygon')?'':'none';
     document.getElementById('delPt').toggleAttribute('disabled',!(z&&z.shape==='polygon'&&selPt>=0&&z.pts.length>3));
+    document.getElementById('delPt').title=(z&&z.shape==='polygon'&&selPt<0)?'Tap a point first':'';
     document.querySelectorAll('#shapes span').forEach(function(e){e.className=(z&&e.getAttribute('data-s')===z.shape)?'on':'';});
     document.getElementById('undo').toggleAttribute('disabled',hist.length===0);
     var c=conflicts(), wn=document.getElementById('warn');
     wn.className='warn'+(c.length?' on':''); wn.textContent=c.length?('Too close: '+c.map(function(p){return byId[p[0]].label+' and '+byId[p[1]].label;}).join('; ')+'. They overlap, so both light together and a click there goes to the smaller zone.'):'';
-    document.getElementById('hint').textContent=redraw?'Redraw outline of '+byId[redraw.id].label+': tap the corners in order, tap the first point to close. Esc cancels.':(sel?(z.shape==='polygon'?'Drag a point; tap a + to add one; drag inside to move the whole zone.':'Drag inside to move; drag a white handle to resize'+(z.shape==='circle'?'.':'; the blue one turns it.')):'Zones: drag a zone from the list onto the picture, or tap a zone to change it.');
+    document.getElementById('hint').textContent=redraw?'Redraw outline of '+byId[redraw.id].label+': tap the corners in order, tap the first point to close. Esc cancels.':(sel?(z.shape==='polygon'?(selPt>=0?'Point selected: drag it, or tap the red × (or Remove point, or Delete) to remove it. At least three points stay.':'Tap a point to select it (then its red × removes it); drag a point to move it; tap a + to add one; drag inside to move the whole zone.'):'Drag inside to move; drag a white handle to resize'+(z.shape==='circle'?'.':'; the blue one turns it.')):'Zones: drag a zone from the list onto the picture, or tap a zone to change it.');
   }
   // --- convert between shapes, keeping the place and size
   function toShape(z,s){
@@ -268,6 +274,7 @@ kbd{font-family:ui-monospace,Menlo,monospace;font-size:.8em;background:#101012;b
     if(redraw){ if(redraw.view!==view) return;
       if(t.getAttribute && t.getAttribute('data-close') && redraw.pts.length>=3){snap(); Z[redraw.id]={shape:'polygon',pts:redraw.pts}; redraw=null; paint(); return;}
       redraw.pts.push(p); paint(); return; }
+    if(t.closest&&t.closest('[data-delpt]')){ var zz=sel&&Z[sel]; if(zz&&zz.shape==='polygon'&&selPt>=0&&zz.pts.length>3){snap(); zz.pts.splice(selPt,1); selPt=-1; paint();} ev.preventDefault(); return; }
     var hh=t.getAttribute&&t.getAttribute('data-h'), pt=t.getAttribute&&t.getAttribute('data-pt'), add=t.closest&&t.closest('[data-add]'), id=t.getAttribute&&t.getAttribute('data-id');
     if(sel && (hh||pt!==null&&pt!==undefined&&pt!==''||add)){
       snap(); var z=Z[sel];
