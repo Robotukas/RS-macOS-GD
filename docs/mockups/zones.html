@@ -62,10 +62,10 @@ kbd{font-family:ui-monospace,Menlo,monospace;font-size:.8em;background:#101012;b
 </head>
 <body>
 <main>
-<p class="small">GDHub · mockup · Zones · version 2 · 27 November 2026 · nothing here is built yet · v3: polygon points can be removed on the drawing · v2: the list of zones from Learning, any device</p>
+<p class="small">GDHub · mockup · Zones · version 2 · 27 November 2026 · nothing here is built yet · v4: a polygon starts with 5 points · v3: polygon points can be removed on the drawing · v2: the list of zones from Learning, any device</p>
 <h1>Draw where each button is</h1>
 <p class="lead">For any device GDHub supports. <b>Every button you add in Learning gets its own zone</b>: the area that lights up when you press it, pulses when a test asks for it, and opens the menu when you click it in Mapping. A new zone waits in a <b>list</b>; you drag it onto the view where the button is (Front, Back, a side), then move it, resize it, turn it or draw its exact outline. The button's <b>label attaches to its zone</b> and works as labels do today: its line ends at the zone and follows it.</p>
-<p class="small">Try it: <b>drag a chip from the blue list onto the picture</b> (here the four paddles and the two SAX keys are learned but not placed yet; <b>Start as a new device</b> puts every zone in the list). Then tap a zone on the drawing. Drag it to move it; drag the white handles to resize; the round handle above turns a pill or rectangle. Pick <b>Polygon</b> to get corner points you can drag; tap a <b>+</b> between two points to add one. <b>Redraw outline</b> lets you click the corners around the button yourself and close by tapping the first one again.</p>
+<p class="small">Try it: <b>drag a chip from the blue list onto the picture</b> (here the four paddles and the two SAX keys are learned but not placed yet; <b>Start as a new device</b> puts every zone in the list). Then tap a zone on the drawing. Drag it to move it; drag the white handles to resize; the round handle above turns a pill or rectangle. Pick <b>Polygon</b> to get 5 corner points around the zone that you can drag; tap a <b>+</b> between two points to add one. <b>Redraw outline</b> lets you click the corners around the button yourself and close by tapping the first one again.</p>
 
 <div class="win" id="win">
   <div class="winbar"><span class="dot"></span><span class="dot"></span><span class="dot"></span>&nbsp; SCUF Envision Pro</div>
@@ -119,7 +119,7 @@ kbd{font-family:ui-monospace,Menlo,monospace;font-size:.8em;background:#101012;b
 <tr><td>Circle</td><td>Drag inside to move; one handle on the edge for the size.</td><td>A B X Y, View, Menu, G keys, sticks</td></tr>
 <tr><td>Pill</td><td>Drag inside to move; handles for length and thickness; the round handle above turns it.</td><td>Profile, bumpers</td></tr>
 <tr><td>Rectangle</td><td>Same handles as the pill (corners slightly rounded).</td><td>D-pad arms, triggers</td></tr>
-<tr><td>Polygon</td><td>Drag any corner point; tap a <b>+</b> between two points to add one; <b>tap a point and then the red × beside it to remove it</b> (or <b>Remove point</b>, or <kbd>Delete</kbd>), at least three stay. <b>Redraw outline</b>: click the corners in order, tap the first point to close, <kbd>Esc</kbd> cancels.</td><td>Paddles, SAX keys, anything odd-shaped</td></tr>
+<tr><td>Polygon</td><td>Starts as <b>5 points</b> around the zone. Drag any corner point; tap a <b>+</b> between two points to add one; <b>tap a point and then the red × beside it to remove it</b> (or <b>Remove point</b>, or <kbd>Delete</kbd>), at least three stay. <b>Redraw outline</b>: click the corners in order, tap the first point to close, <kbd>Esc</kbd> cancels.</td><td>Paddles, SAX keys, anything odd-shaped</td></tr>
 </table></div>
 <ul>
 <li><b>For the SCUF nothing changes until you draw:</b> its 31 zones are already placed as today's circles (Profile's as today's pill). <b>Reset zone</b> puts one back to where it was placed first.</li>
@@ -263,9 +263,9 @@ kbd{font-family:ui-monospace,Menlo,monospace;font-size:.8em;background:#101012;b
     if(s==='circle') return {shape:'circle',cx:cx,cy:cy,r:Math.max(w,h)/2};
     if(s==='pill') return {shape:'pill',cx:cx,cy:cy,w:Math.max(w,h*1.6),h:Math.min(h,w)||h,rot:z.rot||0};
     if(s==='rect') return {shape:'rect',cx:cx,cy:cy,w:w,h:h,rot:z.rot||0};
-    if(z.shape==='circle'){var pts=[];for(var i=0;i<8;i++){var a=i/8*2*Math.PI;pts.push([z.cx+z.r*Math.cos(a),z.cy+z.r*Math.sin(a)]);}return {shape:'polygon',pts:pts};}
-    if(z.shape==='rect') return {shape:'polygon',pts:outline(z)};
-    var all=outline(z), pts=[]; for(var i=0;i<all.length;i+=Math.max(1,Math.floor(all.length/10)))pts.push(all[i]); return {shape:'polygon',pts:pts};
+    // Polygon: always starts as 5 points around the zone (one at the top), then you drag, add or remove points.
+    var rx=w/2, ry=h/2, pts=[]; for(var i=0;i<5;i++){var a=-Math.PI/2+i/5*2*Math.PI; pts.push([cx+rx*Math.cos(a), cy+ry*Math.sin(a)]);}
+    return {shape:'polygon',pts:pts};
   }
   // --- pointer handling (mouse and touch)
   function local(ev,view){var cv=document.querySelector('.cv[data-v="'+view+'"]'), r=cv.getBoundingClientRect(), g=geo[view]; return [(ev.clientX-r.left-g.ox)/g.s,(ev.clientY-r.top-g.oy)/g.s];}
