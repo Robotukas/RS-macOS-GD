@@ -199,7 +199,7 @@ polygons turn.
 
 | Phase | Title | Driver replacement? | Exit | Status |
 |---|---|---|---|---|
-| Z6 | Model: follow link, mirror lines, propagation, polygon turning, align maths | No | Tests green (propagation incl. chains and loops refused, mirror across a line exact, position offset kept, line moves re-place followers, old layouts decode and re-encode unchanged) | ▶ current |
+| Z6 | Model: follow link, mirror lines, propagation, polygon turning, align maths | No | The tests listed in review fix 15 green; old layouts decode and re-encode unchanged | ▶ current (review folded in: 2 blockers, 11 major, 6 minor) |
 | Z7 | Editor: Shift-click and box selection, Align menu for zones, the Follow box, mirror lines drawn/added/dragged/removed, lines in use lit, follower = move only + Unlink, polygon turn handle | No | Installed app-only; every action seen working on screen; Cancel restores the layout byte for byte | pending |
 | Z8 | Owner draws, results, docs | No | Owner's OK | pending |
 
@@ -243,3 +243,71 @@ polygons turn.
 - Accessibility ids: `zones.follow`, `zones.mirrorV`, `zones.mirrorH`, `zones.position`, `zones.unlink`, `zones.followFirst`,
   `zones.align`, `zones.addLineV`, `zones.addLineH`, `zones.line.<id>`, `zones.removeLine`, `zones.handle.turn` (polygons too).
 - Undo covers all of it (one step per action / drag).
+
+## Review fixes (part 2) — these win over the part-2 sections above
+
+An independent read-only review against the code (2026-11-27) raised 2 blockers, 11 major and 6 minor findings; all
+folded in here.
+
+1. **Lenient decoding (blocker).** `follow` uses `@LenientFollow` (the `LenientZone` pattern: missing key, `null` or an invalid
+   value → nil; nil never written). `ZoneFollow.init(from:)` never throws; valid only when `of` is non-empty and not the
+   control's own id, and `anchor` is nil or two finite numbers. `mirrorLines` uses `@LenientLines`: each picture's array is
+   read element by element with `try?`; a bad line is dropped (one log line); kept only with a finite `at` in 0…1 and a
+   unique id. A layout without either field re-encodes byte-identically.
+2. **One propagation function, explicit callers (blocker).** `ControlLayout.applyingFollows(old:explicit:) -> ControlLayout`
+   (pure): changed controls = those whose effective zone, view, `placed` or `follow` differ, plus followers of any moved
+   or removed line; their descendants are walked in **topological order** and each is placed once; controls in
+   `explicit` (changed by the action itself) are not re-placed — their `anchor` is re-synced to their leader's new
+   centre. Callers: `updateControl` (cheap check on the one changed control) and a new `editLayout { inout l in … }` used
+   by Align, Follow/Unlink and line add/move/remove — each builds the whole result on a copy and assigns `layout` once
+   (one undo step, one autosave). **Never** from `didSet`, undo, Cancel, restore, reset, recovery or a view callback:
+   those put back a snapshot that is already consistent.
+3. **Place axes:** Position horizontal or both → x = `2·mirrorV.at − leader.x` when `mirrorV` is set, else `follower.x +
+   (leader.x − anchor.x)`; Position vertical or both → the same for y with `mirrorH`. Lines are looked up only in
+   `mirrorLines[follower.view]`; a line on another picture or a missing one counts as none.
+4. **Anchor lifecycle:** set to the leader's centre (follower not moved) when linked, when its Position or mirror selects
+   change, when it or its leader is dropped from the list, and when its leader changes picture. A dropped follower is
+   re-derived (shape at the drop point) in the same write. A leader sent Back to the list: followers stay and keep the
+   link; unplaced followers are skipped. A link to an id not in the layout counts as none; the Follow box shows "Follows
+   (missing)" with Unlink.
+5. **Align with followers:** on an axis a follower follows, Align leaves it out (no reference, not moved) and the hint says
+   "N followers kept: they follow X"; on axes it does not follow it is moved and goes in `explicit`. "Same size as the
+   first" skips followers. "Mirror positions" refuses when the second zone follows the first.
+6. **Dragging a follower:** axes reflected across a line are locked; delta and unfollowed axes move freely (a delta axis
+   keeps the new hand offset).
+7. **Pairs on two pictures** (LT/RT, LB/RB, SAX left/right are on the Left side and Right side pictures): the left ↔ right
+   mirror select also offers **"picture edges"** when the leader is on another picture: x = 1 − leader.x (fractions),
+   shape flipped. Sizes and polygon offsets are copied in pixels (`r_f = r_l·W_l/W_f`); delta moves are leader fractions
+   applied to the follower's fractions. (A small addition to mockup v8 that the owner's own example needs.)
+8. **Loops:** loop checks and propagation keep a visited set; at load any link in a cycle (or to itself) is dropped with a
+   log line; Follows ▾ leaves out all descendants; Follow the first selected reports refused links.
+9. **Live followers while dragging:** `liveZones: [String: Zone]` = the dragged zone plus `applyingFollows` on a copy;
+   hotspots of every id in it are hidden; line drags use `liveLine` and write once on release.
+10. **Menu Align:** Layout-menu Align (⌘⌥1–8) goes to zone Align when `editTarget == .zones`; CalloutLayer ignores
+    `alignRequest` in Zones.
+11. **Lines bookkeeping:** any write to a picture's lines first writes the implicit Middle out; a present-but-empty list
+    means no lines (never drop empty arrays); removing a line clears `mirrorV`/`mirrorH` on its users in the same write;
+    new ids `<side>.line<N>`, N one above the highest ever used on that picture, never reused.
+12. **Line tags inside the frame:** vertical-line tags inside the top edge of the image; horizontal-line tags inside the right
+    gutter when there is one, else inside the image's right edge; `ZoneEditModel.hit` gains `.line(id)` after the selected
+    zone's handles and before zones; lines drawn above zones and below handles.
+13. **Selection model:** `zoneSelection: [String]` (ordered; first = reference); `selectedZoneControl` only when exactly one;
+    `selectedLine: String?` exclusive with zones; undo and `switchTarget` clear the line selection, the box and
+    `liveZones`, and drop ids no longer placed; Shift read once in `zonePress` (`NSEvent.modifierFlags`, passed in as a
+    parameter for tests); an empty press moving past `dragSlop` becomes `zoneMarquee` (side space); release selects zones
+    whose box intersects it, Shift adds; an empty click deselects only without Shift; no box while redrawing.
+14. **Minor:** `position` uses a case `.off` (raw `"none"`); the mirror and Position selects are **hidden** until a leader is
+    chosen (owner's rule: hidden, not greyed); polygon turn handle `turnGap` above the box top, angle about the centroid at
+    press applied to the start points in pixels; reflections outside the picture are not clamped (the hint says "outside
+    the picture"); the Follow box, the Align / Follow-the-first controls and the + line buttons get a second Zones row;
+    accessibility ids also `zones.align.<action>`, `zones.selectionCount`, `zones.lineTag.<id>` and an accessibility
+    action "Add to selection" on zones.
+15. **Tests (Z6 exit):** bad follow / bad lines decode without losing the layout; loops and self-links dropped; no-new-field
+    layout re-encodes byte-identically, and a fixture with an empty line list too; reflection exact; after 200 leader moves
+    the follower within 1e-9; mirroring twice is identity; one flip negates a pill's turn; polygon flip keeps centroid and
+    area; polygon turn keeps the centroid; chain A→B→C with A and B changed → explicit wins; one write per action (undo
+    stack +1, layout assigned once); undoing a leader drag restores follower and anchor; Cancel restores the file byte for
+    byte, lines included; no propagation on undo / restore / reset; leader dropped or changing picture moves no follower;
+    a dropped follower is re-derived; removing a line clears its users; Middle written on first line edit; Align with a
+    follower moves it once; across pictures sizes copied in pixels; menu Align in Zones does not move labels; line tags hit
+    before zones.
