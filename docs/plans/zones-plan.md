@@ -181,3 +181,65 @@ after the relaunch; no `before-edit` file may be left behind. A rollback to an a
     saves; legacy equivalence for every bundled control (frame, position, menu anchor, leader start, `freePoint`, columns)
     to 1e-9; undo coalescing (one drag = one step; align across two views = one step); a drop clears the old leader fields;
     DevFocus with an unplaced control; all controls unplaced → nothing drawn, all listed; backup count after 50 actions.
+
+---
+
+# Part 2: follow, mirror lines, turning polygons, several zones, Align (mockups v5–v8)
+
+Approved by the owner on 2026-11-27 ("OK all" on `docs/mockups/zones-v8.html`; v5, v6 and v7 are its steps). Owner's words:
+"These zones will follow this shape, size, and style. Some zones follow one zone, but in reverse (mirror) order, e.g. paddle.
+Allow rotating zones, like a pill and a rectangle. Allow to align zones as well."; "have mirror, maybe we can have as well
+position. It follows shape position vertical or horizontal or both"; "allow to set mirror axis X and Y, it can be multiple X
+or Y axis as well"; "allow to choose which axis to use". Decisions E–H: **E** follow is a lasting link (Unlink frees it);
+**F** X = a vertical line (mirrors left ↔ right), Y = a horizontal line (mirrors top ↕ bottom), any number per picture, a
+Middle line to start with; **G** several zones by Shift-click or a box dragged on empty space; **H** pills, rectangles and
+polygons turn.
+
+## Phases (part 2)
+
+| Phase | Title | Driver replacement? | Exit | Status |
+|---|---|---|---|---|
+| Z6 | Model: follow link, mirror lines, propagation, polygon turning, align maths | No | Tests green (propagation incl. chains and loops refused, mirror across a line exact, position offset kept, line moves re-place followers, old layouts decode and re-encode unchanged) | ▶ current |
+| Z7 | Editor: Shift-click and box selection, Align menu for zones, the Follow box, mirror lines drawn/added/dragged/removed, lines in use lit, follower = move only + Unlink, polygon turn handle | No | Installed app-only; every action seen working on screen; Cancel restores the layout byte for byte | pending |
+| Z8 | Owner draws, results, docs | No | Owner's OK | pending |
+
+## Model (Z6)
+
+- `Control.follow: ZoneFollow?` — `{ of: controlId, mirrorV: lineId?, mirrorH: lineId?, position: none|vertical|horizontal|both,
+  anchor: [x, y]? }` (anchor = the leader's centre, image fractions, at the last sync; used for the keep-the-distance move).
+  Lenient decoding like `Zone` (a bad follow decodes as nil; never fails the layout).
+- `ControlLayout.mirrorLines: [String: [MirrorLine]]?` keyed by `Side.rawValue`; `MirrorLine { id, axis: vertical|horizontal,
+  at (fraction of the picture's width for vertical, height for horizontal), name }`. Absent for a picture = one implicit
+  vertical **Middle** at 0.5 (id `<side>.middle`), written out the first time any line on that picture is edited. Generic:
+  nothing names a control or a side case.
+- **Derive** (pure): a follower's zone = the leader's shape, size and turn; `mirrorV` flips left ↔ right, `mirrorH` flips
+  top ↕ bottom (turn negated when exactly one is set; polygon points flipped about the centroid).
+- **Place** (pure): on a followed axis (vertical axis for `position` vertical / both, horizontal for horizontal / both): with a
+  mirror line on that axis the follower's centre is the exact reflection of the leader's centre across the line
+  (`2·at − c`); without one it moves by the leader's move since `anchor` (keeps its distance). Non-followed axes keep the
+  follower's own coordinate.
+- **Propagate** after every layout change that touches a leader or a line: followers of a changed zone (and their followers,
+  in order) are re-derived and re-placed; a follow that would create a loop is refused. Followers on another picture
+  follow shape and offset only (a line belongs to one picture).
+- **Polygon turning:** rotate points about the centroid (pixel space).
+- **Align (pure, pixel space, zones of the first selected zone's picture only):** Left / Right / Top / Bottom edges, Centres
+  (vertical line) / Centres (same row) through the first, Distribute horizontally / vertically, Mirror positions across the
+  picture's first vertical line (two zones, one-time), Same size as the first (one-time copy of shape and size). Followers
+  that are moved re-sync their `anchor`; leaders that move propagate.
+
+## Editor (Z7)
+
+- Selection: Shift-click adds/removes; a box dragged on empty space selects every zone inside it (as for labels); one zone
+  selected = today's tools; several = "N zones (first: X)" + **Align ▾** + **Follow the first selected** with the mirror
+  selects and Position.
+- **Follow box** (one zone selected): Follows ▾ (any other placed zone except its own followers) · Mirror left ↔ right across
+  ▾ (none + the picture's vertical lines) · Mirror top ↕ bottom across ▾ (none + horizontal lines) · Position ▾; disabled
+  until a leader is chosen; a follower shows "Follows X, mirrored ↔ across Middle, position both" and **Unlink**; its shape
+  tools are hidden, it can only be moved; its outline is dashed; a selected leader shows its followers dashed blue.
+- Mirror lines: **+ ↔ line**, **+ ↕ line** in the Zones row (added to the selected zone's picture, else the first visible);
+  drawn dashed purple across the picture with a tag; drag the tag to move; click the tag to select (**Remove line**); lines
+  used by the selected zone are bright and tagged "(used)". Only shown while editing zones.
+- Turn handle on polygons (blue, above the box).
+- Accessibility ids: `zones.follow`, `zones.mirrorV`, `zones.mirrorH`, `zones.position`, `zones.unlink`, `zones.followFirst`,
+  `zones.align`, `zones.addLineV`, `zones.addLineH`, `zones.line.<id>`, `zones.removeLine`, `zones.handle.turn` (polygons too).
+- Undo covers all of it (one step per action / drag).

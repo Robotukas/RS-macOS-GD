@@ -69,7 +69,7 @@ select.dd{background:#2c2c31;border:1px solid #414149;color:var(--text);border-r
 </head>
 <body>
 <main>
-<p class="small">GDHub · mockup · Zones · version 8 · 27 November 2026 · v1–v4 approved ("OK all") and built · <b>v8: the line a zone mirrors across is chosen in a clear "Follow" box (and lines in use light up); the demo opens on the follower with three lines to choose from</b> · <b>v7: mirror lines — mirror left ↔ right across a vertical line and/or top ↕ bottom across a horizontal line; each picture can have several lines, added and dragged in Zones</b> · <b>v6: a follower can also follow the leader's position — vertically, horizontally or both (mirrored: a move to the right becomes a move to the left)</b> · <b>v5 adds: zones that follow another zone (same shape, size and turn; mirrored for pairs like the paddles), turning polygons, selecting several zones, and Align</b> · v5 not built yet</p>
+<p class="small">GDHub · mockup · Zones · version 8 · 27 November 2026 · v1–v4 approved and built · <b>v5–v8 approved by the owner ("OK all", 27 November 2026, E–H decided)</b> · <b>v8: the line a zone mirrors across is chosen in a clear "Follow" box (and lines in use light up); the demo opens on the follower with three lines to choose from</b> · <b>v7: mirror lines — mirror left ↔ right across a vertical line and/or top ↕ bottom across a horizontal line; each picture can have several lines, added and dragged in Zones</b> · <b>v6: a follower can also follow the leader's position — vertically, horizontally or both (mirrored: a move to the right becomes a move to the left)</b> · <b>v5 adds: zones that follow another zone (same shape, size and turn; mirrored for pairs like the paddles), turning polygons, selecting several zones, and Align</b> · v5 not built yet</p>
 <h1>Zones v8: follow, mirror lines, turn, align</h1>
 <p class="lead">Built and tested today: drawing zones, shapes, polygon points, the list. Your requests after trying it: <b>"These zones will follow this shape, size and style. Some zones follow one zone, but in reverse (mirror) order, e.g. paddle. Allow rotating zones, like a pill and a rectangle. Allow to align zones as well."</b></p>
 <p class="lead">And then: <b>"have mirror, maybe we can have as well position. It follows shape position vertical or horizontal or both."</b></p>
@@ -161,11 +161,11 @@ select.dd{background:#2c2c31;border:1px solid #414149;color:var(--text);border-r
 </ul>
 
 
-<h2>Decisions for you</h2>
-<div class="q"><b>E. Follow is a lasting link.</b> Proposed: a zone that follows keeps following (changes to the leader carry over) until you Unlink it. Shape, size and turn always follow; <b>position follows as you choose: no, vertical, horizontal or both</b>, keeping the distance it had when linked (mirrored: left and right moves are reversed). Alternative for a one-time copy: "Same size as the first" in Align.</div>
-<div class="q"><b>F. Mirror lines.</b> Proposed: a follower mirrors across a chosen <b>vertical line</b> (left ↔ right; what you called the X axis) and/or a chosen <b>horizontal line</b> (top ↕ bottom; the Y axis); each picture has a Middle line and as many more as you add; with position following, the follower sits at the exact mirror place across the line. Is "X = left ↔ right, Y = top ↕ bottom" how you meant it?</div>
-<div class="q"><b>G. Selecting several.</b> Proposed: Shift-click (and a "Select several" switch for touch); also a box dragged on empty space selects every zone inside it, as for labels.</div>
-<div class="q"><b>H. Turning.</b> Pills, rectangles and now polygons turn with the blue handle; a circle has nothing to turn.</div>
+<h2>Decisions (approved 27 November 2026: "OK all")</h2>
+<div class="q" style="border-left-color:#39c16c"><b>E. Follow is a lasting link.</b> Proposed: a zone that follows keeps following (changes to the leader carry over) until you Unlink it. Shape, size and turn always follow; <b>position follows as you choose: no, vertical, horizontal or both</b>, keeping the distance it had when linked (mirrored: left and right moves are reversed). Alternative for a one-time copy: "Same size as the first" in Align.</div>
+<div class="q" style="border-left-color:#39c16c"><b>F. Mirror lines.</b> Proposed: a follower mirrors across a chosen <b>vertical line</b> (left ↔ right; what you called the X axis) and/or a chosen <b>horizontal line</b> (top ↕ bottom; the Y axis); each picture has a Middle line and as many more as you add; with position following, the follower sits at the exact mirror place across the line. Is "X = left ↔ right, Y = top ↕ bottom" how you meant it?</div>
+<div class="q" style="border-left-color:#39c16c"><b>G. Selecting several.</b> Proposed: Shift-click (and a "Select several" switch for touch); also a box dragged on empty space selects every zone inside it, as for labels.</div>
+<div class="q" style="border-left-color:#39c16c"><b>H. Turning.</b> Pills, rectangles and now polygons turn with the blue handle; a circle has nothing to turn.</div>
 </main>
 <script>
 (function(){
