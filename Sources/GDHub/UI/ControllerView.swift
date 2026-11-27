@@ -1326,9 +1326,7 @@ private struct LayoutToolbar: View {
                 .accessibilityIdentifier("zones.switch")
                 .help("Edit the labels and their lines, or the zones where each button lights")
                 Divider().frame(height: 16)
-                if editor.editTarget == .zones {
-                    ZoneEditBar(device: device, editor: editor)
-                } else {
+                if editor.editTarget == .labels {
                     Menu("Align") {
                         ForEach(LayoutEditor.AlignAction.allCases, id: \.self) { action in
                             Button(action.title) { editor.perform(action) }
@@ -1373,11 +1371,7 @@ private struct LayoutToolbar: View {
                 Slider(value: $editor.zoom, in: 1...4).frame(width: 120)
                 Text(String(format: "%.1fx", editor.zoom)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                 Spacer()
-                if editor.editTarget == .zones {
-                    Text(ZoneEditBar.hint(device: device, editor: editor))
-                        .font(.caption).foregroundStyle(.secondary).lineLimit(2)
-                        .accessibilityIdentifier("zones.hint")
-                } else {
+                if editor.editTarget == .labels {
                     Text("Drag labels, or drag a box on empty space to select several (Shift adds); selected labels move together. Double-click or right-click a leader to add a corner; double-click or right-click a corner to remove it. Sliders under each view set the label space. Leader menu sets shape and corner direction; drag the yellow square to move where the line meets the label and the green dot to move where it meets the control. Mouse wheel zooms toward the pointer.")
                         .font(.caption).foregroundStyle(.secondary).lineLimit(2)
                 }
@@ -1424,6 +1418,19 @@ private struct LayoutToolbar: View {
             }
         }
         .padding(.horizontal)
+        // The Zones tools on a row of their own (2026-11-27): on the first row they squeezed the shape buttons into grey
+        // bars and pushed the window sideways.
+        if editor.isEditing && editor.editTarget == .zones {
+            HStack(spacing: 10) {
+                ZoneEditBar(device: device, editor: editor)
+                    .fixedSize()
+                Spacer(minLength: 12)
+                Text(ZoneEditBar.hint(device: device, editor: editor))
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                    .accessibilityIdentifier("zones.hint")
+            }
+            .padding(.horizontal)
+        }
         if editor.isEditing {
             FontToolbar(device: device)
                 .padding(.horizontal)
