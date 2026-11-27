@@ -44,6 +44,72 @@ final class LayoutEditor: ObservableObject {
     }
 
     @Published var isEditing = false
+
+    /// What the edit bar and the drawing edit: the labels (and their leaders), or the zones.
+    enum EditTarget: String, CaseIterable {
+        case labels, zones
+
+        var title: String { self == .labels ? "Labels" : "Zones" }
+    }
+
+    @Published var editTarget: EditTarget = .labels
+    /// Zones: the control whose zone is selected, and its selected polygon point.
+    @Published var zoneSelection: String?
+    @Published var selectedPoint: Int?
+    /// The zone being dragged, drawn by the zone layer only; written to the layout once, on release.
+    @Published var liveZone: (id: String, zone: Zone)?
+    /// Redraw outline: the control and the points clicked so far, in the pixels of its view image.
+    @Published var redraw: (id: String, points: [CGPoint])?
+    /// The drag in progress and whether a press of the zone layer is going (the gesture reports its start only once).
+    var zoneDrag: ZoneDrag?
+    var zoneGestureActive = false
+    /// A press on empty space (screen point): released as a click it deselects the zone.
+    var zoneEmptyPress: CGPoint?
+
+    // MARK: Undo
+
+    /// The layouts before each edit, oldest first (labels and zones). While editing, the device pushes the layout it is
+    /// about to replace when no burst is open; the burst closes when the autosave fires (or a discrete action ends), so one
+    /// drag, or one align across two views, is one step. Undo sets `isUndoing`, so putting a layout back is not a step.
+    @Published private(set) var undoStack: [ControlLayout] = []
+    private(set) var undoBurstOpen = false
+    var isUndoing = false
+    static let undoLimit = 200
+
+    func recordUndo(_ layout: ControlLayout) {
+        undoStack.append(layout)
+        if undoStack.count > Self.undoLimit { undoStack.removeFirst(undoStack.count - Self.undoLimit) }
+        undoBurstOpen = true
+    }
+
+    func closeUndoBurst() { undoBurstOpen = false }
+
+    func popUndo() -> ControlLayout? { undoStack.popLast() }
+
+    func clearUndo() {
+        if !undoStack.isEmpty { undoStack = [] }
+        undoBurstOpen = false
+    }
+
+    /// Changes what is edited. Anything half done in the other part (an outline being redrawn, a drag, a selected point)
+    /// is dropped.
+    func switchTarget(_ target: EditTarget) {
+        redraw = nil
+        liveZone = nil
+        zoneDrag = nil
+        zoneGestureActive = false
+        zoneEmptyPress = nil
+        selectedPoint = nil
+        if editTarget != target { editTarget = target }
+    }
+
+    /// Back to nothing selected, Labels and an empty undo stack: when Edit layout begins and when it ends in any way.
+    func endEditSession() {
+        switchTarget(.labels)
+        zoneSelection = nil
+        clearUndo()
+    }
+
     @Published var selection: Set<String> = []
     @Published var pillSizes: [String: CGSize] = [:]
     /// Every label pill's frame in the shared "grid" coordinate space (all views), for cross-view alignment.

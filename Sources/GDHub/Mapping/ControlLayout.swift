@@ -2,20 +2,20 @@ import Foundation
 import os
 
 /// Codable model of Resources/envision-pro-layout.json.
-struct ControlLayout: Codable {
-    struct USB: Codable {
+struct ControlLayout: Codable, Equatable {
+    struct USB: Codable, Equatable {
         var vendorId: String
         var productId: String
     }
 
-    struct ImageInfo: Codable {
+    struct ImageInfo: Codable, Equatable {
         var file: String
         var width: Double
         var height: Double
         var aspectRatio: Double { height > 0 ? width / height : 1 }
     }
 
-    struct Images: Codable {
+    struct Images: Codable, Equatable {
         var front: ImageInfo
         var back: ImageInfo
         var sideLeft: ImageInfo
@@ -50,13 +50,13 @@ struct ControlLayout: Codable {
 
     enum LabelAnchor: String, Codable { case center, leading, trailing }
 
-    struct LabelColumns: Codable {
+    struct LabelColumns: Codable, Equatable {
         var left: Double
         var right: Double
     }
 
     /// Extra space reserved beside a view's image for callout labels, as fractions of the image width.
-    struct LabelGutters: Codable {
+    struct LabelGutters: Codable, Equatable {
         var left: Double
         var right: Double
     }

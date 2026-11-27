@@ -31,7 +31,12 @@ final class EnvisionProDevice: ObservableObject, DeviceModule {
     @Published var layout: ControlLayout? {
         didSet {
             zoneGeometry = ZoneGeometry.cache(for: layout, reusing: zoneGeometry)
-            if editor.isEditing { scheduleLayoutAutosave() }
+            tooCloseMemo = nil
+            if editor.isEditing {
+                // Undo: a layout that is about to be replaced is one step unless a burst of edits is already open.
+                if !editor.isUndoing, !editor.undoBurstOpen, let old = oldValue, old != layout { editor.recordUndo(old) }
+                scheduleLayoutAutosave()
+            }
             refreshRemapConflict()
         }
     }
@@ -40,6 +45,16 @@ final class EnvisionProDevice: ObservableObject, DeviceModule {
     /// overlap rule read this instead of working shapes out again.
     private(set) var zoneGeometry: [String: ZoneGeometry] = [:]
     let editor = LayoutEditor()
+    /// The zones that overlap without one holding the other (`ZoneOverlap.tooClose`), worked out when the Zones editor asks
+    /// and kept until the layout changes.
+    private var tooCloseMemo: [(String, String)]?
+    var zoneTooClose: [(String, String)] {
+        if let m = tooCloseMemo { return m }
+        guard let l = layout else { return [] }
+        let found = ZoneOverlap.tooClose(l, geometry: zoneGeometry)
+        tooCloseMemo = found
+        return found
+    }
     private var autosaveWork: DispatchWorkItem?
     /// True once this edit session has written its one backup (the layout as it was before the edit).
     private var editSessionBackedUp = false
@@ -57,6 +72,7 @@ final class EnvisionProDevice: ObservableObject, DeviceModule {
     /// The autosave while editing. Only the first write of a session keeps a backup (the file as it was before the edit);
     /// the later ones would just fill the 40 slots with the session's own intermediate states.
     func autosaveLayoutNow() {
+        editor.closeUndoBurst()
         guard let l = layout else { return }
         if case .written = l.writeUserLayout(backup: !editSessionBackedUp) { editSessionBackedUp = true }
     }
@@ -192,8 +208,13 @@ final class EnvisionProDevice: ObservableObject, DeviceModule {
         for n in startNotes { log(n) }
         // Views observe the device for the row layout; re-publish only for the editor state that
         // changes it (edit mode and zoom), not for every selection or drag update.
-        editorForward = editor.$isEditing.map { _ in () }.merge(with: editor.$zoom.map { _ in () })
-            .dropFirst()
+        // The Zones editor also needs the side views to redraw when Labels / Zones is switched and when a zone drag starts
+        // or ends (the dragged control's own hotspot is hidden meanwhile).
+        editorForward = editor.$isEditing.map { _ in () }
+            .merge(with: editor.$zoom.map { _ in () },
+                   editor.$editTarget.map { _ in () },
+                   editor.$liveZone.map { $0?.id }.removeDuplicates().map { _ in () })
+            .dropFirst(4)
             .sink { [weak self] _ in self?.objectWillChange.send() }
     }
 
@@ -410,6 +431,7 @@ final class EnvisionProDevice: ObservableObject, DeviceModule {
         layoutBeforeEdit = layout
         layout?.writePreEditSnapshot()
         editSessionBackedUp = false
+        editor.endEditSession()
         editor.isEditing = true
     }
 
@@ -420,6 +442,7 @@ final class EnvisionProDevice: ObservableObject, DeviceModule {
         guard let snapshot = ControlLayout.load(from: ControlLayout.preEditSnapshotURL) else { return }
         layout?.saveAsUserLayout()          // keeps a backup of the autosaved in-progress state
         layout = snapshot
+        editor.endEditSession()
         snapshot.saveAsUserLayout()
         ControlLayout.clearPreEditSnapshot()
         log("recovered the layout from before an interrupted edit session (the in-progress one is in layout-backups)")
@@ -429,6 +452,7 @@ final class EnvisionProDevice: ObservableObject, DeviceModule {
         guard let l = ControlLayout.load(from: url) else { return }
         editor.isEditing = false
         editor.selection = []
+        editor.endEditSession()
         layout = l
         l.saveAsUserLayout()
         log("layout restored from \(url.lastPathComponent)")
@@ -442,6 +466,7 @@ final class EnvisionProDevice: ObservableObject, DeviceModule {
         ControlLayout.clearPreEditSnapshot()
         editor.selection = []
         editor.zoom = 1
+        editor.endEditSession()
         log("layout edits discarded")
     }
 
@@ -486,6 +511,7 @@ final class EnvisionProDevice: ObservableObject, DeviceModule {
         autosaveWork?.cancel()
         editor.selection = []
         editor.zoom = 1
+        editor.endEditSession()
         // Done keeps one more backup (the state the last autosave wrote). The before-edit snapshot is deleted only once
         // the file really holds the layout; otherwise it stays, so the next start can offer the layout from before.
         if layout?.saveAsUserLayout(backup: true) == false {
@@ -507,9 +533,11 @@ final class EnvisionProDevice: ObservableObject, DeviceModule {
     }
 
     func resetLayout() {
+        editor.closeUndoBurst()          // while editing the reset is a step of its own (Undo puts the layout back)
         ControlLayout.deleteUserLayout()
         layout = ControlLayout.loadFromBundle()
         editor.selection = []
+        editor.switchTarget(editor.editTarget)      // drops a selected point, an outline being redrawn and a drag
         log("layout reset to built-in")
     }
     func backLearn() { learn?.back() }

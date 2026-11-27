@@ -99,6 +99,7 @@ struct ControllerView: View {
                 }
                 .frame(minHeight: device.dev == nil ? 0 : 140, maxHeight: .infinity)
                 }
+                ZoneOverlapLine(device: device)
                 if let dev = device.dev, dev.finishedWithResults || !dev.rows.isEmpty {
                     DevResultTable(session: dev)
                         .layoutPriority(1)
@@ -254,13 +255,20 @@ private struct ControllerSideView: View {
                             onTap: { hotspotClick(c, at: ZoneDrawing.menuAnchor(frame)) }
                         )
                         .allowsHitTesting(device.dev == nil)
+                        // Zones: the zone being dragged is drawn by the zone layer only.
+                        .opacity(device.editor.liveZone?.id == c.id ? 0 : 1)
                         .position(x: frame.midX, y: frame.midY)
                     }
                     CalloutLayer(controls: controls, side: side, layout: layout, view: view,
                                  frameSize: geo.size, device: device, editor: device.editor, learningId: learningId, dev: dev,
                                  presenter: presenter)
-                        .allowsHitTesting(device.modeGate.labelsHitTestable)
+                        .allowsHitTesting(device.modeGate.labelsHitTestable && device.editor.editTarget == .labels)
+                    // Zones: this layer takes every click (it exists only while editing with Zones showing).
+                    if device.isEditingZones {
+                        ZoneEditLayer(side: side, layout: layout, view: view, frameSize: geo.size, device: device, editor: device.editor)
+                    }
                 }
+                .coordinateSpace(name: ZoneEditLayer.spaceName(side))
             }
             .aspectRatio(info.aspectRatio * framedFraction, contentMode: .fit)
             if device.editor.isEditing {
@@ -562,6 +570,10 @@ private struct CalloutLayer: View {
     }
 
     private var viewKey: String { side.rawValue }
+    /// Edit layout with Labels showing: the handles, the marquee and the leader hit strips are there. With Zones showing the
+    /// labels are only drawn (dimmed, the selected zone's label in blue).
+    private var labelsEditing: Bool { editor.isEditing && editor.editTarget == .labels }
+    private var zonesEditing: Bool { editor.isEditing && editor.editTarget == .zones }
     private var size: CGSize { view.size }
     private var origin: CGPoint { view.origin }
 
@@ -713,7 +725,8 @@ private struct CalloutLayer: View {
     }
 
     private func color(_ c: ControlLayout.Control) -> Color {
-        if editor.isEditing && editor.selection.contains(c.id) { return .yellow }
+        if zonesEditing && editor.zoneSelection == c.id { return Color(red: 0.30, green: 0.62, blue: 1.0) }
+        if labelsEditing && editor.selection.contains(c.id) { return .yellow }
         if learningId == c.id { return .blue }
         if let h = dev?.highlights[c.id], h != .restOutline { return DevPalette.color(for: h) }
         if device.mapping.isActive(c.id, device.frame) { return .orange }
@@ -887,7 +900,7 @@ private struct CalloutLayer: View {
         if size.width >= 110 {
             let placed = placements
             ZStack(alignment: .topLeading) {
-                if editor.isEditing {
+                if labelsEditing {
                     marqueeBackground(placed)
                 }
                 ForEach(controls) { c in
@@ -895,7 +908,7 @@ private struct CalloutLayer: View {
                         let pts = leaderPoints(c, pl)
                         let col = color(c)
                         leaderView(c, pts, col)
-                        if editor.isEditing {
+                        if labelsEditing {
                             cornerHandles(c, pts)
                         }
                     }
@@ -1017,7 +1030,7 @@ private struct CalloutLayer: View {
         }
         .stroke(col.opacity(0.75), lineWidth: 0.75)
         Circle().fill(col.opacity(0.95)).frame(width: 3, height: 3).position(pts[0])
-        if editor.isEditing {
+        if labelsEditing {
             // One wide invisible hit strip per segment: double-click adds a corner there.
             ForEach(0..<(pts.count - 1), id: \.self) { i in
                 let seg = Path { $0.move(to: pts[i]); $0.addLine(to: pts[i + 1]) }
@@ -1122,7 +1135,8 @@ private struct CalloutLayer: View {
         let col = color(c)
         let fs = fontSize
         let mark = devMark(c)
-        let dimmed = dev.map { $0.isRunning && $0.highlights[c.id] == nil } ?? false
+        let dimmed = (dev.map { $0.isRunning && $0.highlights[c.id] == nil } ?? false)
+            || (zonesEditing && editor.zoneSelection != c.id)
         let mode: RemapLabel.Mode = editor.isEditing ? .editLayout : (device.isRemapping ? .mapping : .live)
         let rl = RemapLabel(label: c.label, id: c.id, mapping: device.mapping, mode: mode)
         let remapped = rl.isRemapped
@@ -1302,46 +1316,71 @@ private struct LayoutToolbar: View {
                 Button("Done (lock layout)") { device.lockLayout() }.buttonStyle(.borderedProminent)
                 Button("Cancel") { device.cancelEditingLayout() }
                 Divider().frame(height: 16)
-                Menu("Align") {
-                    ForEach(LayoutEditor.AlignAction.allCases, id: \.self) { action in
-                        Button(action.title) { editor.perform(action) }
-                            .disabled(editor.selection.count < action.minimumSelection)
+                Picker("Edit", selection: SwiftUI.Binding<LayoutEditor.EditTarget>(
+                    get: { editor.editTarget }, set: { editor.switchTarget($0) })) {
+                    ForEach(LayoutEditor.EditTarget.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
+                .accessibilityIdentifier("zones.switch")
+                .help("Edit the labels and their lines, or the zones where each button lights")
+                Divider().frame(height: 16)
+                if editor.editTarget == .zones {
+                    ZoneEditBar(device: device, editor: editor)
+                } else {
+                    Menu("Align") {
+                        ForEach(LayoutEditor.AlignAction.allCases, id: \.self) { action in
+                            Button(action.title) { editor.perform(action) }
+                                .disabled(editor.selection.count < action.minimumSelection)
+                        }
+                    }
+                    .fixedSize()
+                    .disabled(editor.selection.count < 2)
+                    Menu("Leader") {
+                        Button("Straight") { device.setLeaderPreset(nil, for: editor.selection) }
+                        Button("L shape (one corner)") { device.setLeaderPreset("oneCorner", for: editor.selection) }
+                        Button("Z shape (two corners)") { device.setLeaderPreset("twoCorners", for: editor.selection) }
+                        Button("Horizontal first") { device.setLeaderOrientation("hFirst", for: editor.selection) }
+                        Button("Vertical first") { device.setLeaderOrientation("vFirst", for: editor.selection) }
+                        Button("Flip corner direction") { device.flipLeaderOrientation(for: editor.selection) }
+                        Divider()
+                        Button("Leaves label: automatic") { device.setLeaderAttach(nil, for: editor.selection) }
+                        Button("Leaves label: side") { device.setLeaderAttach("side", for: editor.selection) }
+                        Button("Leaves label: below") { device.setLeaderAttach("below", for: editor.selection) }
+                        Button("Leaves label: above") { device.setLeaderAttach("above", for: editor.selection) }
+                    }
+                    .fixedSize()
+                    .disabled(editor.selection.isEmpty)
+                    Toggle("Orthogonal", isOn: $editor.orthogonal).toggleStyle(.checkbox)
+                    Menu("Views") {
+                        Button("Row: left, front, back, right") { device.setViewColumns([[.sideLeft], [.front], [.back], [.sideRight]]) }
+                        Button("Front over back, sides beside") { device.setViewColumns([[.sideLeft], [.front, .back], [.sideRight]]) }
+                        Button("Front over back, sides stacked") { device.setViewColumns([[.sideLeft, .sideRight], [.front, .back]]) }
+                        Button("Two by two") { device.setViewColumns([[.front, .sideLeft], [.back, .sideRight]]) }
+                    }
+                    .fixedSize()
+                    Divider().frame(height: 16)
+                    Button("Reset layout") { device.resetLayout() }
+                    if device.canUndoEdit {
+                        Button("Undo") { device.undoEdit() }
+                            .help("Put back the last change (also ⌘Z in the Layout menu)")
+                            .accessibilityIdentifier("zones.undo")
                     }
                 }
-                .fixedSize()
-                .disabled(editor.selection.count < 2)
-                Menu("Leader") {
-                    Button("Straight") { device.setLeaderPreset(nil, for: editor.selection) }
-                    Button("L shape (one corner)") { device.setLeaderPreset("oneCorner", for: editor.selection) }
-                    Button("Z shape (two corners)") { device.setLeaderPreset("twoCorners", for: editor.selection) }
-                    Button("Horizontal first") { device.setLeaderOrientation("hFirst", for: editor.selection) }
-                    Button("Vertical first") { device.setLeaderOrientation("vFirst", for: editor.selection) }
-                    Button("Flip corner direction") { device.flipLeaderOrientation(for: editor.selection) }
-                    Divider()
-                    Button("Leaves label: automatic") { device.setLeaderAttach(nil, for: editor.selection) }
-                    Button("Leaves label: side") { device.setLeaderAttach("side", for: editor.selection) }
-                    Button("Leaves label: below") { device.setLeaderAttach("below", for: editor.selection) }
-                    Button("Leaves label: above") { device.setLeaderAttach("above", for: editor.selection) }
-                }
-                .fixedSize()
-                .disabled(editor.selection.isEmpty)
-                Toggle("Orthogonal", isOn: $editor.orthogonal).toggleStyle(.checkbox)
-                Menu("Views") {
-                    Button("Row: left, front, back, right") { device.setViewColumns([[.sideLeft], [.front], [.back], [.sideRight]]) }
-                    Button("Front over back, sides beside") { device.setViewColumns([[.sideLeft], [.front, .back], [.sideRight]]) }
-                    Button("Front over back, sides stacked") { device.setViewColumns([[.sideLeft, .sideRight], [.front, .back]]) }
-                    Button("Two by two") { device.setViewColumns([[.front, .sideLeft], [.back, .sideRight]]) }
-                }
-                .fixedSize()
-                Divider().frame(height: 16)
-                Button("Reset layout") { device.resetLayout() }
                 Divider().frame(height: 16)
                 Text("Zoom").font(.caption).foregroundStyle(.secondary)
                 Slider(value: $editor.zoom, in: 1...4).frame(width: 120)
                 Text(String(format: "%.1fx", editor.zoom)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                 Spacer()
-                Text("Drag labels, or drag a box on empty space to select several (Shift adds); selected labels move together. Double-click or right-click a leader to add a corner; double-click or right-click a corner to remove it. Sliders under each view set the label space. Leader menu sets shape and corner direction; drag the yellow square to move where the line meets the label and the green dot to move where it meets the control. Mouse wheel zooms toward the pointer.")
-                    .font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                if editor.editTarget == .zones {
+                    Text(ZoneEditBar.hint(device: device, editor: editor))
+                        .font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                        .accessibilityIdentifier("zones.hint")
+                } else {
+                    Text("Drag labels, or drag a box on empty space to select several (Shift adds); selected labels move together. Double-click or right-click a leader to add a corner; double-click or right-click a corner to remove it. Sliders under each view set the label space. Leader menu sets shape and corner direction; drag the yellow square to move where the line meets the label and the green dot to move where it meets the control. Mouse wheel zooms toward the pointer.")
+                        .font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                }
             } else {
                 // The owner's rule (2026-11-10): a mode that cannot be used right now is not shown at all, instead of a
                 // greyed button that does not say why.

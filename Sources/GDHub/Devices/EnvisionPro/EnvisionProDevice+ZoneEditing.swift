@@ -1,0 +1,243 @@
+import Foundation
+import CoreGraphics
+
+/// The Zones editor's actions (Edit layout, Zones). Each discrete action writes the layout at once and is one undo step; a
+/// drag writes once, on release (`commitZone`). The arithmetic is `ZoneEditModel`'s; the selection state is the editor's.
+extension EnvisionProDevice {
+    /// True while the Zones part of Edit layout is showing.
+    var isEditingZones: Bool { editor.isEditing && editor.editTarget == .zones }
+
+    /// The selected control, when it is on a view (an unplaced control has no zone to edit).
+    var selectedZoneControl: ControlLayout.Control? {
+        guard isEditingZones, let id = editor.zoneSelection, let c = layout?.control(id: id), c.isPlaced else { return nil }
+        return c
+    }
+
+    /// The selected control's zone as it is drawn now (the cache's), or nil when nothing is selected.
+    var selectedZoneGeometry: ZoneGeometry? {
+        guard let c = selectedZoneControl, let l = layout else { return nil }
+        return zoneGeometry[c.id] ?? l.geometry(of: c)
+    }
+
+    /// The pixels of the view image a control sits on.
+    func zoneImageSize(of control: ControlLayout.Control) -> CGSize {
+        let info = layout?.images.info(for: control.view)
+        return CGSize(width: info?.width ?? 0, height: info?.height ?? 0)
+    }
+
+    // MARK: Writing
+
+    /// One discrete editing action is one undo step: the burst open before it is closed, and closed again after it, so the
+    /// next edit (within the autosave's 0.4 s) is a step of its own.
+    func discreteEdit(_ body: () -> Void) {
+        editor.closeUndoBurst()
+        body()
+        editor.closeUndoBurst()
+    }
+
+    /// Writes a zone (nil resets it to the control's own x, y and radius) as one undo step, through `setZone`'s sanitizing.
+    func commitZone(_ zone: Zone?, for id: String) {
+        guard editor.isEditing else { return }
+        discreteEdit { setZone(zone, for: id) }
+    }
+
+    // MARK: Selection and shape
+
+    /// Selects the control's zone (nil: none). Ignored while an outline is being redrawn.
+    func selectZone(_ id: String?) {
+        guard editor.isEditing, editor.redraw == nil else { return }
+        if editor.zoneSelection != id { editor.zoneSelection = id }
+        editor.selectedPoint = nil
+    }
+
+    /// Circle / Pill / Rectangle / Polygon: the zone refitted to its own box (`Zone.converted`); the current shape is a no-op.
+    func setZoneShape(_ shape: Zone.Shape) {
+        guard let c = selectedZoneControl, editor.redraw == nil, let g = selectedZoneGeometry, g.zone.shape != shape else { return }
+        editor.selectedPoint = nil
+        commitZone(Zone.converted(to: shape, from: g), for: c.id)
+    }
+
+    /// Reset zone: the control's own x, y and radius again.
+    func resetSelectedZone() {
+        guard let c = selectedZoneControl, editor.redraw == nil, c.zone != nil else { return }
+        editor.selectedPoint = nil
+        commitZone(nil, for: c.id)
+    }
+
+    // MARK: Polygon points
+
+    /// True when Remove point (the button, the ⌫ command and the red ×) would do something: a polygon with a selected point
+    /// and more than three points, not while an outline is being redrawn.
+    var canRemoveSelectedPoint: Bool {
+        guard editor.redraw == nil, let g = selectedZoneGeometry, let i = editor.selectedPoint else { return false }
+        return ZoneEditModel.removed(from: g.zone, point: i) != nil
+    }
+
+    @discardableResult
+    func removeSelectedPoint() -> Bool {
+        guard canRemoveSelectedPoint, let c = selectedZoneControl, let g = selectedZoneGeometry, let i = editor.selectedPoint,
+              let r = ZoneEditModel.removed(from: g.zone, point: i) else { return false }
+        editor.selectedPoint = r.selection
+        commitZone(r.zone, for: c.id)
+        return true
+    }
+
+    /// Inserts a point after point `i` (at the midpoint of that edge) and selects it. The Zones layer does this on a press
+    /// of a +, then goes on dragging the new point; this is the same action for the accessibility press.
+    @discardableResult
+    func insertPoint(after i: Int) -> Bool {
+        guard editor.redraw == nil, let c = selectedZoneControl, let g = selectedZoneGeometry,
+              let r = ZoneEditModel.inserted(into: g.zone, after: i) else { return false }
+        editor.selectedPoint = r.index
+        commitZone(r.zone, for: c.id)
+        return true
+    }
+
+    func selectPoint(_ i: Int?) {
+        guard editor.redraw == nil else { return }
+        guard let i else { editor.selectedPoint = nil; return }
+        guard let g = selectedZoneGeometry, g.zone.shape == .polygon, g.zone.pts.indices.contains(i) else { return }
+        editor.selectedPoint = i
+    }
+
+    // MARK: Redraw outline
+
+    /// Redraw outline of the selected zone: the next clicks on its view are the corners.
+    func beginRedraw() {
+        guard let c = selectedZoneControl, editor.redraw == nil else { return }
+        editor.selectedPoint = nil
+        editor.redraw = (c.id, [])
+    }
+
+    /// A click while redrawing (`pixel` in the view image's pixels, `scale` screen points per pixel): adds a corner, or
+    /// closes the outline when it is a click on the first one with three or more there.
+    func redrawClick(atPixel pixel: CGPoint, scale: CGFloat) {
+        guard isEditingZones, var r = editor.redraw else { return }
+        switch ZoneEditModel.redrawClick(points: r.points, click: pixel, scale: scale) {
+        case .add:
+            r.points.append(pixel)
+            editor.redraw = r
+        case .close:
+            closeRedraw()
+        case .ignore:
+            break
+        }
+    }
+
+    var canCloseRedraw: Bool { isEditingZones && (editor.redraw?.points.count ?? 0) >= Zone.minPolygonPoints }
+
+    /// Closes the outline into a polygon (three or more points) and writes it.
+    @discardableResult
+    func closeRedraw() -> Bool {
+        guard canCloseRedraw, let r = editor.redraw, let c = layout?.control(id: r.id),
+              let z = ZoneEditModel.polygon(from: r.points, imageSize: zoneImageSize(of: c)) else { return false }
+        editor.redraw = nil
+        editor.selectedPoint = nil
+        commitZone(z, for: r.id)
+        return true
+    }
+
+    func cancelRedraw() {
+        if editor.redraw != nil { editor.redraw = nil }
+    }
+
+    // MARK: Pointer (the Zones layer's one gesture)
+
+    /// A press at `p` (screen points in the side view's frame). In Redraw it is a corner (or the closing click). Otherwise
+    /// it lands on, in this order: the red × beside the selected point (removes it), a handle, a polygon point, a + (inserts
+    /// a point and goes on dragging it) of the selected zone, then the smallest zone under it (selected first, then moved
+    /// by the drag), then empty space (released as a click it deselects).
+    func zonePress(at p: CGPoint, side: ControlLayout.Side, view: ViewGeometry) {
+        guard isEditingZones, let l = layout else { return }
+        let info = l.images.info(for: side)
+        let scale = view.imageScale(info)
+        let px = CGPoint(x: (p.x - view.originX) / max(scale, 1e-9), y: (p.y - view.originY) / max(scale, 1e-9))
+        editor.zoneDrag = nil
+        editor.zoneEmptyPress = nil
+        if let r = editor.redraw {
+            // Only the view the control is on takes the corners.
+            if l.control(id: r.id)?.view == side { redrawClick(atPixel: px, scale: scale) }
+            return
+        }
+        var selected: (id: String, geometry: ZoneGeometry)?
+        if let c = selectedZoneControl, c.view == side, let g = selectedZoneGeometry { selected = (c.id, g) }
+        let hit = ZoneEditModel.hit(at: p, view: view, info: info, side: side, layout: l, cache: zoneGeometry,
+                                    selected: selected, selectedPoint: editor.selectedPoint)
+        func start(_ id: String, _ target: ZoneEditModel.Target, _ zone: Zone, inserted: Bool = false) {
+            editor.zoneDrag = ZoneDrag(controlID: id, target: target, startZone: zone, startPixel: px, startPoint: p, inserted: inserted)
+        }
+        switch hit {
+        case .removeButton:
+            removeSelectedPoint()                        // inert at three points
+        case .handle(let h):
+            if let s = selected { start(s.id, .handle(h), s.geometry.zone) }
+        case .point(let i):
+            if let s = selected {
+                editor.selectedPoint = i
+                start(s.id, .point(i), s.geometry.zone)
+            }
+        case .insert(let i):
+            if let s = selected, let r = ZoneEditModel.inserted(into: s.geometry.zone, after: i) {
+                editor.selectedPoint = r.index
+                start(s.id, .point(r.index), r.zone, inserted: true)
+                editor.liveZone = (s.id, r.zone)
+            }
+        case .zone(let id):
+            if editor.zoneSelection != id { selectZone(id) }
+            if let c = l.control(id: id) { start(id, .move, (zoneGeometry[id] ?? l.geometry(of: c)).zone) }
+        case .none:
+            editor.zoneEmptyPress = p
+        }
+    }
+
+    /// The zone a drag has made by pointer position `p`, always one the layout may hold.
+    private func draggedZone(_ d: ZoneDrag, to p: CGPoint, side: ControlLayout.Side, view: ViewGeometry) -> Zone {
+        guard let info = layout?.images.info(for: side) else { return d.startZone }
+        let scale = max(view.imageScale(info), 1e-9)
+        let px = CGPoint(x: (p.x - view.originX) / scale, y: (p.y - view.originY) / scale)
+        return ZoneEditModel.apply(d.target, to: d.startZone, imageSize: CGSize(width: info.width, height: info.height),
+                                   start: d.startPixel, now: px).sanitized(previous: d.startZone) ?? d.startZone
+    }
+
+    /// The pointer moved: once it is `Metrics.dragSlop` points from the press the zone follows it, as `liveZone` only.
+    func zoneDragged(to p: CGPoint, side: ControlLayout.Side, view: ViewGeometry) {
+        guard isEditingZones, var d = editor.zoneDrag else { return }
+        if !d.moved {
+            guard hypot(p.x - d.startPoint.x, p.y - d.startPoint.y) >= ZoneEditModel.Metrics.dragSlop else { return }
+            d.moved = true
+            editor.zoneDrag = d
+        }
+        let z = draggedZone(d, to: p, side: side, view: view)
+        if editor.liveZone?.zone != z { editor.liveZone = (d.controlID, z) }
+    }
+
+    /// The pointer went up. A drag that moved is written once (one undo step); a click on a handle or a zone writes
+    /// nothing; a press on a + writes its new point; a click on empty space deselects.
+    func zoneReleased(at p: CGPoint, side: ControlLayout.Side, view: ViewGeometry) {
+        let d = editor.zoneDrag, empty = editor.zoneEmptyPress
+        editor.zoneDrag = nil
+        editor.zoneEmptyPress = nil
+        if let d {
+            if d.moved || d.inserted { commitZone(d.moved ? draggedZone(d, to: p, side: side, view: view) : d.startZone, for: d.controlID) }
+            editor.liveZone = nil
+        } else if let s = empty, hypot(p.x - s.x, p.y - s.y) < ZoneEditModel.Metrics.dragSlop {
+            selectZone(nil)
+        }
+    }
+
+    // MARK: Undo
+
+    var canUndoEdit: Bool { editor.isEditing && !editor.undoStack.isEmpty }
+
+    /// Puts the layout back as it was before the last step (a drag, an align, a zone action, Reset layout, ...).
+    func undoEdit() {
+        guard editor.isEditing, let previous = editor.popUndo() else { return }
+        editor.isUndoing = true
+        layout = previous
+        editor.isUndoing = false
+        editor.closeUndoBurst()
+        editor.selectedPoint = nil
+        editor.liveZone = nil
+        editor.zoneDrag = nil
+    }
+}
