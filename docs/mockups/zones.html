@@ -40,6 +40,12 @@ p{margin:8px 0}
 .vname{position:absolute;left:0;right:0;top:0;text-align:center;font-size:10px;color:var(--muted)}
 .lab{position:absolute;background:var(--chip);border:1px solid #45454d;color:#f2f2f5;border-radius:999px;padding:0 6px;font-weight:600;white-space:nowrap;line-height:1.45;opacity:.45;pointer-events:none}
 .lab.sel{opacity:1;border-color:var(--blue);color:#d7e8ff}
+.tray{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:8px 10px;border-bottom:1px solid var(--line);font-size:.8rem;min-height:40px}
+.tray .chip{background:#1d2a3d;border:1px dashed var(--blue);color:#d7e8ff;border-radius:999px;padding:2px 10px;font-weight:600;cursor:grab;touch-action:none;user-select:none}
+.tray .empty{color:var(--muted)}
+.ghost{position:fixed;z-index:50;pointer-events:none;width:34px;height:34px;border-radius:50%;border:2px solid var(--blue);background:rgba(76,157,255,.25);transform:translate(-50%,-50%)}
+.ghost span{position:absolute;left:40px;top:6px;white-space:nowrap;font-size:.78rem;font-weight:700;color:#d7e8ff;background:#16283f;border-radius:6px;padding:0 6px}
+.cv.drop{outline:2px dashed var(--blue);outline-offset:-2px;border-radius:8px}
 .warn{margin:0;padding:7px 12px;border-top:1px solid var(--line);font-size:.8rem;color:#ffc4c4;display:none}
 .warn.on{display:block}
 .toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 10px;border-top:1px solid var(--line)}
@@ -56,10 +62,10 @@ kbd{font-family:ui-monospace,Menlo,monospace;font-size:.8em;background:#101012;b
 </head>
 <body>
 <main>
-<p class="small">GDHub · mockup · Zones · version 1 · 27 November 2026 · nothing here is built yet</p>
+<p class="small">GDHub · mockup · Zones · version 2 · 27 November 2026 · nothing here is built yet · v2: the list of zones from Learning, any device</p>
 <h1>Draw where each button is</h1>
-<p class="lead">A <b>Zones</b> switch inside <b>Edit layout</b>. Each control gets a zone: the area that lights up when you press it, pulses when a test asks for it, and opens the menu when you click it in Mapping. Today every zone is a fixed circle (Profile a small pill). Here you move it, resize it, turn it, or draw its exact outline.</p>
-<p class="small">Try it: tap a zone on the drawing. Drag it to move it; drag the white handles to resize; the round handle above turns a pill or rectangle. Pick <b>Polygon</b> to get corner points you can drag; tap a <b>+</b> between two points to add one. <b>Redraw outline</b> lets you click the corners around the button yourself and close by tapping the first one again.</p>
+<p class="lead">For any device GDHub supports. <b>Every button you add in Learning gets its own zone</b>: the area that lights up when you press it, pulses when a test asks for it, and opens the menu when you click it in Mapping. A new zone waits in a <b>list</b>; you drag it onto the view where the button is (Front, Back, a side), then move it, resize it, turn it or draw its exact outline. The button's <b>label attaches to its zone</b> and works as labels do today: its line ends at the zone and follows it.</p>
+<p class="small">Try it: <b>drag a chip from the blue list onto the picture</b> (here the four paddles and the two SAX keys are learned but not placed yet; <b>Start as a new device</b> puts every zone in the list). Then tap a zone on the drawing. Drag it to move it; drag the white handles to resize; the round handle above turns a pill or rectangle. Pick <b>Polygon</b> to get corner points you can drag; tap a <b>+</b> between two points to add one. <b>Redraw outline</b> lets you click the corners around the button yourself and close by tapping the first one again.</p>
 
 <div class="win" id="win">
   <div class="winbar"><span class="dot"></span><span class="dot"></span><span class="dot"></span>&nbsp; SCUF Envision Pro</div>
@@ -71,10 +77,13 @@ kbd{font-family:ui-monospace,Menlo,monospace;font-size:.8em;background:#101012;b
     <span class="btn" id="redraw" style="display:none">Redraw outline</span>
     <span class="btn" id="delPt" style="display:none">Remove point</span>
     <span class="btn" id="resetZone" style="display:none">Reset zone</span>
+    <span class="btn" id="unplace" style="display:none">Back to the list</span>
     <span style="flex:1"></span>
+    <span class="btn" id="newDev">Start as a new device</span>
     <span class="btn" id="undo">↶ Undo</span>
     <span class="btn" id="zoomOut">−</span><span class="btn" id="zoomIn">+</span>
   </div>
+  <div class="tray" id="tray"></div>
   <div class="tabs"><span class="seg" id="tabs"></span></div>
   <div class="scroll"><div class="stage" id="stage"></div></div>
   <p class="warn" id="warn"></p>
@@ -83,6 +92,17 @@ kbd{font-family:ui-monospace,Menlo,monospace;font-size:.8em;background:#101012;b
     <span class="hint" id="hint">Zones: tap a zone to change it.</span>
   </div>
 </div>
+
+<h2>From Learning to the drawing (any device)</h2>
+<div class="tw"><table>
+<tr><th>Step</th><th>What happens</th></tr>
+<tr><td>1. Learning adds a button</td><td>"Learn all" or "Add a button" registers what the device sends for it (a button, a stick, a trigger, a paddle's own signal). The button gets a name and a <b>zone</b>, and the zone goes into the list above the drawing.</td></tr>
+<tr><td>2. Drag the zone onto a view</td><td>Drop it where the button is on the picture. It lands as a circle of the usual size, and the button's <b>label</b> appears in the margin next to it with its line to the zone.</td></tr>
+<tr><td>3. Adjust</td><td>Move, resize, turn, change the shape or draw the outline. Switch to <b>Labels</b> to move the label and its line, as today.</td></tr>
+<tr><td>Wrong view or not wanted</td><td><b>Back to the list</b> takes a zone off the drawing (the button stays learned); drag it onto another view.</td></tr>
+<tr><td>A new device</td><td>Same steps with its own pictures: every learned button is in the list until you place it. Nothing about the SCUF is built in.</td></tr>
+</table></div>
+<p class="small">A button that is learned but has no zone on the drawing still works for games and in Mapping (its label is in the list); it just cannot light up on the picture until it is placed.</p>
 
 <h2>What a zone is used for</h2>
 <div class="tw"><table>
@@ -102,13 +122,15 @@ kbd{font-family:ui-monospace,Menlo,monospace;font-size:.8em;background:#101012;b
 <tr><td>Polygon</td><td>Drag any corner point; tap a <b>+</b> between two points to add one; select a point and <b>Remove point</b> (or <kbd>Delete</kbd>), at least three stay. <b>Redraw outline</b>: click the corners in order, tap the first point to close, <kbd>Esc</kbd> cancels.</td><td>Paddles, SAX keys, anything odd-shaped</td></tr>
 </table></div>
 <ul>
-<li><b>Nothing changes until you draw:</b> every zone starts as today's circle (Profile's as today's pill). <b>Reset zone</b> puts one back.</li>
+<li><b>For the SCUF nothing changes until you draw:</b> its 31 zones are already placed as today's circles (Profile's as today's pill). <b>Reset zone</b> puts one back to where it was placed first.</li>
+<li><b>Labels:</b> each label belongs to its button and its line ends at that button's zone (at its centre), wherever the zone goes; moving labels and lines stays as in Edit layout today.</li>
 <li><b>Saved with your layout</b> when you press Done, kept in the layout backups like the labels; <b>Cancel</b> puts everything back; <kbd>⌘Z</kbd> undoes the last change.</li>
 <li><b>Too close:</b> zones of two different buttons that overlap get a red outline and a line under the drawing. It is allowed (you decide), and a click in the overlap goes to the smaller zone. A stick and its press (L3, R3) share a place by design and are never flagged.</li>
 <li>Zoom with <b>−</b> / <b>+</b> (or the mouse wheel, as in Edit layout today) for small buttons.</li>
 </ul>
 
 <h2>Decisions for you</h2>
+<div class="q"><b>D. The list.</b> Proposed: a strip above the drawing in Edit layout → Zones, showing only the zones not placed yet; it hides when every zone is placed. Learning adds to it; "Back to the list" returns a zone to it.</div>
 <div class="q"><b>A. Where it lives.</b> Proposed: a <b>Labels | Zones</b> switch inside Edit layout (one place for everything about the drawing). Alternative: its own toolbar mode next to Edit layout.</div>
 <div class="q"><b>B. Overlapping zones.</b> Proposed: allowed, shown in red with a line saying which two overlap. Alternative: refused (a zone cannot be dropped onto another).</div>
 <div class="q"><b>C. Shapes.</b> Circle, pill, rectangle and polygon, with turning for pill and rectangle. Anything to add or drop?</div>
@@ -128,9 +150,11 @@ kbd{font-family:ui-monospace,Menlo,monospace;font-size:.8em;background:#101012;b
     if(c.shape==='pill') return {shape:'pill',cx:cx,cy:cy,w:4*r,h:2*r,rot:0};
     return {shape:'circle',cx:cx,cy:cy,r:r};
   }
-  var Z={}; L.controls.forEach(function(c){Z[c.id]=initial(c);});
+  var Z={}, unplaced={}; L.controls.forEach(function(c){Z[c.id]=initial(c);});
+  ['paddle_outer_left','paddle_inner_left','paddle_inner_right','paddle_outer_right','sax_left','sax_right'].forEach(function(id){if(byId[id]){unplaced[id]=1;}});
   var hist=[], sel=null, selPt=-1, redraw=null, drag=null;
-  function snap(){hist.push(JSON.stringify(Z)); if(hist.length>60) hist.shift();}
+  function snap(){hist.push(JSON.stringify({Z:Z,u:unplaced,lab:L.controls.map(function(c){return [c.id,c.view,c.labelX,c.labelY,c.labelAnchor];})})); if(hist.length>60) hist.shift();}
+  function restore(j){var o=JSON.parse(j); Z=o.Z; unplaced=o.u; o.lab.forEach(function(x){var c=byId[x[0]]; c.view=x[1]; c.labelX=x[2]; c.labelY=x[3]; c.labelAnchor=x[4];});}
   // --- geometry
   function rotP(x,y,cx,cy,a){var s=Math.sin(a),c=Math.cos(a),dx=x-cx,dy=y-cy;return [cx+dx*c-dy*s, cy+dx*s+dy*c];}
   function outline(z){ // polygon approximation in image px
@@ -148,7 +172,7 @@ kbd{font-family:ui-monospace,Menlo,monospace;font-size:.8em;background:#101012;b
   function overlaps(a,b){var A=outline(Z[a]),B=outline(Z[b]);var x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;A.forEach(function(p){x0=Math.min(x0,p[0]);y0=Math.min(y0,p[1]);x1=Math.max(x1,p[0]);y1=Math.max(y1,p[1]);});
     for(var i=1;i<14;i++)for(var j=1;j<14;j++){var p=[x0+(x1-x0)*i/14,y0+(y1-y0)*j/14];if(inside(p,A)&&inside(p,B))return true;}return false;}
   function conflicts(){var out=[],ids=Object.keys(Z);for(var i=0;i<ids.length;i++)for(var j=i+1;j<ids.length;j++){var a=ids[i],b=ids[j];
-      if(byId[a].view!==byId[b].view||NESTED[a]===b)continue;if(overlaps(a,b))out.push([a,b]);}return out;}
+      if(unplaced[a]||unplaced[b]||byId[a].view!==byId[b].view||NESTED[a]===b)continue;if(overlaps(a,b))out.push([a,b]);}return out;}
   function shapeEl(z){
     if(z.shape==='circle') return '<circle cx="'+z.cx+'" cy="'+z.cy+'" r="'+z.r+'"';
     return '<path d="M'+outline(z).map(function(p){return p[0].toFixed(1)+' '+p[1].toFixed(1);}).join(' L')+' Z"';
@@ -163,7 +187,7 @@ kbd{font-family:ui-monospace,Menlo,monospace;font-size:.8em;background:#101012;b
     html+='<img src="'+IMG[view]+'" style="left:'+ox.toFixed(1)+'px;top:'+oy.toFixed(1)+'px;width:'+(w*s).toFixed(1)+'px;height:'+(h*s).toFixed(1)+'px">';
     var svg='<svg width="'+(total*s).toFixed(1)+'" height="'+hgt.toFixed(1)+'"><g transform="translate('+ox.toFixed(2)+','+oy.toFixed(2)+') scale('+s.toFixed(5)+')">';
     var bad={}; conflicts().forEach(function(p){bad[p[0]]=1;bad[p[1]]=1;});
-    var mine=L.controls.filter(function(c){return c.view===view;});
+    var mine=L.controls.filter(function(c){return c.view===view && !unplaced[c.id];});
     mine.forEach(function(c){ // leaders (dimmed)
       var lx=c.labelX*w, ly=c.labelY*h; svg+='<path d="M'+lx+' '+ly+' L'+Z[c.id].cx+' '+Z[c.id].cy+'" stroke="#8d8d98" stroke-opacity=".35" stroke-width="'+(1/s)+'" fill="none" pointer-events="none"/>';
       if(Z[c.id].shape==='polygon'){} 
@@ -211,6 +235,9 @@ kbd{font-family:ui-monospace,Menlo,monospace;font-size:.8em;background:#101012;b
     st.innerHTML=h;
     var th=''; TABS.forEach(function(x){th+='<span data-t="'+x[0]+'" class="'+(x[0]===tab?'on':'')+'">'+x[1]+'</span>';}); document.getElementById('tabs').innerHTML=th;
     var z=sel?Z[sel]:null;
+    var ids=L.controls.filter(function(c){return unplaced[c.id];}), tr=document.getElementById('tray');
+    tr.innerHTML=ids.length?('<span class="lbl">Zones to place ('+ids.length+') — drag one onto the picture:</span>'+ids.map(function(c){return '<span class="chip" data-chip="'+c.id+'">'+c.label+'</span>';}).join('')):'<span class="empty">Every learned button has its zone on the drawing.</span>';
+    document.getElementById('unplace').style.display=sel?'':'none';
     document.getElementById('selName').textContent=sel?byId[sel].label:'none';
     document.getElementById('shapes').style.display=sel?'':'none';
     document.getElementById('resetZone').style.display=sel?'':'none';
@@ -221,7 +248,7 @@ kbd{font-family:ui-monospace,Menlo,monospace;font-size:.8em;background:#101012;b
     document.getElementById('undo').toggleAttribute('disabled',hist.length===0);
     var c=conflicts(), wn=document.getElementById('warn');
     wn.className='warn'+(c.length?' on':''); wn.textContent=c.length?('Too close: '+c.map(function(p){return byId[p[0]].label+' and '+byId[p[1]].label;}).join('; ')+'. They overlap, so both light together and a click there goes to the smaller zone.'):'';
-    document.getElementById('hint').textContent=redraw?'Redraw outline of '+byId[redraw.id].label+': tap the corners in order, tap the first point to close. Esc cancels.':(sel?(z.shape==='polygon'?'Drag a point; tap a + to add one; drag inside to move the whole zone.':'Drag inside to move; drag a white handle to resize'+(z.shape==='circle'?'.':'; the blue one turns it.')):'Zones: tap a zone to change it.');
+    document.getElementById('hint').textContent=redraw?'Redraw outline of '+byId[redraw.id].label+': tap the corners in order, tap the first point to close. Esc cancels.':(sel?(z.shape==='polygon'?'Drag a point; tap a + to add one; drag inside to move the whole zone.':'Drag inside to move; drag a white handle to resize'+(z.shape==='circle'?'.':'; the blue one turns it.')):'Zones: drag a zone from the list onto the picture, or tap a zone to change it.');
   }
   // --- convert between shapes, keeping the place and size
   function toShape(z,s){
@@ -268,7 +295,7 @@ kbd{font-family:ui-monospace,Menlo,monospace;font-size:.8em;background:#101012;b
   document.getElementById('resetZone').addEventListener('click',function(){if(!sel)return; snap(); Z[sel]=initial(byId[sel]); selPt=-1; paint();});
   document.getElementById('redraw').addEventListener('click',function(){if(!sel)return; var v=byId[sel].view; if(tab!=='all'&&!(tab==='front'&&v==='front')&&!(tab==='back'&&v==='back')&&!(tab==='sides'&&(v==='sideLeft'||v==='sideRight'))) tab='all'; redraw={id:sel,view:v,pts:[]}; paint();});
   document.getElementById('delPt').addEventListener('click',function(){var z=sel&&Z[sel]; if(!z||z.shape!=='polygon'||selPt<0||z.pts.length<=3)return; snap(); z.pts.splice(selPt,1); selPt=-1; paint();});
-  document.getElementById('undo').addEventListener('click',function(){if(!hist.length)return; Z=JSON.parse(hist.pop()); selPt=-1; paint();});
+  document.getElementById('undo').addEventListener('click',function(){if(!hist.length)return; restore(hist.pop()); selPt=-1; sel=(sel&&!unplaced[sel])?sel:null; paint();});
   document.getElementById('zoomIn').addEventListener('click',function(){zoom=Math.min(2.5,zoom*1.25); paint();});
   document.getElementById('zoomOut').addEventListener('click',function(){zoom=Math.max(0.6,zoom/1.25); paint();});
   document.getElementById('tabs').addEventListener('click',function(e){var t=e.target.getAttribute('data-t'); if(t){tab=t; paint();}});
@@ -276,11 +303,28 @@ kbd{font-family:ui-monospace,Menlo,monospace;font-size:.8em;background:#101012;b
   document.addEventListener('keydown',function(e){
     if(e.key==='Escape'){ if(redraw){redraw=null;} else {sel=null;selPt=-1;} paint(); }
     if((e.key==='Delete'||e.key==='Backspace')&&sel&&Z[sel].shape==='polygon'&&selPt>=0&&Z[sel].pts.length>3){snap(); Z[sel].pts.splice(selPt,1); selPt=-1; paint(); e.preventDefault();}
-    if((e.metaKey||e.ctrlKey)&&e.key==='z'){ if(hist.length){Z=JSON.parse(hist.pop()); selPt=-1; paint(); e.preventDefault();} }
+    if((e.metaKey||e.ctrlKey)&&e.key==='z'){ if(hist.length){restore(hist.pop()); selPt=-1; sel=(sel&&!unplaced[sel])?sel:null; paint(); e.preventDefault();} }
   });
+  // Drag a chip from the list onto a view: it lands as a circle where it is dropped, its label in the nearer margin.
+  var ghost=null, gid=null;
+  document.getElementById('tray').addEventListener('pointerdown',function(ev){var id=ev.target.getAttribute&&ev.target.getAttribute('data-chip'); if(!id) return;
+    gid=id; ghost=document.createElement('div'); ghost.className='ghost'; ghost.innerHTML='<span>'+byId[id].label+'</span>'; document.body.appendChild(ghost);
+    ghost.style.left=ev.clientX+'px'; ghost.style.top=ev.clientY+'px'; ev.preventDefault();});
+  function cvAt(x,y){if(ghost)ghost.style.display='none'; var e=document.elementFromPoint(x,y); if(ghost)ghost.style.display=''; return e&&e.closest?e.closest('.cv'):null;}
+  document.addEventListener('pointermove',function(ev){if(!ghost)return; ghost.style.left=ev.clientX+'px'; ghost.style.top=ev.clientY+'px';
+    document.querySelectorAll('.cv').forEach(function(c){c.classList.remove('drop');}); var cv=cvAt(ev.clientX,ev.clientY); if(cv)cv.classList.add('drop');});
+  document.addEventListener('pointerup',function(ev){if(!ghost)return; var cv=cvAt(ev.clientX,ev.clientY); ghost.remove(); ghost=null;
+    document.querySelectorAll('.cv').forEach(function(c){c.classList.remove('drop');});
+    if(!cv){gid=null;return;} var view=cv.getAttribute('data-v'), p=local(ev,view), c=byId[gid], w=W(view), h=H(view);
+    snap(); delete unplaced[gid]; c.view=view; Z[gid]={shape:'circle',cx:p[0],cy:p[1],r:L.defaultHotspotRadius*w};
+    var g=L.labelGutters[view], left=(p[0]/w<0.5&&g.left>0)||g.right===0;
+    c.labelX=left?-Math.min(0.06,g.left*0.25):1+Math.min(0.06,g.right*0.25); c.labelY=p[1]/h; c.labelAnchor=left?'trailing':'leading';
+    sel=gid; selPt=-1; gid=null; paint();});
+  document.getElementById('unplace').addEventListener('click',function(){if(!sel)return; snap(); unplaced[sel]=1; sel=null; selPt=-1; paint();});
+  document.getElementById('newDev').addEventListener('click',function(){snap(); L.controls.forEach(function(c){unplaced[c.id]=1;}); sel=null; selPt=-1; tab='all'; paint();});
   window.addEventListener('resize',paint);
-  // Start: D-pad up selected and turned into a polygon arm, so the handles show at once.
-  sel='dpad_up'; paint();
+  // Start: nothing selected; the list shows the six learned-but-not-placed zones.
+  paint();
 })();
 </script>
 </body>
