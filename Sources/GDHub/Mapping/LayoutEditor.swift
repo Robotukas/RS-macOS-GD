@@ -65,6 +65,11 @@ final class LayoutEditor: ObservableObject {
     var zoneGestureActive = false
     /// A press on empty space (screen point): released as a click it deselects the zone.
     var zoneEmptyPress: CGPoint?
+    /// The chip of the list being dragged (set when the drag starts; there is no callback when it is cancelled, so it can be
+    /// stale: a drop is still checked against its own payload). Lets a view tell a chip drag from any other text.
+    var draggingZoneID: String?
+    /// The view a chip drag is over right now (drawn with a dashed outline).
+    @Published var dropTarget: ControlLayout.Side?
 
     // MARK: Undo
 
@@ -99,6 +104,8 @@ final class LayoutEditor: ObservableObject {
         zoneDrag = nil
         zoneGestureActive = false
         zoneEmptyPress = nil
+        draggingZoneID = nil
+        if dropTarget != nil { dropTarget = nil }
         selectedPoint = nil
         if editTarget != target { editTarget = target }
     }

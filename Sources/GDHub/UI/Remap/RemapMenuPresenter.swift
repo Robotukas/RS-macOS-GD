@@ -49,6 +49,22 @@ struct RemapAnchor: NSViewRepresentable {
     }
 }
 
+/// The anchor of the list of controls that are not on the drawing yet (Mapping shows it above the views): the menu of a
+/// chip pops up from it, at the chip. A control that is not on the drawing has no view of its own to anchor to.
+struct RemapStripAnchor: NSViewRepresentable {
+    let presenter: RemapMenuPresenter
+
+    func makeNSView(context: Context) -> RemapAnchorView {
+        let v = RemapAnchorView()
+        presenter.registerStrip(v)
+        return v
+    }
+
+    func updateNSView(_ nsView: RemapAnchorView, context: Context) {
+        presenter.registerStrip(nsView)
+    }
+}
+
 /// Target of every item of one popped menu. Kept alive by the presenter until `popUp` returns.
 @MainActor
 final class RemapMenuTarget: NSObject {
@@ -145,8 +161,12 @@ final class RemapMenuPresenter: ObservableObject {
     /// normal drawing, the focused one of Developer mode, another view tab); SwiftUI does not call `updateNSView` on
     /// a view whose inputs did not change, so a single slot was left pointing at a view that had gone away.
     private var anchors: [ControlLayout.Side: [WeakAnchor]] = [:]
+    private var stripAnchors: [WeakAnchor] = []
     private var pending = false
     private(set) var isOpen = false
+
+    /// Where a menu is anchored: one of the drawn views, or the list of controls that are not on the drawing.
+    enum Place: Equatable { case side(ControlLayout.Side), strip }
 
     func register(_ view: RemapAnchorView, side: ControlLayout.Side) {
         var list = (anchors[side] ?? []).filter { $0.view != nil && $0.view !== view }
@@ -154,9 +174,21 @@ final class RemapMenuPresenter: ObservableObject {
         anchors[side] = list
     }
 
+    func registerStrip(_ view: RemapAnchorView) {
+        var list = stripAnchors.filter { $0.view != nil && $0.view !== view }
+        list.append(WeakAnchor(view))
+        stripAnchors = list
+    }
+
     /// The anchor view of a drawn view: the newest one that is in a window, else the newest one alive, else nil.
-    func anchor(for side: ControlLayout.Side) -> RemapAnchorView? {
-        let alive = (anchors[side] ?? []).compactMap(\.view)
+    func anchor(for side: ControlLayout.Side) -> RemapAnchorView? { anchor(at: .side(side)) }
+
+    func anchor(at place: Place) -> RemapAnchorView? {
+        let alive: [RemapAnchorView]
+        switch place {
+        case .side(let side): alive = (anchors[side] ?? []).compactMap(\.view)
+        case .strip: alive = stripAnchors.compactMap(\.view)
+        }
         return alive.last { $0.window != nil } ?? alive.last
     }
 
@@ -165,6 +197,15 @@ final class RemapMenuPresenter: ObservableObject {
     /// block would also hold back everything else that runs on the main queue while it is open.
     /// - Parameter point: where the menu's top left goes, in the coordinates of the drawn view's anchor (SwiftUI's, y down).
     func present(controlID: String, side: ControlLayout.Side, at point: CGPoint, device: EnvisionProDevice) {
+        present(controlID: controlID, place: .side(side), at: point, device: device)
+    }
+
+    /// The same for a chip of the list of controls that are not on the drawing; `point` is in the strip's own space.
+    func presentFromStrip(controlID: String, at point: CGPoint, device: EnvisionProDevice) {
+        present(controlID: controlID, place: .strip, at: point, device: device)
+    }
+
+    private func present(controlID: String, place: Place, at point: CGPoint, device: EnvisionProDevice) {
         guard device.modeGate.clickAction(on: .label) == .openMenu, !pending, !isOpen else { return }
         pending = true
         RunLoop.main.perform(inModes: [.common]) { [weak self, weak device] in
@@ -172,15 +213,15 @@ final class RemapMenuPresenter: ObservableObject {
                 guard let self else { return }
                 self.pending = false
                 guard let device else { return }
-                self.pop(controlID: controlID, side: side, at: point, device: device)
+                self.pop(controlID: controlID, place: place, at: point, device: device)
             }
         }
     }
 
-    private func pop(controlID: String, side: ControlLayout.Side, at point: CGPoint, device: EnvisionProDevice) {
-        guard device.isRemapping, !isOpen, let anchor = anchor(for: side), anchor.window != nil,
+    private func pop(controlID: String, place: Place, at point: CGPoint, device: EnvisionProDevice) {
+        guard device.isRemapping, !isOpen, let anchor = anchor(at: place), anchor.window != nil,
               let control = device.layout?.control(id: controlID) else {
-            let found = self.anchor(for: side)
+            let found = self.anchor(at: place)
             Self.log.error("no menu for \(controlID, privacy: .public): mapping=\(device.isRemapping) open=\(self.isOpen) anchor=\(found != nil) inWindow=\(found?.window != nil)")
             return
         }

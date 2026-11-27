@@ -324,6 +324,7 @@ final class LearnSession: ObservableObject {
         lastCircleSector = nil
         progress = LearnProgress(current: step.controlIndex + 1, total: progress.total)
         baseInstruction = Self.instruction(for: step.control, target: step.target)
+            + (step.control.isPlaced ? "" : Self.notPlacedNote)
         instruction = baseInstruction
     }
 
@@ -375,6 +376,9 @@ final class LearnSession: ObservableObject {
         }
         return missing.isEmpty ? "nothing" : missing.joined(separator: ", ")
     }
+
+    /// Said after the step's instruction for a control that is not on the drawing yet (the loupe says "Not on the drawing yet").
+    static let notPlacedNote = " (not on the drawing yet \u{2014} drag it from the list in Edit layout \u{2192} Zones)"
 
     private static func instruction(for c: ControlLayout.Control, target: LearnTarget) -> String {
         switch c.kind {

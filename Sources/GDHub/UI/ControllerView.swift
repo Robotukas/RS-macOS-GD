@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import UniformTypeIdentifiers
 
 @MainActor
 private enum ControllerImages {
@@ -42,6 +43,12 @@ struct ControllerView: View {
                 DevObserved(session: device.dev) { dev in
                 VStack(spacing: 6) {
                 viewTabPicker(dev: dev)
+                // Controls that are not on the drawing yet: dragged onto a view in Edit layout → Zones, clicked for their
+                // menu in Mapping. Hidden when there are none.
+                if ZoneListModel.stripShown(unplacedCount: device.unplacedControls.count, editingZones: device.isEditingZones,
+                                            remapping: device.isRemapping) {
+                    ZoneListStrip(device: device, editor: device.editor, presenter: menuPresenter)
+                }
                 GeometryReader { geo in
                     let focus = device.editor.isEditing ? [] : DevFocus.sides(overlay: dev, layout: layout)
                     let columns = ViewTab.visibleColumns(
@@ -266,9 +273,21 @@ private struct ControllerSideView: View {
                     // Zones: this layer takes every click (it exists only while editing with Zones showing).
                     if device.isEditingZones {
                         ZoneEditLayer(side: side, layout: layout, view: view, frameSize: geo.size, device: device, editor: device.editor)
+                        ZoneDropHighlight(side: side, editor: device.editor)
+                            .frame(width: geo.size.width, height: geo.size.height)
                     }
                 }
                 .coordinateSpace(name: ZoneEditLayer.spaceName(side))
+                // A chip of the list dropped here: the drop point is in this ZStack's own space, the one `view` describes.
+                .contentShape(Rectangle())
+                .onDrop(of: [UTType.plainText], isTargeted: SwiftUI.Binding<Bool>(
+                    get: { device.editor.dropTarget == side },
+                    set: { over in
+                        if over, device.canAcceptZoneDrop { device.editor.dropTarget = side }
+                        else if !over, device.editor.dropTarget == side { device.editor.dropTarget = nil }
+                    })) { providers, location in
+                    device.acceptZoneDrop(providers: providers, side: side, at: location, view: view)
+                }
             }
             .aspectRatio(info.aspectRatio * framedFraction, contentMode: .fit)
             if device.editor.isEditing {
