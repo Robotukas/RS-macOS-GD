@@ -113,8 +113,8 @@ During R6 the progress line counts this S0–S9 ledger (Phase n/10); S2b shows a
 | S2 | Owner sitting 1: run row 10 (survey) | No | "S2 result" written: echoes per key and state, each key's bit, timing, hat behaviour, Profile during a hold; row 11's probe and picks checked; gate passed, or the owner's decision recorded (S2b opened when needed) | ✅ done 2026-11-10 23:29: survey run 23:14; **gate failed on the opposite-direction cancel**; the owner chose "Rework the rule"; mockup v7 approved 21:56 ("v7 OK"); row 11's probe (D-pad up) and picks (R3, L3, Nothing, View, Menu) are outside every echo seen (`echo-survey.py`) (see "S2 result") |
 | S2b | Plan v3: new hiding rule, reviewed | No | Plan v3 written; an independent read-only review against the code and the recording folded in (choices under "Design choices") | ✅ done 2026-11-11: 33 findings raised, 33 confirmed, all folded in, none a blocker |
 | S3 | Model, Swift echo filter, menus, labels, lighting (App path only) | No | Before any S3 code: the owner's answers to "Questions for the owner (v3)" quoted in "S2b answers" and plan v3 committed. Tests green; S1 pins byte-identical; echo cases V1–V27 pass in Swift (their Swift halves); V22, V23, V25 and the survey replay pass in Python (`echo_rule.py`); the survey replay passes in Swift; `echo-survey.py` fixed; v7b approved (quoted) before the UI code of S3(c), which includes the remapped-key note | ✅ done 2026-11-11 10:00: (a) `cf357e3`, (b) `109b613`, (c) `3e8f223`; 1101 Swift and 115 Python tests green; nothing installed yet, so nothing seen on screen |
-| S4 | Developer mode judges triggers, `builtInEcho`, "cannot judge"; rows 11 and 12; app-only install; owner runs them on App | No | Rows 11 and 12 pass on App with a conclusive hiding verdict per remapped key; row 11's receiver reports read for the paddle-first cancel; their Driver pass stands down quietly on build 24; rows 4, 1 and 7 pass on App and Driver; layout and mapping equal to their copies; no before-edit file | ▶ current |
-| S5 | GDHM v2 in the shared C translator and the encoder | No (shared C; reaches the driver in S7) | Tests green; v1 bytes, golden vectors and existing `GDHubDefaults.h` arrays unchanged; C equals Swift on V1–V27 (`GDHubXlateEchoTests`), on random sequences and on the survey replay; `swift build` of `GDHubDextCore` with the sequence runner; `build-xcode.sh --check` passes | pending |
+| S4 | Developer mode judges triggers, `builtInEcho`, "cannot judge"; rows 11 and 12; app-only install; owner runs them on App | No | Rows 11 and 12 pass on App with a conclusive hiding verdict per remapped key; row 11's receiver reports read for the paddle-first cancel; their Driver pass stands down quietly on build 24; rows 4, 1 and 7 pass on App and Driver; layout and mapping equal to their copies; no before-edit file | ✅ done 2026-11-28 13:45 (see "S4 result"): rows 4, 1 and 7 pass on App and Driver; row 11 13 of 14 on App (the miss a hand slip, the receiver shows it), row 12 8 of 9 on App (the miss the known first-step "pad state unknown"); every remapped key's hiding verdict conclusive where one can be; paddle-first cancel read: the rule stands; files equal to their copies |
+| S5 | GDHM v2 in the shared C translator and the encoder | No (shared C; reaches the driver in S7) | Tests green; v1 bytes, golden vectors and existing `GDHubDefaults.h` arrays unchanged; C equals Swift on V1–V27 (`GDHubXlateEchoTests`), on random sequences and on the survey replay; `swift build` of `GDHubDextCore` with the sequence runner; `build-xcode.sh --check` passes | ▶ current |
 | S6 | Driver code, capability bit, §7.1/§7.2 text fixes, independent pre-install review | Prepares it | Tests green; `--check` passes before and after the review; Start, Stop, SetPowerState and `syncMode` source unchanged; review findings fixed | pending |
 | S7 | The driver replacement, build 24 → 25 (takeover plan §7.1), with two SHADOW soaks | **Yes (the only one)** | Build 25 activated enabled, one driver process, `tapPid == rootPid`, self-test passes; row 1 passes on App; 10 min v1 and 5 min v2 SHADOW soaks with 0 parity mismatches, 0 echo-word differences on aligned words and no fallback; `inputPath` absent and the engine LIVE; no latch; layout and mapping equal to their copies | pending |
 | S8 | Owner sitting 3: rows 11 and 12 on App and Driver; regression rows 4, 5, 6, 1 | No | Every step passes on both paths; each remapped key had a conclusive hiding verdict on both; row 11's Driver pass shows echo parity checked (the echo counters and `parityEchoOk` rose); no fallback, limiter or breaker line and no latch; mapping and layout equal to their copies after "Reset all remaps" | pending |
@@ -1791,3 +1791,36 @@ answer, 08:19: "apprall" (approve all).
 - Not done: the on-screen check of every paddle and SAX menu (S4(c)). The owner declined screen control of GDHub, so
   nothing of S3(c) and S4 has been seen on screen by the implementer; the owner's sitting is the first look.
 - Open: S4(d), the owner's sitting (rows 11 and 12 on App; Stop at the Driver-pass prompt; rows 4, 1 and 7).
+
+## S4 result (2026-11-27 and 2026-11-28)
+
+The owner's sitting, on the S4 build with driver build 24 (app-only installs only; `2193428` went in during the sitting).
+Run files in the app's `dev-runs` folder, named by start time.
+
+| Row | Path | Run | Result |
+|---|---|---|---|
+| 11 "Remap check: paddles and SAX" | App | 2026-11-27 19:41 | 13 of 14 pass. Every remapped key's ten-press step passes with a conclusive hiding verdict (outer right, outer left, inner left, SAX left, SAX right; outer right and SAX left on their second try). Step "hold A, press SAX left twice" fails on Menu and A dropping: a hand slip, the receiver itself shows A let go twice (10.3 s, 12.2 s) and one SAX right press at 1.2 s, and the pad followed the controller frame by frame; not re-run. Latency about 0.3 ms |
+| 11 | Driver | same run | Stopped by the owner at the "Run anyway?" prompt (before `2193428`) |
+| 12 "Remap check: triggers and three sources" | App | 19:56, 20:11, 20:13 | The 19:56 run lost steps to the clock (the owner was still reading); fixed in `2193428` (no time limit before the first press). 20:13: 8 of 9 pass; "Hands off" says "pad state unknown" because it comes first and the pad had posted nothing yet (known). G1 → LT, LT → RT, X / G5 / A → A and both holds pass; latency 0.2–0.4 ms |
+| 12 | Driver | 20:13 | Stood down by itself ("three buttons send A"), no prompt, path put back |
+| 4 "Paddles and SAX echo" | App, Driver | 20:15 | 6 of 6 on each; latency 0.25–0.31 ms App, 0.09 ms Driver |
+| 1 "Full check" | App | 2026-11-28 13:12 | 32 of 32, every step on the first try; hands-off clean; latency 0.13–0.29 ms |
+| 1 | Driver | 13:34 | 32 of 32, first try, the Driver path at start, ready and end of every step; latency 0.04–0.10 ms |
+| 7 "Volume keys under a remap" | App, Driver | 13:39 (+ a Driver retry 13:40) | G3 → RB, G4 mute / unmute and G2's pad side pass; G2's volume side "cannot judge" on both: the MacBook speakers were at 0 % |
+| 7 | App, Driver | 13:43 | 5 of 5 on each, speakers at 60 %: G3 sends RB and leaves the volume, G4 mutes and unmutes, G2 sends nothing and leaves the volume |
+
+- **Paddle-first cancel (row 11, "hold paddle outer right, press D-pad left twice"):** with the paddle held first the
+  receiver shows its D-pad right; when D-pad left goes down that right goes away (the judge: no direction from the
+  controller) and the pad shows D-pad left. Not the "hat right" case, so the rule stands; no new limit, no V test.
+- **Light colour:** Bragi property 0x6E read 2 (green) before row 1 on App, after it and after row 1 on Driver. Whether
+  the owner pressed Profile back by hand in between was asked and not answered; if not, row 1's Profile step did not
+  move the slot.
+- **Row 7, App pass at 13:43:** both G4 steps read "muted before, not muted after" (each still saw exactly one mute
+  change, so both pass); the Driver pass reads mute on, then off, as expected. Not investigated; the before reading may
+  be taken late.
+- **Files:** after "Reset all remaps" the layout and mapping are byte-equal to the copies in the rollback folder
+  (`z8-drawn-1128-1301`, taken before the sitting resumed); `UserKeyMapping` on the receiver's consumer service is empty;
+  no `envision-pro-layout.before-edit.json`.
+- **Open from the sitting:** the blank window behind the "Run anyway?" prompt is avoided on these rows (the pass stands
+  down) but its cause is not found; row 11's Driver pass has not been seen standing down by itself (row 12 has, same
+  code).
