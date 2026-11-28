@@ -16,6 +16,8 @@ final class AppModel: ObservableObject {
     let guiMode: GUIMode
     /// Corsair "Bragi" control channel: battery readout and sleep timer.
     let control = EnvisionProControl()
+    /// Whether the Mac's output is muted (own CoreAudio observer; the Developer session has its own).
+    let hostAudio = HostAudioState()
     private var controlStatusSub: AnyCancellable?
     /// The volume-key writer of in-app mode (also after a fall-back to in-app). nil while the engine, or another copy, is the owner.
     private var volumeKeys: ConsumerKeyMute?
@@ -63,6 +65,10 @@ final class AppModel: ObservableObject {
             guard let self, let dev = self.monitor.controlDevice() else { return false }
             return self.monitor.sendOutputReport(device: dev, reportID: BragiPacket.outputReportID, bytes: packet) == kIOReturnSuccess
         }
+        // A Profile press just ended: read the slot soon (the controller changes it a moment after the press).
+        let control = control
+        envision.onProfileButtonReleased = { control.refreshProfileSoon() }
+        hostAudio.start()
         controlStatusSub = envision.$status.sink { [weak self] status in
             // $status emits before the property changes; hop so the control sees settled state.
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.control.statusChanged(status) } }

@@ -113,11 +113,28 @@ enum BragiPacket {
     }
 }
 
-/// Serial request/response client and published controller state (battery, sleep timer).
+/// Delayed work on the main actor, behind a seam so tests drive the control's waits (request timeout, the pause after a
+/// timeout, the press-triggered read) with a clock they advance themselves instead of sleeping. `after` returns a closure
+/// that cancels the work if it has not run yet.
+struct ControlScheduler {
+    var after: @MainActor (_ delay: TimeInterval, _ work: @escaping @MainActor () -> Void) -> () -> Void
+
+    static let real = ControlScheduler { delay, work in
+        let item = DispatchWorkItem { MainActor.assumeIsolated { work() } }
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: item)
+        return { item.cancel() }
+    }
+}
+
+/// Serial request/response client and published controller state (battery, sleep timer, active profile slot).
 @MainActor
 final class EnvisionProControl: ObservableObject {
     @Published private(set) var batteryPercent: Double?
     @Published private(set) var sleepSetting: SleepSetting?
+    /// The controller's active onboard profile slot (0, 1, 2 ... in the order of the lights description's slots); nil while
+    /// the controller is not active, before the first read, or when the description has no profile read. A failed read or a
+    /// value outside the description's slots keeps the last value.
+    @Published private(set) var profileSlot: Int?
     @Published private(set) var isBusy = false
     @Published private(set) var lastError: String?
 
@@ -125,6 +142,16 @@ final class EnvisionProControl: ObservableObject {
     var send: (([UInt8]) -> Bool)?
     var timeout: TimeInterval = 0.6
     var batteryRefreshInterval: TimeInterval = 60
+    /// After a request times out the next one waits this long, and replies that arrive meanwhile are dropped: a Bragi reply
+    /// carries no property id, so a late answer would be credited to the next request.
+    var strayDrain: TimeInterval = 0.3
+    /// How long after a Profile release the slot is read (several releases inside the window give one read).
+    var profilePressDelay: TimeInterval = 0.25
+    /// When the slot has not moved after that read, one more read this long after it.
+    var profileFollowUpDelay: TimeInterval = 1.0
+    /// What the device's lights are (read target and property of the profile slot, the slots themselves).
+    let lights: LightsDescription
+    private let scheduler: ControlScheduler
 
     private static let log = Logger(subsystem: "com.interlinked.gdhub", category: "control")
 
@@ -133,6 +160,7 @@ final class EnvisionProControl: ObservableObject {
         let target: UInt8
         let command: UInt8
         let continuation: CheckedContinuation<BragiPacket.Reply?, Never>
+        let cancelTimeout: () -> Void
     }
 
     private var pending: Pending?
@@ -141,6 +169,17 @@ final class EnvisionProControl: ObservableObject {
     private var queuedOps = 0
     private var isActive = false
     private var refreshTimer: Timer?
+    /// True from a request's timeout until `strayDrain` has passed: replies are dropped and the next request waits.
+    private var draining = false
+    private var drainWaiters: [CheckedContinuation<Void, Never>] = []
+    private var cancelDrain: (() -> Void)?
+    private var cancelProfileDebounce: (() -> Void)?
+    private var cancelProfileFollowUp: (() -> Void)?
+
+    init(lights: LightsDescription = .bundled, scheduler: ControlScheduler = .real) {
+        self.lights = lights
+        self.scheduler = scheduler
+    }
 
     // MARK: Lifecycle
 
@@ -149,18 +188,21 @@ final class EnvisionProControl: ObservableObject {
         guard active != isActive else { return }
         isActive = active
         if active {
-            Self.log.info("controller active: reading sleep and battery")
+            Self.log.info("controller active: reading sleep, battery and profile")
             enqueue { await $0.readAll() }
             let t = Timer(timeInterval: batteryRefreshInterval, repeats: true) { [weak self] _ in
-                DispatchQueue.main.async { MainActor.assumeIsolated { self?.refreshBattery() } }
+                DispatchQueue.main.async { MainActor.assumeIsolated { self?.refreshPeriodic() } }
             }
             RunLoop.main.add(t, forMode: .common)
             refreshTimer = t
         } else {
             refreshTimer?.invalidate()
             refreshTimer = nil
+            cancelProfileDebounce?(); cancelProfileDebounce = nil
+            cancelProfileFollowUp?(); cancelProfileFollowUp = nil
             batteryPercent = nil
             sleepSetting = nil
+            profileSlot = nil
             lastError = nil
             Self.log.info("controller not active: cleared values")
         }
@@ -168,9 +210,11 @@ final class EnvisionProControl: ObservableObject {
 
     /// Routes an input report; returns true if it answered the request in flight.
     func handleInputReport(_ bytes: [UInt8]) -> Bool {
+        if draining, pending == nil, BragiPacket.decode(bytes) != nil { return true }     // a stray answer to a timed-out request
         guard let p = pending, let reply = BragiPacket.decode(bytes),
               BragiPacket.matches(reply, target: p.target, command: p.command) else { return false }
         pending = nil
+        p.cancelTimeout()
         p.continuation.resume(returning: reply)
         return true
     }
@@ -181,6 +225,45 @@ final class EnvisionProControl: ObservableObject {
         guard isActive else { return }
         enqueue { control in
             if let v = await control.getValue(BragiProperty.battery) { control.setBattery(v) }
+        }
+    }
+
+    /// The 60 s tick: battery and profile slot, one request after the other in the serial queue.
+    func refreshPeriodic() {
+        guard isActive else { return }
+        enqueue { control in
+            if let v = await control.getValue(BragiProperty.battery) { control.setBattery(v) }
+            await control.readProfile()
+        }
+    }
+
+    /// A Profile press just ended: read the slot once `profilePressDelay` after the last release (releases inside the window
+    /// give one read), and once more `profileFollowUpDelay` after that read if the value had not moved. Does nothing when the
+    /// controller is not active or the description has no profile read.
+    func refreshProfileSoon() {
+        guard isActive, profileRead != nil else { return }
+        cancelProfileDebounce?()
+        cancelProfileFollowUp?(); cancelProfileFollowUp = nil
+        cancelProfileDebounce = scheduler.after(profilePressDelay) { [weak self] in
+            guard let self else { return }
+            self.cancelProfileDebounce = nil
+            guard self.isActive else { return }
+            self.enqueue { control in
+                guard control.isActive else { return }
+                let before = control.profileSlot
+                await control.readProfile()
+                if control.isActive, control.profileSlot == before { control.scheduleProfileFollowUp() }
+            }
+        }
+    }
+
+    private func scheduleProfileFollowUp() {
+        cancelProfileFollowUp?()
+        cancelProfileFollowUp = scheduler.after(profileFollowUpDelay) { [weak self] in
+            guard let self else { return }
+            self.cancelProfileFollowUp = nil
+            guard self.isActive else { return }
+            self.enqueue { await $0.readProfile() }
         }
     }
 
@@ -205,28 +288,42 @@ final class EnvisionProControl: ObservableObject {
     }
 
     private func request(target: UInt8, command: [UInt8]) async -> BragiPacket.Reply? {
+        // After a timeout the last request's answer may still be on its way: let it come and be dropped first.
+        if draining { await withCheckedContinuation { drainWaiters.append($0) } }
         let packet = BragiPacket.frame(target: target, command: command)
         return await withCheckedContinuation { cont in
             nextId += 1
             let id = nextId
-            pending = Pending(id: id, target: target, command: command[0], continuation: cont)
-            guard send?(packet) == true else {
-                pending = nil
-                cont.resume(returning: nil)
-                return
+            let cancel = scheduler.after(timeout) { [weak self] in
+                guard let self, let p = self.pending, p.id == id else { return }
+                self.pending = nil
+                self.beginDrain()
+                p.continuation.resume(returning: nil)
             }
-            DispatchQueue.main.asyncAfter(deadline: .now() + timeout) { [weak self] in
-                MainActor.assumeIsolated {
-                    guard let self, let p = self.pending, p.id == id else { return }
-                    self.pending = nil
-                    p.continuation.resume(returning: nil)
-                }
+            pending = Pending(id: id, target: target, command: command[0], continuation: cont, cancelTimeout: cancel)
+            guard send?(packet) == true else {
+                // Not sent: nothing can come back, so no drain either.
+                if let p = pending, p.id == id { pending = nil; cancel(); cont.resume(returning: nil) }
+                return
             }
         }
     }
 
-    private func getValue(_ property: UInt8) async -> UInt32? {
-        guard let r = await request(target: BragiTarget.controller, command: [BragiPacket.cmdGet, property]) else {
+    private func beginDrain() {
+        draining = true
+        cancelDrain?()
+        cancelDrain = scheduler.after(strayDrain) { [weak self] in
+            guard let self else { return }
+            self.cancelDrain = nil
+            self.draining = false
+            let waiters = self.drainWaiters
+            self.drainWaiters = []
+            for w in waiters { w.resume() }
+        }
+    }
+
+    private func getValue(_ property: UInt8, target: UInt8 = BragiTarget.controller) async -> UInt32? {
+        guard let r = await request(target: target, command: [BragiPacket.cmdGet, property]) else {
             Self.log.error("GET \(property, format: .hex) no reply")
             return nil
         }
@@ -247,10 +344,43 @@ final class EnvisionProControl: ObservableObject {
         return r.isOK
     }
 
+    /// Per mille, as the controller reports it; anything outside 0...1000 is no reading (the last value stays).
+    static let batteryRange: ClosedRange<UInt32> = 0...1000
+
     private func setBattery(_ tenths: UInt32) {
         guard isActive else { return }
+        guard Self.batteryRange.contains(tenths) else {
+            Self.log.error("battery value \(tenths) is out of range; ignored")
+            return
+        }
         batteryPercent = Double(tenths) / 10
         Self.log.info("battery \(Double(tenths) / 10, format: .fixed(precision: 1))%")
+    }
+
+    // MARK: Profile slot
+
+    /// The Bragi target and property of the active profile slot, from the lights description; nil when it has none.
+    private var profileRead: (target: UInt8, property: UInt8)? {
+        guard let p = lights.profile, let t = p.readTarget, let prop = p.readProperty,
+              let target = UInt8(exactly: t), let property = UInt8(exactly: prop), !p.slots.isEmpty else { return nil }
+        return (target, property)
+    }
+
+    private func readProfile() async {
+        guard isActive, let read = profileRead else { return }
+        if let v = await getValue(read.property, target: read.target) { setProfileSlot(v) }
+    }
+
+    /// A value outside the description's slots is no reading, and a read that finishes after the controller went quiet
+    /// brings nothing back.
+    private func setProfileSlot(_ raw: UInt32) {
+        guard isActive else { return }
+        guard let slots = lights.profile?.slots.count, let slot = Int(exactly: raw), slot < slots else {
+            Self.log.error("profile slot value \(raw) is outside the described slots; ignored")
+            return
+        }
+        if profileSlot != slot { Self.log.info("profile slot \(slot)") }
+        profileSlot = slot
     }
 
     // MARK: Sequences
@@ -259,6 +389,7 @@ final class EnvisionProControl: ObservableObject {
         let enabled = await getValue(BragiProperty.sleepEnabled)
         let timer = await getValue(BragiProperty.sleepTimerMs)
         if let battery = await getValue(BragiProperty.battery) { setBattery(battery) }
+        await readProfile()
         guard isActive else { return }
         if let enabled, let timer {
             let s = SleepSetting.from(enabled: enabled, timerMs: timer)

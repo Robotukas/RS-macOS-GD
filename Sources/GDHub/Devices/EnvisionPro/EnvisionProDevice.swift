@@ -167,6 +167,10 @@ final class EnvisionProDevice: ObservableObject, DeviceModule {
     /// non-exclusive open, never a seize), so it only observes; the report is still logged as before. Set only while a
     /// run with a volume step is going.
     var consumerTap: (([UInt8], UInt64) -> Void)?
+    /// The release of the lights description's profile button (the learned binding going from active to inactive between two
+    /// reports), on the main actor: the app wires it to `EnvisionProControl.refreshProfileSoon()`. It costs nothing while it
+    /// is nil or the description has no profile button, and only looks at reports that differ from the one before.
+    var onProfileButtonReleased: (() -> Void)?
     /// Developer mode needs the driver manager (input path, engine pid, tap status); the app sets it at launch.
     var driverForDeveloper: DriverManager?
     /// Developer mode: non-nil while the mode is on. Exclusive with the layout editor and the guided learn.
@@ -195,7 +199,11 @@ final class EnvisionProDevice: ObservableObject, DeviceModule {
     private var flushScheduled = false
     private let publishInterval: TimeInterval = 0.008
 
-    init(layout: ControlLayout?, store: MappingStore = .envisionPro) {
+    /// The id of the button whose press steps the profile slot, from the lights description.
+    private let profileButtonId: String?
+
+    init(layout: ControlLayout?, store: MappingStore = .envisionPro, lights: LightsDescription = .bundled) {
+        self.profileButtonId = lights.profile?.button
         self.layout = layout
         self.zoneGeometry = ZoneGeometry.cache(for: layout)
         self.store = store
@@ -308,6 +316,8 @@ final class EnvisionProDevice: ObservableObject, DeviceModule {
         for e in new.diff(from: previous) { log(e.text, at: now) }
         latestFrame = new
         hasFrame = true
+        if let hook = onProfileButtonReleased, let id = profileButtonId, new != previous,
+           mapping.wasReleased(id, from: previous, to: new) { hook() }
         // The screen steps its own copy of the rule on every report (not at the publish rate); the pad feed, the developer
         // tap and a learn keep reading the raw report.
         latestShown = EchoFilter.apply(echoState.step(echoParams, frame: new), to: new)
