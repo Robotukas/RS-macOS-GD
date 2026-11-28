@@ -19,6 +19,7 @@ final class AppModel: ObservableObject {
     /// Whether the Mac's output is muted (own CoreAudio observer; the Developer session has its own).
     let hostAudio = HostAudioState()
     private var controlStatusSub: AnyCancellable?
+    private var profileSlotSub: AnyCancellable?
     /// The volume-key writer of in-app mode (also after a fall-back to in-app). nil while the engine, or another copy, is the owner.
     private var volumeKeys: ConsumerKeyMute?
     private var lifecycleObservers: [NSObjectProtocol] = []
@@ -68,6 +69,8 @@ final class AppModel: ObservableObject {
         // A Profile press just ended: read the slot soon (the controller changes it a moment after the press).
         let control = control
         envision.onProfileButtonReleased = { control.refreshProfileSoon() }
+        // Every slot reading (also a repeat of the same value) goes to the device, which hands it to a Developer run.
+        profileSlotSub = control.$profileSlot.sink { [weak envision] slot in envision?.noteProfileSlot(slot) }
         hostAudio.start()
         controlStatusSub = envision.$status.sink { [weak self] status in
             // $status emits before the property changes; hop so the control sees settled state.

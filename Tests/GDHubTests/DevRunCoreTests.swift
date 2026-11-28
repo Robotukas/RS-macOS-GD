@@ -132,13 +132,23 @@ private final class Rig {
     }
     var answered = 0
 
+    /// What a run knows about the controller's profile slots: their names, the slot it began on and the button that steps them.
+    struct Profile {
+        var names = ["Blue", "Red", "Green"]
+        var start: Int?
+        var button: String? = "profile"
+    }
+
     func setup(_ target: DevTarget = .engine, steps: [DevStep] = [Rig.restStep, Rig.aStep, Rig.bStep],
-               paths: [String]? = nil, recordReceiver: Bool? = nil) -> DevRunSetup {
+               paths: [String]? = nil, recordReceiver: Bool? = nil, profile: Profile? = nil) -> DevRunSetup {
         let t = DevTemplate(id: "test", title: "Test", paths: paths, recordReceiver: recordReceiver, steps: steps)
         let resolved = DevResolvedStep.resolve(template: t, mapping: mapping, layout: Rig.layout)
+        var header = DevRunHeader()
+        header.profileAtStart = profile?.start
         return DevRunSetup(target: target, template: t, steps: resolved, mapping: mapping,
-                           allControlIDs: Rig.layout.controlsByOrder.map(\.id), startedAt: Date(timeIntervalSince1970: 1_700_000_000),
-                           nowNs: now, padSeed: .neutral)
+                           allControlIDs: Rig.layout.controlsByOrder.map(\.id), header: header,
+                           startedAt: Date(timeIntervalSince1970: 1_700_000_000),
+                           nowNs: now, padSeed: .neutral, profileSlotNames: profile?.names ?? [], profileButton: profile?.button)
     }
 
     /// The world before Start: engine 100 running on the engine path, controller awake, one pad, pad known to be neutral.
@@ -151,8 +161,29 @@ private final class Rig {
     }
 
     func start(_ target: DevTarget = .engine, steps: [DevStep] = [Rig.restStep, Rig.aStep, Rig.bStep], paths: [String]? = nil,
-               recordReceiver: Bool? = nil) {
-        send(.start(setup(target, steps: steps, paths: paths, recordReceiver: recordReceiver)))
+               recordReceiver: Bool? = nil, profile: Profile? = nil) {
+        send(.start(setup(target, steps: steps, paths: paths, recordReceiver: recordReceiver, profile: profile)))
+    }
+
+    /// The Full check's Profile step, with a short ready time.
+    static var profileStep: DevStep {
+        var s = DevBuiltins.profileStep(for: Rig.layout.control(id: "profile")!)
+        s.readySeconds = 1
+        return s
+    }
+
+    /// One press of the Profile button (the pad forwards nothing for it): down 150 ms, up 150 ms.
+    func pressProfile() {
+        var f = GamepadFrame.idle
+        f.buttons = 1 << 16
+        move(f, PadState())
+        releaseAll()
+    }
+
+    /// The controller's answer to the slot read: `after` ms from now.
+    func slotReading(_ slot: Int?, after ms: Double = 250) {
+        advance(ms)
+        send(.profileSlot(slot, tNs: now))
     }
 
     /// Runs the clock until the step is in its Go state (hands still, ready time over).
@@ -1343,6 +1374,220 @@ final class DevRunCoreTests: XCTestCase {
         XCTAssertEqual(report.steps[1].attempts[0].effectivePath.atStart, "engine")
         XCTAssertEqual(report.startedAt, DevRunReport.iso(Date(timeIntervalSince1970: 1_700_000_000)))
     }
+
+    // MARK: Profile steps (lights plan L5)
+
+    private let greenStart = Rig.Profile(start: 2)
+
+    /// Green → blue → red → green: two presses do not end the step, the third one does (and not before the colour is read).
+    func testProfileBackNeedsThePressesAndThenTheStartColour() throws {
+        let r = Rig()
+        r.prepare()
+        r.start(steps: [Rig.profileStep], profile: greenStart)
+        r.untilGo()
+        r.pressProfile(); r.slotReading(0)
+        r.pressProfile(); r.slotReading(1)
+        r.advance(1500)
+        guard case .step(0, .window) = r.core.state else { return XCTFail("ended after two presses: \(r.core.state)") }
+        r.pressProfile()
+        r.advance(1200)
+        guard case .step(0, .window) = r.core.state else { return XCTFail("ended on the presses alone, no colour read: \(r.core.state)") }
+        r.slotReading(2, after: 50)
+        r.advance(400)
+        XCTAssertEqual(r.core.state, .finished)
+        XCTAssertEqual(r.verdict(0), .pass, r.core.results[0][0]?.attempts.last?.metrics.detail ?? "")
+        let att = try XCTUnwrap(r.core.results[0][0]?.attempts.last)
+        XCTAssertTrue(att.metrics.detail.contains("The light is green again after 3 presses."), att.metrics.detail)
+        XCTAssertLessThan(att.windowEndNs - att.windowStartNs, 6_000_000_000, "an early end, not the 10 s")
+        XCTAssertEqual(att.profile, DevAttemptProfile(atStart: 2, atEnd: 2))
+        XCTAssertFalse(att.metrics.detail.contains("profile changed"), "a Profile step has no change note")
+    }
+
+    /// The controller answers a moment after the press: a reading that arrives long after the last release still ends it.
+    func testProfileBackEndsOnAReadingThatArrivesLate() {
+        let r = Rig()
+        r.prepare()
+        r.start(steps: [Rig.profileStep], profile: greenStart)
+        r.untilGo()
+        r.pressProfile(); r.slotReading(0)
+        r.pressProfile(); r.slotReading(1)
+        r.pressProfile()
+        r.advance(2500)
+        guard case .step(0, .window) = r.core.state else { return XCTFail("\(r.core.state)") }
+        r.send(.profileSlot(2, tNs: r.now))
+        r.advance(400)
+        XCTAssertEqual(r.core.state, .finished)
+        XCTAssertEqual(r.verdict(0), .pass)
+    }
+
+    /// A reading of the start colour from before the last press does not count: it is a reading of an older state.
+    func testProfileBackIgnoresTheStartColourReadBeforeTheLastPress() {
+        let r = Rig()
+        r.prepare()
+        r.start(steps: [Rig.profileStep], profile: greenStart)
+        r.untilGo()
+        r.pressProfile()
+        r.slotReading(2)         // not changed yet (a stale read)
+        r.pressProfile(); r.advance(1500)
+        guard case .step(0, .window) = r.core.state else { return XCTFail("ended on an old reading: \(r.core.state)") }
+        r.slotReading(1)
+        r.pressProfile(); r.slotReading(2)
+        r.advance(400)
+        XCTAssertEqual(r.core.state, .finished)
+    }
+
+    /// Time's up: the pad was quiet but the light never came back. That is not a pass and not a pad failure.
+    func testProfileBackTimeUpWithTheLightNotBackIsInconclusive() throws {
+        let r = Rig()
+        r.prepare()
+        r.start(steps: [Rig.profileStep], profile: greenStart)
+        r.untilGo()
+        r.pressProfile(); r.slotReading(0)
+        r.advance(11_000)
+        XCTAssertEqual(r.core.state, .finished)
+        guard case .inconclusive(let why)? = r.verdict(0) else { return XCTFail("\(String(describing: r.verdict(0)))") }
+        XCTAssertTrue(why.contains("did not come back to green") && why.contains("last reading: blue"), why)
+        let att = try XCTUnwrap(r.core.results[0][0]?.attempts.last)
+        XCTAssertEqual(att.profile, DevAttemptProfile(atStart: 2, atEnd: 0))
+        XCTAssertFalse(att.metrics.detail.contains("profile changed"), "the Profile step is about the change")
+        XCTAssertGreaterThanOrEqual(att.windowEndNs - att.windowStartNs, 9_900_000_000)
+    }
+
+    /// A pad that moved while the light was being checked still fails on the pad.
+    func testProfileBackStillFailsWhenThePadMoved() {
+        let r = Rig()
+        r.prepare()
+        r.start(steps: [Rig.profileStep], profile: greenStart)
+        r.untilGo()
+        var f = GamepadFrame.idle; f.buttons = 1 << 16
+        var p = PadState(); p.buttons = [.a]
+        r.move(f, p)
+        r.releaseAll()
+        r.slotReading(2)
+        r.advance(600)
+        XCTAssertEqual(r.core.state, .finished)
+        guard case .fail? = r.verdict(0) else { return XCTFail("\(String(describing: r.verdict(0)))") }
+    }
+
+    func testProfileBackWithoutAStartColourFallsBackToTwoPressesAndSaysSo() throws {
+        let r = Rig()
+        r.prepare()
+        r.start(steps: [Rig.profileStep], profile: Rig.Profile(start: nil))
+        XCTAssertEqual(r.core.setupSteps[0].step.title, "Press Profile twice")
+        XCTAssertTrue(r.core.setupSteps[0].step.detail.contains("could not be checked"), r.core.setupSteps[0].step.detail)
+        r.untilGo()
+        r.pressProfile()
+        r.advance(800)
+        guard case .step(0, .window) = r.core.state else { return XCTFail("one press ended it: \(r.core.state)") }
+        r.pressProfile()
+        r.advance(400)
+        XCTAssertEqual(r.core.state, .finished)
+        XCTAssertEqual(r.verdict(0), .pass)
+        let att = try XCTUnwrap(r.core.results[0][0]?.attempts.last)
+        XCTAssertTrue(att.metrics.detail.contains("The light colour could not be checked on this run"), att.metrics.detail)
+        XCTAssertNil(att.profile)
+        XCTAssertNil(r.reportsWritten.last?.header.profileAtStart)
+    }
+
+    func testAnOutOfRangeStartSlotFallsBackToo() {
+        let r = Rig()
+        r.prepare()
+        r.start(steps: [Rig.profileStep], profile: Rig.Profile(start: 7))
+        XCTAssertEqual(r.core.setupSteps[0].step.title, "Press Profile twice")
+    }
+
+    func testTheFilledTitleAndDetailAreOnTheScreenAndInTheChips() {
+        let r = Rig()
+        r.prepare()
+        r.start(steps: [Rig.profileStep], profile: greenStart)
+        r.untilGo()
+        XCTAssertEqual(r.lastInstruction?.title, "Press Profile until the light is Green again")
+        XCTAssertTrue(r.lastInstruction?.detail.contains("Press Profile; the light steps blue, red, green. Stop when it is Green again.") ?? false,
+                      r.lastInstruction?.detail ?? "")
+        XCTAssertEqual(r.core.setupSteps[0].step.title, "Press Profile until the light is Green again")
+    }
+
+    func testTheReportHeaderNamesTheStartSlot() {
+        let r = Rig()
+        r.prepare()
+        r.start(steps: [Rig.profileStep], profile: greenStart)
+        r.untilGo()
+        r.pressProfile(); r.slotReading(0)
+        r.pressProfile(); r.slotReading(1)
+        r.pressProfile(); r.slotReading(2, after: 50)
+        r.advance(500)
+        XCTAssertEqual(r.core.state, .finished)
+        let h = r.reportsWritten.last?.header
+        XCTAssertEqual(h?.profileAtStart, 2)
+        XCTAssertEqual(h?.profileName, "Green")
+        // A run that began without a reading has neither key.
+        let r2 = Rig()
+        r2.prepare()
+        r2.start(steps: [Rig.aStep], profile: Rig.Profile(start: nil))
+        r2.untilGo()
+        r2.pressA()
+        r2.advance(500)
+        XCTAssertEqual(r2.core.state, .finished)
+        XCTAssertNil(r2.reportsWritten.last?.header.profileAtStart)
+        XCTAssertNil(r2.reportsWritten.last?.header.profileName)
+    }
+
+    /// The slot at Go and at the end of every step comes from the readings; a change in a step that is not about Profile gets
+    /// the note, the verdict stays.
+    func testAStepWhereTheProfileChangedGetsTheNoteAndKeepsItsVerdict() throws {
+        let r = Rig()
+        r.prepare()
+        r.start(steps: [Rig.aStep, Rig.bStep], profile: greenStart)
+        r.untilGo()
+        var f = GamepadFrame.idle; f.buttons = 1
+        var p = PadState(); p.buttons = [.a]
+        r.move(f, p)
+        r.slotReading(0, after: 100)            // the controller's profile moved (a paddle was brushed, say)
+        r.releaseAll()
+        r.move(f, p); r.releaseAll()
+        r.advance(400)
+        XCTAssertEqual(r.verdict(0), .pass)
+        let a = try XCTUnwrap(r.core.results[0][0]?.attempts.last)
+        XCTAssertEqual(a.profile, DevAttemptProfile(atStart: 2, atEnd: 0))
+        XCTAssertTrue(a.metrics.detail.hasSuffix("profile changed: green → blue during the step (paddles and SAX send the new profile's buttons)"), a.metrics.detail)
+        // The next step starts from the new slot: nothing changed in it, so no note.
+        r.untilGo()
+        r.pressA(times: 0)
+        var fb = GamepadFrame.idle; fb.buttons = 2
+        var pb = PadState(); pb.buttons = [.b]
+        r.move(fb, pb); r.releaseAll(); r.move(fb, pb); r.releaseAll()
+        r.advance(400)
+        let b = try XCTUnwrap(r.core.results[0][1]?.attempts.last)
+        XCTAssertEqual(b.profile, DevAttemptProfile(atStart: 0, atEnd: 0))
+        XCTAssertFalse(b.metrics.detail.contains("profile changed"), b.metrics.detail)
+    }
+
+    func testNoNoteWhenTheStepIsAboutProfileOrTheColourIsUnknown() throws {
+        // A plain digital step on the Profile button (as the G keys template has) is about Profile.
+        let plain = DevStep(id: "profile", kind: .digital, controls: ["profile"], title: "Press Profile twice", seconds: 3, readySeconds: 1)
+        let r = Rig()
+        r.prepare()
+        r.start(steps: [plain], profile: greenStart)
+        r.untilGo()
+        r.pressProfile(); r.slotReading(0); r.pressProfile(); r.slotReading(1, after: 100)
+        r.advance(600)
+        XCTAssertEqual(r.core.state, .finished)
+        let a = try XCTUnwrap(r.core.results[0][0]?.attempts.last)
+        XCTAssertEqual(a.profile, DevAttemptProfile(atStart: 2, atEnd: 1))
+        XCTAssertFalse(a.metrics.detail.contains("profile changed"), a.metrics.detail)
+        // A step that began with no reading has no change to name, even when a reading arrives.
+        let r2 = Rig()
+        r2.prepare()
+        r2.start(steps: [Rig.aStep], profile: Rig.Profile(start: nil))
+        r2.untilGo()
+        r2.pressA(times: 1)
+        r2.slotReading(1, after: 50)
+        r2.pressA(times: 1)
+        r2.advance(400)
+        let b = try XCTUnwrap(r2.core.results[0][0]?.attempts.last)
+        XCTAssertEqual(b.profile, DevAttemptProfile(atStart: nil, atEnd: 1))
+        XCTAssertFalse(b.metrics.detail.contains("profile changed"), b.metrics.detail)
+    }
 }
 
 // MARK: - Volume steps (remap R4b)
@@ -2164,6 +2409,7 @@ final class DevRemapRunTests: XCTestCase {
         XCTAssertEqual(on[3].expected, DevExpectedItems(rt: true))
         XCTAssertTrue(DevResolvedStep.resolve(template: t, mapping: .default, layout: Self.layout).allSatisfy { $0.skipReason != nil })
     }
+
 }
 
 private extension PadState {

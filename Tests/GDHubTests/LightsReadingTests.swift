@@ -189,6 +189,20 @@ final class LightsReadingTests: XCTestCase {
         XCTAssertEqual(control.profileSlot, 1)
     }
 
+    // MARK: every reading reaches Developer mode
+
+    /// A Developer run needs a reading that repeats the value too (the light came back to where it was, with nothing between).
+    func testEverySuccessfulReadIsPublishedAlsoWhenTheValueRepeats() async {
+        var seen: [Int?] = []
+        let sub = control.$profileSlot.sink { seen.append($0) }
+        defer { sub.cancel() }
+        fake.values[0x6E] = 2
+        await activate()
+        control.refreshPeriodic()
+        await clock.advance(0)
+        XCTAssertEqual(seen.compactMap { $0 }, [2, 2], "the first read on activation and the periodic one, both with the same value")
+    }
+
     // MARK: the 60 s tick
 
     func testPeriodicTickReadsBatteryThenProfile() async {

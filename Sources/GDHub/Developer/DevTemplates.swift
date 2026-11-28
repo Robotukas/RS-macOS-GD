@@ -121,19 +121,23 @@ enum DevTemplates {
 enum DevBuiltins {
     static func fileName(for template: DevTemplate) -> String { "\(DevTemplates.filePrefix)\(template.id).json" }
 
-    static func generate(layout: ControlLayout) -> [DevTemplate] {
+    /// `lights` says which button steps the controller's profile (the Full check puts it last and has the owner press it until
+    /// the light is back); a device without a profile in its description has no such button.
+    static func generate(layout: ControlLayout, lights: LightsDescription = .bundled) -> [DevTemplate] {
         let ordered = layout.controlsByOrder
+        let profileID = lights.profile?.button
         let full = DevTemplate(
-            id: "full", title: "Full check",
+            id: "full", version: 2, title: "Full check",
             notes: "Every control: both sticks first, then a hands-off check, then the rest in layout order (triggers, every button "
                 + "including the D-pad, the paddles, the SAX buttons, G1-G5, Profile and Start). About three minutes. Run it on the "
                 + "Engine path first and on Driver LIVE after that, then compare the two reports. The sticks come before the "
                 + "hands-off check because the pad posts nothing while idle and does not answer GetReport: its state is known only "
                 + "after it has moved once, and a stick step ends at centre. Profile comes last: each press switches the "
-                + "controller's onboard profile, which changes what the paddles and SAX keys echo (seen 2026-11-09).",
+                + "controller's onboard profile, which changes what the paddles and SAX keys echo (seen 2026-11-09); its step has "
+                + "you press it until the light is the colour it was when the run began.",
             steps: ordered.filter { $0.kind == .stick }.map(step(for:)) + [restStep()]
-                + ordered.filter { $0.kind != .stick && $0.id != "profile" }.map(step(for:))
-                + ordered.filter { $0.id == "profile" }.map(step(for:)))
+                + ordered.filter { $0.kind != .stick && $0.id != profileID }.map(step(for:))
+                + ordered.filter { $0.id == profileID }.map(profileStep(for:)))
         let sticks = DevTemplate(
             id: "sticks", title: "Sticks check",
             notes: "Both sticks, then a hands-off check (after the sticks, so the pad's state is known). Use it after changing "
@@ -580,6 +584,20 @@ enum DevBuiltins {
                 + "movements the same way in both passes; the hands-still gate waits for you between steps. Added 2026-11-09 for T8.",
             paths: ["engine", "driver"],
             steps: [flick, taps("tap-a", "A"), taps("tap-b", "B"), pull, circle])
+    }
+
+    /// The Profile step of the Full check: press the button until the light is the colour it had when the run began. The words
+    /// of the colours are placeholders the run fills from the lights description (`DevProfileText`); the bundled file keeps
+    /// them as they are. 10 s, because three presses and the controller's answer take longer than the usual 3.
+    static func profileStep(for control: ControlLayout.Control) -> DevStep {
+        var s = DevStep(id: control.id, kind: .digital, controls: [control.id],
+                        title: "Press \(control.label) until the light is \(DevProfileText.startPlaceholder) again",
+                        detail: "Press \(control.label); the light steps \(DevProfileText.cyclePlaceholder). Stop when it is \(DevProfileText.startPlaceholder) again.",
+                        seconds: 10)
+        var e = DevExpect()
+        e.profileBack = true
+        s.expect = e
+        return s
     }
 
     static func restStep() -> DevStep {

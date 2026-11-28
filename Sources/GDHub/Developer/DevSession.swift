@@ -214,6 +214,7 @@ final class DevSession: ObservableObject {
         matchedTask?.cancel()
         subscriptions.removeAll()
         device?.frameTap = nil
+        device?.profileSlotTap = nil
         stopVolumeWatch()
         reader.close()
     }
@@ -303,6 +304,14 @@ final class DevSession: ObservableObject {
                             allControlIDs: layout.controlsByOrder.map(\.id), header: makeHeader(template: template, mapping: mapping),
                             startedAt: Date(), t0Ns: now, nowNs: now, padSeed: held.state)
         s.header.readerMatched = reader.matchedCount
+        // The profile slot as the app last read it, named from the lights description (no read is made for the run).
+        let profile = device.lights.profile
+        s.profileSlotNames = profile?.slots.map(\.name) ?? []
+        s.profileButton = profile?.button
+        if let slot = device.lastProfileSlot, s.profileSlotNames.indices.contains(slot) {
+            s.header.profileAtStart = slot
+            s.header.profileName = s.profileSlotNames[slot]
+        }
         setup = s
         feedCurrentInputs()
         send(.start(s))
@@ -358,6 +367,7 @@ final class DevSession: ObservableObject {
         wroteAnyPath = false
         drainReader()
         feedCurrentInputs()
+        send(.profileSlot(device?.lastProfileSlot, tNs: LatencyMeter.nowNs()))
     }
 
     private func feedCurrentInputs() {
@@ -454,8 +464,10 @@ final class DevSession: ObservableObject {
             case .setCapture(let on):
                 if on {
                     device?.frameTap = { [weak self] f, t in MainActor.assumeIsolated { self?.onFrame(f, t) } }
+                    device?.profileSlotTap = { [weak self] slot, t in MainActor.assumeIsolated { self?.send(.profileSlot(slot, tNs: t)) } }
                     startVolumeWatch()
                 } else {
+                    device?.profileSlotTap = nil
                     stopVolumeWatch()
                 }
             case .takeSnapshot:
@@ -557,6 +569,7 @@ final class DevSession: ObservableObject {
         pumpTask?.cancel()
         generation += 1
         device?.frameTap = nil
+        device?.profileSlotTap = nil
         stopVolumeWatch()
         var parts: [String] = []
         if let t = hint, !t.isEmpty, t.hasPrefix("The pad reader") { parts.append(t) }
