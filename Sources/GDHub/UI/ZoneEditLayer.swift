@@ -73,7 +73,7 @@ struct ZoneEditLayer: View {
     // MARK: Body
 
     var body: some View {
-        let controls = ZoneDrawing.drawOrder(layout: layout, side: side, cache: device.zoneGeometry)
+        let controls = ZoneDrawing.zoneDrawOrder(layout: layout, side: side, cache: device.zoneGeometry)
         let bad = Set(device.zoneTooClose.flatMap { [$0.0, $0.1] })
         let selectedIDs = Set(device.selectedZoneIDs)
         let single = device.selectedZoneControl
@@ -96,7 +96,7 @@ struct ZoneEditLayer: View {
             // A follower has no handles: only its move.
             if let c = single, c.follow == nil, redrawing == nil, controls.contains(where: { $0.id == c.id }) { handles(c) }
             if let m = editor.zoneMarquee, m.side == side { marqueeBox(m.rect) }
-            if let r = redrawing, layout.control(id: r.id)?.view == side {
+            if let r = redrawing, layout.zoneItem(id: r.id)?.view == side {
                 redrawOverlay(r.points)
             }
         }

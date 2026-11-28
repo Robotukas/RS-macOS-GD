@@ -177,9 +177,10 @@ enum ZoneEditModel {
     // MARK: Picking
 
     /// The control whose zone is under a pixel of `side`: the smallest zone that contains it (an equal one: the one drawn
-    /// on top), from the cached geometry. Unplaced controls are not on the view and never picked.
+    /// on top), from the cached geometry, among the zone items (buttons and lights). Unplaced ones are not on the view and
+    /// never picked.
     static func pick(at pixel: CGPoint, side: ControlLayout.Side, layout: ControlLayout, cache: [String: ZoneGeometry]) -> String? {
-        ZoneDrawing.drawOrder(layout: layout, side: side, cache: cache)
+        ZoneDrawing.zoneDrawOrder(layout: layout, side: side, cache: cache)
             .last { ZoneDrawing.geometry(of: $0, layout: layout, cache: cache).contains(pixel) }?.id
     }
 

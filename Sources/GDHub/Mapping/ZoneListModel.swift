@@ -20,9 +20,35 @@ enum ZoneListModel {
 
     // MARK: The list
 
-    /// The controls waiting for a place (`placed == false`), in layout order.
+    /// The controls waiting for a place (`placed == false`), in layout order. Buttons only: Mapping shares this list and
+    /// never shows a light; the Zones strip's second group is `unplacedLights`.
     static func unplaced(_ layout: ControlLayout) -> [ControlLayout.Control] {
-        layout.controls.filter { !$0.isPlaced }
+        layout.controls.filter { !$0.isPlaced }      // buttons only: Mapping shares this list and never shows a light
+    }
+
+    /// The described lights waiting for a place, in the description's order.
+    static func unplacedLights(_ layout: ControlLayout) -> [ControlLayout.Control] {
+        layout.describedLights.filter { !$0.isPlaced }
+    }
+
+    // MARK: Lights
+
+    /// A light's size when it is dropped: a thin pill, 0.06 of the picture's width long and 0.012 thick (zone sizes are
+    /// fractions of the width).
+    static let lightLength = 0.06
+    static let lightThickness = 0.012
+
+    /// The zone a light starts with at (x, y), and the one Reset zone returns to.
+    static func lightDefaultZone(x: Double, y: Double) -> Zone { .pill(cx: x, cy: y, w: lightLength, h: lightThickness) }
+
+    /// What Reset zone writes: nil for a button (its own x, y and radius again), the default pill at the light's x, y for a light.
+    static func resetZone(for control: ControlLayout.Control) -> Zone? {
+        control.isLight ? lightDefaultZone(x: control.x, y: control.y) : nil
+    }
+
+    /// True when Reset zone would change something: a button with a zone of its own, a light whose zone is not its default pill.
+    static func canReset(_ control: ControlLayout.Control) -> Bool {
+        control.isLight ? control.validZone != resetZone(for: control) : control.zone != nil
     }
 
     /// The strip shows in Edit layout → Zones and in Mapping, and only while something is waiting (hidden, not greyed).
@@ -39,7 +65,7 @@ enum ZoneListModel {
     static let fallbackLeftColumn = -0.03
     static let fallbackRightColumn = 1.03
 
-    /// The control after it was dropped on `side` at `fraction` (fractions of that view's image), or nil when the drop is
+    /// The control (or light) after it was dropped on `side` at `fraction` (fractions of that view's image), or nil when the drop is
     /// refused: an id that is not in the layout, a control that is already placed, a point that is not finite.
     ///
     /// The control lands on that view as a circle of the default radius: `view`, `x`, `y` are the drop point (kept on the
@@ -49,7 +75,7 @@ enum ZoneListModel {
     /// no right gutter), else the right column; anchor trailing on the left, leading on the right.
     static func dropped(_ controlID: String, onto side: ControlLayout.Side, atFraction fraction: (x: Double, y: Double),
                         in layout: ControlLayout) -> ControlLayout.Control? {
-        guard var c = layout.control(id: controlID), !c.isPlaced, fraction.x.isFinite, fraction.y.isFinite else { return nil }
+        guard var c = layout.zoneItem(id: controlID), !c.isPlaced, fraction.x.isFinite, fraction.y.isFinite else { return nil }
         let x = min(max(fraction.x, 0), 1), y = min(max(fraction.y, 0), 1)
         c.view = side
         c.x = x
@@ -57,6 +83,11 @@ enum ZoneListModel {
         c.radius = nil
         c.zone = nil
         c.placed = nil
+        if c.isLight {
+            // A light has no callout: no label fields; it starts as a thin pill at the drop point.
+            c.zone = lightDefaultZone(x: x, y: y)
+            return c
+        }
         c.labelSide = nil
         c.labelDx = nil
         c.labelDy = nil

@@ -28,7 +28,7 @@ extension EnvisionProDevice {
 
     /// Unlink: the zone stays where and as it is and is free again. One undo step.
     func unlink(_ id: String) {
-        guard editor.isEditing, layout?.control(id: id)?.follow != nil else { return }
+        guard editor.isEditing, layout?.zoneItem(id: id)?.follow != nil else { return }
         _ = discreteLayoutEdit { $0.clearFollow(id); return [id] }
     }
 
@@ -109,9 +109,9 @@ extension EnvisionProDevice {
     /// would leave them, worked out on a copy; nothing is written. The layer draws these instead of the layout's and hides the
     /// hotspots of every id in it.
     func liveFollowers(for draggedId: String, zone: Zone) -> [String: Zone] {
-        guard let old = layout, let i = old.controls.firstIndex(where: { $0.id == draggedId }) else { return [:] }
+        guard let old = layout, let dragged = old.zoneItem(id: draggedId) else { return [:] }
         var l = old
-        l.controls[i].zone = zone.sanitized(previous: old.controls[i].validZone) ?? old.controls[i].validZone
+        l.updateZoneItem(draggedId) { $0.zone = zone.sanitized(previous: dragged.validZone) ?? dragged.validZone }
         let r = l.applyingFollows(old: old, explicit: [draggedId])
         var out = changedZones(from: old, to: r)
         out[draggedId] = zone
@@ -121,8 +121,8 @@ extension EnvisionProDevice {
     /// The effective zone of every control whose zone differs between two layouts of the same controls.
     private func changedZones(from old: ControlLayout, to new: ControlLayout) -> [String: Zone] {
         var out: [String: Zone] = [:]
-        for c in new.controls {
-            guard let o = old.control(id: c.id) else { continue }
+        for c in new.zoneItems {
+            guard let o = old.zoneItem(id: c.id) else { continue }
             let z = new.zone(for: c)
             if z != old.zone(for: o) { out[c.id] = z }
         }

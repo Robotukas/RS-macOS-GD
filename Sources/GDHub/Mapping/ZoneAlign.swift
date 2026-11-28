@@ -72,7 +72,7 @@ enum ZoneAlign {
     static func apply(_ action: ZoneAlignAction, ids: [String], to layout: ControlLayout) -> ZoneAlignResult {
         var result = ZoneAlignResult(layout: layout)
         var seen = Set<String>()
-        let chosen = ids.compactMap { layout.control(id: $0) }.filter { $0.isPlaced && seen.insert($0.id).inserted }
+        let chosen = ids.compactMap { layout.zoneItem(id: $0) }.filter { $0.isPlaced && seen.insert($0.id).inserted }
         guard let first = chosen.first else { return result }
         let list = chosen.filter { $0.view == first.view }
         let size = layout.pixelSize(of: first.view)
@@ -96,9 +96,8 @@ enum ZoneAlign {
         }
         func shift(_ c: ControlLayout.Control, dxPx: Double, dyPx: Double) {
             guard dxPx != 0 || dyPx != 0 else { return }
-            guard let i = result.layout.controls.firstIndex(where: { $0.id == c.id }) else { return }
             let z = layout.zone(for: c)
-            result.layout.controls[i].zone = ZoneFollowModel.shifted(z, dx: dxPx / W, dy: dyPx / H)
+            guard result.layout.updateZoneItem(c.id, { $0.zone = ZoneFollowModel.shifted(z, dx: dxPx / W, dy: dyPx / H) }) else { return }
             result.explicit.insert(c.id)
         }
         func box(_ c: ControlLayout.Control) -> CGRect { boxes[c.id] ?? .zero }
@@ -167,11 +166,10 @@ enum ZoneAlign {
                     if !result.keptFollowers.contains(c.id) { result.keptFollowers.append(c.id) }
                     continue
                 }
-                guard let i = result.layout.controls.firstIndex(where: { $0.id == c.id }) else { continue }
                 let z = ZoneFollowModel.derive(leader: reference, leaderSize: size, followerSize: size,
                                                at: layout.anchor(of: c), flipX: false, flipY: false)
-                guard layout.zone(for: c) != z, let ok = z.sanitized(previous: c.validZone) else { continue }
-                result.layout.controls[i].zone = ok
+                guard layout.zone(for: c) != z, let ok = z.sanitized(previous: c.validZone),
+                      result.layout.updateZoneItem(c.id, { $0.zone = ok }) else { continue }
                 result.explicit.insert(c.id)
             }
         }

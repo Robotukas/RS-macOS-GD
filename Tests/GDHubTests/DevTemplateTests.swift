@@ -181,6 +181,7 @@ final class DevTemplateTests: XCTestCase {
             case .stick: XCTAssertEqual(s.devKind, .stick); XCTAssertEqual(s.seconds, 5); XCTAssertEqual(s.releaseSeconds, 0.5)
             case .trigger: XCTAssertEqual(s.devKind, .trigger); XCTAssertEqual(s.seconds, 3); XCTAssertEqual(s.releaseSeconds, 0.5)
             case .button: XCTAssertEqual(s.devKind, .digital); XCTAssertEqual(s.seconds, 3); XCTAssertNil(s.releaseSeconds)
+            case .light: XCTFail("a light is never a control of the layout")
             }
             XCTAssertFalse(s.title.isEmpty); XCTAssertFalse(s.detail.isEmpty)
         }

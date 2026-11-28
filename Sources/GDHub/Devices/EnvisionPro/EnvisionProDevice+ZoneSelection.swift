@@ -12,10 +12,10 @@ extension EnvisionProDevice {
     var selectedZoneIDs: [String] {
         guard isEditingZones, let l = layout else { return [] }
         var seen = Set<String>()
-        return editor.zoneSelection.filter { l.control(id: $0)?.isPlaced == true && seen.insert($0).inserted }
+        return editor.zoneSelection.filter { l.zoneItem(id: $0)?.isPlaced == true && seen.insert($0).inserted }
     }
 
-    var selectedZoneControls: [ControlLayout.Control] { selectedZoneIDs.compactMap { layout?.control(id: $0) } }
+    var selectedZoneControls: [ControlLayout.Control] { selectedZoneIDs.compactMap { layout?.zoneItem(id: $0) } }
 
     /// The selected mirror line and the picture it is on.
     var selectedLineInfo: (side: ControlLayout.Side, line: MirrorLine)? {
@@ -25,7 +25,7 @@ extension EnvisionProDevice {
 
     /// Shift-click on a zone: adds it to the selection (at the end), or takes it out when it is in. A selected line is let go.
     func toggleZoneSelection(_ id: String) {
-        guard editor.isEditing, editor.redraw == nil, layout?.control(id: id)?.isPlaced == true else { return }
+        guard editor.isEditing, editor.redraw == nil, layout?.zoneItem(id: id)?.isPlaced == true else { return }
         var ids = selectedZoneIDs
         if let i = ids.firstIndex(of: id) { ids.remove(at: i) } else { ids.append(id) }
         setZoneSelection(ids)
@@ -33,7 +33,7 @@ extension EnvisionProDevice {
 
     /// "Add to selection" (the accessibility action): adds the zone, keeping the order.
     func addToZoneSelection(_ id: String) {
-        guard editor.isEditing, editor.redraw == nil, layout?.control(id: id)?.isPlaced == true else { return }
+        guard editor.isEditing, editor.redraw == nil, layout?.zoneItem(id: id)?.isPlaced == true else { return }
         var ids = selectedZoneIDs
         if !ids.contains(id) { ids.append(id) }
         setZoneSelection(ids)
@@ -65,7 +65,7 @@ extension EnvisionProDevice {
     /// (after an undo, Back to the list, a removed line).
     func pruneZoneSelection() {
         guard let l = layout else { return }
-        let keep = editor.zoneSelection.filter { l.control(id: $0)?.isPlaced == true }
+        let keep = editor.zoneSelection.filter { l.zoneItem(id: $0)?.isPlaced == true }
         if keep != editor.zoneSelection { editor.zoneSelection = keep }
         if keep.count != 1, editor.selectedPoint != nil { editor.selectedPoint = nil }
         if let line = editor.selectedLine, l.mirrorLine(id: line) == nil { editor.selectedLine = nil }
@@ -102,7 +102,7 @@ extension EnvisionProDevice {
         var parts: [String] = []
         if let refusal = r.refusal { parts.append(refusal) }
         if !r.keptFollowers.isEmpty {
-            let leaders = r.keptFollowers.compactMap { l.control(id: $0)?.follow?.of }.map { l.control(id: $0)?.label ?? "(missing)" }
+            let leaders = r.keptFollowers.compactMap { l.zoneItem(id: $0)?.follow?.of }.map { l.zoneItem(id: $0)?.label ?? "(missing)" }
             var names: [String] = []
             for n in leaders where !names.contains(n) { names.append(n) }
             let n = r.keptFollowers.count
@@ -121,8 +121,8 @@ extension EnvisionProDevice {
     func followLeaderChoices(for id: String) -> [(id: String, label: String)] {
         guard let l = layout else { return [] }
         var out = l.followCandidates(for: id).map { (id: $0.id, label: $0.label) }
-        if let cur = l.control(id: id)?.follow?.of, !out.contains(where: { $0.id == cur }) {
-            out.append((cur, l.control(id: cur)?.label ?? "(missing)"))
+        if let cur = l.zoneItem(id: id)?.follow?.of, !out.contains(where: { $0.id == cur }) {
+            out.append((cur, l.zoneItem(id: cur)?.label ?? "(missing)"))
         }
         return out
     }
@@ -130,10 +130,10 @@ extension EnvisionProDevice {
     /// The choices of a mirror select for the zone `id` (the follower): none, the vertical or horizontal lines of its picture,
     /// and, for left <-> right with a leader on another picture, "picture edges".
     func mirrorChoices(for id: String, axis: MirrorLine.Axis) -> [(id: String?, title: String)] {
-        guard let l = layout, let c = l.control(id: id) else { return [(nil, "none")] }
+        guard let l = layout, let c = l.zoneItem(id: id) else { return [(nil, "none")] }
         var out: [(id: String?, title: String)] = [(nil, "none")]
         out += l.lines(on: c.view).filter { $0.axis == axis }.map { (Optional($0.id), $0.name) }
-        if axis == .vertical, let leader = c.follow.flatMap({ l.control(id: $0.of) }), leader.view != c.view {
+        if axis == .vertical, let leader = c.follow.flatMap({ l.zoneItem(id: $0.of) }), leader.view != c.view {
             out.append((ZoneFollow.pictureEdges, "picture edges"))
         }
         return out
@@ -141,11 +141,11 @@ extension EnvisionProDevice {
 
     /// The summary of a link: "Follows X, mirrored ↔ across Middle, position both".
     func followSummary(for id: String) -> String? {
-        guard let l = layout, let f = l.control(id: id)?.follow else { return nil }
+        guard let l = layout, let f = l.zoneItem(id: id)?.follow else { return nil }
         func name(_ lineID: String) -> String {
             lineID == ZoneFollow.pictureEdges ? "picture edges" : (l.mirrorLine(id: lineID)?.line.name ?? "(missing line)")
         }
-        var s = "Follows \(l.control(id: f.of)?.label ?? "(missing)")"
+        var s = "Follows \(l.zoneItem(id: f.of)?.label ?? "(missing)")"
         if let v = f.mirrorV { s += ", mirrored \u{2194} across \(name(v))" }
         if let h = f.mirrorH { s += ", mirrored \u{2195} across \(name(h))" }
         if f.position != .off { s += ", position \(f.position.rawValue)" }
@@ -164,23 +164,23 @@ extension EnvisionProDevice {
     /// The Follows select: `nil` unlinks; another zone makes `id` follow it, keeping the mirror lines and Position it had
     /// when they still apply. A refused link (a loop) changes nothing.
     func changeLeader(of id: String, to leader: String?) {
-        guard let l = layout, let c = l.control(id: id) else { return }
+        guard let l = layout, let c = l.zoneItem(id: id) else { return }
         guard let leader else { unlink(id); return }
         let f = c.follow
         var v = f?.mirrorV
-        if v == ZoneFollow.pictureEdges, l.control(id: leader)?.view == c.view { v = nil }
+        if v == ZoneFollow.pictureEdges, l.zoneItem(id: leader)?.view == c.view { v = nil }
         follow(id, leader: leader, mirrorV: v, mirrorH: f?.mirrorH, position: f?.position ?? .off)
     }
 
     /// One of the follower's mirror selects (`nil`: none).
     func changeMirror(of id: String, axis: MirrorLine.Axis, to line: String?) {
-        guard let f = layout?.control(id: id)?.follow else { return }
+        guard let f = layout?.zoneItem(id: id)?.follow else { return }
         follow(id, leader: f.of, mirrorV: axis == .vertical ? line : f.mirrorV, mirrorH: axis == .horizontal ? line : f.mirrorH,
                position: f.position)
     }
 
     func changePosition(of id: String, to position: ZoneFollow.Position) {
-        guard let f = layout?.control(id: id)?.follow else { return }
+        guard let f = layout?.zoneItem(id: id)?.follow else { return }
         follow(id, leader: f.of, mirrorV: f.mirrorV, mirrorH: f.mirrorH, position: position)
     }
 
@@ -195,7 +195,7 @@ extension EnvisionProDevice {
         if refused.isEmpty {
             editor.zoneNote = nil
         } else {
-            let names = refused.map { l.control(id: $0)?.label ?? $0 }.joined(separator: ", ")
+            let names = refused.map { l.zoneItem(id: $0)?.label ?? $0 }.joined(separator: ", ")
             editor.zoneNote = "Not linked: \(names) (it already leads the first zone, or it is not on a view)."
         }
         return refused

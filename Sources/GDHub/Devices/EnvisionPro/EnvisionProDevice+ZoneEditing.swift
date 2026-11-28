@@ -12,7 +12,7 @@ extension EnvisionProDevice {
     /// with several selected there is no single control, only `selectedZoneIDs`).
     var selectedZoneControl: ControlLayout.Control? {
         let ids = selectedZoneIDs
-        guard ids.count == 1, let c = layout?.control(id: ids[0]) else { return nil }
+        guard ids.count == 1, let c = layout?.zoneItem(id: ids[0]) else { return nil }
         return c
     }
 
@@ -63,17 +63,20 @@ extension EnvisionProDevice {
         commitZone(Zone.converted(to: shape, from: g), for: c.id)
     }
 
-    /// Reset zone: the control's own x, y and radius again.
+    /// Reset zone: a button's own x, y and radius again; a light's default pill at its x, y (`ZoneListModel.resetZone`).
     func resetSelectedZone() {
-        guard let c = selectedZoneControl, c.follow == nil, editor.redraw == nil, c.zone != nil else { return }
+        guard let c = selectedZoneControl, c.follow == nil, editor.redraw == nil, ZoneListModel.canReset(c) else { return }
         editor.selectedPoint = nil
-        commitZone(nil, for: c.id)
+        commitZone(ZoneListModel.resetZone(for: c), for: c.id)
     }
 
     // MARK: The list of zones not placed yet
 
-    /// The controls waiting in the list, in layout order.
+    /// The controls waiting in the list, in layout order. Buttons only (Mapping shares it); lights wait in `unplacedLights`.
     var unplacedControls: [ControlLayout.Control] { layout.map(ZoneListModel.unplaced) ?? [] }
+
+    /// The lights waiting in the list (the Zones strip's second group), in the description's order.
+    var unplacedLights: [ControlLayout.Control] { layout.map(ZoneListModel.unplacedLights) ?? [] }
 
     /// Back to the list: the selected control is taken off its view (`placed = false`; its zone and label fields stay for
     /// when it is dropped again) and nothing is selected. One undo step.
@@ -87,7 +90,7 @@ extension EnvisionProDevice {
     /// True while a chip of the list may be dropped on a view: Zones is showing, no outline is being redrawn, and a chip is
     /// being dragged whose control is still waiting.
     var canAcceptZoneDrop: Bool {
-        guard isEditingZones, editor.redraw == nil, let id = editor.draggingZoneID, let c = layout?.control(id: id) else { return false }
+        guard isEditingZones, editor.redraw == nil, let id = editor.draggingZoneID, let c = layout?.zoneItem(id: id) else { return false }
         return !c.isPlaced
     }
 
@@ -188,7 +191,7 @@ extension EnvisionProDevice {
     /// Closes the outline into a polygon (three or more points) and writes it.
     @discardableResult
     func closeRedraw() -> Bool {
-        guard canCloseRedraw, let r = editor.redraw, let c = layout?.control(id: r.id),
+        guard canCloseRedraw, let r = editor.redraw, let c = layout?.zoneItem(id: r.id),
               let z = ZoneEditModel.polygon(from: r.points, imageSize: zoneImageSize(of: c)) else { return false }
         editor.redraw = nil
         editor.selectedPoint = nil
@@ -228,7 +231,7 @@ extension EnvisionProDevice {
         editor.zonePressShift = shift
         if let r = editor.redraw {
             // Only the view the control is on takes the corners.
-            if l.control(id: r.id)?.view == side { redrawClick(atPixel: px, scale: scale) }
+            if l.zoneItem(id: r.id)?.view == side { redrawClick(atPixel: px, scale: scale) }
             return
         }
         var selected: (id: String, geometry: ZoneGeometry)?
@@ -266,7 +269,7 @@ extension EnvisionProDevice {
                 toggleZoneSelection(id)                  // Shift-click: add or take out; no drag
             } else {
                 if editor.zoneSelection != [id] { selectZone(id) }
-                if let c = l.control(id: id) { start(id, .move, (zoneGeometry[id] ?? l.geometry(of: c)).zone) }
+                if let c = l.zoneItem(id: id) { start(id, .move, (zoneGeometry[id] ?? l.geometry(of: c)).zone) }
             }
         case .none:
             editor.zoneEmptyPress = p
@@ -282,7 +285,7 @@ extension EnvisionProDevice {
         let z = ZoneEditModel.apply(d.target, to: d.startZone, imageSize: size,
                                     start: d.startPixel, now: px).sanitized(previous: d.startZone) ?? d.startZone
         // A follower's axes that are reflected across a line are locked; its delta and free axes move with the hand.
-        if d.target == .move, let c = layout?.control(id: d.controlID), let l = layout {
+        if d.target == .move, let c = layout?.zoneItem(id: d.controlID), let l = layout {
             let lock = l.reflectedAxes(of: c)
             return ZoneFollowModel.lockingMove(z, from: d.startZone, size: size, lockX: lock.x, lockY: lock.y)
         }
@@ -334,7 +337,7 @@ extension EnvisionProDevice {
     /// The zones of `side` whose box touches `rect` (frame points), in layout order.
     func zonesTouching(_ rect: CGRect, side: ControlLayout.Side, view: ViewGeometry) -> [String] {
         guard let l = layout else { return [] }
-        return l.controls.filter { c in
+        return l.zoneItems.filter { c in
             c.view == side && c.isPlaced
                 && ZoneDrawing.hotspotFrame(ZoneDrawing.geometry(of: c, layout: l, cache: zoneGeometry), in: view).intersects(rect)
         }.map(\.id)

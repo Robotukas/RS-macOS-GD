@@ -271,8 +271,9 @@ struct ZoneGeometry: Equatable {
     static func cache(for layout: ControlLayout?, reusing old: [String: ZoneGeometry] = [:]) -> [String: ZoneGeometry] {
         guard let layout else { return [:] }
         var out: [String: ZoneGeometry] = [:]
-        out.reserveCapacity(layout.controls.count)
-        for c in layout.controls {
+        let items = layout.zoneItems
+        out.reserveCapacity(items.count)
+        for c in items {
             let src = Source(c, in: layout)
             if let prior = old[c.id], prior.source == src { out[c.id] = prior } else { out[c.id] = ZoneGeometry(source: src) }
         }
@@ -315,7 +316,7 @@ enum ZoneOverlap {
         let geo = geometry ?? ZoneGeometry.cache(for: layout)
         var order: [String] = []
         var byView: [String: [ControlLayout.Control]] = [:]
-        for c in layout.controls where c.placed != false {
+        for c in layout.controls where c.placed != false {      // buttons only: a light sits under or beside a button by nature, never "too close"
             let key = c.view.rawValue
             if byView[key] == nil { order.append(key) }
             byView[key, default: []].append(c)

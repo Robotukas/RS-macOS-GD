@@ -52,7 +52,17 @@ enum ZoneDrawing {
     /// The controls a side view draws: on that view and placed, largest zone first so a smaller zone is on top of it and
     /// wins a click in an overlap (an un-zoned control orders as it did by radius). Zones of equal area keep layout order.
     static func drawOrder(layout: ControlLayout, side: ControlLayout.Side, cache: [String: ZoneGeometry]) -> [ControlLayout.Control] {
-        let items = layout.controls.filter { $0.view == side && $0.isPlaced }
+        ordered(layout.controls, layout: layout, side: side, cache: cache)      // buttons only: the live hotspots and callouts never see a light
+    }
+
+    /// The same for the editor's pick and edit layer: the zone items, buttons and lights.
+    static func zoneDrawOrder(layout: ControlLayout, side: ControlLayout.Side, cache: [String: ZoneGeometry]) -> [ControlLayout.Control] {
+        ordered(layout.zoneItems, layout: layout, side: side, cache: cache)
+    }
+
+    private static func ordered(_ all: [ControlLayout.Control], layout: ControlLayout, side: ControlLayout.Side,
+                                cache: [String: ZoneGeometry]) -> [ControlLayout.Control] {
+        let items = all.filter { $0.view == side && $0.isPlaced }
             .enumerated().map { (index: $0.offset, control: $0.element, area: geometry(of: $0.element, layout: layout, cache: cache).area) }
         return items.sorted { a, b in
             if abs(a.area - b.area) > 1e-9 * max(a.area, b.area) { return a.area > b.area }

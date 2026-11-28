@@ -603,7 +603,9 @@ enum DevBuiltins {
                            title: "Pull \(control.label) fully, then let go",
                            detail: "\(control.label) is \(where_). Squeeze it all the way down and release it completely.",
                            seconds: 3, releaseSeconds: 0.5)
-        case .button:
+        case .button, .light:
+            // A light is not a pressable control and is never passed here (templates are built from `controls`, which hold no
+            // light); it only keeps the switch total.
             return DevStep(id: control.id, kind: .digital, controls: [control.id],
                            title: "Press \(control.label) twice",
                            detail: "\(control.label) is \(where_). Press it, let go, press it again, let go. \(buttonNote(control.id))",

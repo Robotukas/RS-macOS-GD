@@ -236,6 +236,8 @@ final class LearnSession: ObservableObject {
         var assignment = LearnAssignment(controlId: step.control.id, target: step.target,
                                          binding: nil, physicalBits: bits)
         switch step.control.kind {
+        case .light:
+            break                       // not a pressable control: Learn is never given one
         case .button:
             if step.control.id.hasPrefix("dpad_"), let hat = hatCounts.max(by: { $0.value < $1.value })?.key {
                 assignment.binding = .hat(hat)
@@ -382,6 +384,8 @@ final class LearnSession: ObservableObject {
 
     private static func instruction(for c: ControlLayout.Control, target: LearnTarget) -> String {
         switch c.kind {
+        case .light:
+            return "\(c.label) is a light; there is nothing to press"      // not a pressable control: Learn is never given one
         case .button:
             switch c.id {
             case "l3": return "Click the LEFT stick in (L3)"
