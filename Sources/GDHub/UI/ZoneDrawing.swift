@@ -70,6 +70,49 @@ enum ZoneDrawing {
         }.map(\.control)
     }
 
+    // MARK: Lights in the editor
+
+    /// How the edit layer fills a light: its current colour at half strength, or (unlit) a dark fill at a quarter.
+    struct LightEditFill: Equatable {
+        /// nil: the dark fill of an unlit light.
+        var color: LightRGB?
+        var opacity: Double
+    }
+
+    static let litLightOpacity = 0.5
+    static let unlitLightOpacity = 0.25
+
+    /// The fill of a light in the edit layer from what it shows now (nil: it shows nothing).
+    static func lightEditFill(_ paint: LightPaint?) -> LightEditFill {
+        paint.map { LightEditFill(color: $0.color, opacity: litLightOpacity) } ?? LightEditFill(color: nil, opacity: unlitLightOpacity)
+    }
+
+    /// The placed lights of a view, in the editor's draw order.
+    static func editLights(layout: ControlLayout, side: ControlLayout.Side, cache: [String: ZoneGeometry]) -> [ControlLayout.Control] {
+        zoneDrawOrder(layout: layout, side: side, cache: cache).filter(\.isLight)
+    }
+
+    /// The lights whose name is written above them: the selected ones only (the others show it on hover).
+    static func lightsNamed(_ lights: [ControlLayout.Control], selected: Set<String>) -> [ControlLayout.Control] {
+        lights.filter { selected.contains($0.id) }
+    }
+
+    /// Where a selected light's name is centred, in the side view's coordinates: above the zone's box, and above the turn
+    /// handle too when the zone has one (`turnGap` points over the top edge, a handle's radius more). Kept inside the view.
+    static func lightNameCentre(zoneFrame f: CGRect, hasTurnHandle: Bool, frameSize: CGSize, nameSize: CGSize = CGSize(width: 0, height: 14)) -> CGPoint {
+        let lift = hasTurnHandle ? ZoneEditModel.Metrics.turnGap + ZoneEditModel.Metrics.handleRadius + 4 : 4
+        let y = max(f.minY - lift - nameSize.height / 2, nameSize.height / 2)
+        let half = nameSize.width / 2
+        let x = frameSize.width > 0 ? min(max(f.midX, half), max(frameSize.width - half, half)) : f.midX
+        return CGPoint(x: x, y: y)
+    }
+
+    /// The accessibility label and id of a zone in the edit layer: "Profile light (G3), light" / `zones.light.<id>`, and
+    /// "G3 zone" / `zones.zone.<id>` for a button.
+    static func zoneAccessibility(_ c: ControlLayout.Control) -> (label: String, id: String) {
+        c.isLight ? ("\(c.label), light", "zones.light.\(c.id)") : ("\(c.label) zone", "zones.zone.\(c.id)")
+    }
+
     /// The hotspot's frame in the side view's coordinates: the zone's box times the image scale.
     static func hotspotFrame(_ g: ZoneGeometry, in view: ViewGeometry) -> CGRect {
         let s = view.imgW / max(g.imageSize.width, 1)

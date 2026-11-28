@@ -17,6 +17,10 @@ struct ZoneEditLayer: View {
     let frameSize: CGSize
     @ObservedObject var device: EnvisionProDevice
     @ObservedObject var editor: LayoutEditor
+    /// What the controller's lights show now, by light id: the colour a placed light is filled with here.
+    var lightPaints: [String: LightPaint] = [:]
+    /// The name of the light under the pointer, shown as a tooltip (the selected light has its name drawn above it).
+    @State private var hoverName: String?
 
     typealias Metrics = ZoneEditModel.Metrics
 
@@ -25,6 +29,7 @@ struct ZoneEditLayer: View {
 
     private static let blue = Color(red: 0.30, green: 0.62, blue: 1.0)
     private static let red = Color(red: 1.0, green: 0.36, blue: 0.36)
+    private static let amber = Color(red: 1.0, green: 0.69, blue: 0.125)
     private static let handleStroke = Color(red: 0.11, green: 0.31, blue: 0.85)
     private static let yellow = Color(red: 1.0, green: 0.85, blue: 0.54)
     private static let lightBlue = Color(red: 0.50, green: 0.70, blue: 1.0)
@@ -74,7 +79,8 @@ struct ZoneEditLayer: View {
 
     var body: some View {
         let controls = ZoneDrawing.zoneDrawOrder(layout: layout, side: side, cache: device.zoneGeometry)
-        let bad = Set(device.zoneTooClose.flatMap { [$0.0, $0.1] })
+        // A light is never "too close" (the model leaves lights out of it); the filter keeps it so on any path.
+        let bad = Set(device.zoneTooClose.flatMap { [$0.0, $0.1] }.filter { layout.zoneItem(id: $0)?.isLight != true })
         let selectedIDs = Set(device.selectedZoneIDs)
         let single = device.selectedZoneControl
         let followersOfSelected = Set(single.map { c in layout.followers(of: c.id).map(\.id) } ?? [])
@@ -84,6 +90,13 @@ struct ZoneEditLayer: View {
                 .contentShape(Rectangle())
                 .frame(width: frameSize.width, height: frameSize.height)
                 .gesture(pressGesture)
+                .onContinuousHover { phase in
+                    switch phase {
+                    case .active(let p): hoverName = lightHover(at: p)
+                    case .ended: hoverName = nil
+                    }
+                }
+                .help(hoverName ?? "")
                 .accessibilityHidden(true)
             ForEach(controls.filter { !selectedIDs.contains($0.id) }) { c in
                 zoneView(c, selected: false, red: bad.contains(c.id), ofSelectedLeader: followersOfSelected.contains(c.id))
@@ -91,6 +104,8 @@ struct ZoneEditLayer: View {
             ForEach(controls.filter { selectedIDs.contains($0.id) }) { c in
                 zoneView(c, selected: true, red: bad.contains(c.id), ofSelectedLeader: false)
             }
+            // The selected lights' names, above them (choice C: the others show theirs on hover).
+            lightNames(controls.filter(\.isLight), selected: selectedIDs)
             // Mirror lines: above the zones, below the handles.
             lines()
             // A follower has no handles: only its move.
@@ -110,23 +125,59 @@ struct ZoneEditLayer: View {
         let g = geometry(c)
         let f = ZoneDrawing.hotspotFrame(g, in: view)
         let shape = ZoneShape(geometry: g)
-        let stroke = selected ? Self.blue : (ofSelectedLeader ? Self.lightBlue : (red ? Self.red : Color.white.opacity(0.6)))
-        let fill = selected ? Self.blue.opacity(0.22) : (red ? Self.red.opacity(0.2) : Color.white.opacity(0.08))
-        // A zone that follows another, and the followers of the selected leader, are outlined dashed.
-        let dash: [CGFloat] = (c.follow != nil || ofSelectedLeader) ? [4, 3] : []
+        let light = c.isLight
+        // A light: dashed amber outline (blue when selected), filled with its colour at half strength, dark at a quarter when unlit.
+        let lightFill = ZoneDrawing.lightEditFill(lightPaints[c.id])
+        let stroke = selected ? Self.blue : (ofSelectedLeader ? Self.lightBlue : (light ? Self.amber : (red ? Self.red : Color.white.opacity(0.6))))
+        let fill: Color = light
+            ? (lightFill.color.map { Color(red: $0.r, green: $0.g, blue: $0.b) } ?? Color.black).opacity(lightFill.opacity)
+            : (selected ? Self.blue.opacity(0.22) : (red ? Self.red.opacity(0.2) : Color.white.opacity(0.08)))
+        // A zone that follows another, the followers of the selected leader and every light are outlined dashed.
+        let dash: [CGFloat] = (light || c.follow != nil || ofSelectedLeader) ? [4, 3] : []
+        let access = ZoneDrawing.zoneAccessibility(c)
         ZStack {
             shape.fill(fill)
             shape.stroke(stroke, style: StrokeStyle(lineWidth: selected ? 2 : 1.2, dash: dash))
         }
         .frame(width: f.width, height: f.height)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(c.label) zone")
+        .accessibilityLabel(access.label)
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
-        .accessibilityIdentifier("zones.zone.\(c.id)")
+        .accessibilityIdentifier(access.id)
         .accessibilityAction(.default) { device.selectZone(c.id) }
         .accessibilityAction(named: "Add to selection") { device.addToZoneSelection(c.id) }
         .allowsHitTesting(false)
         .position(x: f.midX, y: f.midY)
+    }
+
+    // MARK: Lights
+
+    /// The name of each selected light above it (and above its turn handle, when it has one).
+    @ViewBuilder
+    private func lightNames(_ lights: [ControlLayout.Control], selected: Set<String>) -> some View {
+        ForEach(ZoneDrawing.lightsNamed(lights, selected: selected)) { c in
+            let g = geometry(c)
+            let f = ZoneDrawing.hotspotFrame(g, in: view)
+            let at = ZoneDrawing.lightNameCentre(zoneFrame: f, hasTurnHandle: c.follow == nil && editor.redraw == nil,
+                                                 frameSize: frameSize)
+            Text(c.label)
+                .font(.system(size: 10.5, weight: .semibold))
+                .foregroundStyle(Color(red: 1.0, green: 0.886, blue: 0.659))
+                .padding(.horizontal, 6)
+                .padding(.vertical, 1)
+                .background(Color(red: 0.169, green: 0.141, blue: 0.09), in: RoundedRectangle(cornerRadius: 4))
+                .overlay(RoundedRectangle(cornerRadius: 4).stroke(Self.amber.opacity(0.7), lineWidth: 1))
+                .fixedSize()
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+                .position(at)
+        }
+    }
+
+    /// The light under the pointer, for the tooltip.
+    private func lightHover(at p: CGPoint) -> String? {
+        ZoneEditModel.lightHoverName(at: p, view: view, info: info, side: side, layout: layout, cache: device.zoneGeometry,
+                                     selected: Set(device.selectedZoneIDs))
     }
 
     // MARK: Selection box

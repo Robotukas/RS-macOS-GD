@@ -39,6 +39,9 @@ struct ZoneEditBar: View {
                     .font(.callout.weight(.bold))
                     .foregroundStyle(control == nil ? Color.secondary : Color(red: 0.55, green: 0.76, blue: 1.0))
                     .accessibilityIdentifier("zones.selected")
+                if control?.isLight == true {
+                    Text("(a light)").font(.caption).foregroundStyle(.secondary).accessibilityIdentifier("zones.selectedKind")
+                }
             }
             if let control, let geometry {
                 if editor.redraw != nil {
@@ -75,7 +78,7 @@ struct ZoneEditBar: View {
                         }
                     }
                     Button("Redraw outline") { device.beginRedraw() }
-                        .help("Click the corners of the button's outline in order, then click the first point to close it")
+                        .help("Click the corners of the \(control.isLight ? "light" : "button")'s outline in order, then click the first point to close it")
                         .accessibilityIdentifier("zones.redraw")
                     if geometry.zone.shape == .polygon {
                         Button("Remove point") { device.removeSelectedPoint() }
@@ -86,13 +89,15 @@ struct ZoneEditBar: View {
                     }
                     if ZoneListModel.canReset(control) {
                         Button("Reset zone") { device.resetSelectedZone() }
-                            .help("Back to the place and size this button had before zones")
+                            .help(control.isLight ? "Back to the thin default shape this light starts with"
+                                                  : "Back to the place and size this button had before zones")
                             .accessibilityIdentifier("zones.reset")
                     }
                 }
                 if editor.redraw == nil {
                     Button("Back to the list") { device.sendSelectedZoneBackToList() }
-                        .help("Take this zone off the drawing; the button stays learned and waits in the list to be dropped on a view")
+                        .help(control.isLight ? "Take this light off the drawing; it waits in the list to be dropped on a view again"
+                                              : "Take this zone off the drawing; the button stays learned and waits in the list to be dropped on a view")
                         .accessibilityIdentifier("zones.unplace")
                 }
             }
@@ -102,6 +107,16 @@ struct ZoneEditBar: View {
                     .accessibilityIdentifier("zones.undo")
             }
         }
+    }
+
+    /// The hint when nothing is selected. Buttons waiting in the list are unfinished work and the hint says to drag them on;
+    /// lights are optional, so lights alone never turn it into a to-do ("drag one when you want it shown").
+    static func hintWithNothingSelected(buttonsWaiting: Int, lightsWaiting: Int) -> String {
+        if buttonsWaiting > 0 {
+            return "Zones: click a zone to change it (Shift-click or drag a box for several), or drag one from the list onto a view."
+        }
+        let base = "Zones: click a zone to change it; Shift-click or drag a box to pick several."
+        return lightsWaiting > 0 ? base + " Drag a light from the list when you want it shown." : base
     }
 
     /// The line at the right of the bar: what the current state lets the owner do.
@@ -118,8 +133,7 @@ struct ZoneEditBar: View {
             return "Several selected: Align them, or make them follow the first one. Shift-click adds or removes a zone."
         }
         guard let g = device.selectedZoneGeometry else {
-            return device.unplacedControls.isEmpty ? "Zones: click a zone to change it; Shift-click or drag a box to pick several."
-                : "Zones: click a zone to change it (Shift-click or drag a box for several), or drag one from the list onto a view."
+            return hintWithNothingSelected(buttonsWaiting: device.unplacedControls.count, lightsWaiting: device.unplacedLights.count)
         }
         if device.selectedZoneControl?.follow != nil {
             return "This zone follows another: move it, or Unlink to change its shape."

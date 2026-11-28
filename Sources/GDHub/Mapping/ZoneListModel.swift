@@ -57,6 +57,16 @@ enum ZoneListModel {
     }
 
     static func zonesTitle(count: Int) -> String { "Zones to place (\(count)) \u{2014} drag one onto the picture:" }
+    static func lightsTitle(count: Int) -> String { "Lights to place (\(count)) \u{2014} drag one onto the picture where the light is:" }
+
+    /// How many chips the strip holds: buttons in Mapping, buttons and lights in Edit layout → Zones (Mapping never lists a light).
+    static func stripCount(buttons: Int, lights: Int, editingZones: Bool) -> Int { editingZones ? buttons + lights : buttons }
+
+    /// The tooltip of a dragged chip: "Drag G3 onto the view where the button is" / "Drag Light bar onto the picture where that light is on your controller".
+    static func dragHelp(for control: ControlLayout.Control) -> String {
+        control.isLight ? "Drag \(control.label) onto the picture where that light is on your controller"
+                        : "Drag \(control.label) onto the view where the button is"
+    }
     static func mappingTitle(count: Int) -> String { "Not on the drawing yet (\(count)) \u{2014} click one to choose what it sends:" }
 
     // MARK: Dropping
