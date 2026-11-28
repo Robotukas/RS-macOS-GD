@@ -166,7 +166,7 @@ struct RootView: View {
             }
             .navigationSplitViewColumnWidth(min: 180, ideal: 220)
         } detail: {
-            EnvisionProScreen(device: model.envision, control: model.control)
+            EnvisionProScreen(device: model.envision, control: model.control, hostAudio: model.hostAudio)
         }
     }
 }
@@ -197,11 +197,12 @@ private struct DeviceRow: View {
 private struct EnvisionProScreen: View {
     @ObservedObject var device: EnvisionProDevice
     @ObservedObject var control: EnvisionProControl
+    @ObservedObject var hostAudio: HostAudioState
     @AppStorage("showInputMonitor") private var showMonitor = true
 
     var body: some View {
         VStack(spacing: 0) {
-            ControllerView(device: device, control: control)
+            ControllerView(device: device, control: control, hostAudio: hostAudio)
                 .frame(maxHeight: .infinity)
             Divider()
             HStack {
@@ -294,6 +295,10 @@ struct ControllerCommands: View {
 
     var body: some View {
         Text(control.batteryPercent.map { "Battery: \(Int($0.rounded()))%" } ?? "Battery: unknown")
+        // Cleared by the control when the controller is not active, like the battery.
+        if let profile = LightColors.profileDisplay(description: control.lights, slot: control.profileSlot) {
+            Text(profile.menuText)
+        }
         Divider()
         Text("Sleep after").font(.caption)
         ForEach(SleepSetting.presets, id: \.self) { preset in

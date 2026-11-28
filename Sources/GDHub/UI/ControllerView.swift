@@ -19,6 +19,7 @@ private enum ControllerImages {
 struct ControllerView: View {
     @ObservedObject var device: EnvisionProDevice
     @ObservedObject var control: EnvisionProControl
+    @ObservedObject var hostAudio: HostAudioState
     @StateObject private var menuPresenter = RemapMenuPresenter()
     @AppStorage("controllerViewTab") private var savedTab = ViewTab.all.rawValue
 
@@ -27,6 +28,10 @@ struct ControllerView: View {
             // Which drawings light this frame, computed once for all views (pressed = as before remaps, linked = fed by a
             // remap). Developer mode keeps its own overlay and draws no linked.
             let levels = lightLevels(layout: layout)
+            // What the controller's lights show now (the Profile light, the bar, the battery, the Mute light), by light id.
+            let lightPaints = LightColors.paints(description: control.lights, isActive: device.status == .active,
+                                                 profileSlot: control.profileSlot, batteryPercent: control.batteryPercent,
+                                                 outputMuted: hostAudio.outputMuted)
             // Pinned to the top: when the content is taller than the window the bottom is what gets cut off,
             // never the Developer panel (a plain VStack inside `frame(maxHeight: .infinity)` is centred, which
             // pushed the top of an overflowing run above the window edge).
@@ -70,7 +75,7 @@ struct ControllerView: View {
                     let scale = min(availWidth / totalWidth, availHeight / totalHeight) * zoom
                     Group {
                     if !focus.isEmpty {
-                        focusedViews(focus, layout: layout, dev: dev, levels: levels, size: geo.size)
+                        focusedViews(focus, layout: layout, dev: dev, levels: levels, lightPaints: lightPaints, size: geo.size)
                             .transition(.opacity)
                     } else {
                         let grid = HStack(alignment: .bottom, spacing: spacing) {
@@ -79,7 +84,7 @@ struct ControllerView: View {
                                     ForEach(columns[ci], id: \.self) { side in
                                         let info = layout.images.info(for: side)
                                         ControllerSideView(device: device, layout: layout, side: side, dev: dev,
-                                                           levels: levels, presenter: menuPresenter)
+                                                           levels: levels, lightPaints: lightPaints, presenter: menuPresenter)
                                             .frame(width: layout.framedWidth(for: side) * scale, height: info.height * scale + titleHeight)
                                     }
                                 }
@@ -172,7 +177,8 @@ extension ControllerView {
     /// 62 / 38. Each view gets its own scale.
     @ViewBuilder
     fileprivate func focusedViews(_ sides: [ControlLayout.Side], layout: ControlLayout, dev: DevOverlay?,
-                                  levels: [String: RemapLighting.Level], size: CGSize) -> some View {
+                                  levels: [String: RemapLighting.Level], lightPaints: [String: LightPaint],
+                                  size: CGSize) -> some View {
         let spacing: CGFloat = 16
         let titleHeight: CGFloat = 18
         let share: [CGFloat] = sides.count == 1 ? [1] : [0.62, 0.38]
@@ -184,7 +190,7 @@ extension ControllerView {
                 let w = min(usable * share[i], 900)
                 let scale = max(min(w / fw, (size.height - titleHeight) / info.height), 0.01)
                 ControllerSideView(device: device, layout: layout, side: side, dev: dev,
-                                   levels: levels, presenter: menuPresenter)
+                                   levels: levels, lightPaints: lightPaints, presenter: menuPresenter)
                     .frame(width: fw * scale, height: info.height * scale + titleHeight)
             }
         }
@@ -199,6 +205,8 @@ private struct ControllerSideView: View {
     let side: ControlLayout.Side
     let dev: DevOverlay?
     let levels: [String: RemapLighting.Level]
+    /// What the controller's lights show now, by light id (see `LightColors.paints`).
+    let lightPaints: [String: LightPaint]
     let presenter: RemapMenuPresenter
 
     /// A click (or an accessibility press) on a drawn button. `point` is where the menu's top left goes.
@@ -220,6 +228,8 @@ private struct ControllerSideView: View {
         // the drawing yet are left out (their labels too).
         let controls = ZoneDrawing.drawOrder(layout: layout, side: side, cache: device.zoneGeometry)
         let learningId = device.learn?.currentControl?.id
+        // Lit lights placed on this view; none while the Zones editor is on (it draws the lights itself).
+        let litLights = device.isEditingZones ? [] : LightColors.lit(layout: layout, side: side, paints: lightPaints)
         let gutters = layout.gutters(for: side)
         let framedFraction = 1 + gutters.left + gutters.right
         VStack(spacing: 4) {
@@ -240,6 +250,12 @@ private struct ControllerSideView: View {
                         Image(nsImage: img).resizable().frame(width: imgW, height: imgH).offset(x: originX)
                     } else {
                         Rectangle().fill(.quaternary).frame(width: imgW, height: imgH).offset(x: originX)
+                    }
+                    // Lights come right after the picture, before every hotspot and callout: whatever is drawn later is
+                    // on top of them in hit testing, so a light can never take a click from a button.
+                    ForEach(litLights) { l in
+                        let zone = ZoneDrawing.geometry(of: l.control, layout: layout, cache: device.zoneGeometry)
+                        LightGlowView(light: l, geometry: zone, frame: ZoneDrawing.hotspotFrame(zone, in: view))
                     }
                     ForEach(controls) { c in
                         let zone = ZoneDrawing.geometry(of: c, layout: layout, cache: device.zoneGeometry)
@@ -1608,6 +1624,16 @@ private struct ControllerStatusStrip: View {
 
     private var active: Bool { device.status == .active }
 
+    /// The onboard profile; nil (so the item is hidden, not greyed) when the slot is unknown or the controller is not active.
+    private var profileDisplay: ProfileDisplay? {
+        LightColors.profileDisplay(description: control.lights, slot: active ? control.profileSlot : nil)
+    }
+
+    /// The label of the button that steps the profile, in the layout.
+    private var profileButtonLabel: String? {
+        control.lights.profile?.button.flatMap { device.layout?.control(id: $0)?.label }
+    }
+
     private var batteryIcon: String {
         guard let p = control.batteryPercent else { return "battery.0percent" }
         switch p {
@@ -1624,6 +1650,20 @@ private struct ControllerStatusStrip: View {
             Label(control.batteryPercent.map { "\(Int($0.rounded()))%" } ?? "--", systemImage: batteryIcon)
                 .monospacedDigit()
                 .help("Controller battery")
+            if let profile = profileDisplay {
+                Divider().frame(height: 18)
+                HStack(spacing: 6) {
+                    if let c = profile.color {
+                        let color = Color(lightRGB: c)
+                        Circle().fill(color).frame(width: 10, height: 10)
+                            .shadow(color: color.opacity(0.85), radius: 3)
+                    }
+                    Text(profile.stripText)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("strip.profile")
+                .help(LightColors.profileHelp(description: control.lights, buttonLabel: profileButtonLabel))
+            }
             Divider().frame(height: 18)
             Text("Sleep after")
             Picker("Sleep after", selection: SwiftUI.Binding<SleepSetting?>(
@@ -1648,5 +1688,46 @@ private struct ControllerStatusStrip: View {
         }
         .padding(.horizontal)
         .padding(.vertical, 2)
+    }
+}
+
+
+extension Color {
+    init(lightRGB c: LightRGB) { self.init(.sRGB, red: c.r, green: c.g, blue: c.b, opacity: 1) }
+}
+
+/// One lit light, drawn from its zone: the shape filled with the light's colour and a soft blurred copy under it (the glow).
+/// It sits under the hotspots and callouts. The critical battery level blinks, and nothing else moves.
+private struct LightGlowView: View {
+    let light: LitLight
+    let geometry: ZoneGeometry
+    /// The zone's box in the side view's coordinates.
+    let frame: CGRect
+
+    var body: some View {
+        if light.paint.blink == .none {
+            glow(on: true)
+        } else {
+            TimelineView(.periodic(from: Date(timeIntervalSinceReferenceDate: 0), by: LightBlink.halfPeriod)) { context in
+                glow(on: light.paint.blink.isOn(at: context.date))
+            }
+        }
+    }
+
+    private func glow(on: Bool) -> some View {
+        let color = Color(lightRGB: light.paint.color)
+        return ZStack {
+            ZoneShape(geometry: geometry).fill(color).blur(radius: 3.5).opacity(0.9).allowsHitTesting(false)
+            ZoneShape(geometry: geometry).fill(color).opacity(0.95)
+        }
+        .opacity(on ? 1 : 0)
+        .frame(width: frame.width, height: frame.height)
+        // Only the light's own area answers the pointer (the tooltip); the room around a thin light is a few points.
+        .contentShape(Rectangle().inset(by: -3))
+        .help(light.help)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(light.accessibilityText)
+        .accessibilityIdentifier(light.accessibilityID)
+        .position(x: frame.midX, y: frame.midY)
     }
 }
