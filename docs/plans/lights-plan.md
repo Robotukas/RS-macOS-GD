@@ -197,9 +197,9 @@ Row 1 ("1. Full check"), Driver, run `2026-11-28T18-15-27_driver_full.json`: 32 
 superseded by a retry, as usual). Header `profileAtStart: 2`, `profileName: Green`; every attempt carries `profile`
 (Green at start and end throughout, so no change notes). The Profile step closed on the colour, not on a count: window
 4.77 s of 10, detail "The light is green again after 4 presses." From Green the light needs three presses; the
-controller and the app's strip both read Green afterwards, so the step did not end on a stale reading. Open: whether
-the owner pressed four times (one press that did not step the colour) or three (one press counted twice; presses are
-counted on the receiver's Profile bit with no debounce). Asked; see the owner's answer before changing anything.
+controller and the app's strip both read Green afterwards, so the step did not end on a stale reading. The owner
+pressed four times (18:20), so the count is right and one press did not step the colour (which one is not known; the
+step's text never promises a number of presses). No change to the counting.
 
 ## Owner (L6)
 
