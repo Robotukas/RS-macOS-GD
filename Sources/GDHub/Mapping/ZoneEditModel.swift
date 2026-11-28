@@ -27,6 +27,10 @@ enum ZoneEditModel {
     enum Metrics {
         static let handleRadius: CGFloat = 6
         static let handleHit: CGFloat = 9
+        /// A handle that sits closer to the zone's centre than `handleHit` (a thin pill's thickness handle, a tiny circle's
+        /// radius handle) is "crowded": a press inside the zone's body takes it only within this many points of the handle
+        /// (less when the handle is nearer than twice that to the centre), so the centre of the zone always moves it.
+        static let crowdedMargin: CGFloat = 3
         static let pointHit: CGFloat = 9
         static let addRadius: CGFloat = 5
         static let addHit: CGFloat = 8
@@ -285,8 +289,16 @@ enum ZoneEditModel {
             }
             var best: (Hit, CGFloat)?
             func consider(_ h: Hit, _ d: CGFloat?) { if let d, best == nil || d < best!.1 { best = (h, d) } }
+            let centre = frame(g.centre)
+            let inBody = g.contains(CGPoint(x: (p.x - view.originX) / scale, y: (p.y - view.originY) / scale))
             for (h, pos) in handlePositions(of: g, turnGap: Double(Metrics.turnGap / scale)) {
-                consider(.handle(h), near(p, frame(pos), Metrics.handleHit))
+                let at = frame(pos)
+                guard let d = near(p, at, Metrics.handleHit) else { continue }
+                // A crowded handle (inside its own reach of the centre) loses a press inside the body unless it is right on
+                // the handle: otherwise the centre of a thin zone could only resize it. Outside the body the handle wins.
+                let fromCentre = hypot(at.x - centre.x, at.y - centre.y)
+                if fromCentre < Metrics.handleHit, inBody, d > min(Metrics.crowdedMargin, fromCentre / 2) { continue }
+                consider(.handle(h), d)
             }
             if let b = best { return b.0 }
             if g.zone.shape == .polygon {
@@ -304,6 +316,18 @@ enum ZoneEditModel {
         let px = CGPoint(x: (p.x - view.originX) / scale, y: (p.y - view.originY) / scale)
         if let id = pick(at: px, side: side, layout: layout, cache: cache) { return .zone(id) }
         return .none
+    }
+
+    /// The name a hover shows: the light under the pointer `p` (screen points in the view's frame) when it is not selected (a
+    /// selected light has its name written above it already), else nil.
+    static func lightHoverName(at p: CGPoint, view: ViewGeometry, info: ControlLayout.ImageInfo, side: ControlLayout.Side,
+                               layout: ControlLayout, cache: [String: ZoneGeometry], selected: Set<String>) -> String? {
+        let scale = view.imageScale(info)
+        guard scale > 0 else { return nil }
+        let px = CGPoint(x: (p.x - view.originX) / scale, y: (p.y - view.originY) / scale)
+        guard let id = pick(at: px, side: side, layout: layout, cache: cache), !selected.contains(id),
+              let c = layout.zoneItem(id: id), c.isLight else { return nil }
+        return c.label
     }
 
     /// Midpoint of every edge of a closed polygon: entry `i` lies between point `i` and the next one.

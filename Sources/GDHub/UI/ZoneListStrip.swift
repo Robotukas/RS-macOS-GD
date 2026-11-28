@@ -17,19 +17,24 @@ struct ZoneListStrip: View {
     private static let blue = Color(red: 0.30, green: 0.62, blue: 1.0)
     private static let chipFill = Color(red: 0.114, green: 0.165, blue: 0.239)
     private static let chipText = Color(red: 0.84, green: 0.91, blue: 1.0)
+    /// A light's chip: dark amber fill, dashed amber border, a small amber dot, pale amber text (the mockup's `.lchip`).
+    private static let amber = Color(red: 1.0, green: 0.69, blue: 0.125)
+    private static let lightFill = Color(red: 0.169, green: 0.141, blue: 0.09)
+    private static let lightBorder = Color(red: 0.627, green: 0.478, blue: 0.173)
+    private static let lightText = Color(red: 1.0, green: 0.886, blue: 0.659)
 
     var body: some View {
         let items = device.unplacedControls
         let editingZones = device.isEditingZones
-        HStack(alignment: .top, spacing: 8) {
-            Text(editingZones ? ZoneListModel.zonesTitle(count: items.count) : ZoneListModel.mappingTitle(count: items.count))
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize()
-                .padding(.vertical, 3)
-                .accessibilityIdentifier("zones.list.title")
-            ZoneChipFlow(spacing: 6) {
-                ForEach(items) { c in chip(c, draggable: editingZones) }
+        // Lights wait in a second group, in Edit layout → Zones only: Mapping's strip never shows one.
+        let lights = editingZones ? device.unplacedLights : []
+        VStack(alignment: .leading, spacing: 4) {
+            if !items.isEmpty {
+                group(title: editingZones ? ZoneListModel.zonesTitle(count: items.count) : ZoneListModel.mappingTitle(count: items.count),
+                      titleID: "zones.list.title", items: items, draggable: editingZones)
+            }
+            if !lights.isEmpty {
+                group(title: ZoneListModel.lightsTitle(count: lights.count), titleID: "zones.list.lightsTitle", items: lights, draggable: true)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -39,18 +44,26 @@ struct ZoneListStrip: View {
         .accessibilityElement(children: .contain)
     }
 
+    private func group(title: String, titleID: String, items: [ControlLayout.Control], draggable: Bool) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Text(title)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize()
+                .padding(.vertical, 3)
+                .accessibilityIdentifier(titleID)
+            ZoneChipFlow(spacing: 6) {
+                ForEach(items) { c in chip(c, draggable: draggable) }
+            }
+        }
+    }
+
     @ViewBuilder
     private func chip(_ c: ControlLayout.Control, draggable: Bool) -> some View {
-        let text = Text(c.label)
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(Self.chipText)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 2)
-            .background(Self.chipFill, in: Capsule())
-            .overlay(Capsule().strokeBorder(Self.blue, style: StrokeStyle(lineWidth: 1, dash: [3, 2])))
+        let text = chipLabel(c)
             .contentShape(Capsule())
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(c.label)
+            .accessibilityLabel(c.isLight ? "\(c.label), light" : c.label)
             .accessibilityIdentifier("zones.list.\(c.id)")
         if draggable {
             text
@@ -58,7 +71,7 @@ struct ZoneListStrip: View {
                     editor.draggingZoneID = c.id
                     return NSItemProvider(object: ZoneListModel.payload(for: c.id) as NSString)
                 }
-                .help("Drag \(c.label) onto the view where the button is")
+                .help(ZoneListModel.dragHelp(for: c))
         } else {
             // Mapping: a click opens the control's menu at the chip (the same path as a click on a label).
             text
@@ -73,6 +86,29 @@ struct ZoneListStrip: View {
                 .accessibilityAddTraits(.isButton)
                 .accessibilityAction { open(c, below: nil) }
                 .help("Click to choose what \(c.label) sends")
+        }
+    }
+
+    /// The chip's look: blue dashed for a button, amber dashed with a dot for a light.
+    @ViewBuilder
+    private func chipLabel(_ c: ControlLayout.Control) -> some View {
+        if c.isLight {
+            HStack(spacing: 5) {
+                Circle().fill(Self.amber).frame(width: 7, height: 7).shadow(color: Self.amber.opacity(0.8), radius: 2)
+                Text(c.label).font(.caption.weight(.semibold)).foregroundStyle(Self.lightText)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 2)
+            .background(Self.lightFill, in: Capsule())
+            .overlay(Capsule().strokeBorder(Self.lightBorder, style: StrokeStyle(lineWidth: 1, dash: [3, 2])))
+        } else {
+            Text(c.label)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(Self.chipText)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 2)
+                .background(Self.chipFill, in: Capsule())
+                .overlay(Capsule().strokeBorder(Self.blue, style: StrokeStyle(lineWidth: 1, dash: [3, 2])))
         }
     }
 

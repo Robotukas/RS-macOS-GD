@@ -50,7 +50,10 @@ struct ControllerView: View {
                 viewTabPicker(dev: dev)
                 // Controls that are not on the drawing yet: dragged onto a view in Edit layout → Zones, clicked for their
                 // menu in Mapping. Hidden when there are none.
-                if ZoneListModel.stripShown(unplacedCount: device.unplacedControls.count, editingZones: device.isEditingZones,
+                if ZoneListModel.stripShown(unplacedCount: ZoneListModel.stripCount(buttons: device.unplacedControls.count,
+                                                                                    lights: device.unplacedLights.count,
+                                                                                    editingZones: device.isEditingZones),
+                                            editingZones: device.isEditingZones,
                                             remapping: device.isRemapping) {
                     ZoneListStrip(device: device, editor: device.editor, presenter: menuPresenter)
                 }
@@ -288,7 +291,8 @@ private struct ControllerSideView: View {
                         .allowsHitTesting(device.modeGate.labelsHitTestable && device.editor.editTarget == .labels)
                     // Zones: this layer takes every click (it exists only while editing with Zones showing).
                     if device.isEditingZones {
-                        ZoneEditLayer(side: side, layout: layout, view: view, frameSize: geo.size, device: device, editor: device.editor)
+                        ZoneEditLayer(side: side, layout: layout, view: view, frameSize: geo.size, device: device, editor: device.editor,
+                                      lightPaints: lightPaints)
                         ZoneDropHighlight(side: side, editor: device.editor)
                             .frame(width: geo.size.width, height: geo.size.height)
                     }
