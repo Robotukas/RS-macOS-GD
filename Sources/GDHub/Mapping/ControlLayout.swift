@@ -33,6 +33,9 @@ struct ControlLayout: Codable, Equatable {
 
     enum Kind: String, Codable {
         case button, stick, trigger
+        /// A light of the device (see `LightsDescription`): a zone on a picture, not a control that can be pressed. It lives in
+        /// `ControlLayout.lights`, never in `controls`, and only the zone machinery sees it (`zoneItems`).
+        case light
     }
 
     enum Side: String, Codable, CaseIterable {
@@ -108,6 +111,7 @@ struct ControlLayout: Codable, Equatable {
         /// "This zone follows that one" (see `ZoneFollow`). nil = a zone of its own. Left out of the file unless valid.
         @LenientFollow var follow: ZoneFollow? = nil
 
+        var isLight: Bool { kind == .light }
         var isPill: Bool { shape == "pill" }
         var isPlaced: Bool { placed != false }
         /// `zone` when it can be used, else nil (a zone set in code with a NaN or a zero size is not drawn from).
@@ -177,9 +181,17 @@ struct ControlLayout: Codable, Equatable {
     /// Mirror lines per view (`Side.rawValue`) for zones that follow each other (see `MirrorLine`). Absent for a view = the
     /// one implicit vertical Middle line (`lines(on:)`); a present, empty list = no lines. Left out of the file when nil.
     @LenientLines var mirrorLines: [String: [MirrorLine]]? = nil
+    /// The device's lights as the owner placed them (`kind == .light`, see `LightsDescription`), under the top-level key
+    /// `lights`. Never part of `controls`, so an older build that reads the file only loses the placements. nil until the
+    /// file has any or `mergingDescribedLights` ran. What the file holds is only what differs from the merged default (see
+    /// `encode(to:)`); the name comes from the description at merge time.
+    var lights: [Control]?
+    /// Ids in `lights` the description does not know: kept (so a later description finds them again) and written back, but
+    /// never drawn, listed or selected (they are not zone items). Set by `mergingDescribedLights`; not part of the file.
+    var undescribedLightIDs: Set<String> = []
 
     private enum CodingKeys: String, CodingKey {
-        case device, usb, images, defaultHotspotRadius, labelColumns, labelGutters, labelFont, viewColumns, note, controls, mirrorLines
+        case device, usb, images, defaultHotspotRadius, labelColumns, labelGutters, labelFont, viewColumns, note, controls, mirrorLines, lights
     }
 
     /// Reads the layout exactly as the synthesized decoder did, then drops every follow link to the control itself or in a
@@ -195,9 +207,49 @@ struct ControlLayout: Codable, Equatable {
         labelFont = try c.decodeIfPresent(LabelFont.self, forKey: .labelFont)
         viewColumns = try c.decodeIfPresent([[String]].self, forKey: .viewColumns)
         note = try c.decodeIfPresent(String.self, forKey: .note)
-        controls = try c.decode([Control].self, forKey: .controls)
+        var decoded = try c.decode([Control].self, forKey: .controls)
         _mirrorLines = try c.decode(LenientLines.self, forKey: .mirrorLines)
+        // A light is never read as a control: one that is in `controls` (no build writes that) moves to `lights`.
+        let strays = decoded.filter { $0.kind == .light }
+        decoded.removeAll { $0.kind == .light }
+        controls = decoded
+        let cleaned = Self.cleanedLights((Self.decodeLights(from: c) ?? []) + strays, controlIDs: Set(decoded.map(\.id)))
+        lights = cleaned.isEmpty ? nil : cleaned
         droppingBadFollows()
+    }
+
+    /// The `lights` of a file, element by element: an entry that cannot be read is dropped (one log line) and the layout is
+    /// kept. nil when the key is absent, `null` or not a list.
+    private static func decodeLights(from c: KeyedDecodingContainer<CodingKeys>) -> [Control]? {
+        guard c.contains(.lights), !((try? c.decodeNil(forKey: .lights)) ?? false) else { return nil }
+        guard let raw = try? c.decode([LenientElement<StoredLight>].self, forKey: .lights) else {
+            log.error("lights in the layout is not a list; it is ignored")
+            return nil
+        }
+        return raw.compactMap { element in
+            if element.value == nil { log.error("a light in the layout could not be read; it is dropped") }
+            return element.value?.control
+        }
+    }
+
+    /// Writes everything the synthesized encoder wrote, so a layout without lights is byte for byte what it was. A light is
+    /// never written into `controls`; `lights` is written only when at least one light differs from its merged default (it is
+    /// placed, has a zone, or has a follow link), and an entry holds no name or order (both come from the description).
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(device, forKey: .device)
+        try c.encode(usb, forKey: .usb)
+        try c.encode(images, forKey: .images)
+        try c.encode(defaultHotspotRadius, forKey: .defaultHotspotRadius)
+        try c.encodeIfPresent(labelColumns, forKey: .labelColumns)
+        try c.encodeIfPresent(labelGutters, forKey: .labelGutters)
+        try c.encodeIfPresent(labelFont, forKey: .labelFont)
+        try c.encodeIfPresent(viewColumns, forKey: .viewColumns)
+        try c.encodeIfPresent(note, forKey: .note)
+        try c.encode(controls.filter { $0.kind != .light }, forKey: .controls)
+        try c.encode(_mirrorLines, forKey: .mirrorLines)
+        let entries = (lights ?? []).filter { $0.differsFromMergedDefault }.map(StoredLight.init)
+        if !entries.isEmpty { try c.encode(entries, forKey: .lights) }
     }
 
     var controlsByOrder: [Control] { controls.sorted { $0.order < $1.order } }
@@ -230,7 +282,7 @@ struct ControlLayout: Codable, Equatable {
     static func load(note: ((String) -> Void)? = nil) -> ControlLayout? {
         if let data = try? Data(contentsOf: userLayoutURL) {
             do {
-                return try JSONDecoder().decode(ControlLayout.self, from: data)
+                return try JSONDecoder().decode(ControlLayout.self, from: data).mergingDescribedLights(.bundled)
             } catch {
                 let name = keepUnreadable(data)
                 log.error("layout file could not be read (\(String(describing: error), privacy: .public)); kept as \(name ?? "(copy failed)", privacy: .public)")
@@ -379,7 +431,7 @@ struct ControlLayout: Codable, Equatable {
 
     static func load(from url: URL) -> ControlLayout? {
         guard let data = try? Data(contentsOf: url) else { return nil }
-        return try? JSONDecoder().decode(ControlLayout.self, from: data)
+        return (try? JSONDecoder().decode(ControlLayout.self, from: data))?.mergingDescribedLights(.bundled)
     }
 
     func writePreEditSnapshot() {
@@ -400,7 +452,7 @@ struct ControlLayout: Codable, Equatable {
         }
         do {
             let data = try Data(contentsOf: url)
-            return try JSONDecoder().decode(ControlLayout.self, from: data)
+            return try JSONDecoder().decode(ControlLayout.self, from: data).mergingDescribedLights(.bundled)
         } catch {
             print("ControlLayout: failed to load layout: \(error)")
             return nil

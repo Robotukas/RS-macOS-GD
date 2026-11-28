@@ -84,7 +84,7 @@ struct ZoneEditBar: View {
                                   : (device.canRemoveSelectedPoint ? "Remove the selected point (⌫)" : "A polygon keeps at least three points"))
                             .accessibilityIdentifier("zones.removePoint")
                     }
-                    if control.zone != nil {
+                    if ZoneListModel.canReset(control) {
                         Button("Reset zone") { device.resetSelectedZone() }
                             .help("Back to the place and size this button had before zones")
                             .accessibilityIdentifier("zones.reset")
@@ -108,7 +108,7 @@ struct ZoneEditBar: View {
     static func hint(device: EnvisionProDevice, editor: LayoutEditor) -> String {
         if let note = editor.zoneNote { return note }
         if let r = editor.redraw {
-            let name = device.layout?.control(id: r.id)?.label ?? ""
+            let name = device.layout?.zoneItem(id: r.id)?.label ?? ""
             return "Redraw outline of \(name): click the corners in order, then click the first point to close it (Return closes, Esc cancels)."
         }
         if let info = device.selectedLineInfo {
@@ -159,7 +159,7 @@ struct ZoneOverlapLine: View {
     var body: some View {
         if device.isEditingZones, let layout = device.layout {
             // The one-line height is kept when there is nothing to say, so the line appearing does not move the drawing.
-            if let line = ZoneEditModel.tooCloseLine(device.zoneTooClose, label: { layout.control(id: $0)?.label ?? $0 }) {
+            if let line = ZoneEditModel.tooCloseLine(device.zoneTooClose, label: { layout.zoneItem(id: $0)?.label ?? $0 }) {
                 Text(line)
                     .font(.caption)
                     .foregroundStyle(Color(red: 1.0, green: 0.36, blue: 0.36))

@@ -1,0 +1,27 @@
+{
+  "profile": {
+    "read": { "target": 9, "property": 110 },
+    "button": "profile",
+    "slots": [
+      { "name": "Blue", "color": "#3d8bff" },
+      { "name": "Red", "color": "#ff4f4f" },
+      { "name": "Green", "color": "#34c759" }
+    ]
+  },
+  "battery": {
+    "levels": [
+      { "atLeast": 60, "name": "high", "color": "#34c759" },
+      { "atLeast": 25, "name": "medium", "color": "#ffb020" },
+      { "atLeast": 10, "name": "low", "color": "#ff4f4f" },
+      { "atLeast": 0, "name": "critical", "color": "#ff4f4f", "blink": "fast" }
+    ]
+  },
+  "lights": [
+    { "id": "light.profile", "name": "Profile light (G3)", "source": "profile", "view": "front" },
+    { "id": "light.bar", "name": "Light bar", "source": "profile", "view": "front" },
+    { "id": "light.g2", "name": "G2 light", "source": "profile", "view": "front" },
+    { "id": "light.g4", "name": "G4 light", "source": "profile", "view": "front" },
+    { "id": "light.battery", "name": "Battery light", "source": "battery", "view": "front" },
+    { "id": "light.mute", "name": "Mute light", "source": "hostMute", "view": "front", "color": "#f4f4f8" }
+  ]
+}

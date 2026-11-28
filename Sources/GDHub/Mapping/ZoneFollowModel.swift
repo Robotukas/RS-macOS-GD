@@ -180,15 +180,15 @@ extension ControlLayout {
         ensureLines(on: found.side)
         mirrorLines?[found.side.rawValue]?.removeAll { $0.id == id }
         var users = Set<String>()
-        for i in controls.indices where controls[i].view == found.side {
-            guard var f = controls[i].follow else { continue }
+        for item in zoneItems where item.view == found.side {
+            guard var f = item.follow else { continue }
             let usesV = f.mirrorV == id, usesH = f.mirrorH == id
             guard usesV || usesH else { continue }
             if usesV { f.mirrorV = nil }
             if usesH { f.mirrorH = nil }
-            controls[i].follow = f
-            users.insert(controls[i].id)
-            syncAnchor(at: i)
+            updateZoneItem(item.id) { $0.follow = f }
+            users.insert(item.id)
+            syncAnchor(of: item.id)
         }
         return users
     }
@@ -227,15 +227,13 @@ extension ControlLayout {
         return CGSize(width: i.width, height: i.height)
     }
 
-    private func index(of id: String) -> Int? { controls.firstIndex { $0.id == id } }
-
-    /// The controls that follow `id` directly.
-    func followers(of id: String) -> [Control] { controls.filter { $0.follow?.of == id } }
+    /// The zones (buttons and lights) that follow `id` directly.
+    func followers(of id: String) -> [Control] { zoneItems.filter { $0.follow?.of == id } }
 
     /// Every control that follows `id`, directly or through others. Loop-safe (a visited set).
     func descendants(of id: String) -> Set<String> {
         var kids: [String: [String]] = [:]
-        for c in controls { if let f = c.follow { kids[f.of, default: []].append(c.id) } }
+        for c in zoneItems { if let f = c.follow { kids[f.of, default: []].append(c.id) } }
         var seen = Set<String>(), queue = [id]
         while let n = queue.popLast() {
             for k in kids[n] ?? [] where seen.insert(k).inserted { queue.append(k) }
@@ -244,24 +242,33 @@ extension ControlLayout {
         return seen
     }
 
-    /// Whether `id` may follow `leader` now: both exist and are on a view, they are not the same control, and the leader
-    /// does not itself follow `id` through any chain (that would be a loop).
+    /// Whether a zone may have this leader at all: a light may follow a light or a button, a button never follows a light
+    /// (lights are not offered to buttons as leaders).
+    private static func mayLead(_ leader: Control, for follower: Control) -> Bool { follower.isLight || !leader.isLight }
+
+    /// Whether `id` may follow `leader` now: both exist and are on a view, they are not the same zone, a button is not
+    /// following a light, and the leader does not itself follow `id` through any chain (that would be a loop).
     func canFollow(_ id: String, leader: String) -> Bool {
-        guard id != leader, let c = control(id: id), let l = control(id: leader), c.isPlaced, l.isPlaced else { return false }
+        guard id != leader, let c = zoneItem(id: id), let l = zoneItem(id: leader), c.isPlaced, l.isPlaced,
+              Self.mayLead(l, for: c) else { return false }
         return !descendants(of: id).contains(leader)
     }
 
-    /// What the Follows menu lists for `id`: every other placed zone except its own followers (all descendants).
+    /// What the Follows menu lists for `id`: every other placed zone except its own followers (all descendants); a button is
+    /// never offered a light.
     func followCandidates(for id: String) -> [Control] {
         let blocked = descendants(of: id)
-        return controls.filter { $0.id != id && $0.isPlaced && !blocked.contains($0.id) }
+        let me = zoneItem(id: id)
+        return zoneItems.filter { c in
+            c.id != id && c.isPlaced && !blocked.contains(c.id) && (me.map { Self.mayLead(c, for: $0) } ?? true)
+        }
     }
 
-    /// Sets the anchor of the follower at `i` to its leader's centre now (the follower is not moved).
-    mutating func syncAnchor(at i: Int) {
-        guard let f = controls[i].follow, let leader = control(id: f.of) else { return }
+    /// Sets the anchor of the follower `id` to its leader's centre now (the follower is not moved).
+    mutating func syncAnchor(of id: String) {
+        guard let f = zoneItem(id: id)?.follow, let leader = zoneItem(id: f.of) else { return }
         let a = anchor(of: leader)
-        controls[i].follow?.anchor = [a.x, a.y]
+        updateZoneItem(id) { $0.follow?.anchor = [a.x, a.y] }
     }
 
     /// Makes `id` follow `leader` (or changes its Position / mirror selects): the anchor is set to the leader's centre, so
@@ -270,33 +277,33 @@ extension ControlLayout {
     @discardableResult
     mutating func setFollow(_ id: String, leader: String, mirrorV: String? = nil, mirrorH: String? = nil,
                             position: ZoneFollow.Position = .off) -> Bool {
-        guard canFollow(id, leader: leader), let i = index(of: id) else { return false }
-        let side = controls[i].view
-        controls[i].follow = ZoneFollow(of: leader, mirrorV: usableMirror(mirrorV, axis: .vertical, on: side),
-                                        mirrorH: usableMirror(mirrorH, axis: .horizontal, on: side), position: position)
-        syncAnchor(at: i)
+        guard canFollow(id, leader: leader), let side = zoneItem(id: id)?.view else { return false }
+        let link = ZoneFollow(of: leader, mirrorV: usableMirror(mirrorV, axis: .vertical, on: side),
+                              mirrorH: usableMirror(mirrorH, axis: .horizontal, on: side), position: position)
+        updateZoneItem(id) { $0.follow = link }
+        syncAnchor(of: id)
         return true
     }
 
     /// Unlink: the zone stays as it is and becomes free again. False when it followed nobody.
     @discardableResult
     mutating func clearFollow(_ id: String) -> Bool {
-        guard let i = index(of: id), controls[i].follow != nil else { return false }
-        controls[i].follow = nil
+        guard zoneItem(id: id)?.follow != nil else { return false }
+        updateZoneItem(id) { $0.follow = nil }
         return true
     }
 
     /// The axes a follower's zone is reflected on (locked against a hand move): an axis the link follows that has a mirror
     /// line. `(false, false)` for a control that follows nobody.
     func reflectedAxes(of control: Control) -> (x: Bool, y: Bool) {
-        guard let f = control.follow, self.control(id: f.of) != nil else { return (false, false) }
+        guard let f = control.follow, zoneItem(id: f.of) != nil else { return (false, false) }
         let m = resolvedMirrors(of: f, on: control.view)
         return (f.position.followsX && m.v != nil, f.position.followsY && m.h != nil)
     }
 
     /// The axes a follower takes from its leader (not necessarily with a mirror line): what Align leaves alone.
     func followedAxes(of control: Control) -> (x: Bool, y: Bool) {
-        guard let f = control.follow, self.control(id: f.of) != nil else { return (false, false) }
+        guard let f = control.follow, zoneItem(id: f.of) != nil else { return (false, false) }
         return (f.position.followsX, f.position.followsY)
     }
 
@@ -306,9 +313,13 @@ extension ControlLayout {
     @discardableResult
     mutating func droppingBadFollows() -> Int {
         var leaderOf: [String: String] = [:]
-        for c in controls { if let f = c.follow { leaderOf[c.id] = f.of } }
+        var isLight: [String: Bool] = [:]
+        for c in zoneItems { isLight[c.id] = c.isLight }
+        for c in zoneItems { if let f = c.follow { leaderOf[c.id] = f.of } }
         guard !leaderOf.isEmpty else { return 0 }
         var bad = Set<String>()
+        // A button never follows a light (a link read from a file that says so is dropped).
+        for (id, leader) in leaderOf where isLight[id] == false && isLight[leader] == true { bad.insert(id) }
         for start in leaderOf.keys {
             var cur = start
             var steps = 0
@@ -319,8 +330,8 @@ extension ControlLayout {
             }
         }
         guard !bad.isEmpty else { return 0 }
-        for i in controls.indices where bad.contains(controls[i].id) { controls[i].follow = nil }
-        ZoneFollowModel.log.error("dropped \(bad.count) follow link(s) to themselves or in a loop: \(bad.sorted().joined(separator: ", "), privacy: .public)")
+        for id in bad { updateZoneItem(id) { $0.follow = nil } }
+        ZoneFollowModel.log.error("dropped \(bad.count) follow link(s) to themselves, in a loop or from a button to a light: \(bad.sorted().joined(separator: ", "), privacy: .public)")
         return bad.count
     }
 }
@@ -353,17 +364,19 @@ extension ControlLayout {
     ///   anchor is re-synced. A leader sent back to the list leaves its followers alone (they keep the link); unplaced
     ///   followers, and links to controls that are not in the layout, are skipped.
     func applyingFollows(old: ControlLayout, explicit: Set<String> = []) -> ControlLayout {
-        guard controls.contains(where: { $0.follow != nil }) else { return self }
+        // The zone items: buttons and described lights (a light may follow a light or a button).
+        var items = zoneItems
+        guard items.contains(where: { $0.follow != nil }) else { return self }
 
         var oldByID: [String: Control] = [:]
-        for c in old.controls where oldByID[c.id] == nil { oldByID[c.id] = c }
+        for c in old.zoneItems where oldByID[c.id] == nil { oldByID[c.id] = c }
         var index: [String: Int] = [:]
-        for (i, c) in controls.enumerated() where index[c.id] == nil { index[c.id] = i }
+        for (i, c) in items.enumerated() where index[c.id] == nil { index[c.id] = i }
 
         // What changed.
         var seeds = Set<String>()          // the effective zone, picture, placement or link differ
         var ownChanged = Set<String>()     // followers whose own link or line changed: they are re-placed themselves
-        for c in controls {
+        for c in items {
             guard let o = oldByID[c.id] else {
                 seeds.insert(c.id)
                 if c.follow != nil { ownChanged.insert(c.id) }
@@ -385,7 +398,7 @@ extension ControlLayout {
                 if !gone.isEmpty { movedLines[side.rawValue] = gone }
             }
             if !movedLines.isEmpty {
-                for c in controls {
+                for c in items {
                     guard let f = c.follow, let gone = movedLines[c.view.rawValue] else { continue }
                     if (f.mirrorV.map(gone.contains) ?? false) || (f.mirrorH.map(gone.contains) ?? false) { ownChanged.insert(c.id) }
                 }
@@ -396,17 +409,17 @@ extension ControlLayout {
         // Who may need work: the followers of everything changed (transitively), the followers whose own link changed, and
         // the explicit followers that changed (their anchor is re-synced).
         var children: [String: [Int]] = [:]
-        for (i, c) in controls.enumerated() { if let f = c.follow { children[f.of, default: []].append(i) } }
+        for (i, c) in items.enumerated() { if let f = c.follow { children[f.of, default: []].append(i) } }
         var candidates = Set<Int>()
         var queue = Array(seeds), seen = seeds
         while let id = queue.popLast() {
             for ci in children[id] ?? [] {
                 candidates.insert(ci)
-                if seen.insert(controls[ci].id).inserted { queue.append(controls[ci].id) }
+                if seen.insert(items[ci].id).inserted { queue.append(items[ci].id) }
             }
         }
         for id in ownChanged { if let i = index[id] { candidates.insert(i) } }
-        for id in seeds where explicit.contains(id) { if let i = index[id], controls[i].follow != nil { candidates.insert(i) } }
+        for id in seeds where explicit.contains(id) { if let i = index[id], items[i].follow != nil { candidates.insert(i) } }
         guard !candidates.isEmpty else { return self }
 
         // Topological order: a leader before its followers.
@@ -414,7 +427,7 @@ extension ControlLayout {
         var visiting = Set<Int>()
         func rank(_ i: Int) -> Int {
             if let r = memo[i] { return r }
-            guard let link = controls[i].follow, let li = index[link.of], candidates.contains(li), visiting.insert(i).inserted else { return 0 }
+            guard let link = items[i].follow, let li = index[link.of], candidates.contains(li), visiting.insert(i).inserted else { return 0 }
             let r = 1 + rank(li)
             visiting.remove(i)
             memo[i] = r
@@ -422,13 +435,13 @@ extension ControlLayout {
         }
         let order = candidates.sorted { (rank($0), $0) < (rank($1), $1) }
 
-        var out = self
+        let out = self
         var dirty = seeds
         var done = Set<Int>()
         for i in order where done.insert(i).inserted {
-            let f = out.controls[i]
-            guard let link = f.follow, f.isPlaced, let li = index[link.of], li != i, out.controls[li].isPlaced else { continue }
-            let leader = out.controls[li]
+            let f = items[i]
+            guard let link = f.follow, f.isPlaced, let li = index[link.of], li != i, items[li].isPlaced else { continue }
+            let leader = items[li]
             let isExplicit = explicit.contains(f.id)
             let leaderChanged = dirty.contains(leader.id)
             guard leaderChanged || ownChanged.contains(f.id) || (isExplicit && seeds.contains(f.id)) else { continue }
@@ -448,11 +461,13 @@ extension ControlLayout {
                 let m = out.resolvedMirrors(of: link, on: f.view)
                 let derived = ZoneFollowModel.derive(leader: out.zone(for: leader), leaderSize: out.pixelSize(of: leader.view),
                                                      followerSize: size, at: at, flipX: m.v != nil, flipY: m.h != nil)
-                if let z = derived.sanitized(previous: f.validZone) { out.controls[i].zone = z }
+                if let z = derived.sanitized(previous: f.validZone) { items[i].zone = z }
             }
-            out.controls[i].follow?.anchor = [lc.x, lc.y]
-            if out.zone(for: out.controls[i]) != before { dirty.insert(f.id) }
+            items[i].follow?.anchor = [lc.x, lc.y]
+            if out.zone(for: items[i]) != before { dirty.insert(f.id) }
         }
-        return out
+        var result = self
+        result.storeZoneItems(items)
+        return result
     }
 }

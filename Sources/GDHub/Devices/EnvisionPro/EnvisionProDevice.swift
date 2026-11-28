@@ -422,10 +422,11 @@ final class EnvisionProDevice: ObservableObject, DeviceModule {
     /// extra. This and `editLayout` are the only callers of the propagation: `didSet`, undo, Cancel, restore, reset and
     /// recovery put back a layout that is already consistent and never propagate.
     func updateControl(_ id: String, _ change: (inout ControlLayout.Control) -> Void) {
-        guard let old = layout, let i = old.controls.firstIndex(where: { $0.id == id }) else { return }
+        // The id may name a button or a light (a zone item).
+        guard let old = layout, let before = old.zoneItem(id: id) else { return }
         var l = old
-        change(&l.controls[i])
-        if l.controls[i].followInputsDiffer(from: old.controls[i]) { l = l.applyingFollows(old: old, explicit: [id]) }
+        l.updateZoneItem(id, change)
+        if let after = l.zoneItem(id: id), after.followInputsDiffer(from: before) { l = l.applyingFollows(old: old, explicit: [id]) }
         layout = l
     }
 
@@ -557,7 +558,7 @@ final class EnvisionProDevice: ObservableObject, DeviceModule {
     /// keeps the previous one, sizes never reach zero. Returns false when the control is unknown.
     @discardableResult
     func setZone(_ zone: Zone?, for id: String) -> Bool {
-        guard layout?.control(id: id) != nil else { return false }
+        guard layout?.zoneItem(id: id) != nil else { return false }
         updateControl(id) { $0.zone = zone?.sanitized(previous: $0.zone) }
         return true
     }

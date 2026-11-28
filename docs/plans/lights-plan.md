@@ -31,8 +31,8 @@ file, not from code; nothing SCUF-specific is built into the feature.
 | Phase | Title | Driver replacement? | Exit | Status |
 |---|---|---|---|---|
 | L0 | Plan, independent review folded in | No | Review findings folded in | ✅ done 2026-11-28 (10 findings: 1 blocker, 4 major, 5 minor; all folded in) |
-| L1 | Model: the lights description, light placements in the layout, merge on load, zone machinery over buttons and lights | No | Tests green; the owner's four layout fixtures decode and re-encode byte for byte, and also load, merge and write back unchanged (fix 2); a layout with lights round-trips; button consumers see no light (counts and Full check unchanged); the zone-site grep is clean (fix 4) | ▶ current |
-| L2 | Reading: profile slot (0x6E) on connect, after each Profile press and every minute; the Mac's mute as a live value | No | Tests green with a fake channel: read order, the press-triggered read, clearing when inactive | pending |
+| L1 | Model: the lights description, light placements in the layout, merge on load, zone machinery over buttons and lights | No | Tests green; the owner's four layout fixtures decode and re-encode byte for byte, and also load, merge and write back unchanged (fix 2); a layout with lights round-trips; button consumers see no light (counts and Full check unchanged); the zone-site grep is clean (fix 4) | ✅ done 2026-11-28 (1336 tests; the owner's four layouts load, merge and write back unchanged on every loader; Edit layout + Cancel / Done without an edit leave the file alone; the zone-site grep is clean, three sites marked buttons-only; not installed: no visible change yet) |
+| L2 | Reading: profile slot (0x6E) on connect, after each Profile press and every minute; the Mac's mute as a live value | No | Tests green with a fake channel: read order, the press-triggered read, clearing when inactive | ▶ current |
 | L3 | Live view: lights drawn in their colours, the strip item, the Controller-menu line | No | Installed app-only; seen on screen: the strip and menu follow a Profile press; layout and mapping equal to their copies | pending |
 | L4 | Editor: "Lights to place" in Edit layout → Zones, every zone tool on lights, no overlap warnings for lights | No | Installed app-only; seen on screen: a light dragged on, moved, reshaped, followed, sent back; Cancel restores the layout byte for byte | pending |
 | L5 | Developer mode: the profile in every report, the change note, row 1's Profile step checks the colour | No | Tests green; docs updated; installed; row 1's last step seen passing on the owner's controller | pending |
@@ -171,6 +171,9 @@ overlap), lights stay in their own array and the zone code works on both:
 - `ZoneOverlap.tooClose` ignores lights entirely (a light sits under or beside a button by nature).
 - A dropped light starts as a pill 0.06 × 0.012 of the picture width (lights are thin); the description may give a
   default size per light later.
+- Carried from L1: on a pill that thin the thickness handles sit about 4 px from its centre, inside the 9 pt handle-hit
+  radius, so a press at the centre of a selected thin light grabs a handle instead of moving it. L4 gives the body priority
+  over handles closer than the hit radius (or keeps a minimum handle spacing), with a test.
 
 ## Developer mode (L5)
 

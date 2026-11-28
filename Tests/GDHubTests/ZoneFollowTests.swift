@@ -249,7 +249,7 @@ final class ZoneFollowTests: XCTestCase {
                                    MirrorLine(id: "front.line1", axis: .horizontal, at: 0.4, name: "Line 1")], "back": []]
         let once = try enc.encode(n)
         let back = try JSONDecoder().decode(ControlLayout.self, from: once)
-        XCTAssertEqual(back, n)
+        XCTAssertEqual(back.mergingDescribedLights(.bundled), n, "reading does not merge the described lights; the loaders do")
         XCTAssertEqual(try enc.encode(back), once)
     }
 

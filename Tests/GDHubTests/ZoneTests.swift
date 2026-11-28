@@ -436,7 +436,8 @@ final class ZoneTests: XCTestCase {
         let l = try bundled()
         let d = EnvisionProDevice(layout: l, store: MappingStore(url: FileManager.default.temporaryDirectory
             .appendingPathComponent("zones-\(UUID().uuidString).json")))
-        XCTAssertEqual(Set(d.zoneGeometry.keys), Set(l.controls.map(\.id)))
+        XCTAssertEqual(Set(d.zoneGeometry.keys), Set(l.zoneItems.map(\.id)), "one per zone item: the buttons and the described lights")
+        XCTAssertEqual(l.zoneItems.count, l.controls.count + 6)
         let first = l.controls[0], second = l.controls[1]
         XCTAssertEqual(d.zoneGeometry[first.id], l.geometry(of: first))
         let untouched = d.zoneGeometry[second.id]
