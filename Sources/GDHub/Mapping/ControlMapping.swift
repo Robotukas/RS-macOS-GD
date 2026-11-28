@@ -184,6 +184,11 @@ struct ControlMapping: Equatable {
         return false
     }
 
+    /// The control went from pressed to not pressed between two reports (by the learned binding, not a fixed bit).
+    func wasReleased(_ controlId: String, from previous: GamepadFrame, to new: GamepadFrame) -> Bool {
+        isActive(controlId, previous) && !isActive(controlId, new)
+    }
+
     func isActive(_ controlId: String, _ frame: GamepadFrame) -> Bool {
         // Physical identity wins: a paddle lights only when that paddle is pressed, not when the
         // button it is mapped to is pressed on the face. The six paddle and SAX keys are known by the fixed table
