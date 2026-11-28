@@ -196,6 +196,43 @@ final class ZoneFollowTests: XCTestCase {
         XCTAssertEqual(try enc.encode(l), drawn)
     }
 
+    /// The owner's layout as they drew it on 2026-11-28 with part 2: 31 zones, 18 of them following another (the d-pad, the
+    /// G keys, A / B / Y, the right stick, and the mirrored pairs: Menu, SAX, LB / RB, LT / RT and both paddles). This build
+    /// keeps every link, writes the file back byte for byte, and a leader's change reaches its followers and goes back cleanly.
+    func testTheOwnersFollowLinksSurviveThisBuildAndStillWork() throws {
+        let enc = encoder()
+        let drawn = try fixture("owner-layout-follows-2026-11-28.json")
+        let l = try JSONDecoder().decode(ControlLayout.self, from: drawn)
+        XCTAssertEqual(l.controls.filter { $0.zone != nil }.count, 31)
+        let followers = l.controls.filter { $0.follow != nil }
+        XCTAssertEqual(followers.count, 18, "a link was dropped on reading")
+        for c in followers { XCTAssertNotNil(l.control(id: c.follow!.of), "\(c.id) follows a control that is not there") }
+        XCTAssertEqual(try enc.encode(l), drawn)
+
+        // G1 leads profile and G2-G5: a wider G1 widens all five, in place; narrowing it back gives the file again.
+        let g1 = zone(l, "g1")
+        var wide = g1; wide.w *= 1.5
+        let widened = moving(l, "g1", to: wide)
+        for id in ["profile", "g2", "g3", "g4", "g5"] {
+            assertEqual(zone(widened, id).w, wide.w, "\(id) did not take G1's width")
+            assertEqual(zone(widened, id).cx, zone(l, id).cx, "\(id) moved although position is off")
+        }
+        XCTAssertEqual(try enc.encode(moving(widened, "g1", to: g1)), drawn)
+
+        // The outer paddles mirror across the back picture's Middle: a changed left outline changes the right one, mirrored
+        // left to right about its own place; putting the left one back gives the file again.
+        let left = zone(l, "paddle_outer_left")
+        var bent = left; bent.pts[0][1] += 0.02
+        let changed = moving(l, "paddle_outer_left", to: bent)
+        XCTAssertNotEqual(zone(changed, "paddle_outer_right"), zone(l, "paddle_outer_right"))
+        XCTAssertEqual(zone(changed, "paddle_outer_left").pts.count, zone(changed, "paddle_outer_right").pts.count)
+        // Back again, the right outline is where it was to rounding (it was re-placed at its own centre twice).
+        let back = moving(changed, "paddle_outer_left", to: left)
+        let was = zone(l, "paddle_outer_right").pts, now = zone(back, "paddle_outer_right").pts
+        XCTAssertEqual(was.count, now.count)
+        for (p, q) in zip(was, now) { assertEqual(p[0], q[0], accuracy: 1e-12); assertEqual(p[1], q[1], accuracy: 1e-12) }
+    }
+
     func testAnEmptyLineListIsKeptAndEveryNewFieldRoundTripsByteForByte() throws {
         let enc = encoder()
         // The fixture is the owner's layout with `"mirrorLines": { "back": [] }`.

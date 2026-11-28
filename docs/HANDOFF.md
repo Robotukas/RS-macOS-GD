@@ -49,6 +49,12 @@ the old chat. Read in this order:
 - **R6 (remap step 2) in progress, phase S4(d) (the owner's sitting: rows 11 and 12; S3 and S4 code installed app-only 2026-11-11 11:21 on driver 24, 1158 Swift / 129 Python tests, not yet seen on screen; see the plan's "S4 notes")**; see `docs/plans/remap-step2-plan.md` (ledger S0–S9 with S2b; the owner's answers
   are in its "S0 answers": "OK all", which includes "apprall" and a push after each phase). During R6 the progress
   line counts that ledger. One driver replacement (24 → 25) comes in S7, by the takeover plan §7.1.
+- **Press zones are done** (2026-11-27/28, `docs/plans/zones-plan.md`, ledger Z0–Z8): every registered control owns a zone
+  (circle, pill, rectangle, polygon) drawn in Edit layout → Zones; zones can follow another in shape, size and style,
+  mirrored across a picture's Middle, its edges or lines the owner adds, and optionally in position; Align works on
+  zones. App-only, driver 24 untouched. The owner's drawn layout (31 zones, 18 links) is the test fixture
+  `owner-layout-follows-2026-11-28.json`. Not seen on screen by the assistant: the pop-up menus and Shift-click (the
+  owner used them).
 - **Carried from T8:** Shadow play test with the Slipstream receiver *not* USB-forwarded by the Shadow client; a 30-flick
   variant of the `t8-latency` template; the owner's verdict on how last night's play on the driver felt (asked, not answered).
   Do **not** delete `PassthroughPadMapper` with the `xlateCore` key: it is the oracle and the fallback (see the remap plan).
