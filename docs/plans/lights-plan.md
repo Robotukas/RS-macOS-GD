@@ -35,8 +35,8 @@ file, not from code; nothing SCUF-specific is built into the feature.
 | L2 | Reading: profile slot (0x6E) on connect, after each Profile press and every minute; the Mac's mute as a live value | No | Tests green with a fake channel: read order, the press-triggered read, clearing when inactive | ✅ done 2026-11-28 (1373 tests; slot read on activation, every 60 s with the battery, 0.25 s after a Profile release with one follow-up at 1 s when unchanged; after a timeout replies are drained 0.3 s before the next request; battery outside 0–1000 ‰ and slots outside the description are no reading; HostAudioState with its own observer; not installed) |
 | L3 | Live view: lights drawn in their colours, the strip item, the Controller-menu line | No | Installed app-only; seen on screen: the strip and menu follow a Profile press; layout and mapping equal to their copies | ✅ done 2026-11-28 (`bf3e894`, 1402 tests, installed app-only on driver 24; layout and mapping equal to `pre-install-1128-1458`; seen: strip "● Green profile" beside the battery, Controller menu "Profile: Green", the 60 s reads in the log; the owner pressed Profile three times: "Pressed, it followed"; the delay from a press to the new value was not measured (no recording ran during the presses); lights on the drawing come with L4) |
 | L4 | Editor: "Lights to place" in Edit layout → Zones, every zone tool on lights, no overlap warnings for lights | No | Installed app-only; seen on screen: a light dragged on, moved, reshaped, followed, sent back; Cancel restores the layout byte for byte | ✅ done 2026-11-28 (1416 tests; installed app-only on driver 24 at 15:51, layout and mapping equal to `pre-install-1128-1550`; seen on screen: "Lights to place (6)" with six amber chips in Edit layout → Zones, Profile light (G3) dragged onto G3 (list down to 5, bar "Selected: Profile light (G3) (a light)" with the shape tools, Back to the list, Undo and the Follow box, its name above it), a press at the centre of the thin light moved it (the thin-zone fix), Cancel restored the layout byte for byte (the editor's autosave left its usual two backups). Not seen on screen: hover names, follow and shapes on a light (unit-tested), lights glowing in the live view (the owner places them in L6)) |
-| L5 | Developer mode: the profile in every report, the change note, row 1's Profile step checks the colour | No | Tests green; docs updated; installed; row 1's last step seen passing on the owner's controller | ▶ built 2026-11-28 (1437 Swift + 132 Python tests; slot readings reach the run core as events, no extra reads; the Profile step ends when, after the last press, a reading equals the start colour; time's up with the light not back is "inconclusive"; "full" template v2; installed 2026-11-28 18:00 (build 24, layout and mapping unchanged); still to see: row 1's last step on the owner's controller) |
-| L6 | Owner places the lights; results, docs, HANDOFF | No | Owner's OK | pending |
+| L5 | Developer mode: the profile in every report, the change note, row 1's Profile step checks the colour | No | Tests green; docs updated; installed; row 1's last step seen passing on the owner's controller | ✅ 2026-11-28 18:18 (built and tested: 1437 Swift + 132 Python tests; installed 18:00, build 24; row 1 on Driver 32/32 pass, header Green; the Profile step ended after 4.8 s of its 10 when the light was Green again; see "L5 result") |
+| L6 | Owner places the lights; results, docs, HANDOFF | No | Owner's OK | ▶ current: the owner places the lights in Edit layout → Zones |
 
 App-only installs throughout (`scripts/build-xcode.sh --no-open --release --same-build`); driver build 24 untouched. Before
 every install: copy `envision-pro-layout.json` and `envision-pro-mapping.json` to `~/GDHub-rollback/`, compare after the
@@ -190,6 +190,16 @@ overlap), lights stay in their own array and the zone code works on both:
 - The bundled `dev-script-full.json` is regenerated (template version bumped); `DevTemplateTests` drift check updated.
 - `docs/protocol/developer-mode-files.md`: header and attempt fields, `profileBack`.
 - `scripts/tools` readers: check `dev-run-compare.py` and friends ignore the new keys (their tests stay green).
+
+### L5 result (2026-11-28 18:18)
+
+Row 1 ("1. Full check"), Driver, run `2026-11-28T18-15-27_driver_full.json`: 32 of 32 steps pass (one attempt of LT
+superseded by a retry, as usual). Header `profileAtStart: 2`, `profileName: Green`; every attempt carries `profile`
+(Green at start and end throughout, so no change notes). The Profile step closed on the colour, not on a count: window
+4.77 s of 10, detail "The light is green again after 4 presses." From Green the light needs three presses; the
+controller and the app's strip both read Green afterwards, so the step did not end on a stale reading. Open: whether
+the owner pressed four times (one press that did not step the colour) or three (one press counted twice; presses are
+counted on the receiver's Profile bit with no debounce). Asked; see the owner's answer before changing anything.
 
 ## Owner (L6)
 
