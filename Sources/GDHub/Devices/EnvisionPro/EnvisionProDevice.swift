@@ -550,6 +550,19 @@ final class EnvisionProDevice: ObservableObject, DeviceModule {
         layout = l
     }
 
+    /// "Make even" under a view: both label spaces the same (`LabelSpace.even`), never less than the labels `need`. One undo
+    /// step of its own. Nothing happens when the space is already that.
+    func evenLabelSpace(_ side: ControlLayout.Side, need: Double) {
+        guard var l = layout else { return }
+        let now = l.gutters(for: side)
+        let even = LabelSpace.even(now, need: need)
+        guard even != now else { return }
+        editor.closeUndoBurst()
+        l.setGutters(even, for: side)
+        layout = l
+        editor.closeUndoBurst()
+    }
+
     func setViewColumns(_ cols: [[ControlLayout.Side]]) {
         guard var l = layout else { return }
         l.viewColumns = cols.map { $0.map(\.rawValue) }

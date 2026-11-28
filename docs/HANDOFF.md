@@ -55,6 +55,12 @@ the old chat. Read in this order:
   zones. App-only, driver 24 untouched. The owner's drawn layout (31 zones, 18 links) is the test fixture
   `owner-layout-follows-2026-11-28.json`. Not seen on screen by the assistant: the pop-up menus and Shift-click (the
   owner used them).
+- **Label space, "Make even"** (2026-11-28): each view's left / right label space is set by the two "space" sliders in
+  Edit layout. A bump to the front's right slider during the zones work (27 Nov, 0.24 → 0.85) left the front picture
+  off-centre; the owner's file was set back to 0.24 (copy before: `~/GDHub-rollback/pre-centre-front-1128-1803`).
+  "Make even" now shows on a view's arrows row while its two sides differ: both sides take the smaller value, never
+  less than the view's labels need (`LabelSpace`, `LabelSpaceTests`). One undo step. The side views are one-sided on
+  purpose, so their button stays.
 - **Carried from T8:** Shadow play test with the Slipstream receiver *not* USB-forwarded by the Shadow client; a 30-flick
   variant of the `t8-latency` template; the owner's verdict on how last night's play on the driver felt (asked, not answered).
   Do **not** delete `PassthroughPadMapper` with the `xlateCore` key: it is the oracle and the fallback (see the remap plan).

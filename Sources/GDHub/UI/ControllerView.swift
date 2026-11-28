@@ -313,13 +313,25 @@ private struct ControllerSideView: View {
             if device.editor.isEditing {
                 GutterSliders(device: device, side: side, gutters: gutters)
                 HStack(spacing: 4) {
-                    Button { device.moveView(side, dx: -1, dy: 0) } label: { Image(systemName: "arrow.left") }
-                    Button { device.moveView(side, dx: 0, dy: -1) } label: { Image(systemName: "arrow.up") }
-                    Button { device.moveView(side, dx: 0, dy: 1) } label: { Image(systemName: "arrow.down") }
-                    Button { device.moveView(side, dx: 1, dy: 0) } label: { Image(systemName: "arrow.right") }
+                    HStack(spacing: 4) {
+                        Button { device.moveView(side, dx: -1, dy: 0) } label: { Image(systemName: "arrow.left") }
+                        Button { device.moveView(side, dx: 0, dy: -1) } label: { Image(systemName: "arrow.up") }
+                        Button { device.moveView(side, dx: 0, dy: 1) } label: { Image(systemName: "arrow.down") }
+                        Button { device.moveView(side, dx: 1, dy: 0) } label: { Image(systemName: "arrow.right") }
+                    }
+                    .help("Move this view between and within columns")
+                    // On this shorter row rather than beside the sliders, which already fill a narrow view's width. Only while
+                    // the two sides differ: then the picture is off-centre under its title.
+                    if LabelSpace.isUneven(gutters) {
+                        Button("Make even") { device.editor.requestEvenSpace(side) }
+                            .help("Give both sides the same label space, so the picture is centred under its title. "
+                                  + "Never less than the labels on this view need.")
+                            .accessibilityIdentifier("gutters.even.\(side.rawValue)")
+                            .fixedSize()
+                            .padding(.leading, 6)
+                    }
                 }
                 .controlSize(.mini)
-                .help("Move this view between and within columns")
             }
         }
     }
@@ -785,6 +797,18 @@ private struct CalloutLayer: View {
 
     // MARK: Editing
 
+    /// "Make even": every label of this view as drawn (left and right edge as fractions of the picture's width), so the
+    /// even space is never narrower than the labels need.
+    private func makeEven() {
+        let placed = basePlacements
+        let spans = controls.compactMap { c -> (left: Double, right: Double)? in
+            guard let p = placed[c.id], size.width > 0 else { return nil }
+            let r = pillRect(c.id, p)
+            return (Double((r.minX - origin.x) / size.width), Double((r.maxX - origin.x) / size.width))
+        }
+        device.evenLabelSpace(side, need: LabelSpace.need(labelSpans: spans))
+    }
+
     /// Rendered rectangle of a label pill (frame coordinates).
     private func pillRect(_ id: String, _ p: Placed) -> CGRect {
         let sz = editor.pillSizes[id] ?? CGSize(width: 40, height: 16)
@@ -981,6 +1005,9 @@ private struct CalloutLayer: View {
             .onChange(of: editor.alignRequest) { _, request in
                 // With Zones showing the Align commands move zones (`EnvisionProDevice.performAlign`), never labels.
                 if let request, !zonesEditing { align(request.action) }
+            }
+            .onChange(of: editor.evenSpaceRequest) { _, request in
+                if let request, request.side == side { makeEven() }
             }
         }
     }
@@ -1577,20 +1604,20 @@ private struct GutterSliders: View {
         var g = l.gutters(for: side)
         if let left { g.left = left }
         if let right { g.right = right }
-        var all = l.labelGutters ?? [:]
-        all[side.rawValue] = g
-        l.labelGutters = all
+        l.setGutters(g, for: side)
         device.layout = l
     }
 
     var body: some View {
         HStack(spacing: 6) {
             Text("space").font(.caption2).foregroundStyle(.secondary)
-            Slider(value: SwiftUI.Binding<Double>(get: { gutters.left }, set: { set(left: $0) }), in: 0...1.2)
+            Slider(value: SwiftUI.Binding<Double>(get: { gutters.left }, set: { set(left: $0) }), in: LabelSpace.range)
                 .frame(maxWidth: 110)
+                .accessibilityIdentifier("gutters.left.\(side.rawValue)")
             Text("|").font(.caption2).foregroundStyle(.secondary)
-            Slider(value: SwiftUI.Binding<Double>(get: { gutters.right }, set: { set(right: $0) }), in: 0...1.2)
+            Slider(value: SwiftUI.Binding<Double>(get: { gutters.right }, set: { set(right: $0) }), in: LabelSpace.range)
                 .frame(maxWidth: 110)
+                .accessibilityIdentifier("gutters.right.\(side.rawValue)")
         }
         .controlSize(.mini)
     }
