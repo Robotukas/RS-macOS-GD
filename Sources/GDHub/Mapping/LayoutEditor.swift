@@ -166,6 +166,14 @@ final class LayoutEditor: ObservableObject {
         let action: AlignAction
     }
     @Published var alignRequest: AlignRequest?
+    /// "Make even" pressed under a view. That view's callout layer answers it: only it knows where its labels are drawn, so it
+    /// works out what they need and hands that to `EnvisionProDevice.evenLabelSpace`.
+    struct EvenSpaceRequest: Equatable {
+        let id: UUID
+        let side: ControlLayout.Side
+    }
+    @Published var evenSpaceRequest: EvenSpaceRequest?
+    func requestEvenSpace(_ side: ControlLayout.Side) { evenSpaceRequest = EvenSpaceRequest(id: UUID(), side: side) }
     /// Rubber-band selection in progress: which view it belongs to and its rectangle (frame coordinates).
     @Published var marquee: (view: String, rect: CGRect)?
     var marqueeStart: CGPoint?
