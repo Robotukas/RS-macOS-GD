@@ -151,6 +151,54 @@ class DevRunCompareTests(unittest.TestCase):
         self.assertEqual(run(p, p)[0], 0)
 
 
+class ProfileKeysTests(unittest.TestCase):
+    """The profile keys of a report (header.profileAtStart / profileName, attempt.profile; lights plan L5) are not read by the
+    tool: a report that carries them compares exactly like the same report without them. (The change note lands in
+    metrics.detail, which the tool already shows as text.)"""
+
+    def setUp(self):
+        self.tmp = Temp()
+        self.addCleanup(self.tmp.dir.cleanup)
+
+    def with_profile(self, report):
+        r = copy.deepcopy(report)
+        r["header"]["profileAtStart"] = 2
+        r["header"]["profileName"] = "Green"
+        for st in r["steps"]:
+            for i, a in enumerate(st["attempts"]):
+                a["profile"] = {"atStart": 2, "atEnd": i % 3}
+        return r
+
+    def test_a_report_with_profile_keys_compares_like_one_without(self):
+        for path in (ENGINE, DRIVER):
+            plain = load(path)
+            self.assertEqual(tool.rows(self.with_profile(plain)), tool.rows(plain))
+        e = self.tmp.write("engine-profile.json", self.with_profile(load(ENGINE)))
+        d = self.tmp.write("driver-profile.json", self.with_profile(load(DRIVER)))
+        plain_code, plain_out, _ = run(ENGINE, DRIVER, "--json")
+        code, out, _ = run(e, d, "--json")
+        self.assertEqual(code, plain_code)
+        want, got = json.loads(plain_out), json.loads(out)
+        self.assertEqual(got["pairs"], want["pairs"])
+        self.assertEqual(got["differs"], want["differs"])
+        self.assertEqual(got["headerWarnings"], want["headerWarnings"])
+
+    def test_profile_keys_raise_no_header_warning(self):
+        a = self.tmp.write("a.json", self.with_profile(load(ENGINE)))
+        b = load(ENGINE)
+        b["header"]["profileAtStart"] = 0
+        b["header"]["profileName"] = "Blue"
+        _, out, _ = run(a, self.tmp.write("b.json", b))
+        self.assertNotIn("WARNING", out)
+        self.assertNotIn("profile", tool.HEADER_WARN_KEYS)
+
+    def test_odd_profile_values_do_not_crash(self):
+        r = load(ENGINE)
+        r["header"]["profileAtStart"] = "green"
+        r["steps"][0]["attempts"][0]["profile"] = 7
+        self.assertEqual(run(self.tmp.write("odd.json", r))[0], 0)
+
+
 def lat_step(step_id, kind, p50, p99, n=10, unmatched=0):
     values = {"lat.n": n, "lat.unmatched": unmatched}
     if p50 is not None:

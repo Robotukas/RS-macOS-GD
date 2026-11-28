@@ -171,6 +171,13 @@ final class EnvisionProDevice: ObservableObject, DeviceModule {
     /// reports), on the main actor: the app wires it to `EnvisionProControl.refreshProfileSoon()`. It costs nothing while it
     /// is nil or the description has no profile button, and only looks at reports that differ from the one before.
     var onProfileButtonReleased: (() -> Void)?
+    /// The controller's onboard profile slot as the app last read it (nil = unknown), kept here so Developer mode can say what
+    /// it was when a run began. The app wires `EnvisionProControl.profileSlot` to `noteProfileSlot` (every read, also one that
+    /// gave the same value). Not published: the screen reads the slot from the control.
+    private(set) var lastProfileSlot: Int?
+    /// Developer mode: every slot reading with the time it reached the app (ns on `LatencyMeter.nowNs()`), on the main actor.
+    /// Set only while a run is going. It only passes on what the app already read; Developer mode never asks the controller.
+    var profileSlotTap: ((Int?, UInt64) -> Void)?
     /// Developer mode needs the driver manager (input path, engine pid, tap status); the app sets it at launch.
     var driverForDeveloper: DriverManager?
     /// Developer mode: non-nil while the mode is on. Exclusive with the layout editor and the guided learn.
@@ -201,8 +208,11 @@ final class EnvisionProDevice: ObservableObject, DeviceModule {
 
     /// The id of the button whose press steps the profile slot, from the lights description.
     private let profileButtonId: String?
+    /// The device's lights description (what Developer mode names the profile slots from).
+    let lights: LightsDescription
 
     init(layout: ControlLayout?, store: MappingStore = .envisionPro, lights: LightsDescription = .bundled) {
+        self.lights = lights
         self.profileButtonId = lights.profile?.button
         self.layout = layout
         self.zoneGeometry = ZoneGeometry.cache(for: layout)
@@ -595,6 +605,12 @@ final class EnvisionProDevice: ObservableObject, DeviceModule {
         cancelLearn()
         dev = DevSession(device: self, driver: driver)
         return true
+    }
+
+    /// A reading of the profile slot (or nil when it was cleared): remembered, and passed to a run that is going.
+    func noteProfileSlot(_ slot: Int?) {
+        lastProfileSlot = slot
+        profileSlotTap?(slot, LatencyMeter.nowNs())
     }
 
     /// Switches Developer mode off: stops a run (which writes its report and restores the input path), closes the pad

@@ -180,7 +180,9 @@ final class DevTemplateTests: XCTestCase {
             switch c.kind {
             case .stick: XCTAssertEqual(s.devKind, .stick); XCTAssertEqual(s.seconds, 5); XCTAssertEqual(s.releaseSeconds, 0.5)
             case .trigger: XCTAssertEqual(s.devKind, .trigger); XCTAssertEqual(s.seconds, 3); XCTAssertEqual(s.releaseSeconds, 0.5)
-            case .button: XCTAssertEqual(s.devKind, .digital); XCTAssertEqual(s.seconds, 3); XCTAssertNil(s.releaseSeconds)
+            case .button:
+                XCTAssertEqual(s.devKind, .digital); XCTAssertNil(s.releaseSeconds)
+                XCTAssertEqual(s.seconds, s.id == "profile" ? 10 : 3, "the Profile step waits for the light (lights plan L5)")
             case .light: XCTFail("a light is never a control of the layout")
             }
             XCTAssertFalse(s.title.isEmpty); XCTAssertFalse(s.detail.isEmpty)
@@ -637,8 +639,8 @@ final class DevTemplateTests: XCTestCase {
             "remap-swap-a-b": "1da25b925a427722b788c981e5b8b2464cfd05f775e10e6b1462f53feb4e5788",
             "t7-rt-hold-toggle": "ade46865ef35704efe98f415254c19892c7d145eae262930d3f8ddffa6c870f0",
             "t8-latency": "d5b889447f85385d388a08729da1b30e12c5dc81377379caadff72fb4b5f25d7",
-            // S4: reworded
-            "full": "e04b13b558ee5e6ff214ac40ae4eb9c7a7fa065364de3b356779120050f219e7",
+            // S4: reworded; L5: row 1's Profile step checks the light colour (version 2)
+            "full": "672e48786b202eb69990e75e92705f02bde1080d9c3642730c028384d1064546",
             "gkeys": "f710a263e2d659f738ecb3522b9a1bc80276c9d9c9131d3e327ff2f3da64eed2",
             "paddles-sax-echo": "4321807e1174b6b99e39d352c6598b83827504ac83cb621b43159ddb936213f2",
             // rows 7, 10, 11 and 12
@@ -912,16 +914,110 @@ final class DevTemplateTests: XCTestCase {
         XCTAssertTrue(t.notes.hasPrefix("Picks: G1 → LT, LT → RT (RT still sends RT), X → A, G5 → A. Do not press Profile. Afterwards: Mapping → Reset all remaps."), t.notes)
     }
 
+    // MARK: the Profile step of the Full check (lights plan L5)
+
+    private func lights(profileButton: String?) -> LightsDescription {
+        let button = profileButton.map { "\"button\": \"\($0)\"," } ?? ""
+        let json = #"{"profile": {"read": {"target": 9, "property": 110}, \#(button) "slots": [{"name": "Blue"}, {"name": "Red"}, {"name": "Green"}]}, "lights": []}"#
+        return LightsDescription.decode(Data(json.utf8))
+    }
+
+    func testFullCheckProfileStepChecksTheLightColour() throws {
+        let full = try XCTUnwrap(DevBuiltins.generate(layout: layout).first { $0.id == "full" })
+        XCTAssertEqual(full.version, 2, "the step changed, so the template's version went up")
+        let step = try XCTUnwrap(full.steps.last)
+        XCTAssertEqual(step.id, "profile")
+        XCTAssertEqual(step.devKind, .digital)
+        XCTAssertEqual(step.expect?.profileBack, true)
+        XCTAssertEqual(step.seconds, 10)
+        // The placeholders stay literal in the template (and so in the bundled file); the run fills them.
+        XCTAssertEqual(step.title, "Press Profile until the light is {profileStart} again")
+        XCTAssertEqual(step.detail, "Press Profile; the light steps {profileCycle}. Stop when it is {profileStart} again.")
+        XCTAssertEqual(full.steps.filter { $0.expect?.profileBack == true }.count, 1)
+        let bundled = try XCTUnwrap(DevTemplates.load(folder: fresh(), layout: layout).first { $0.id == "full" }?.template)
+        XCTAssertEqual(bundled.steps.last, step, "the bundled file keeps the placeholders literally")
+        XCTAssertEqual(bundled.version, 2)
+        XCTAssertEqual(full.validation(layout: layout).errors, [])
+        // The G keys template keeps its plain Profile step.
+        let gkeys = try XCTUnwrap(DevBuiltins.generate(layout: layout).first { $0.id == "gkeys" })
+        XCTAssertNil(gkeys.steps.first { $0.id == "profile" }?.expect?.profileBack)
+    }
+
+    func testPlaceholdersAreFilledFromTheSlotNames() {
+        let names = ["Blue", "Red", "Green"]
+        let step = DevBuiltins.profileStep(for: layout.control(id: "profile")!)
+        let green = DevProfileText.filled(step, names: names, start: 2, label: "Profile")
+        XCTAssertEqual(green.title, "Press Profile until the light is Green again")
+        XCTAssertEqual(green.detail, "Press Profile; the light steps blue, red, green. Stop when it is Green again.")
+        let blue = DevProfileText.filled(step, names: names, start: 0, label: "Profile")
+        XCTAssertEqual(blue.title, "Press Profile until the light is Blue again")
+        XCTAssertEqual(blue.detail, "Press Profile; the light steps red, green, blue. Stop when it is Blue again.")
+        XCTAssertEqual(green.expect, step.expect)
+        XCTAssertEqual(green.seconds, 10)
+        for start in [nil, 3, -1] as [Int?] {
+            let f = DevProfileText.filled(step, names: names, start: start, label: "Profile")
+            XCTAssertEqual(f.title, "Press Profile twice", "start \(String(describing: start))")
+            XCTAssertTrue(f.detail.contains("could not be checked"), f.detail)
+            XCTAssertFalse(f.detail.contains("{"))
+        }
+        XCTAssertEqual(DevProfileText.filled(step, names: [], start: 0, label: "Profile").title, "Press Profile twice")
+    }
+
+    func testValidateAcceptsProfileBackOnDigitalStepsOnly() {
+        func step(_ kind: DevKind, _ control: String) -> DevStep {
+            var s = DevStep(id: "s", kind: kind, controls: [control], title: "t")
+            var e = DevExpect(); e.profileBack = true
+            s.expect = e
+            return s
+        }
+        XCTAssertEqual(template(steps: [step(.digital, "profile")]).validation(layout: layout).errors, [])
+        for (kind, control) in [(DevKind.stick, "left_stick"), (.trigger, "lt"), (.held, "rt"), (.record, "a")] {
+            XCTAssertEqual(template(steps: [step(kind, control)]).validation(layout: layout).errors,
+                           ["full.json step 1: expect profileBack only applies to digital steps"], "\(kind)")
+        }
+        var rest = DevStep(id: "r", kind: .rest, title: "t")
+        var e = DevExpect(); e.profileBack = true
+        rest.expect = e
+        XCTAssertEqual(template(steps: [rest]).validation(layout: layout).errors, ["full.json step 1: expect profileBack only applies to digital steps"])
+        // false (or absent) is nothing to reject
+        var off = step(.stick, "left_stick"); off.expect?.profileBack = false
+        XCTAssertEqual(template(steps: [off]).validation(layout: layout).errors, [])
+        // and it survives the file
+        let t = template(steps: [step(.digital, "profile")])
+        XCTAssertEqual(try DevTemplate.decode(try t.encoded()).steps[0].expect?.profileBack, true)
+        XCTAssertNil(try DevTemplate.decode(Data(#"{"steps":[{"id":"a","kind":"digital","controls":["a"],"expect":{"times":2}}]}"#.utf8)).steps[0].expect?.profileBack)
+    }
+
+    func testProfileLastTakesTheButtonIdFromTheDescription() throws {
+        let plain = DevBuiltins.generate(layout: layout, lights: lights(profileButton: "profile"))
+        let defaultFull = try XCTUnwrap(DevBuiltins.generate(layout: layout).first { $0.id == "full" })
+        XCTAssertEqual(try XCTUnwrap(plain.first { $0.id == "full" }), defaultFull, "the bundled description names `profile`")
+        // A description that names another button: that button is last and carries the colour check; `profile` is an ordinary step.
+        let other = try XCTUnwrap(DevBuiltins.generate(layout: layout, lights: lights(profileButton: "g5")).first { $0.id == "full" })
+        XCTAssertEqual(other.steps.last?.controls, ["g5"])
+        XCTAssertEqual(other.steps.last?.expect?.profileBack, true)
+        XCTAssertEqual(other.steps.filter { $0.expect?.profileBack == true }.map(\.id), ["g5"])
+        let profile = try XCTUnwrap(other.steps.first { $0.id == "profile" })
+        XCTAssertNil(profile.expect?.profileBack)
+        XCTAssertEqual(profile.title, "Press Profile twice")
+        XCTAssertEqual(other.steps.count, defaultFull.steps.count)
+        // No profile in the description: no reordering and no colour check.
+        let none = try XCTUnwrap(DevBuiltins.generate(layout: layout, lights: .empty).first { $0.id == "full" })
+        XCTAssertTrue(none.steps.allSatisfy { $0.expect?.profileBack == nil })
+        XCTAssertEqual(none.steps.filter { $0.devKind != .rest }.map { $0.controls[0] },
+                       layout.controlsByOrder.filter { $0.kind == .stick }.map(\.id) + layout.controlsByOrder.filter { $0.kind != .stick }.map(\.id))
+    }
+
     func testRowFourNotesNameTheRuleAndKeepTheSteps() throws {
         let t = try XCTUnwrap(DevBuiltins.generate(layout: layout).first { $0.id == "paddles-sax-echo" })
         XCTAssertEqual(t.steps.map(\.id), ["paddle_outer_left", "paddle_inner_left", "paddle_inner_right", "paddle_outer_right", "sax_left", "sax_right"])
         XCTAssertTrue(t.notes.contains("exactly one pad item"), t.notes)
         XCTAssertTrue(t.notes.contains("dev-run-compare.py"))
         XCTAssertFalse(t.notes.contains("factory echo"), "the stored echo is not the oracle any more")
-        // the Profile step says what happens to remapped keys
+        // the Full check's Profile step is the "until the light is back" step (it no longer carries the old paddles sentence)
         let full = try XCTUnwrap(DevBuiltins.generate(layout: layout).first { $0.id == "full" })
         let profile = try XCTUnwrap(full.steps.first { $0.id == "profile" })
-        XCTAssertTrue(profile.detail.hasSuffix("Each press also switches the controller's own profile. Paddles and SAX keys left on Controller's profile change with it; remapped ones keep sending only your pick."), profile.detail)
+        XCTAssertEqual(profile.detail, "Press Profile; the light steps {profileCycle}. Stop when it is {profileStart} again.")
         // untouched paddles in rows 1 and 4 are judged by the rule without saying so
         let resolved = DevResolvedStep.resolve(template: t, mapping: .default, layout: layout)
         XCTAssertTrue(resolved.allSatisfy(\.builtInEcho))

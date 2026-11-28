@@ -60,7 +60,8 @@ checks" below); held `item` (`RT`, `LT`, a button name such as `A`, `D-pad left`
 or a hat direction `N`…`NW`; absent = derived from the control), `minLevel` (0.5, the trigger value that counts as
 held) and `releases` (absent; a list of the step's own controls that must be let go while the item stays held, see "Held
 steps" below); record `rises` (absent; how many presses in all the step asks for, see "Recording the receiver" below);
-digital `builtInEcho` and digital, trigger and held `background` (see "Paddles, SAX keys and the hiding check" below).
+digital `builtInEcho` and digital, trigger and held `background` (see "Paddles, SAX keys and the hiding check" below);
+digital `profileBack` (absent; see "The Profile step and the light colour" below).
 `items` may also carry `lt` and `rt` (`true` = the pad's trigger that the step pulls all the way, the other one staying
 still; left out of the file when false).
 
@@ -196,6 +197,7 @@ style `<id>.json step <n>: ...`:
 - `step n: expect volume "X" must be "unchanged" or "changes"` / `expect volume only applies to digital steps`
 - `step n: expect builtInEcho only applies to digital steps` / `expect builtInEcho needs exactly one control, and it must be a paddle or SAX key`
 - `step n: expect background only applies to digital, trigger and held steps` / `expect background names X, which is not one of the step's controls (the control that is held first has to be one of them, or the step never starts)`
+- `step n: expect profileBack only applies to digital steps`
 - `step n: expect releases only applies to held steps` / `expect releases names X, which is not one of the step's controls`
 - `step n: toggleInputPath value "X" is not engine, shadow or driver` / `toggleInputPath needs values, a count of 1 or more and an intervalMs of 1 or more`
 - warnings: `seconds S is outside 1...120, using U`, `readySeconds ...`, `releaseSeconds ...`
@@ -327,9 +329,36 @@ meant to show: a step on D-pad right does not open on a hidden paddle's D-pad ri
   report). They are cumulative over the run. The Driver's own counters (`echoValid`, `echoHiddenFrames` ...) come with the
   driver update.
 
+### The Profile step and the light colour (`expect.profileBack`)
+
+Each press of Profile steps the controller's onboard profile (and its light) through blue, red, green. `expect.profileBack:
+true` (digital steps only) makes a step "press Profile until the light is the colour it had when the run began". The app
+never asks the controller for it during a run: it listens to the profile slot the app already reads (on activation, every
+60 s, and about 0.25 s and 1 s after a Profile release) and hands every reading, also a repeat of the same value, to the
+run with the time it arrived.
+
+- **Placeholders.** The step's `title` and `detail` may carry `{profileStart}` (the name of the slot the run began on, as the
+  lights description writes it: `Green`) and `{profileCycle}` (the slots' names, lower case, in the order Profile steps
+  through them, starting after the start slot and ending on it: `blue, red, green`). The bundled file keeps them literally
+  (the drift test compares generated and bundled templates); the run fills them when it starts, so the screen, the chips and
+  the result table show the filled words. The report's template hash is of the template with the placeholders.
+- **End rule.** The step ends when at least one Profile press has come down and a slot reading equal to the run's start slot
+  (`header.profileAtStart`) has arrived after the last press, the button is up and has been at rest for 350 ms (this replaces
+  the press count and the judge-passes early end of other digital steps). A reading of the start slot from before the last
+  press does not count; a new press clears it. It passes when the pad stayed quiet (the usual judge for a step that expects
+  nothing); the detail adds `The light is green again after 3 presses.` The window is `seconds` (10) as for every step: when
+  the time is up with the pad quiet but the colour not back, the verdict is `inconclusive` (`the light did not come back to
+  green (last reading: blue) after 1 press`); a pad that moved still fails as usual.
+- **No start slot** (the app had no reading when the run began, a slot outside the description, or a device without a
+  profile description): the step becomes "Press Profile twice" with the usual end (two presses, pad quiet), its detail says
+  `The light colour could not be checked on this run (the controller's profile was not read before it began)`, and so does
+  the attempt's detail.
+- **Which button.** The id of the Profile button comes from the lights description (`profile.button`), not from code:
+  the Full check puts that button last and gives it this step; a description without a profile has no such step.
+
 ### Built-in templates
 
-`full`, `sticks`, `gkeys` (generated from the layout), `paddles-sax-echo`, `remap-g1-as-y`, `remap-swap-a-b`,
+`full` (version 2: its Profile step is the `profileBack` step above, 10 s), `sticks`, `gkeys` (generated from the layout), `paddles-sax-echo`, `remap-g1-as-y`, `remap-swap-a-b`,
 `gkeys-volume`, `t7-rt-hold-toggle`, `t8-latency`, `echo-survey` (picker row 10), `remap-paddles` (row 11) and
 `remap-triggers` (row 12), appended so rows 1 to 9 keep their numbers. The bundled files are the generator's output (`DevBuiltins.generate`); a unit test fails when they drift, and
 `GDHUB_WRITE_DEV_TEMPLATES=1 swift test --filter DevTemplateTests/testWriteBundledTemplates` rewrites them.
@@ -416,7 +445,10 @@ was read), `readerMatched` (how many devices matched; anything but 1 auto-pauses
 translator ran), `mapping` (the control mapping in force), `mappingHash` (SHA-256 of that mapping as sorted-keys
 JSON), `templateId`, `templateVersion`, `templateSha256` (SHA-256 of the template as compact sorted-keys JSON; formatting
 does not matter, any step change does), `decodeTable` (report layouts and placements the raw bytes were read with, so a
-report stays interpretable after the tables change).
+report stays interpretable after the tables change), and, only when the app had a reading, `profileAtStart` (the
+controller's onboard profile slot, 0, 1, 2 …, as the app last knew it before the run began) and `profileName` (that slot's
+name from the lights description, `Green`). Both are absent in a report from before they existed; readers ignore keys they
+do not know, and the schema stays 1.
 
 ### Steps, attempts, metrics
 
@@ -430,7 +462,12 @@ a path confirmation timed out), `verdict`, `metrics`, `entryState` (pad state th
 seen yet), `entryRaw` (last report of each ID before the step, hex), `effectivePath` (`{atReady, atStart, atEnd}`), `raw`,
 and, only for a step with `expect.volume`, `volume`, and, only for a step that records the receiver, `receiver` and
 `receiverDropped` (see "Recording the receiver"), and, only where they apply, `hiding` (`{conclusive, line, presses}`) and
-`echoItem` (see "Paddles, SAX keys and the hiding check").
+`echoItem` (see "Paddles, SAX keys and the hiding check"), and `profile` (`{atStart?, atEnd?}`: the profile slot as the app
+knew it at the step's Go and at its end, from the readings it was fed; a key is absent when unknown, the whole object when
+both are; never an extra read). The **change note**: a step whose expectation does not involve Profile (its controls do not
+include the profile button and it is not a `profileBack` step) and whose `atStart` and `atEnd` are both known and differ gets
+`profile changed: green → blue during the step (paddles and SAX send the new profile's buttons)` at the end of its
+`metrics.detail`; the verdict is not changed.
 
 `volume`: `{expect, verdict, consumerReports, keyReports, volumeEvents, muteEvents, deviceEvents, startScalar?,
 endScalar?, startMuted?, endMuted?, hasVolume, hasMute}`. `expect` is the step's word; `verdict` has the same shape as the

@@ -115,6 +115,8 @@ struct DevResolvedStep: Equatable {
     /// The remapped paddle and SAX keys among the step's controls: the ones whose hidden button the step makes a claim
     /// about (only in a template that records the receiver).
     var hiddenKeys: [String] = []
+    /// A `profileBack` step: the owner's word for its button ("Profile"), for the text a run without a start slot falls back to.
+    var profileLabel: String?
 
     /// Resolves every step against `mapping` and `layout`.
     static func resolve(template: DevTemplate, mapping: ControlMapping, layout: ControlLayout) -> [DevResolvedStep] {
@@ -132,9 +134,11 @@ struct DevResolvedStep: Equatable {
             }
             let hidden = template.recordsReceiver(stepAt: index) && kind != .record
                 ? step.controls.filter { DevExpectation.isHiddenKey($0, mapping: mapping) } : []
-            return DevResolvedStep(step: step, expected: expected, wanted: step.controls, linked: linked,
-                                   skipReason: requirementSkip(step, mapping: mapping, layout: layout),
-                                   builtInEcho: echo, background: background, hiddenKeys: hidden)
+            var resolved = DevResolvedStep(step: step, expected: expected, wanted: step.controls, linked: linked,
+                                           skipReason: requirementSkip(step, mapping: mapping, layout: layout),
+                                           builtInEcho: echo, background: background, hiddenKeys: hidden)
+            if step.expect?.profileBack == true, let id = step.controls.first { resolved.profileLabel = label(id, layout) }
+            return resolved
         }
     }
 
@@ -196,6 +200,51 @@ struct DevResolvedStep: Equatable {
     }
 }
 
+/// The words of the controller's profile slots in a step's text. A `profileBack` step's title and detail carry the
+/// placeholders `{profileStart}` (the name of the slot the run began on, as the lights description writes it: "Green") and
+/// `{profileCycle}` (the slots' names, lower case, in the order Profile steps through them starting after the start slot and
+/// ending on it: "blue, red, green"). The bundled template keeps them literally; the run core fills them when a run starts.
+enum DevProfileText {
+    static let startPlaceholder = "{profileStart}"
+    static let cyclePlaceholder = "{profileCycle}"
+
+    /// The start slot when the run can check the colour: a slot the description names.
+    static func validStart(_ start: Int?, names: [String]) -> Int? {
+        guard let start, names.indices.contains(start) else { return nil }
+        return start
+    }
+
+    /// "blue, red, green" for names [Blue, Red, Green] and start 2.
+    static func cycle(names: [String], start: Int) -> String {
+        guard !names.isEmpty else { return "" }
+        return (1...names.count).map { names[(start + $0) % names.count].lowercased() }.joined(separator: ", ")
+    }
+
+    /// A slot's name for a sentence ("green"); "slot 3" for one the description does not name.
+    static func word(_ slot: Int, names: [String]) -> String {
+        names.indices.contains(slot) ? names[slot].lowercased() : "slot \(slot)"
+    }
+
+    /// The step with its placeholders filled. Without a usable start slot the colour cannot be checked: the step becomes
+    /// "press twice, pad quiet" and says so.
+    static func filled(_ step: DevStep, names: [String], start: Int?, label: String?) -> DevStep {
+        var out = step
+        if let start = validStart(start, names: names) {
+            func fill(_ t: String) -> String {
+                t.replacingOccurrences(of: startPlaceholder, with: names[start])
+                    .replacingOccurrences(of: cyclePlaceholder, with: cycle(names: names, start: start))
+            }
+            out.title = fill(step.title)
+            out.detail = fill(step.detail)
+        } else {
+            out.title = "Press \(label ?? "it") twice"
+            out.detail = "Press it, let go, press it again, let go. The pad should send nothing for this key. "
+                + "The light colour could not be checked on this run (the controller's profile was not read before it began), so only the pad is checked."
+        }
+        return out
+    }
+}
+
 /// Everything `start` needs, gathered by the shell.
 struct DevRunSetup {
     var target: DevTarget
@@ -212,13 +261,19 @@ struct DevRunSetup {
     var nowNs: UInt64
     /// What the pad reader held when the run began (nil = it had seen nothing): the first step's entry state.
     var padSeed: PadDecodedState?
+    /// The names of the controller's profile slots (slot 0, 1, 2 …) and the id of the button that steps them, from the lights
+    /// description; empty / nil for a device without a profile. The slot the run began on is `header.profileAtStart`.
+    var profileSlotNames: [String]
+    var profileButton: String?
 
     init(target: DevTarget, template: DevTemplate, steps: [DevResolvedStep], mapping: ControlMapping,
          allControlIDs: [String] = [], header: DevRunHeader = DevRunHeader(), startedAt: Date = Date(),
-         t0Ns: UInt64 = 0, nowNs: UInt64 = 0, padSeed: PadDecodedState? = nil) {
+         t0Ns: UInt64 = 0, nowNs: UInt64 = 0, padSeed: PadDecodedState? = nil,
+         profileSlotNames: [String] = [], profileButton: String? = nil) {
         self.target = target; self.template = template; self.steps = steps; self.mapping = mapping
         self.allControlIDs = allControlIDs; self.header = header; self.startedAt = startedAt
         self.t0Ns = t0Ns == 0 ? nowNs : t0Ns; self.nowNs = nowNs; self.padSeed = padSeed
+        self.profileSlotNames = profileSlotNames; self.profileButton = profileButton
     }
 }
 
@@ -264,6 +319,9 @@ struct DevRunCore {
         case volumeEvent(VolumeEvent)
         /// A raw 0x11 report from the receiver's consumer interface (the volume keys).
         case consumerReport(DevConsumerReport)
+        /// A reading of the controller's profile slot (nil = cleared or unknown) with the time it reached the app (ns on the
+        /// frames' clock). Every reading counts, also one that repeats the last value. Never asked for by a run.
+        case profileSlot(Int?, tNs: UInt64)
         case pause, resume, back, skip, stop, terminate
         /// Answers the open prompt: "Run anyway" for `.runAnyway`, "Re-arm" for `.rearmLatched`.
         case runAnyway
@@ -345,6 +403,10 @@ struct DevRunCore {
     private var digitalIDs: [String] = []
     /// The default output device's state over the run (the state at the watch's start, then after every event).
     private var volumeTimeline: [(tNs: UInt64, state: VolumeState)] = []
+    /// The controller's profile slot as the last event said (seeded from the header's `profileAtStart`), and the slot the
+    /// run's `profileBack` steps want to see again (nil when the run began without a reading: those steps fall back).
+    private var profileNow: Int?
+    private var profileStart: Int?
     /// The run-long filter: the rule that hides a remapped paddle or SAX key's own button (`EchoFilter`), stepped on every
     /// receiver report of the run, so that the reference, the window of a step and the hiding check all see the report the
     /// pad is meant to show. Parameters come from the mapping the run started with.
@@ -442,6 +504,11 @@ struct DevRunCore {
         var pressedNowActive = false
         var lastWantedActiveNs: UInt64?
         var wantedRises = 0
+        /// The profile slot when Go was said; when the last press of the step came down; and the time of the first reading of
+        /// the run's start slot after that press (a `profileBack` step ends on it; nil until then).
+        var profileAtGo: Int?
+        var lastRiseNs: UInt64?
+        var profileBackNs: UInt64?
         /// Steps with `expect.volume`: the change events and the 0x11 reports since the step began.
         var volumeEvents: [VolumeEvent] = []
         var consumerReports: [DevConsumerReport] = []
@@ -537,6 +604,7 @@ struct DevRunCore {
         case .volumeState(let s, let t): volumeTimeline.append((t, s))
         case .volumeEvent(let e): onVolumeEvent(e)
         case .consumerReport(let r): onConsumerReport(r)
+        case .profileSlot(let slot, let t): onProfileSlot(slot, tNs: t)
         case .pause: pause(reason: nil, a: &a)
         case .resume: resume(a: &a)
         case .back: back(a: &a)
@@ -564,6 +632,14 @@ struct DevRunCore {
             for i in s.steps.indices where s.steps[i].skipReason == nil && s.steps[i].step.hasInputPathActions {
                 s.steps[i].skipReason = "needs the background engine"
             }
+        }
+        // The profile steps' words, from the slot the run begins on.
+        profileNow = s.header.profileAtStart
+        profileStart = DevProfileText.validStart(s.header.profileAtStart, names: s.profileSlotNames)
+        if let st = profileStart, s.header.profileName == nil { s.header.profileName = s.profileSlotNames[st] }
+        for i in s.steps.indices where s.steps[i].step.expect?.profileBack == true {
+            s.steps[i].step = DevProfileText.filled(s.steps[i].step, names: s.profileSlotNames, start: profileStart,
+                                                    label: s.steps[i].profileLabel)
         }
         setup = s
         clock = max(clock, s.nowNs)
@@ -870,6 +946,7 @@ struct DevRunCore {
             if cur!.goNs == nil {
                 cur!.goNs = now
                 cur!.pathAtReady = observedPathName()
+                cur!.profileAtGo = profileNow
             }
             if r.step.devKind == .rest { startWindow(at: now, a: &a) }
         } else if cur!.goNs != nil {
@@ -899,6 +976,8 @@ struct DevRunCore {
         cur!.padReportsInWindow = 0
         cur!.padChanged = 0
         cur!.wantedRises = 0
+        cur!.lastRiseNs = nil
+        cur!.profileBackNs = nil
         cur!.wantedActiveSeen = false
         cur!.wantedNowActive = false
         cur!.pressedNowActive = false
@@ -1053,10 +1132,12 @@ struct DevRunCore {
         att.volume = o.volume
         att.hiding = o.hiding
         att.echoItem = o.echoItem
+        if r.step.expect?.profileBack == true { profileBackDetail(c, &att) }
         if r.step.devKind == .record {
             att.verdict = .recorded(DevRecorder.summary(frames: c.receiver.count, dropped: c.receiverDropped, seconds: Double(end - ws) / 1e9))
             att.metrics.detail = DevRecorder.kept(frames: c.receiver.count, dropped: c.receiverDropped)
         }
+        if let note = profileChangeNote(att, r) { att.metrics.detail += (att.metrics.detail.isEmpty ? "" : " ") + note }
         // The run's own filter, before and after the step (a Driver pass gets the driver's counters from S6 on).
         if echoParams.hideMask != 0, let before = c.echoBefore {
             let now = (echoCounters, echoState.flags & EchoState.valid != 0)
@@ -1096,6 +1177,8 @@ struct DevRunCore {
         att.windowStartNs = c.windowStartNs ?? 0
         att.windowEndNs = c.windowEndNs ?? 0
         att.pathUnconfirmed = pathUnconfirmed
+        // The slot as the app knew it at Go and now (the step's end), from the readings it was fed.
+        if c.profileAtGo != nil || profileNow != nil { att.profile = DevAttemptProfile(atStart: c.profileAtGo, atEnd: profileNow) }
         att.entryState = c.entry
         att.entryRaw = c.entryRaw.keys.sorted().map { DevRawReport.hex(c.entryRaw[$0] ?? []) }
         att.effectivePath = DevEffectivePath(atReady: c.pathAtReady, atStart: c.pathAtStart, atEnd: c.pathAtEnd)
@@ -1254,7 +1337,12 @@ struct DevRunCore {
         let pressed = background.isEmpty ? act : wantedActive(r, seen, sum.pad, excluding: background)
         if act {
             if phase2 == .window {
-                if pressed && !cur!.pressedNowActive { cur!.wantedRises += 1 }
+                if pressed && !cur!.pressedNowActive {
+                    cur!.wantedRises += 1
+                    // A reading of the start slot only counts after the last press.
+                    cur!.lastRiseNs = t
+                    cur!.profileBackNs = nil
+                }
                 cur!.wantedActiveSeen = true
                 cur!.evalVersion += 1
             }
@@ -1378,6 +1466,48 @@ struct DevRunCore {
         if cur != nil, watchesVolume { cur!.consumerReports.append(r) }
     }
 
+    // MARK: Profile slot
+
+    /// A reading of the profile slot. It is remembered for the next step's Go and for the end of the one on hand; a
+    /// `profileBack` step watches for the start slot after its last press.
+    private mutating func onProfileSlot(_ slot: Int?, tNs t: UInt64) {
+        profileNow = slot
+        guard cur != nil, case .step(_, .window) = state, rs?.step.expect?.profileBack == true, profileStart != nil,
+              let slot, slot == profileStart, let rise = cur!.lastRiseNs, t >= rise else { return }
+        if cur!.profileBackNs == nil { cur!.profileBackNs = t }
+    }
+
+    /// A `profileBack` step that can check the colour (the run began with a reading).
+    private func checksProfileColour(_ r: DevResolvedStep) -> Bool { r.step.expect?.profileBack == true && profileStart != nil }
+
+    /// What a `profileBack` step adds to its detail (and, when the pad was quiet but the light never came back, to its
+    /// verdict): the colour could not be checked, or it is back after N presses, or it was not back.
+    private func profileBackDetail(_ c: Cur, _ att: inout DevAttempt) {
+        let names = setup?.profileSlotNames ?? []
+        guard let start = profileStart else {
+            att.metrics.detail += " The light colour could not be checked on this run (the controller's profile was not read before it began)."
+            return
+        }
+        let startWord = DevProfileText.word(start, names: names)
+        if c.profileBackNs != nil {
+            att.metrics.detail += " The light is \(startWord) again after \(c.wantedRises) press\(c.wantedRises == 1 ? "" : "es")."
+            return
+        }
+        let shows = profileNow.map { DevProfileText.word($0, names: names) } ?? "unknown"
+        let text = "the light did not come back to \(startWord) (last reading: \(shows)) after \(c.wantedRises) press\(c.wantedRises == 1 ? "" : "es")"
+        att.metrics.detail += " " + text.prefix(1).uppercased() + text.dropFirst() + "."
+        if att.verdict == .pass { att.verdict = .inconclusive(text) }
+    }
+
+    /// The change note: the controller's profile moved during a step that was not about Profile.
+    private func profileChangeNote(_ att: DevAttempt, _ r: DevResolvedStep) -> String? {
+        guard let a = att.profile?.atStart, let b = att.profile?.atEnd, a != b,
+              r.step.expect?.profileBack != true,
+              !(setup?.profileButton.map { r.step.controls.contains($0) } ?? false) else { return nil }
+        let names = setup?.profileSlotNames ?? []
+        return "profile changed: \(DevProfileText.word(a, names: names)) → \(DevProfileText.word(b, names: names)) during the step (paddles and SAX send the new profile's buttons)"
+    }
+
     // MARK: Pad reports
 
     private mutating func onReports(_ list: [DevJudge.TimedReport], a: inout [Action]) {
@@ -1448,6 +1578,15 @@ struct DevRunCore {
                 endWindow(at: now, a: &a)
                 finalizeIfDue(now: now, a: &a)
             }
+            return
+        }
+        // The Profile step that checks the light: it ends when the start colour has been read again after the last press (the
+        // pad's verdict and the colour are settled when the window closes), not on a count of presses.
+        if checksProfileColour(r) {
+            guard c.profileBackNs != nil, c.wantedActiveSeen, !c.wantedNowActive, let lastAct = c.lastWantedActiveNs,
+                  now >= lastAct, now - lastAct >= Timing.restForEarlyEnd else { return }
+            endWindow(at: now, a: &a)
+            finalizeIfDue(now: now, a: &a)
             return
         }
         guard kind != .rest, kind != .held, c.wantedActiveSeen, !c.wantedNowActive, let lastAct = c.lastWantedActiveNs,

@@ -80,6 +80,57 @@ final class DevRunReportTests: XCTestCase {
         XCTAssertNotNil(DevRunReport.decode(Data("{}".utf8)), "every key is optional")
     }
 
+    // MARK: the controller's profile in a report (lights plan L5)
+
+    func testProfileFieldsRoundTripAndAreLeftOutWhenUnknown() throws {
+        var r = sampleReport()
+        r.header.profileAtStart = 2
+        r.header.profileName = "Green"
+        r.steps[0].attempts[0].profile = DevAttemptProfile(atStart: 2, atEnd: 0)
+        r.steps[1].attempts[0].profile = DevAttemptProfile(atStart: nil, atEnd: 1)
+        let data = try r.encoded()
+        let back = try JSONDecoder().decode(DevRunReport.self, from: data)
+        XCTAssertEqual(back, r)
+        XCTAssertEqual(back.schema, 1, "new optional fields only: the schema stays 1")
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let header = try XCTUnwrap(json["header"] as? [String: Any])
+        XCTAssertEqual(header["profileAtStart"] as? Int, 2)
+        XCTAssertEqual(header["profileName"] as? String, "Green")
+        let attempts = try XCTUnwrap(((json["steps"] as? [[String: Any]])?[0])?["attempts"] as? [[String: Any]])
+        XCTAssertEqual((attempts[0]["profile"] as? [String: Any])?["atStart"] as? Int, 2)
+        XCTAssertEqual((attempts[0]["profile"] as? [String: Any])?["atEnd"] as? Int, 0)
+        let second = try XCTUnwrap(((json["steps"] as? [[String: Any]])?[1])?["attempts"] as? [[String: Any]])
+        XCTAssertNil((second[0]["profile"] as? [String: Any])?["atStart"], "an unknown slot is a missing key, not a number")
+        // Nothing known: no key at all (the pinned sample bytes above rely on it).
+        let plain = try XCTUnwrap(JSONSerialization.jsonObject(with: try sampleReport().encoded()) as? [String: Any])
+        XCTAssertNil((plain["header"] as? [String: Any])?["profileAtStart"])
+        XCTAssertNil((plain["header"] as? [String: Any])?["profileName"])
+    }
+
+    func testReportsWrittenBeforeTheProfileFieldsStillDecode() throws {
+        let old = #"{"schema":1,"header":{"appBuild":"41","templateId":"full"},"steps":[{"stepId":"a","attempts":[{"verdict":{"verdict":"pass"}}]}]}"#
+        let r = try XCTUnwrap(DevRunReport.decode(Data(old.utf8)))
+        XCTAssertNil(r.header.profileAtStart)
+        XCTAssertNil(r.header.profileName)
+        XCTAssertNil(r.steps[0].attempts[0].profile)
+        // The two sample reports of scripts/tools (written by an earlier build) decode the same way.
+        let dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Fixtures/dev-runs")
+        for name in ["sample-engine.json", "sample-driver.json"] {
+            let sample = try XCTUnwrap(DevRunReport.decode(try Data(contentsOf: dir.appendingPathComponent(name))), name)
+            XCTAssertNil(sample.header.profileAtStart, name)
+            XCTAssertTrue(sample.steps.allSatisfy { $0.attempts.allSatisfy { $0.profile == nil } }, name)
+        }
+    }
+
+    func testProfileKeysOfTheWrongTypeAreIgnoredNotFatal() throws {
+        let odd = #"{"schema":1,"header":{"profileAtStart":"green","profileName":3},"steps":[{"stepId":"a","attempts":[{"profile":{"atStart":"x","atEnd":1}},{"profile":7}]}]}"#
+        let r = try XCTUnwrap(DevRunReport.decode(Data(odd.utf8)))
+        XCTAssertNil(r.header.profileAtStart)
+        XCTAssertNil(r.header.profileName)
+        XCTAssertEqual(r.steps[0].attempts[0].profile, DevAttemptProfile(atStart: nil, atEnd: 1))
+        XCTAssertNil(r.steps[0].attempts[1].profile)
+    }
+
     func testNewerSchemaAndGarbageAreRefused() {
         XCTAssertNil(DevRunReport.decode(Data(#"{"schema":2}"#.utf8)))
         XCTAssertNil(DevRunReport.decode(Data("nope".utf8)))

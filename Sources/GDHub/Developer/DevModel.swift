@@ -111,6 +111,12 @@ struct DevExpect: Codable, Equatable {
     /// pressed (hold A, press SAX left). What each sends to the pad is worked out from the mapping; it has to stay
     /// held and is left out of "unexpected change". See `DevJudge`.
     var background: [String]?
+    /// Digital steps only: the step is "press the profile button until the controller's light is the colour it had when the
+    /// run began". The step ends when, after at least one press, the profile slot read back equals the run's start slot; it
+    /// passes when the pad stayed quiet and the slot is back. The title and detail may carry `{profileStart}` and
+    /// `{profileCycle}`, which the run core fills from the lights description's slot names (see `DevProfileText`). Without a
+    /// start slot (nothing was read) the step is "press twice, pad quiet".
+    var profileBack: Bool?
 
     init() {}
 
@@ -135,6 +141,7 @@ struct DevExpect: Codable, Equatable {
         rises = try c.decodeIfPresent(Int.self, forKey: .rises)
         builtInEcho = try c.decodeIfPresent(Bool.self, forKey: .builtInEcho)
         background = try c.decodeIfPresent([String].self, forKey: .background)
+        profileBack = try c.decodeIfPresent(Bool.self, forKey: .profileBack)
     }
 
     /// `volume` as a value; nil when absent or not a word this build knows.
@@ -558,6 +565,9 @@ struct DevTemplate: Codable, Equatable {
                     v.errors.append("\(at): expect background names \(id), which is not one of the step's controls (the control that is held first has to be one of them, or the step never starts)")
                 }
             }
+            if step.expect?.profileBack == true, kind != nil, kind != .digital {
+                v.errors.append("\(at): expect profileBack only applies to digital steps")
+            }
             if let volume = step.expect?.volume {
                 if DevVolumeExpectation(rawValue: volume) == nil {
                     v.errors.append("\(at): expect volume \"\(volume)\" must be \(DevVolumeExpectation.words)")
@@ -752,6 +762,21 @@ struct DevEffectivePath: Codable, Equatable {
     }
 }
 
+/// The controller's onboard profile slot (the light colour) as the app knew it at the step's Go and at its end, from the
+/// slot events the run was fed (never an extra read). nil = not known then.
+struct DevAttemptProfile: Codable, Equatable {
+    var atStart: Int?
+    var atEnd: Int?
+
+    init(atStart: Int? = nil, atEnd: Int? = nil) { self.atStart = atStart; self.atEnd = atEnd }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        atStart = try? c.decodeIfPresent(Int.self, forKey: .atStart)
+        atEnd = try? c.decodeIfPresent(Int.self, forKey: .atEnd)
+    }
+}
+
 struct DevAttempt: Codable, Equatable {
     var startedNs: UInt64 = 0
     var readyNs: UInt64 = 0
@@ -781,6 +806,8 @@ struct DevAttempt: Codable, Equatable {
     /// ("D-pad down"); several joined with ", then " when the presses differed. `dev-run-compare.py` compares it between the
     /// App and the Driver pass. Absent for every other step.
     var echoItem: String?
+    /// The profile slot at the step's Go and at its end; absent when the app had no reading at either time.
+    var profile: DevAttemptProfile?
 
     init() {}
 
@@ -803,6 +830,7 @@ struct DevAttempt: Codable, Equatable {
         receiverDropped = try c.decodeIfPresent(Int.self, forKey: .receiverDropped)
         hiding = try c.decodeIfPresent(DevHiding.self, forKey: .hiding)
         echoItem = try c.decodeIfPresent(String.self, forKey: .echoItem)
+        profile = try? c.decodeIfPresent(DevAttemptProfile.self, forKey: .profile)
     }
 }
 
@@ -957,6 +985,10 @@ struct DevRunHeader: Codable, Equatable {
     var templateVersion = 1
     var templateSha256 = ""
     var decodeTable = DevDecodeTable()
+    /// The controller's profile slot (0, 1, 2 …) as the app last knew it before the run started, and that slot's name from the
+    /// lights description ("Green"); absent when the app had no reading.
+    var profileAtStart: Int?
+    var profileName: String?
 
     init() {}
 
@@ -976,6 +1008,8 @@ struct DevRunHeader: Codable, Equatable {
         templateVersion = try c.value(.templateVersion, 1)
         templateSha256 = try c.value(.templateSha256, "")
         decodeTable = try c.value(.decodeTable, DevDecodeTable())
+        profileAtStart = try? c.decodeIfPresent(Int.self, forKey: .profileAtStart)
+        profileName = try? c.decodeIfPresent(String.self, forKey: .profileName)
     }
 }
 
