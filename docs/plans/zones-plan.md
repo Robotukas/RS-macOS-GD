@@ -22,9 +22,9 @@ Rule: generic for any device — nothing about the SCUF (ids, counts, shapes) is
 | Z2 | Drawing from zones: hotspot, lighting, trigger fill, stick dot, pulses, selection, click area, menu anchor, loupe, Developer focus, leader end; unplaced controls hidden | No | Tests green; with no zones drawn the screen looks as today (owner's layout); 125 Hz cost unchanged (geometry cached per layout) | ✅ done 2026-11-27 (`99373d4`; 1202 tests; installed, screen unchanged) |
 | Z3 | Zones editor: the switch, select, move, resize, turn, shape change, polygon points (+, ×, Delete, Remove point), Redraw outline, Reset zone, overlap line, Undo (button and ⌘Z, labels too) | No | Tests green on the pure editor model; installed app-only; every action seen working on screen | ✅ done 2026-11-27 (`e711de1`, `e47c9b2`; 1232 tests; on screen: select, move, polygon 5 points, × remove, + add, Undo, pill and turn, Redraw outline closed on the first point, too-close line; Cancel restored the layout byte for byte) |
 | Z4 | The list: "not placed" zones above the drawing, drag onto a view, label lands in the near margin, Back to the list | No | Tests green; drag and drop seen working on screen | ✅ done 2026-11-27 (`8441c70`; 1254 tests; on screen: Back to the list → strip with the chip; drag onto Back → circle at the drop point, label in the left margin, strip gone; Cancel restored the layout byte for byte) |
-| Z5 | Owner's look and adjustments (paddles first), results, docs, HANDOFF | No | Owner's OK; layout file backed up before and compared after each install | ▶ current |
+| Z5 | Owner's look and adjustments (paddles first), results, docs, HANDOFF | No | Owner's OK; layout file backed up before and compared after each install | ✅ done 2026-11-27 (the owner drew 27 zones, "I tested it, and it is very good", and asked for part 2; their layout is the fixture `owner-layout-zones-2026-11-27.json`) |
 
-Needs the owner's hands: Z5 (draw the zones they want). Everything else is mine.
+Needs the owner's hands: Z5 (draw the zones they want), done. Part 2 (Z6–Z8) is below.
 
 ## Model (Z1)
 
@@ -201,7 +201,7 @@ polygons turn.
 |---|---|---|---|---|
 | Z6 | Model: follow link, mirror lines, propagation, polygon turning, align maths | No | The tests listed in review fix 15 green; old layouts decode and re-encode unchanged | ✅ done 2026-11-27 (1288 tests; the owner's 27 drawn zones read and write back byte for byte; "picture edges" is the mirrorV value `@picture-edges`; line ids never reused within a run) |
 | Z7 | Editor: Shift-click and box selection, Align menu for zones, the Follow box, mirror lines drawn/added/dragged/removed, lines in use lit, follower = move only + Unlink, polygon turn handle | No | Installed app-only; every action seen working on screen; Cancel restores the layout byte for byte | ✅ done 2026-11-27 (1309 tests; on screen: mirror lines added / dragged / removed, close tags stack, + line goes on the selected line's picture, polygon turn handle + Undo, box selection, Layout-menu Align moves zones only + Undo, Follow the first selected, follower dashed with summary + Unlink in row 1, leader turn turns the follower and one Undo restores both, drawing no longer jumps when the rows or the Too close line change; Cancel restored the layout byte for byte. Not seen on screen: the pop-up menus (Follows, mirror selects, Position, Align ▾) and Shift-click, which background control cannot open or hold; covered by tests) |
-| Z8 | Owner draws, results, docs | No | Owner's OK | ▶ current |
+| Z8 | Owner draws, results, docs | No | Owner's OK | ✅ done 2026-11-28 ("it works and I finished"; 31 zones, 18 following: the d-pad on Left, profile and G2–G5 on G1, A / B / Y on X, the right stick on the left one, and mirrored across a picture's Middle: Menu ↔ View, SAX, LB / RB, LT / RT, both paddle pairs; no mirror lines of their own added, position off everywhere; layout backed up in the rollback folder and kept as the fixture `owner-layout-follows-2026-11-28.json`, whose links survive and still work) |
 
 ## Model (Z6)
 

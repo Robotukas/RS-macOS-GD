@@ -1,0 +1,1090 @@
+{
+  "controls" : [
+    {
+      "id" : "lt",
+      "kind" : "trigger",
+      "label" : "LT",
+      "labelAnchor" : "trailing",
+      "labelDx" : -0.25,
+      "labelDy" : -0.04,
+      "labelSide" : "left",
+      "labelX" : -0.1991509708702761,
+      "labelY" : 0.08645770153244839,
+      "order" : 1,
+      "radius" : 0.1,
+      "view" : "sideLeft",
+      "x" : 0.3125,
+      "y" : 0.1083,
+      "zone" : {
+        "cx" : 0.27578829299829505,
+        "cy" : 0.08721402607680902,
+        "h" : 0.0593968934046968,
+        "rot" : 0,
+        "shape" : "rect",
+        "w" : 0.23638403470958594
+      }
+    },
+    {
+      "id" : "lb",
+      "kind" : "button",
+      "label" : "LB",
+      "labelAnchor" : "trailing",
+      "labelDx" : 0.3,
+      "labelDy" : 0.04,
+      "labelSide" : "left",
+      "labelX" : -0.19915097087027617,
+      "labelY" : -0.008649239173177297,
+      "leaderPreset" : "oneCorner",
+      "leaderTargetDx" : -0.05027695120082465,
+      "leaderTargetDy" : 0.003104685314516825,
+      "order" : 2,
+      "radius" : 0.09,
+      "view" : "sideLeft",
+      "x" : 0.5156,
+      "y" : 0.0583,
+      "zone" : {
+        "cx" : 0.47515400440336286,
+        "cy" : 0.06728799902147495,
+        "h" : 0.09400180336924124,
+        "rot" : 0,
+        "shape" : "rect",
+        "w" : 0.1494312449524866
+      }
+    },
+    {
+      "id" : "sax_left",
+      "kind" : "button",
+      "label" : "SAX left",
+      "labelAnchor" : "leading",
+      "labelDx" : -0.3,
+      "labelDy" : 0.12,
+      "labelSide" : "left",
+      "labelX" : -0.36956375838926175,
+      "labelY" : 0.2396,
+      "order" : 3,
+      "radius" : 0.11,
+      "view" : "sideLeft",
+      "x" : 0.4844,
+      "y" : 0.2396,
+      "zone" : {
+        "cx" : 0.4721436376979887,
+        "cy" : 0.23878290917986592,
+        "h" : 0.25851954442549463,
+        "rot" : 0,
+        "shape" : "rect",
+        "w" : 0.1431956160612234
+      }
+    },
+    {
+      "follow" : {
+        "anchor" : [
+          0.18645631084323072,
+          0.2834030607381012
+        ],
+        "of" : "dpad_left",
+        "position" : "none"
+      },
+      "id" : "dpad_up",
+      "kind" : "button",
+      "label" : "D-pad up",
+      "labelAnchor" : "leading",
+      "labelDx" : -0.1,
+      "labelDy" : -0.07,
+      "labelSide" : "left",
+      "labelX" : -0.1950344869392764,
+      "labelY" : 0.1699276652117822,
+      "leaderPreset" : "oneCorner",
+      "order" : 4,
+      "radius" : 0.03,
+      "view" : "front",
+      "x" : 0.2313,
+      "y" : 0.225,
+      "zone" : {
+        "cx" : 0.22825817219485325,
+        "cy" : 0.2224524692131896,
+        "h" : 0.04126791743678789,
+        "rot" : 0,
+        "shape" : "rect",
+        "w" : 0.044971386589978506
+      }
+    },
+    {
+      "follow" : {
+        "anchor" : [
+          0.18645631084323072,
+          0.2834030607381012
+        ],
+        "of" : "dpad_left",
+        "position" : "none"
+      },
+      "id" : "dpad_right",
+      "kind" : "button",
+      "label" : "D-pad right",
+      "labelAnchor" : "leading",
+      "labelDx" : 0.07,
+      "labelDy" : -0.08,
+      "labelSide" : "left",
+      "labelX" : -0.19503448693927672,
+      "labelY" : 0.06305064312430457,
+      "leaderPreset" : "oneCorner",
+      "order" : 5,
+      "radius" : 0.03,
+      "view" : "front",
+      "x" : 0.2776,
+      "y" : 0.2917,
+      "zone" : {
+        "cx" : 0.2769916344389707,
+        "cy" : 0.28575576149744236,
+        "h" : 0.04126791743678789,
+        "rot" : 0,
+        "shape" : "rect",
+        "w" : 0.044971386589978506
+      }
+    },
+    {
+      "follow" : {
+        "anchor" : [
+          0.18645631084323072,
+          0.2834030607381012
+        ],
+        "of" : "dpad_left",
+        "position" : "none"
+      },
+      "id" : "dpad_down",
+      "kind" : "button",
+      "label" : "D-pad down",
+      "labelAnchor" : "leading",
+      "labelDx" : -0.1,
+      "labelDy" : 0.08,
+      "labelSide" : "left",
+      "labelX" : -0.1950344869392764,
+      "labelY" : 0.38368170938673746,
+      "leaderPreset" : "oneCorner",
+      "order" : 6,
+      "radius" : 0.03,
+      "view" : "front",
+      "x" : 0.2313,
+      "y" : 0.3583,
+      "zone" : {
+        "cx" : 0.22886653775588256,
+        "cy" : 0.34301481527913746,
+        "h" : 0.04126791743678789,
+        "rot" : 0,
+        "shape" : "rect",
+        "w" : 0.044971386589978506
+      }
+    },
+    {
+      "id" : "dpad_left",
+      "kind" : "button",
+      "label" : "D-pad left",
+      "labelAnchor" : "leading",
+      "labelDx" : -0.12,
+      "labelDy" : 0,
+      "labelSide" : "left",
+      "labelX" : -0.1950344869392764,
+      "labelY" : 0.27680468729925983,
+      "order" : 7,
+      "radius" : 0.03,
+      "view" : "front",
+      "x" : 0.1851,
+      "y" : 0.2917,
+      "zone" : {
+        "cx" : 0.18645631084323072,
+        "cy" : 0.2834030607381012,
+        "h" : 0.04126791743678789,
+        "rot" : 0,
+        "shape" : "rect",
+        "w" : 0.044971386589978506
+      }
+    },
+    {
+      "id" : "left_stick",
+      "kind" : "stick",
+      "label" : "Left stick",
+      "labelAnchor" : "leading",
+      "labelDx" : -0.17,
+      "labelDy" : 0.05,
+      "labelSide" : "left",
+      "labelX" : -0.19503448693927644,
+      "labelY" : 0.504293590074328,
+      "leader" : [
+        [
+          0.16854364114690254,
+          0.5042935900743281
+        ]
+      ],
+      "order" : 8,
+      "radius" : 0.075,
+      "view" : "front",
+      "x" : 0.3582,
+      "y" : 0.4375,
+      "zone" : {
+        "cx" : 0.3557665377558827,
+        "cy" : 0.4570310693655466,
+        "r" : 0.075,
+        "shape" : "circle"
+      }
+    },
+    {
+      "id" : "l3",
+      "kind" : "button",
+      "label" : "L3",
+      "labelAnchor" : "leading",
+      "labelDx" : -0.17,
+      "labelDy" : 0.13,
+      "labelSide" : "left",
+      "labelX" : -0.19503448693927658,
+      "labelY" : 0.5974357535616928,
+      "leader" : [
+        [
+          0.25752101876405276,
+          0.5974357535616928
+        ]
+      ],
+      "order" : 9,
+      "radius" : 0.03,
+      "view" : "front",
+      "x" : 0.3582,
+      "y" : 0.4375,
+      "zone" : {
+        "cx" : 0.3539414410727945,
+        "cy" : 0.44174588464468406,
+        "r" : 0.03,
+        "shape" : "circle"
+      }
+    },
+    {
+      "id" : "view",
+      "kind" : "button",
+      "label" : "View",
+      "labelAnchor" : "center",
+      "labelDx" : -0.07,
+      "labelDy" : -0.08,
+      "labelSide" : "left",
+      "labelX" : 0.3299990160543924,
+      "labelY" : -0.032080413820762585,
+      "order" : 10,
+      "radius" : 0.03,
+      "view" : "front",
+      "x" : 0.3313,
+      "y" : 0.1875,
+      "zone" : {
+        "cx" : 0.3276430912879536,
+        "cy" : 0.1929577853357265,
+        "h" : 0.03503981934473434,
+        "rot" : 1.2852647341972547,
+        "shape" : "pill",
+        "w" : 0.06543345358167281
+      }
+    },
+    {
+      "id" : "start",
+      "kind" : "button",
+      "label" : "Start",
+      "labelAnchor" : "center",
+      "labelDx" : 0,
+      "labelDy" : -0.1,
+      "labelX" : 0.5,
+      "labelY" : 0.3179,
+      "order" : 11,
+      "radius" : 0.03,
+      "view" : "front",
+      "x" : 0.5,
+      "y" : 0.4479,
+      "zone" : {
+        "cx" : 0.5018250966830881,
+        "cy" : 0.45893930007617856,
+        "r" : 0.03,
+        "shape" : "circle"
+      }
+    },
+    {
+      "follow" : {
+        "anchor" : [
+          0.3313,
+          0.6458
+        ],
+        "of" : "g1",
+        "position" : "none"
+      },
+      "id" : "profile",
+      "kind" : "button",
+      "label" : "Profile",
+      "labelAnchor" : "center",
+      "labelDx" : 0.11,
+      "labelDy" : 0,
+      "labelX" : 0.6100000000000001,
+      "labelY" : 0.5521,
+      "order" : 12,
+      "radius" : 0.025,
+      "shape" : "pill",
+      "view" : "front",
+      "x" : 0.5,
+      "y" : 0.5521,
+      "zone" : {
+        "cx" : 0.5,
+        "cy" : 0.5521,
+        "h" : 0.02678746961164897,
+        "rot" : 0,
+        "shape" : "pill",
+        "w" : 0.06248230421400259
+      }
+    },
+    {
+      "id" : "g1",
+      "kind" : "button",
+      "label" : "G1",
+      "labelAnchor" : "center",
+      "labelDx" : -0.06,
+      "labelDy" : 0.09,
+      "labelX" : 0.2713,
+      "labelY" : 0.7358,
+      "order" : 13,
+      "radius" : 0.028,
+      "view" : "front",
+      "x" : 0.3313,
+      "y" : 0.6458,
+      "zone" : {
+        "cx" : 0.3313,
+        "cy" : 0.6458,
+        "h" : 0.02678746961164897,
+        "rot" : 0,
+        "shape" : "pill",
+        "w" : 0.06248230421400259
+      }
+    },
+    {
+      "follow" : {
+        "anchor" : [
+          0.3313,
+          0.6458
+        ],
+        "of" : "g1",
+        "position" : "none"
+      },
+      "id" : "g2",
+      "kind" : "button",
+      "label" : "G2",
+      "labelAnchor" : "center",
+      "labelDx" : -0.03,
+      "labelDy" : 0.09,
+      "labelX" : 0.3849000000000001,
+      "labelY" : 0.7358,
+      "order" : 14,
+      "radius" : 0.028,
+      "view" : "front",
+      "x" : 0.4149,
+      "y" : 0.6458,
+      "zone" : {
+        "cx" : 0.4197669244882349,
+        "cy" : 0.6449508230710631,
+        "h" : 0.02678746961164897,
+        "rot" : 0,
+        "shape" : "pill",
+        "w" : 0.06248230421400259
+      }
+    },
+    {
+      "follow" : {
+        "anchor" : [
+          0.3313,
+          0.6458
+        ],
+        "of" : "g1",
+        "position" : "none"
+      },
+      "id" : "g3",
+      "kind" : "button",
+      "label" : "G3",
+      "labelAnchor" : "center",
+      "labelDx" : 0,
+      "labelDy" : 0.09,
+      "labelX" : 0.5,
+      "labelY" : 0.7358,
+      "order" : 15,
+      "radius" : 0.028,
+      "view" : "front",
+      "x" : 0.5,
+      "y" : 0.6458,
+      "zone" : {
+        "cx" : 0.5,
+        "cy" : 0.6458,
+        "h" : 0.02678746961164897,
+        "rot" : 0,
+        "shape" : "pill",
+        "w" : 0.06248230421400259
+      }
+    },
+    {
+      "follow" : {
+        "anchor" : [
+          0.3313,
+          0.6458
+        ],
+        "of" : "g1",
+        "position" : "none"
+      },
+      "id" : "g4",
+      "kind" : "button",
+      "label" : "G4",
+      "labelAnchor" : "center",
+      "labelDx" : 0.03,
+      "labelDy" : 0.09,
+      "labelX" : 0.6151,
+      "labelY" : 0.7358,
+      "order" : 16,
+      "radius" : 0.028,
+      "view" : "front",
+      "x" : 0.5851,
+      "y" : 0.6458,
+      "zone" : {
+        "cx" : 0.5851,
+        "cy" : 0.6458,
+        "h" : 0.02678746961164897,
+        "rot" : 0,
+        "shape" : "pill",
+        "w" : 0.06248230421400259
+      }
+    },
+    {
+      "follow" : {
+        "anchor" : [
+          0.3313,
+          0.6458
+        ],
+        "of" : "g1",
+        "position" : "none"
+      },
+      "id" : "g5",
+      "kind" : "button",
+      "label" : "G5",
+      "labelAnchor" : "center",
+      "labelDx" : 0.06,
+      "labelDy" : 0.09,
+      "labelX" : 0.7287,
+      "labelY" : 0.7358,
+      "order" : 17,
+      "radius" : 0.028,
+      "view" : "front",
+      "x" : 0.6687,
+      "y" : 0.6458,
+      "zone" : {
+        "cx" : 0.6687,
+        "cy" : 0.6458,
+        "h" : 0.02678746961164897,
+        "rot" : 0,
+        "shape" : "pill",
+        "w" : 0.06248230421400259
+      }
+    },
+    {
+      "follow" : {
+        "anchor" : [
+          0.3276430912879536,
+          0.1929577853357265
+        ],
+        "mirrorV" : "front.middle",
+        "of" : "view",
+        "position" : "none"
+      },
+      "id" : "menu",
+      "kind" : "button",
+      "label" : "Menu",
+      "labelAnchor" : "center",
+      "labelDx" : 0.07,
+      "labelDy" : -0.08,
+      "labelSide" : "right",
+      "labelX" : 0.677843277271976,
+      "labelY" : -0.032080413820762585,
+      "leaderEndDx" : -0.014945652173913044,
+      "leaderEndDy" : 0.5,
+      "leaderTargetDx" : 0.004295205427974014,
+      "leaderTargetDy" : -0.02178015809211728,
+      "order" : 18,
+      "radius" : 0.03,
+      "view" : "front",
+      "x" : 0.6746,
+      "y" : 0.1875,
+      "zone" : {
+        "cx" : 0.6761636407863238,
+        "cy" : 0.19044215821665764,
+        "h" : 0.03503981934473434,
+        "rot" : -1.2852647341972547,
+        "shape" : "pill",
+        "w" : 0.06543345358167281
+      }
+    },
+    {
+      "follow" : {
+        "anchor" : [
+          0.7108751433594294,
+          0.2842978159161429
+        ],
+        "of" : "x",
+        "position" : "none"
+      },
+      "id" : "a",
+      "kind" : "button",
+      "label" : "A",
+      "labelAnchor" : "trailing",
+      "labelDx" : 0.09,
+      "labelDy" : 0.07,
+      "labelSide" : "right",
+      "labelX" : 1.1829747870599654,
+      "labelY" : 0.38368170938673746,
+      "leaderPreset" : "oneCorner",
+      "leaderTargetDx" : 0.006198036662325879,
+      "leaderTargetDy" : 0.0039667365771811625,
+      "order" : 19,
+      "radius" : 0.033,
+      "view" : "front",
+      "x" : 0.7687,
+      "y" : 0.3583,
+      "zone" : {
+        "cx" : 0.7705751433594294,
+        "cy" : 0.36942389732494807,
+        "r" : 0.029060142279953398,
+        "shape" : "circle"
+      }
+    },
+    {
+      "follow" : {
+        "anchor" : [
+          0.7108751433594294,
+          0.2842978159161429
+        ],
+        "of" : "x",
+        "position" : "none"
+      },
+      "id" : "b",
+      "kind" : "button",
+      "label" : "B",
+      "labelAnchor" : "trailing",
+      "labelDx" : 0.1,
+      "labelDy" : 0,
+      "labelSide" : "right",
+      "labelX" : 1.1829747870599654,
+      "labelY" : 0.27680468729925983,
+      "order" : 20,
+      "radius" : 0.033,
+      "view" : "front",
+      "x" : 0.8284,
+      "y" : 0.2771,
+      "zone" : {
+        "cx" : 0.8321502867188588,
+        "cy" : 0.28626085662054546,
+        "r" : 0.029060142279953398,
+        "shape" : "circle"
+      }
+    },
+    {
+      "id" : "x",
+      "kind" : "button",
+      "label" : "X",
+      "labelAnchor" : "trailing",
+      "labelDx" : -0.08,
+      "labelDy" : -0.09,
+      "labelSide" : "right",
+      "labelX" : 1.1829747870599656,
+      "labelY" : 0.06305064312430457,
+      "leaderPreset" : "oneCorner",
+      "order" : 21,
+      "radius" : 0.033,
+      "view" : "front",
+      "x" : 0.709,
+      "y" : 0.2771,
+      "zone" : {
+        "cx" : 0.7108751433594294,
+        "cy" : 0.2842978159161429,
+        "r" : 0.029060142279953398,
+        "shape" : "circle"
+      }
+    },
+    {
+      "follow" : {
+        "anchor" : [
+          0.7108751433594294,
+          0.2842978159161429
+        ],
+        "of" : "x",
+        "position" : "none"
+      },
+      "id" : "y",
+      "kind" : "button",
+      "label" : "Y",
+      "labelAnchor" : "trailing",
+      "labelDx" : 0.09,
+      "labelDy" : -0.05,
+      "labelSide" : "right",
+      "labelX" : 1.1829747870599656,
+      "labelY" : 0.1699276652117822,
+      "leaderPreset" : "oneCorner",
+      "leaderTargetDx" : 0.003718821997395483,
+      "leaderTargetDy" : -0.004543498322147649,
+      "order" : 22,
+      "radius" : 0.033,
+      "view" : "front",
+      "x" : 0.7687,
+      "y" : 0.2,
+      "zone" : {
+        "cx" : 0.7705751433594293,
+        "cy" : 0.20392608140880525,
+        "r" : 0.029060142279953398,
+        "shape" : "circle"
+      }
+    },
+    {
+      "follow" : {
+        "anchor" : [
+          0.3557665377558827,
+          0.4570310693655466
+        ],
+        "of" : "left_stick",
+        "position" : "none"
+      },
+      "id" : "right_stick",
+      "kind" : "stick",
+      "label" : "Right stick",
+      "labelAnchor" : "trailing",
+      "labelDx" : 0.17,
+      "labelDy" : 0.05,
+      "labelSide" : "right",
+      "labelX" : 1.1829747870599654,
+      "labelY" : 0.504293590074328,
+      "leader" : [
+        [
+          0.8251764253507872,
+          0.504293590074328
+        ]
+      ],
+      "order" : 23,
+      "radius" : 0.075,
+      "view" : "front",
+      "x" : 0.6418,
+      "y" : 0.4375,
+      "zone" : {
+        "cx" : 0.648492021171323,
+        "cy" : 0.45788024629448343,
+        "r" : 0.075,
+        "shape" : "circle"
+      }
+    },
+    {
+      "id" : "r3",
+      "kind" : "button",
+      "label" : "R3",
+      "labelAnchor" : "trailing",
+      "labelDx" : 0.17,
+      "labelDy" : 0.13,
+      "labelSide" : "right",
+      "labelX" : 1.1829747870599652,
+      "labelY" : 0.5974357535616928,
+      "leader" : [
+        [
+          0.8467054328862811,
+          0.5974357535616928
+        ]
+      ],
+      "order" : 24,
+      "radius" : 0.03,
+      "view" : "front",
+      "x" : 0.6418,
+      "y" : 0.4375,
+      "zone" : {
+        "cx" : 0.6491003867323523,
+        "cy" : 0.44004753078681047,
+        "r" : 0.03,
+        "shape" : "circle"
+      }
+    },
+    {
+      "follow" : {
+        "anchor" : [
+          0.4721436376979887,
+          0.23878290917986592
+        ],
+        "mirrorV" : "sideRight.middle",
+        "of" : "sax_left",
+        "position" : "none"
+      },
+      "id" : "sax_right",
+      "kind" : "button",
+      "label" : "SAX right",
+      "labelAnchor" : "trailing",
+      "labelDx" : 0.3,
+      "labelDy" : 0.12,
+      "labelSide" : "right",
+      "labelX" : 1.4123489932885909,
+      "labelY" : 0.2396,
+      "order" : 25,
+      "radius" : 0.11,
+      "view" : "sideRight",
+      "x" : 0.5156,
+      "y" : 0.2396,
+      "zone" : {
+        "cx" : 0.5299341393241918,
+        "cy" : 0.23739474779627814,
+        "h" : 0.25851954442549463,
+        "rot" : -0,
+        "shape" : "rect",
+        "w" : 0.1431956160612234
+      }
+    },
+    {
+      "follow" : {
+        "anchor" : [
+          0.47515400440336286,
+          0.06728799902147495
+        ],
+        "mirrorV" : "sideRight.middle",
+        "of" : "lb",
+        "position" : "none"
+      },
+      "id" : "rb",
+      "kind" : "button",
+      "label" : "RB",
+      "labelAnchor" : "trailing",
+      "labelDx" : -0.3,
+      "labelDy" : 0.04,
+      "labelSide" : "right",
+      "labelX" : 1.4123489932885918,
+      "labelY" : -0.008649239173177812,
+      "leaderPreset" : "oneCorner",
+      "leaderTargetDx" : 0.04345623987034036,
+      "leaderTargetDy" : -0.004415316045380868,
+      "order" : 26,
+      "radius" : 0.09,
+      "view" : "sideRight",
+      "x" : 0.4844,
+      "y" : 0.0583,
+      "zone" : {
+        "cx" : 0.5207866613614104,
+        "cy" : 0.06418067254325825,
+        "h" : 0.09400180336924124,
+        "rot" : -0,
+        "shape" : "rect",
+        "w" : 0.1494312449524866
+      }
+    },
+    {
+      "follow" : {
+        "anchor" : [
+          0.27578829299829505,
+          0.08721402607680902
+        ],
+        "mirrorV" : "sideRight.middle",
+        "of" : "lt",
+        "position" : "none"
+      },
+      "id" : "rt",
+      "kind" : "trigger",
+      "label" : "RT",
+      "labelAnchor" : "trailing",
+      "labelDx" : 0.25,
+      "labelDy" : -0.04,
+      "labelSide" : "right",
+      "labelX" : 1.4123489932885909,
+      "labelY" : 0.08645770153244844,
+      "order" : 27,
+      "radius" : 0.1,
+      "view" : "sideRight",
+      "x" : 0.6875,
+      "y" : 0.1083,
+      "zone" : {
+        "cx" : 0.7293997918707149,
+        "cy" : 0.0965386549134835,
+        "h" : 0.0593968934046968,
+        "rot" : -0,
+        "shape" : "rect",
+        "w" : 0.23638403470958594
+      }
+    },
+    {
+      "id" : "paddle_outer_left",
+      "kind" : "button",
+      "label" : "Paddle outer left",
+      "labelAnchor" : "leading",
+      "labelDx" : -0.15,
+      "labelDy" : -0.06,
+      "labelSide" : "left",
+      "labelX" : -0.19503448693927672,
+      "labelY" : 0.280255437700864,
+      "leaderPreset" : "oneCorner",
+      "leaderTargetDx" : 0.003930113949762837,
+      "leaderTargetDy" : -0.07462782448571476,
+      "order" : 28,
+      "radius" : 0.045,
+      "view" : "back",
+      "x" : 0.3104,
+      "y" : 0.5312,
+      "zone" : {
+        "pts" : [
+          [
+            0.294978241444589,
+            0.4243231015854555
+          ],
+          [
+            0.30551078928326053,
+            0.6080941185622756
+          ],
+          [
+            0.2712800088075782,
+            0.6411729016181033
+          ],
+          [
+            0.24968828573830168,
+            0.6918937023037055
+          ],
+          [
+            0.23652260093996233,
+            0.6198554636487921
+          ],
+          [
+            0.26127408836084026,
+            0.4875403314254816
+          ],
+          [
+            0.2596942061850396,
+            0.3853636459863696
+          ]
+        ],
+        "shape" : "polygon"
+      }
+    },
+    {
+      "id" : "paddle_inner_left",
+      "kind" : "button",
+      "label" : "Paddle inner left",
+      "labelAnchor" : "leading",
+      "labelDx" : -0.13,
+      "labelDy" : 0.09,
+      "labelSide" : "left",
+      "labelX" : -0.19503448693927672,
+      "labelY" : 0.6410766873636429,
+      "leaderPreset" : "oneCorner",
+      "leaderTargetDx" : -0.0028430046840903778,
+      "leaderTargetDy" : 0.006252239942030502,
+      "order" : 29,
+      "radius" : 0.045,
+      "view" : "back",
+      "x" : 0.3761,
+      "y" : 0.5625,
+      "zone" : {
+        "pts" : [
+          [
+            0.3451035941131756,
+            0.48473364680256287
+          ],
+          [
+            0.38881366764366226,
+            0.6104330224147078
+          ],
+          [
+            0.3166657149487626,
+            0.6126382746184297
+          ],
+          [
+            0.3066597945020247,
+            0.47370738578395366
+          ]
+        ],
+        "shape" : "polygon"
+      }
+    },
+    {
+      "follow" : {
+        "anchor" : [
+          0.340244313612259,
+          0.5527088796494144
+        ],
+        "mirrorV" : "back.middle",
+        "of" : "paddle_inner_left",
+        "position" : "none"
+      },
+      "id" : "paddle_inner_right",
+      "kind" : "button",
+      "label" : "Paddle inner right",
+      "labelAnchor" : "trailing",
+      "labelDx" : 0.13,
+      "labelDy" : 0.09,
+      "labelSide" : "right",
+      "labelX" : 1.1829747870599654,
+      "labelY" : 0.6410766873636426,
+      "leaderPreset" : "oneCorner",
+      "leaderTargetDx" : 0.007022546550980668,
+      "leaderTargetDy" : -0.005020148733539731,
+      "order" : 30,
+      "radius" : 0.045,
+      "view" : "back",
+      "x" : 0.6239,
+      "y" : 0.5625,
+      "zone" : {
+        "pts" : [
+          [
+            0.660697709957927,
+            0.4835073308773788
+          ],
+          [
+            0.6169876364274403,
+            0.6092067064895237
+          ],
+          [
+            0.6891355891223399,
+            0.6114119586932456
+          ],
+          [
+            0.6991415095690778,
+            0.4724810698587696
+          ]
+        ],
+        "shape" : "polygon"
+      }
+    },
+    {
+      "follow" : {
+        "anchor" : [
+          0.2729487393415979,
+          0.543172412031854
+        ],
+        "mirrorV" : "back.middle",
+        "of" : "paddle_outer_left",
+        "position" : "none"
+      },
+      "id" : "paddle_outer_right",
+      "kind" : "button",
+      "label" : "Paddle outer right",
+      "labelAnchor" : "trailing",
+      "labelDx" : 0.15,
+      "labelDy" : -0.06,
+      "labelSide" : "right",
+      "labelX" : 1.1829747870599656,
+      "labelY" : 0.280255437700864,
+      "leader" : [
+        [
+          0.7306925281271288,
+          0.28922481034776715
+        ]
+      ],
+      "leaderEndDx" : 0.01970954356846473,
+      "leaderEndDy" : 0.275,
+      "leaderTargetDx" : -0.0014351002532142498,
+      "leaderTargetDy" : -0.09346396089875925,
+      "order" : 31,
+      "radius" : 0.045,
+      "view" : "back",
+      "x" : 0.6896,
+      "y" : 0.5312,
+      "zone" : {
+        "pts" : [
+          [
+            0.710098126277352,
+            0.43384416809889115
+          ],
+          [
+            0.6995655784386805,
+            0.6176151850757112
+          ],
+          [
+            0.7337963589143629,
+            0.6506939681315389
+          ],
+          [
+            0.7553880819836394,
+            0.7014147688171412
+          ],
+          [
+            0.7685537667819787,
+            0.6293765301622277
+          ],
+          [
+            0.7438022793611008,
+            0.49706139793891724
+          ],
+          [
+            0.7453821615369015,
+            0.3948847124998052
+          ]
+        ],
+        "shape" : "polygon"
+      }
+    }
+  ],
+  "defaultHotspotRadius" : 0.045,
+  "device" : "SCUF Envision Pro (Slipstream receiver V2)",
+  "images" : {
+    "back" : {
+      "file" : "envision-pro-back.png",
+      "height" : 480,
+      "width" : 670
+    },
+    "front" : {
+      "file" : "envision-pro-front.png",
+      "height" : 480,
+      "width" : 670
+    },
+    "sideLeft" : {
+      "file" : "envision-pro-side-left.png",
+      "height" : 480,
+      "width" : 320
+    },
+    "sideRight" : {
+      "file" : "envision-pro-side-right.png",
+      "height" : 480,
+      "width" : 320
+    }
+  },
+  "labelColumns" : {
+    "back" : {
+      "left" : -0.03,
+      "right" : 1.03
+    },
+    "front" : {
+      "left" : -0.03,
+      "right" : 1.03
+    },
+    "sideLeft" : {
+      "left" : -0.06,
+      "right" : 1
+    },
+    "sideRight" : {
+      "left" : 0,
+      "right" : 1.06
+    }
+  },
+  "labelGutters" : {
+    "back" : {
+      "left" : 0.3,
+      "right" : 0.3
+    },
+    "front" : {
+      "left" : 0.24,
+      "right" : 0.8455544473995263
+    },
+    "sideLeft" : {
+      "left" : 0.6,
+      "right" : 0
+    },
+    "sideRight" : {
+      "left" : 0,
+      "right" : 0.6
+    }
+  },
+  "note" : "x,y are fractions of the view image. Images are SCUF's official black Envision Pro renders (docs\/layout\/sources), cropped; the left side is the mirrored right profile. Stick hotspots learn both axes from one full rotation; trigger hotspots learn one analogue field.",
+  "usb" : {
+    "productId" : "0x3a08",
+    "vendorId" : "0x1b1c"
+  },
+  "viewColumns" : [
+    [
+      "sideLeft"
+    ],
+    [
+      "front",
+      "back"
+    ],
+    [
+      "sideRight"
+    ]
+  ]
+}
