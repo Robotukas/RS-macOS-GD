@@ -33,6 +33,14 @@ the old chat. Read in this order:
 
 ### What is in flight
 
+- **Controller tests (K0–K6, `docs/plans/controller-tests-plan.md`)**: can the app drive the controller's own lights and take
+  keys from it (the owner's "hardware has defaults and limits, the app has no limits"; research in
+  `docs/research/controller-hardware-vs-app.md`). K1–K3 built and installed app-only on 2026-11-29 (driver 24): the takeover
+  guard (`ControllerTakeover`: one owner, the owner's yes before any write, a converging restore, the in-flight file
+  `dev-runs/.controller-inflight`, restore on power cycle, Mac sleep, launch and Cmd-Q, Controller > Give the controller
+  back its own settings), Developer-mode controller ops, ask and power steps, and picker rows 13–18 (H1–H6). Read a run
+  with `python3 scripts/tools/controller-tests.py <run.json>`. Next: the owner runs row 13 (read only), then 14–18. Lights
+  L6 is on hold for this.
 - **Remap step 1 is done** (R0–R5, 2026-11-10; results in `docs/plans/remap-plan.md`). Mapping mode (toolbar → Mapping →
   click a label or a button → menu), 23 remappable controls, a mapped G2–G4 loses its volume function (the engine sets
   `UserKeyMapping` on the receiver's consumer service only; read it with `scripts/receiver-check.sh`). The templates in
