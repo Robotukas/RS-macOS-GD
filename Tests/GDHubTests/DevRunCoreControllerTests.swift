@@ -56,8 +56,11 @@ private final class CRig {
     static let lightsAll = DevControllerOpSpec(op: "lights", all: "#ff00ff")
     static let readMode = DevControllerOpSpec(op: "readMode")
 
+    /// The key table's indexes as the bundled hardware description has them (Profile 31, A 5).
+    static let keyTable = ["a": 5, "profile": 31]
+
     func setup(_ steps: [DevStep], recordReceiver: Bool? = nil, profileNames: [String] = [], profileStart: Int? = nil,
-               mapping: ControlMapping = .default) -> DevRunSetup {
+               mapping: ControlMapping = .default, keyTable: [String: Int] = [:]) -> DevRunSetup {
         let t = DevTemplate(id: "ctl", title: "Controller", recordReceiver: recordReceiver, steps: steps)
         var header = DevRunHeader()
         header.profileAtStart = profileStart
@@ -65,15 +68,67 @@ private final class CRig {
                            steps: DevResolvedStep.resolve(template: t, mapping: mapping, layout: Self.layout),
                            mapping: mapping, allControlIDs: Self.layout.controlsByOrder.map(\.id), header: header,
                            startedAt: Date(timeIntervalSince1970: 1_700_000_000), nowNs: now, padSeed: .neutral,
-                           profileSlotNames: profileNames)
+                           profileSlotNames: profileNames, keyTableIndexes: keyTable)
     }
 
-    func start(_ steps: [DevStep], recordReceiver: Bool? = nil, profileNames: [String] = [], profileStart: Int? = nil) {
+    func start(_ steps: [DevStep], recordReceiver: Bool? = nil, profileNames: [String] = [], profileStart: Int? = nil,
+               keyTable: [String: Int] = [:]) {
         send(.controllerActive(true))
         send(.readerMatched(1))
         advance(400)
-        send(.start(setup(steps, recordReceiver: recordReceiver, profileNames: profileNames, profileStart: profileStart)))
+        send(.start(setup(steps, recordReceiver: recordReceiver, profileNames: profileNames, profileStart: profileStart,
+                          keyTable: keyTable)))
     }
+
+    // MARK: Press steps
+
+    static func press(_ id: String = "press", rises: Int = 1, noPress: Double? = nil, ops: [DevControllerOpSpec]? = nil) -> DevStep {
+        var s = DevStep(id: id, kind: .record, controls: ["profile"], title: "Press Profile once", seconds: 6, readySeconds: 1)
+        var e = DevExpect(); e.rises = rises; e.noPressSeconds = noPress; s.expect = e
+        s.controller = ops
+        return s
+    }
+
+    /// Software events as the controller sends them: `03 01 02 <mask, little-endian>`.
+    static func event(_ mask: UInt32) -> String {
+        "03 01 02 " + (0..<4).map { String(format: "%02x", (mask >> UInt32(8 * $0)) & 0xFF) }.joined(separator: " ")
+    }
+    static let profileDown = event(1 << 31)
+    static let up = event(0)
+
+    /// Runs the clock until the step has its Go.
+    func untilGo(limitMs: Double = 8000) {
+        var spent = 0.0
+        while !core.isGo, spent < limitMs { advance(10, step: 10); spent += 10 }
+        XCTAssertTrue(core.isGo, "never reached Go; state \(core.state)")
+    }
+
+    /// Sends a frame with Profile down (extra bit 0x01 is not Profile: the mapping reads Profile as button 17) or up.
+    func frame(profile down: Bool) {
+        var f = GamepadFrame.idle
+        if down { f.buttons = 1 << 16 }
+        send(.frame(f, tNs: now))
+    }
+
+    func event(_ hex: String, after ms: Double = 0) {
+        now += UInt64(ms * 1e6)
+        send(.softwareEvent(hex: hex, tNs: now))
+    }
+
+    /// Time moves on with the pad idle, in small steps, so ticks run.
+    func idle(_ ms: Double) { advance(ms, step: 10) }
+
+    /// Profile held in the receiver reports for `ms`.
+    func holdProfile(_ ms: Double) {
+        var left = ms
+        while left > 0 {
+            now += 10_000_000
+            frame(profile: true)
+            send(.tick(now))
+            left -= 10
+        }
+    }
+
 
     // MARK: Looking
 
@@ -900,5 +955,253 @@ final class DevRunCoreControllerTests: XCTestCase {
         XCTAssertEqual(back, report)
         XCTAssertEqual(back.steps[1].attempts.last?.controller?.first?.status, 9)
         XCTAssertEqual(back.steps[1].attempts.last?.answer, "Yes")
+    }
+
+    // MARK: A press that shows only as a software event (H4 version 2)
+
+    func testASoftwareEventRiseStartsARecordWindow() {
+        let r = CRig()
+        r.start([R.press()], recordReceiver: true, keyTable: R.keyTable)
+        r.untilGo()
+        // Profile handed to the app: the receiver stays quiet, the press is a software event only.
+        r.idle(300)
+        XCTAssertEqual(r.core.state, .step(index: 0, phase: .ready), "no press yet")
+        r.event(R.profileDown)
+        XCTAssertEqual(r.core.state, .step(index: 0, phase: .window))
+        r.idle(150)
+        r.event(R.up)
+        r.idle(600)
+        XCTAssertEqual(r.core.state, .finished, "one press and its release end the step early (rises 1)")
+        let a = r.attempt(0)
+        guard case .recorded? = a?.verdict else { return XCTFail("\(String(describing: a?.verdict))") }
+        XCTAssertEqual(a?.pressSource, "softwareEvent")
+        XCTAssertEqual(a?.softwareEvents?.map(\.hex), [R.profileDown, R.up])
+        XCTAssertNil(a?.timedOut)
+    }
+
+    func testAReceiverFrameStillOpensTheWindowAndSaysNothingOfASoftwareSource() {
+        let r = CRig()
+        r.start([R.press()], recordReceiver: true, keyTable: R.keyTable)
+        r.untilGo()
+        r.holdProfile(100)
+        XCTAssertEqual(r.core.state, .step(index: 0, phase: .window))
+        r.idle(800)
+        XCTAssertEqual(r.core.state, .finished)
+        XCTAssertNil(r.attempt(0)?.pressSource)
+    }
+
+    /// With rises 2 the step ends early only on two presses: one press that shows in both places must not count twice.
+    private func pairedPress(_ r: CRig, eventFirst: Bool, gapMs: Double = 40) {
+        if eventFirst {
+            r.event(R.profileDown)
+            r.now += UInt64(gapMs * 1e6)
+            r.holdProfile(100)
+        } else {
+            r.now += 10_000_000
+            r.frame(profile: true)
+            r.event(R.profileDown, after: gapMs)
+            r.holdProfile(100)
+        }
+        r.event(R.up)
+        r.idle(500)
+    }
+
+    func testAFrameRisePlusTheSoftwareEvent40msLaterIsOnePress() {
+        let r = CRig()
+        r.start([R.press(rises: 2)], recordReceiver: true, keyTable: R.keyTable)
+        r.untilGo()
+        pairedPress(r, eventFirst: false)
+        XCTAssertEqual(r.core.state, .step(index: 0, phase: .window), "one press so far: the step asks for two")
+        pairedPress(r, eventFirst: false)
+        r.idle(600)
+        XCTAssertEqual(r.core.state, .finished)
+    }
+
+    func testTheSoftwareEventFirstAndTheFrame40msLaterIsOnePressToo() {
+        let r = CRig()
+        r.start([R.press(rises: 2)], recordReceiver: true, keyTable: R.keyTable)
+        r.untilGo()
+        pairedPress(r, eventFirst: true)
+        XCTAssertEqual(r.core.state, .step(index: 0, phase: .window), "one press so far: the step asks for two")
+        pairedPress(r, eventFirst: true)
+        r.idle(600)
+        XCTAssertEqual(r.core.state, .finished)
+        XCTAssertEqual(r.attempt(0)?.pressSource, "softwareEvent", "the event came first and opened the window")
+    }
+
+    func testTwoPressesFartherApartThanThePairingWindowAreTwo() {
+        let r = CRig()
+        r.start([R.press(rises: 2)], recordReceiver: true, keyTable: R.keyTable)
+        r.untilGo()
+        // Frame press, then a software press 400 ms later: not the same press.
+        r.holdProfile(100)
+        r.idle(100)
+        r.event(R.profileDown, after: 300)
+        r.event(R.up, after: 100)
+        r.idle(600)
+        XCTAssertEqual(r.core.state, .finished, "two presses")
+    }
+
+    func testABitOfAControlThatIsNotInTheStepDoesNothing() {
+        let r = CRig()
+        r.start([R.press()], recordReceiver: true, keyTable: R.keyTable)
+        r.untilGo()
+        r.event(R.event(1 << 5))            // A's bit, the step records Profile
+        r.idle(200)
+        r.event(R.event(0))
+        r.idle(1500)
+        XCTAssertEqual(r.core.state, .step(index: 0, phase: .ready), "still waiting for Profile")
+        // Profile's own bit while A is already down is a rise of Profile only.
+        r.event(R.event((1 << 5) | (1 << 31)))
+        XCTAssertEqual(r.core.state, .step(index: 0, phase: .window))
+    }
+
+    func testAHeldKeyAcrossTheStepBoundaryIsNotARiseOfTheNextStep() {
+        let r = CRig()
+        var other = R.press("first")
+        other.controls = ["a"]
+        r.start([other, R.press("second")], recordReceiver: true, keyTable: R.keyTable)
+        r.untilGo()
+        r.event(R.event(1 << 31))           // Profile goes down during the first step (which records A): not its control
+        r.event(R.event(1 << 5 | 1 << 31))  // A goes down: the first step opens and records the press of A
+        XCTAssertEqual(r.core.state, .step(index: 0, phase: .window))
+        r.event(R.event(1 << 31))           // A up, Profile still down
+        r.idle(900)
+        XCTAssertEqual(r.core.state, .step(index: 1, phase: .ready))
+        r.untilGo()
+        r.event(R.event(1 << 31))           // the same mask again: Profile did not rise
+        r.idle(500)
+        XCTAssertEqual(r.core.state, .step(index: 1, phase: .ready), "Profile was already down; no rise")
+        r.event(R.up)
+        r.event(R.profileDown, after: 300)
+        XCTAssertEqual(r.core.state, .step(index: 1, phase: .window))
+    }
+
+    func testWithoutAKeyTableASoftwareEventOpensNothing() {
+        let r = CRig()
+        r.start([R.press()], recordReceiver: true)
+        r.untilGo()
+        r.event(R.profileDown)
+        r.idle(300)
+        XCTAssertEqual(r.core.state, .step(index: 0, phase: .ready))
+    }
+
+    func testSoftwareEventsThatAreNotAMaskAreOnlyRecorded() {
+        let r = CRig()
+        r.start([R.press()], recordReceiver: true, keyTable: R.keyTable)
+        r.untilGo()
+        r.event("03 01 02")
+        r.event("03 00 02 00 00 00 80")      // another source
+        r.event("11 04")
+        r.idle(200)
+        XCTAssertEqual(r.core.state, .step(index: 0, phase: .ready))
+    }
+
+    // MARK: A press that may show nowhere (`expect.noPressSeconds`)
+
+    func testNoPressIn10SecondsEndsTheStepAsARecordedResultAndTheRunGoesOn() {
+        let r = CRig()
+        r.start([R.press(noPress: 10), R.ask("q", ["A"])], recordReceiver: true, keyTable: R.keyTable)
+        r.untilGo()
+        let go = r.now
+        r.idle(9_000)
+        XCTAssertEqual(r.core.state, .step(index: 0, phase: .ready), "still waiting at 9 s")
+        r.idle(1_200)
+        XCTAssertEqual(r.core.state, .step(index: 1, phase: .ask), "moved on by itself")
+        let a = r.attempt(0)
+        XCTAssertEqual(a?.verdict, .recorded("No press reached the app in 10 s."))
+        XCTAssertEqual(a?.metrics.detail, "No press reached the app in 10 s.")
+        XCTAssertEqual(a?.timedOut, true)
+        XCTAssertGreaterThanOrEqual(r.now - go, 10_000_000_000)
+        XCTAssertNotNil(a?.receiver, "what the receiver showed meanwhile is kept")
+        XCTAssertNil(a?.pressSource)
+        r.send(.answer("A"))
+        XCTAssertEqual(r.core.state, .finished)
+    }
+
+    func testAPressInTimeCancelsTheNoPressEnding() {
+        let r = CRig()
+        r.start([R.press(noPress: 10)], recordReceiver: true, keyTable: R.keyTable)
+        r.untilGo()
+        r.idle(9_500)
+        r.event(R.profileDown)
+        r.idle(3_000)
+        r.event(R.up)
+        r.idle(600)
+        XCTAssertEqual(r.core.state, .finished)
+        XCTAssertNil(r.attempt(0)?.timedOut)
+        XCTAssertEqual(r.attempt(0)?.pressSource, "softwareEvent")
+    }
+
+    func testNoPressWithoutTheFieldWaitsForever() {
+        let r = CRig()
+        r.start([R.press()], recordReceiver: true, keyTable: R.keyTable)
+        r.untilGo()
+        r.idle(30_000)
+        XCTAssertEqual(r.core.state, .step(index: 0, phase: .ready))
+    }
+
+    // MARK: The profile left behind
+
+    private let slots = ["Blue", "Red", "Green"]
+
+    func testAStoppedRunOnAnotherProfileSaysHowToGetBack() throws {
+        let r = CRig()
+        r.start([R.consent(), R.ask("q", ["A"])], profileNames: slots, profileStart: 2)
+        r.goOn()
+        r.send(.profileSlot(0, tNs: r.now))
+        r.send(.stop)
+        r.send(.restoreResult(CRig.restoredOK))
+        XCTAssertEqual(r.core.state, .finished)
+        let expected = "The controller is on Blue now; it began on Green. Press Profile until it is Green again."
+        XCTAssertEqual(r.core.leftoverProfileNote, expected)
+        XCTAssertEqual(try XCTUnwrap(r.reports.last).notes.filter { $0.hasPrefix("The controller is on") }, [expected])
+    }
+
+    func testTheNoteComesOnAFailedAndOnAQuitRunToo() throws {
+        let failed = CRig()
+        failed.start([R.consent(), R.ask("q", ["A"])], profileNames: slots, profileStart: 1)
+        failed.goOn()
+        failed.send(.profileSlot(2, tNs: failed.now))
+        failed.send(.abort("the mode flipped"))
+        failed.send(.restoreResult(CRig.restoredOK))
+        XCTAssertEqual(try XCTUnwrap(failed.reports.last).notes.last,
+                       "The controller is on Green now; it began on Red. Press Profile until it is Red again.")
+        let quit = CRig()
+        quit.start([R.consent(), R.ask("q", ["A"])], profileNames: slots, profileStart: 0)
+        quit.goOn()
+        quit.send(.profileSlot(1, tNs: quit.now))
+        quit.send(.terminate)
+        XCTAssertEqual(try XCTUnwrap(quit.reports.last).notes.last,
+                       "The controller is on Red now; it began on Blue. Press Profile until it is Blue again.")
+    }
+
+    func testNoNoteWhenTheProfileIsBackOrTheStartIsUnknown() throws {
+        let same = CRig()
+        same.start([R.consent(), R.ask("q", ["A"])], profileNames: slots, profileStart: 2)
+        same.goOn()
+        same.send(.profileSlot(0, tNs: same.now))
+        same.send(.profileSlot(2, tNs: same.now))
+        same.send(.stop)
+        same.send(.restoreResult(CRig.restoredOK))
+        XCTAssertNil(same.core.leftoverProfileNote)
+        XCTAssertFalse(try XCTUnwrap(same.reports.last).notes.contains { $0.hasPrefix("The controller is on") })
+        // The run did not know where it began: nothing to say, whatever the readings.
+        let unknown = CRig()
+        unknown.start([R.consent(), R.ask("q", ["A"])], profileNames: slots, profileStart: nil)
+        unknown.goOn()
+        unknown.send(.profileSlot(0, tNs: unknown.now))
+        unknown.send(.stop)
+        unknown.send(.restoreResult(CRig.restoredOK))
+        XCTAssertNil(unknown.core.leftoverProfileNote)
+        XCTAssertFalse(try XCTUnwrap(unknown.reports.last).notes.contains { $0.hasPrefix("The controller is on") })
+        // No reading at the end (cleared): not a reading that differs.
+        let cleared = CRig()
+        cleared.start([R.consent(), R.ask("q", ["A"])], profileNames: slots, profileStart: 2)
+        cleared.goOn()
+        cleared.send(.profileSlot(nil, tNs: cleared.now))
+        cleared.send(.stop)
+        cleared.send(.restoreResult(CRig.restoredOK))
+        XCTAssertNil(cleared.core.leftoverProfileNote)
     }
 }

@@ -132,6 +132,24 @@ class ControllerTestsReaderTests(unittest.TestCase):
         self.assertIn("controllerChanged: - (the run did not ask the controller for anything)", out)
         self.assertIn("restore: -", out)
 
+    def test_the_profile_left_on_another_slot_is_printed_on_a_line_of_its_own(self):
+        note = "The controller is on Blue now; it began on Green. Press Profile until it is Green again."
+        p = self.tmp.write("r.json", report(notes=[note, "another note"]))
+        code, out, _ = run(p)
+        self.assertEqual(code, 0)
+        self.assertIn("PROFILE LEFT ON ANOTHER SLOT: " + note, out)
+        self.assertEqual(out.count(note), 1, "not repeated as a plain note")
+        self.assertIn("note: another note", out)
+        data = json.loads(run("--json", p)[1])
+        self.assertEqual(data["leftoverProfile"], note)
+        self.assertEqual(data["notes"], ["another note"])
+
+    def test_no_leftover_line_when_the_run_left_nothing(self):
+        p = self.tmp.write("r.json", report())
+        _, out, _ = run(p)
+        self.assertNotIn("PROFILE LEFT", out)
+        self.assertIsNone(json.loads(run("--json", p)[1])["leftoverProfile"])
+
     def test_json_output(self):
         code, out, _ = run("--json", self.tmp.write("r.json", report()))
         self.assertEqual(code, 0)
@@ -313,6 +331,76 @@ class SummaryTests(unittest.TestCase):
         self.assertIn("U4 Profile press, Profile handed to the app: receiver reports 1, software events 1; slot read at the start of the next step: 2.", lines)
         self.assertIn("U4 Asked \"Did the light change colour on that last press?\": No.", lines)
         self.assertIn("U4 Profile step (pressed back to the start colour): pass: back to the start colour.", lines)
+
+    def h4_v2_steps(self, handed):
+        read = lambda slot: [{"op": "readProfile", "status": 0, "value": slot}]
+        return [
+            step(0, "consent", "ask", ask("Go on")),
+            step(1, "own-mode-press", "record", attempt("recorded", receiver=rec((0,) * 7, (0, 0, 0, 0, 0, 0, 1)), controller=[key_op()])),
+            step(2, "own-mode-light", "ask", ask("Changed colour", ops=read(1))),
+            step(3, "software-press", "record", attempt("recorded", receiver=rec((0,) * 7, (0, 0, 0, 0, 0, 0, 1)),
+                                                        softwareEvents=[{"t": 40, "hex": "03 01 02 00 00 00 80"}],
+                                                        controller=[{"op": "softwareMode", "status": 0}])),
+            step(4, "software-light", "ask", ask("Nothing happened", ops=read(1))),
+            step(5, "handed-press", "record", handed),
+            step(6, "handed-light", "ask", ask("Nothing happened", ops=read(1))),
+            step(7, "profile", "digital", attempt("pass", "back to the start colour")),
+        ]
+
+    def test_h4_version_2_each_press_with_its_slot_read_and_the_owners_answer(self):
+        handed = attempt("recorded", receiver=rec((0,) * 7), pressSource="softwareEvent",
+                         softwareEvents=[{"t": 0, "hex": "03 01 02 00 00 00 80"}, {"t": 90, "hex": "03 01 02 00 00 00 00"}],
+                         controller=[{"op": "keysToApp", "status": 0}])
+        report_ = of("hw-profile-to-app", self.h4_v2_steps(handed))
+        report_["header"]["templateVersion"] = 2
+        code, out, err = run("--json", self.tmp.write("r.json", report_))
+        self.assertEqual(code, 0, err)
+        lines = json.loads(out)["summary"]
+        self.assertIn("U4 Profile press, own mode: receiver reports 2, software events 0; slot read after it: 1; asked what the light did: Changed colour.", lines)
+        self.assertIn("U4 Profile press, software mode alone: receiver reports 2, software events 1; slot read after it: 1; asked what the light did: Nothing happened.", lines)
+        self.assertIn("U4 Profile press, Profile handed to the app: receiver reports 1, software events 2 (the press showed first as a software event); "
+                      "slot read after it: 1; asked what the light did: Nothing happened.", lines)
+        self.assertIn("U4 Profile step (pressed back to the start colour): pass: back to the start colour.", lines)
+        self.assertFalse(any("Did the light change colour" in l for l in lines))
+
+    def test_h4_version_2_a_press_that_never_reached_the_app_is_a_result(self):
+        handed = attempt("recorded", "No press reached the app in 10 s.", timedOut=True, receiver=rec((0,) * 7),
+                         controller=[{"op": "keysToApp", "status": 0}])
+        data = json.loads(run("--json", self.tmp.write("r.json", of("hw-profile-to-app", self.h4_v2_steps(handed))))[1])
+        self.assertIn("U4 Profile press, Profile handed to the app: No press reached the app in 10 s (receiver reports 1, software events 0); "
+                      "slot read after it: 1; asked what the light did: Nothing happened.", data["summary"])
+        stepdata = [s for s in data["steps"] if s["stepId"] == "handed-press"][0]
+        self.assertTrue(stepdata["noPress"])
+        self.assertNotIn("timedOut", stepdata, "it is not a question that ran out")
+        _, text, _ = run(self.tmp.write("r2.json", of("hw-profile-to-app", self.h4_v2_steps(handed))))
+        self.assertIn("no press reached the app before the step moved on by itself", text)
+        self.assertNotIn("the question ran out of time", text)
+
+    def test_h4_version_2_a_missing_light_step_is_read_like_version_1(self):
+        steps = [s for s in self.h4_v2_steps(attempt("recorded", receiver=rec((0,) * 7))) if not s["stepId"].endswith("-light")]
+        lines = self.summary("hw-profile-to-app", steps)
+        self.assertTrue(any(l.startswith("U4 Profile press, own mode: receiver reports 2, software events 0; slot read at the start of the next step:") for l in lines), lines)
+
+    def test_h6_a_press_that_shows_nowhere_and_the_version_2_question(self):
+        steps = [
+            step(0, "power", "power", attempt("recorded", "Off and on")),
+            step(1, "after-press", "record", attempt("recorded", "No press reached the app in 10 s.", timedOut=True, receiver=rec((0,) * 7),
+                                                     controller=[{"op": "readMode", "status": 0, "value": 2}, key_op(read=table(profile_byte=0))])),
+            step(2, "colour", "ask", ask("Nothing happened")),
+            step(3, "profile-back", "digital", attempt("pass")),
+        ]
+        r = of("hw-after-power-off", steps)
+        r["header"]["templateVersion"] = 2
+        lines = json.loads(run("--json", self.tmp.write("r.json", r))[1])["summary"]
+        self.assertIn("U6 Profile press after switching on: No press reached the app in 10 s (receiver reports 1, software events 0).", lines)
+        self.assertIn("U6 Asked \"What did the light do on that press?\": Nothing happened.", lines)
+        self.assertIn("U6 After switching on: mode read 2 (1 = own, 2 = software).", lines)
+
+    def test_h6_version_1_keeps_its_question(self):
+        steps = [step(1, "after-press", "record", attempt("recorded", receiver=rec((0,) * 7))), step(2, "colour", "ask", ask("Yes"))]
+        lines = self.summary("hw-after-power-off", steps)
+        self.assertIn("U6 Asked \"Did the light change colour on that press?\": Yes.", lines)
+        self.assertIn("U6 Profile press after switching on: receiver reports 1, software events 0.", lines)
 
     def test_h5_consumer_counts_and_the_works_again_verdict(self):
         def rc(sid, n_consumer, n_soft):

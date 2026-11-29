@@ -1,6 +1,6 @@
 {
   "id" : "hw-profile-to-app",
-  "notes" : "Hands the Profile button to the app through the controller's key table and checks whether a press still steps the onboard profile (U4). A press in the controller's own mode and one in software mode alone come first, as the comparison; the slot is read after each press. At the end the table and the mode are put back and Profile is pressed until the colour is back. Nothing is changed before Go on. Plan: docs/plans/controller-tests-plan.md (H4).",
+  "notes" : "Hands the Profile button to the app through the controller's key table and checks whether a press still steps the onboard profile (U4). A press in the controller's own mode and one in software mode alone come first, as the comparison; after each press the app reads the profile slot and asks what the light did. Once Profile is handed over, the press reaches the app as its own key event and not in the controller's report; that step moves on by itself after 10 s if nothing arrives. At the end the table and the mode are put back and Profile is pressed until the colour is back. Nothing is changed before Go on. Plan: docs/plans/controller-tests-plan.md (H4).",
   "recordReceiver" : true,
   "schema" : 1,
   "steps" : [
@@ -35,7 +35,28 @@
       "controller" : [
         {
           "op" : "readProfile"
-        },
+        }
+      ],
+      "controls" : [
+
+      ],
+      "detail" : "Only the press just made counts.",
+      "expect" : {
+        "choices" : [
+          "Changed colour",
+          "Nothing happened",
+          "Went off",
+          "A moving rainbow",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "own-mode-light",
+      "kind" : "ask",
+      "title" : "What did the light do on that press?"
+    },
+    {
+      "controller" : [
         {
           "op" : "softwareMode"
         }
@@ -55,7 +76,28 @@
       "controller" : [
         {
           "op" : "readProfile"
-        },
+        }
+      ],
+      "controls" : [
+
+      ],
+      "detail" : "Only the press just made counts.",
+      "expect" : {
+        "choices" : [
+          "Changed colour",
+          "Nothing happened",
+          "Went off",
+          "A moving rainbow",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "software-light",
+      "kind" : "ask",
+      "title" : "What did the light do on that press?"
+    },
+    {
+      "controller" : [
         {
           "controls" : [
             "profile"
@@ -66,13 +108,14 @@
       "controls" : [
         "profile"
       ],
-      "detail" : "Profile is handed to the app now.",
+      "detail" : "Profile is handed to the app now; the press reaches the app as its own key event. If nothing happens, wait: this step moves on by itself after 10 s.",
       "expect" : {
+        "noPressSeconds" : 10,
         "rises" : 1
       },
       "id" : "handed-press",
       "kind" : "record",
-      "title" : "Press Profile once more"
+      "title" : "Press Profile once"
     },
     {
       "controller" : [
@@ -83,17 +126,20 @@
       "controls" : [
 
       ],
-      "detail" : "Only the last press counts.",
+      "detail" : "Only the press just made counts.",
       "expect" : {
         "choices" : [
-          "Yes",
-          "No",
+          "Changed colour",
+          "Nothing happened",
+          "Went off",
+          "A moving rainbow",
+          "Something else",
           "Not sure"
         ]
       },
-      "id" : "colour",
+      "id" : "handed-light",
       "kind" : "ask",
-      "title" : "Did the light change colour on that last press?"
+      "title" : "What did the light do on that press?"
     },
     {
       "controller" : [
@@ -115,5 +161,5 @@
     }
   ],
   "title" : "Controller keys: Profile handed to the app (H4)",
-  "version" : 1
+  "version" : 2
 }

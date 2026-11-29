@@ -32,4 +32,22 @@ enum DevRecorder {
         if dropped > 0 { s += " \(dropped) more did not fit and were left out." }
         return s
     }
+
+    /// A software event (input report 0x03 of the control interface, `03 01 02 <u32 little-endian>`, see
+    /// docs/protocol/developer-mode-files.md): the mask of the keys the controller says are down, bit n = key-table index n.
+    /// nil for any other report, and for one too short to carry a mask.
+    static func softwareEventMask(hex: String) -> UInt32? {
+        let b = hex.split(separator: " ").compactMap { UInt8($0, radix: 16) }
+        guard b.count >= 7, b[0] == 0x03, b[1] == 0x01, b[2] == 0x02 else { return nil }
+        return UInt32(b[3]) | UInt32(b[4]) << 8 | UInt32(b[5]) << 16 | UInt32(b[6]) << 24
+    }
+
+    /// A press that shows both as a receiver report and as a software event (the key not handed to the app: the report first, the
+    /// event 30 to 60 ms later) is one press: two rises of the same control closer than this count once.
+    static let samePressNs: UInt64 = 150_000_000
+
+    /// "No press reached the app in 10 s." (a record step with `expect.noPressSeconds` that saw nothing)
+    static func noPressText(seconds: Double) -> String {
+        "No press reached the app in \(seconds == seconds.rounded() ? String(Int(seconds)) : String(seconds)) s."
+    }
 }

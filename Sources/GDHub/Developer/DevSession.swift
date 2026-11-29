@@ -353,6 +353,7 @@ final class DevSession: ObservableObject {
         let profile = device.lights.profile
         s.profileSlotNames = profile?.slots.map(\.name) ?? []
         s.profileButton = profile?.button
+        s.keyTableIndexes = (device.takeoverForDeveloper?.hardware ?? .bundled).keyTable?.keys ?? [:]
         if let slot = device.lastProfileSlot, s.profileSlotNames.indices.contains(slot) {
             s.header.profileAtStart = slot
             s.header.profileName = s.profileSlotNames[slot]
@@ -704,6 +705,9 @@ final class DevSession: ObservableObject {
             parts.append(r.ok ? "Controller put back (\(r.readBack))"
                               : "The controller could not be confirmed back: \(r.note.isEmpty ? r.readBack : r.note). It is put back when it is next on, or use Controller > Give the controller back its own settings")
         }
+        // A run that ends with the controller on another profile than it began on says how to get back (stopped, failed or quit
+        // runs included: the owner would not know).
+        if let note = core.leftoverProfileNote { parts.append(note) }
         if let url = lastReportURL { parts.append("Report saved: \(url.lastPathComponent)") }
         hint = Self.joinedHint(parts)
         endLease()
