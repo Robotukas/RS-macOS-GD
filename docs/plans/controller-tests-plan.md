@@ -301,7 +301,8 @@ afterwards.
 
 ### K3 fixes after the owner's first runs (2026-11-29)
 
-Built and unit-tested only; not installed, nothing sent to the controller.
+Built and unit-tested (1613 Swift + 153 Python tests); installed app-only 14:31 on driver 24, layout and mapping equal to
+`pre-k3fix-1129-1430`.
 
 - **The key table is put back exactly as read.** Acceptance is the length plus "every byte is 0 or 1"; `fixed` is gone from
   the hardware description and the all-keep fallback can never be written (rule 4).
