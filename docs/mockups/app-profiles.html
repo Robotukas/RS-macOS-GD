@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>GDHub App Profiles Mockup v1</title>
+<title>GDHub App Profiles Mockup v1b</title>
 <!-- data-source: label and button positions, and where the lights sit (light.bar, light.profile, light.g2, light.g4, light.battery),
      from the owner's saved layout (~/Library/Application Support/GDHub/envision-pro-layout.json, read only, copied into
      this file by a script on 29 November 2026); controller pictures: the app's package resources
@@ -339,7 +339,7 @@ li{margin:5px 0}
       list.forEach(function(id,i){var q=S.P[id]; h+=it('mpick','<span class="nb">'+(i+1)+'</span>'+dot(q.col)+' '+esc(q.name),id===S.active,'',' data-i="'+id+'"');});
     } else h+='<div class="tx">Profile: Green</div>';
     h+='<div class="sep"></div>';
-    h+=it('hold','Let GDHub run the controller',S.hold)+it('login','Open GDHub at login',S.login);
+    h+=it('hold','Let GDHub run the controller',S.hold);
     h+='<div class="sep"></div><div class="tx cap2">Sleep after</div>';
     SLEEP.forEach(function(x){h+=it('sleep',x[1],S.sleep===x[0],'',' data-p="'+x[0]+'"');});
     if(S.hold) h+='<div class="sep"></div>'+it('giveback','Give the controller back its own settings');
