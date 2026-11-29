@@ -17,7 +17,7 @@ controller changed. U7 (setting the profile slot 0x6E) and writing onboard profi
 | 3 | K2 | Developer mode: controller ops, the consent rule, ask and power steps, new recordings | Tests green; `developer-mode-files.md` updated; Python readers green | ✅ done 2026-11-29 (1597 Swift + 141 Python tests; 63 + 9 new; not installed, nothing sent to the controller; see "K2 result") |
 | 4 | K3 | Templates H1–H6, reader script, install; owner runs H1 (read only) | Installed app-only; H1 report read; layout and mapping equal to their copies | ✅ done 2026-11-29 (installed 13:53 on driver 24; H1 run 13:58, see "H1 result"; fixes after the first runs in "K3 fixes") |
 | 5 | K4 | Owner runs H2 and H3 (lights, software mode) | U1, U2, U3 answered in "Results" | ✅ done 2026-11-29 16:09 ("H2 result", "H3 result"; open: how often a colour must be rewritten in software mode) |
-| 6 | K5 | Owner runs H4, H5, H6 (keys) | U4, U5, U6 answered; the controller's own settings back (read-back equal) | ▶ current: H4 (row 16) version 2 next (version 1 could not finish its handed-over press) |
+| 6 | K5 | Owner runs H4, H5, H6 (keys) | U4, U5, U6 answered; the controller's own settings back (read-back equal) | ▶ current: H4 ✅ (row 16 version 2); H5 (row 17) next |
 | 7 | K6 | Results and direction | Research doc updated; the owner chooses the next feature; HANDOFF | planned |
 
 App-only installs (`scripts/build-xcode.sh --no-open --release --same-build`); driver build 24, `Dext/`, `Shared/` and
@@ -401,6 +401,37 @@ Built and unit-tested (1634 Swift + 161 Python tests); installed app-only 17:33 
 - **The reader** (`scripts/tools/controller-tests.py`) reads row 16 versions 1 and 2 (per press: receiver reports, software
   events, the slot read after it, the owner's answer, the "No press reached the app" outcome) and row 18's new question and
   outcome, and prints the leftover-profile note on a line of its own.
+
+### H4 result, version 2 (2026-11-29 17:44–17:46, row 16 version 2, runs `17-44-02`, `17-45-21`, `17-45-38`)
+
+All three ended with the controller put back (`controllerChanged: false`, mode 1, the key table read back "as it was"); no
+in-flight file afterwards. `17-45-38` is complete; `17-44-02` was stopped at the last question, `17-45-21` right after Go on.
+
+- **The fix works:** the handed-over press opened its step from the software event (`pressSource: "softwareEvent"`) in both runs
+  that reached it.
+- **The complete run** (started on Green):
+
+  | Press | Slot after it | The owner: what the light did | Seconds since software mode began |
+  |---|---|---|---|
+  | The controller's own mode | Green → Blue | Changed colour | — |
+  | Software mode, table untouched | Blue (unchanged) | Nothing happened | answered at 12.6 |
+  | Profile handed to the app | Blue (unchanged) | **Went off** | pressed at 16.4 |
+
+- **U4, answered:** a Profile press handed to the app does not switch the controller's profile, and software mode alone already
+  stops it (every software-mode press in five runs left the slot where it was). Handed over, the press reaches the app only as
+  software event bit 31.
+- **The light in software mode goes off about 16 s after software mode begins, whatever is pressed:** H3's magenta stopped at
+  16.4 s; here "Went off" at 16.4 s; in `17-44-02` "Changed colour" for the software-mode press was answered at 16.9 s; version 1's
+  "Yes" covered presses at 13.7–21.4 s. So the colour answers in software mode describe this time-out, not the press. With H3
+  (the keep-alive holds the mode but not the light), the app must drive the light itself in software mode and write it again
+  in less than 16 s.
+- **After the controller is given back, the first Profile press often does not switch the profile:** the complete run needed 3
+  presses for Blue → Red → Green; `17-44-02`'s first press stayed on Red (the owner went Back, the second press moved it to
+  Green); version 1's run 3 Profile step "back after 1 press" without the slot moving. It looks as if the first press only
+  brings the profile colour back. Likely, not proven.
+- **The leftover-profile note** worked (`17-44-02`: "The controller is on Green now; it began on Red…"), but that run had
+  begun on Red only because of the earlier drift, so the note pointed away from the owner's own Green. The owner kept Green.
+  The note names the run's start, which is right only when the run began on the owner's colour.
 
 ### K3 fixes after the owner's first runs (2026-11-29)
 
