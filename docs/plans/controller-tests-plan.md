@@ -17,7 +17,7 @@ controller changed. U7 (setting the profile slot 0x6E) and writing onboard profi
 | 3 | K2 | Developer mode: controller ops, the consent rule, ask and power steps, new recordings | Tests green; `developer-mode-files.md` updated; Python readers green | ✅ done 2026-11-29 (1597 Swift + 141 Python tests; 63 + 9 new; not installed, nothing sent to the controller; see "K2 result") |
 | 4 | K3 | Templates H1–H6, reader script, install; owner runs H1 (read only) | Installed app-only; H1 report read; layout and mapping equal to their copies | ✅ done 2026-11-29 (installed 13:53 on driver 24; H1 run 13:58, see "H1 result"; fixes after the first runs in "K3 fixes") |
 | 5 | K4 | Owner runs H2 and H3 (lights, software mode) | U1, U2, U3 answered in "Results" | ✅ done 2026-11-29 16:09 ("H2 result", "H3 result"; open: how often a colour must be rewritten in software mode) |
-| 6 | K5 | Owner runs H4, H5, H6 (keys) | U4, U5, U6 answered; the controller's own settings back (read-back equal) | ▶ current: H4 (row 16) next |
+| 6 | K5 | Owner runs H4, H5, H6 (keys) | U4, U5, U6 answered; the controller's own settings back (read-back equal) | ▶ current: H4 (row 16) version 2 next (version 1 could not finish its handed-over press) |
 | 7 | K6 | Results and direction | Research doc updated; the owner chooses the next feature; HANDOFF | planned |
 
 App-only installs (`scripts/build-xcode.sh --no-open --release --same-build`); driver build 24, `Dext/`, `Shared/` and
@@ -340,6 +340,40 @@ profile colour back ("Yes") and the closing Profile step passed; no in-flight fi
   (source byte 01): `03 01 02 <u32 LE mask>`, A = bit 5 (0x20 in byte 3), Paddle outer right = bit 18 (0x04 in byte 5, which
   OpenLinkHub calls P1), about 40–60 ms after the same press in report 0x06. They came although A's and the paddles' key-table
   bytes are 1 (ZeroCue's code reads them the same way).
+
+### H4 result (2026-11-29 17:10–17:13, row 16 version 1, three runs: `2026-11-29T17-10-24`, `17-11-49`, `17-12-53`)
+
+Every run ended with the controller put back (`controllerChanged: false`, mode read back 1); no in-flight file afterwards.
+Run 3 put the key table back during its Profile step (read-back "key table: as it was", byte 31 = 01 again); run 2's
+end-of-run restore did the same.
+
+- **Run 1: the key table did not open** (`0D 01 02`, status -2, no answer in 2 s). `keysToApp` was refused as rule 4 asks
+  ("the key table could not be read, so nothing is handed over"); the owner stopped the run. Runs 2 and 3 opened it.
+- **Run 2:** the owner went Back from `handed-press` to `software-press`, and that redo ran with Profile already handed over
+  (the report notes it); then stopped. **Run 3** complete, but `handed-press` skipped. **The owner: "couldn't complete
+  skipped test".**
+- **Why the step could not finish:** with Profile handed to the app, the press **no longer appears in report 0x06** (byte 14
+  bit 0x01 stays clear); it arrives **only as a software event**, `03 01 02 00 00 00 80` = bit 31 (Profile's place in the
+  key table): 4 presses in run 2, 10 in run 3, press and release each. The record step waits for the press in report 0x06,
+  so it never started. A template mistake, fixed in version 2.
+- **Profile, by mode** (the slot is property 0x6E, read after each press):
+
+  | Mode | Report 0x06 byte 14 bit 0x01 | Software event bit 31 | Slot after the press |
+  |---|---|---|---|
+  | The controller's own | yes | no | moved in run 2 (Blue → Red); not in runs 1 and 3 (each the first press after a restore) |
+  | Software mode, table untouched | yes | yes (≈30–60 ms later) | never moved (3 runs) |
+  | Software mode, Profile handed to the app | **no** | yes | never moved (2 runs, 14 presses) |
+
+- **So software mode alone stops Profile from switching the controller's profile;** handing the key to the app also takes it
+  out of the gamepad report. With H3 (the paddles' profile echo stops too), software mode plus the keep-alive gives the app
+  the Profile button and the paddles, without the controller's own profile in between.
+- **The software event's bit numbers are the key table's indexes:** A = 5, Paddle outer right = 18, Profile = 31.
+- **Open:** the owner answered "Yes" to "Did the light change colour on that last press?" (a handed-over press), although the
+  slot never moved. Either the light changes without the profile changing, or it changed for another reason (software mode
+  began about 6–14 s before those presses). Version 2 asks what the light did after each of the three presses.
+- **The slot drifted across the runs:** runs 1 and 2 stopped before their Profile step, so their own-mode presses stayed:
+  Green after row 15 → Blue (run 2's start) → Red (run 3's start). Run 3's Profile step brought it back to Red, its own start,
+  not Green.
 
 ### K3 fixes after the owner's first runs (2026-11-29)
 
