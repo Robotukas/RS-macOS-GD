@@ -1,0 +1,237 @@
+# Controller tests: can the app drive the lights and take keys from the controller?
+
+Status: plan v2 (2026-11-29). v1 had an independent read-only review against the code: 21 findings (2 blockers, 10
+major, 9 minor), all checked against the code and folded in below; "Review (v2)" at the end says where each went. The owner
+asked for it: "Yes, plan the tests". Background, sources and the questions U1–U7:
+`docs/research/controller-hardware-vs-app.md`.
+
+Goal: answer U1–U6 on the owner's controller with six re-runnable Developer-mode templates (H1–H6), without leaving the
+controller changed. U7 (setting the profile slot 0x6E) and writing onboard profiles are not in this plan.
+
+## Phases
+
+| # | Phase | Title | Exit | Status |
+|---|---|---|---|---|
+| 1 | K0 | Plan, independent review folded in | Review findings folded in; owner's OK on the plan | ▶ current: v2 written, waiting for the owner's OK |
+| 2 | K1 | Channel: hardware description, handle commands, the takeover guard | Tests green with a fake channel: every op's bytes, the converging restore from every state, Cmd-Q, launch, power cycle, other copies | planned |
+| 3 | K2 | Developer mode: controller ops, the consent rule, ask and power steps, new recordings | Tests green; `developer-mode-files.md` updated; Python readers green | planned |
+| 4 | K3 | Templates H1–H6, reader script, install; owner runs H1 (read only) | Installed app-only; H1 report read; layout and mapping equal to their copies | planned |
+| 5 | K4 | Owner runs H2 and H3 (lights, software mode) | U1, U2, U3 answered in "Results" | planned |
+| 6 | K5 | Owner runs H4, H5, H6 (keys) | U4, U5, U6 answered; the controller's own settings back (read-back equal) | planned |
+| 7 | K6 | Results and direction | Research doc updated; the owner chooses the next feature; HANDOFF | planned |
+
+App-only installs (`scripts/build-xcode.sh --no-open --release --same-build`); driver build 24, `Dext/`, `Shared/` and
+project.yml's driver block untouched. Before every install: copy the layout and mapping files to `~/GDHub-rollback/`,
+compare after the relaunch. Tests never touch the real data folder (`GDHUB_SUPPORT_DIR`).
+
+## Safety rules (they hold in every phase)
+
+1. **Named operations only.** A template asks for an operation by name (K2); the bytes come from the device's hardware
+   description, never from the template, so a template cannot send raw bytes.
+2. **Never written:** brightness (0x02), the profile slot (0x6E), onboard profiles, the sleep timer (it keeps its own
+   path), rumble strength, dead zones, curves. Key-table byte 0 stays 1 (OpenLinkHub forces it).
+3. **The owner says yes in the app, once per run, before any write.** A template with a write op must have, before its
+   first write, an ask step with `consent: true` ("This test puts the controller in software mode and lights its LEDs one
+   by one. Everything is put back at the end." · Go on · Stop). Only "Go on" sets the run's consent flag; the core refuses
+   every write op without it. Stop, Esc, Skip (→) on that ask, or the run ending there, end the run with nothing written.
+   A skipped step never runs its ops. Back (←), the per-chip re-run and "Re-run failed" are hidden for templates with
+   controller ops (hidden, not greyed). Validation refuses a template (built-in or local) whose first write op is not
+   preceded by a consent ask. A template with controller ops cannot start while any of its steps has an unmet
+   `requires.mapping` (the bar names it, as today's all-skipped rule does).
+4. **The key-table copy.** The first `readKeyTable` of a run sets the run's copy; later reads are recorded, never
+   adopted. A read is accepted only if it has 32 bytes, byte 0 is 1 and every byte is 0 or 1; otherwise the copy is the
+   all-keep table (every byte 1, OpenLinkHub's default for bytes it does not list) and the run says, before any key write:
+   "The controller's key table could not be read; it will be put back as 'every key keeps its own job', which may differ
+   from what was there (for example G5's eco)". `keysToApp` changes the copy's bytes for the named keys only.
+5. **One converging restore, used everywhere.** In order: read the mode and (if this run wrote the key table) the table;
+   enter software mode if a write is needed; write the copy back only if this run wrote the table and the read differs;
+   close only the handles this run opened (a non-zero reply to a close is noted, not fatal); set hardware mode; read back
+   (mode 1; the table equal to the copy where it can be read). It works from any state: the controller already back in
+   hardware mode, a handle gone after a power cycle, a run that wrote nothing to the table (H2 never writes it).
+   Triggered by a `restore` op, the end of the run (complete, Stop, error), Cmd-Q, the controller switching off and on
+   outside a power step, the Mac going to sleep, the next launch after a crash, and the Controller-menu item (rule 8). Any
+   restore before the template's own `restore` op ends the run (incomplete); a run is never resumed after one.
+6. **Cmd-Q waits for the restore.** An application delegate (`NSApplicationDelegateAdaptor`) answers
+   `applicationShouldTerminate` with `.terminateLater` while the controller is changed, runs the restore with a 3 s
+   deadline, then lets the app quit. If the deadline passes, the in-flight file stays for the next launch.
+7. **The in-flight file** `dev-runs/.controller-inflight` (`{pid, processStart, keyTableCopy, keyTableWritten,
+   softwareMode, opened}`) exists only while the controller is changed. On launch it is handled as the input-path marker
+   is (`DevInputPathControl`): left alone while its process is alive; otherwise the restore runs once the controller is
+   active **on the linked identity's control interface** (0x3A08, not the idle 0x3A09 one), and the file is deleted on a
+   good read-back. Every GDHub copy that sees a file of a live process treats the controller as changed: it pauses its
+   periodic reads and hides its sleep control, so two copies never talk to the controller at once.
+8. **A way back by hand:** Controller menu → "Give the controller back its own settings" runs the restore. Shown only
+   while the controller is changed or the in-flight file exists (hidden, not greyed).
+9. **No sleep-timer change while the controller is changed.** The sleep control is hidden in the Controller menu and in
+   the status strip, and `runApply` itself refuses (an apply queued before the takeover cannot slip through).
+10. **If the restore cannot be confirmed** (no reply, read-back differs): the result says so in plain words, the in-flight
+    file and the menu item stay, the next active controller retries. Last resort, written in the result: switch the
+    controller off and on (the colours are not stored, OpenLinkHub issue #519); for the key table, iCUE on the owner's
+    Windows PC.
+
+## K1: channel
+
+### The hardware description (data, not code)
+
+A new bundled, read-only `Resources/envision-pro-hardware.json`, like the lights description; numbers are decimal, as
+there. Another device gets its own file; no SCUF ids in feature code.
+
+```
+{
+  "targets": { "controller": 9, "receiver": 8 },
+  "mode": { "property": 3, "hardware": 1, "software": 2 },
+  "heartbeat": { "command": 18, "targets": [8, 9], "intervalSeconds": 10 },
+  "lighting": { "resource": 1, "handle": 0, "leds": 9, "format": "planarRGB", "minValue": 1 },
+  "keyTable": { "resource": 2, "handle": 1, "length": 32, "keep": 1, "toApp": 0, "fixed": { "0": 1 },
+                "keys": { "dpad_up": 1, "dpad_down": 2, "dpad_left": 3, "dpad_right": 4, "a": 5, "x": 6, "y": 7,
+                          "b": 8, "lb": 9, "rb": 10, "lt": 11, "rt": 12, "l3": 13, "r3": 14,
+                          "g1": 26, "g2": 27, "g3": 28, "g4": 29, "g5": 30, "profile": 31 } }
+}
+```
+
+Keys use the layout's control ids (all exist). Paddles and SAX (bytes 18–23) are left out until a test ties each byte to
+a physical key; Lock, Menu and Power (16, 17, 24) too. The lights description gains `"onDevice": false` on the Mute
+light (default true): lights the controller really has are the ones `onDevice`.
+
+### Handle commands (`BragiPacket`)
+
+- Open `0D <h> <res>`, always as close-then-open (`05 01 <h>` first, its reply noted), since a handle left open by a
+  crashed run would refuse the open.
+- Write `06 <h> <len LE32> <data>` (27 or 32 bytes: one frame).
+- Read sequence for the key table: open `0D 01 02`, probe `09 01` (reply recorded), read `08 01` (data from offset 4),
+  close `05 01 01`. The raw replies are kept in the attempt; acceptance is rule 4.
+- Heartbeat `12` to each target in the description; an unanswered heartbeat is logged, never a failure (a reply from the
+  controller has never been captured).
+- `Reply` keeps the whole payload, not 4 bytes. Handle ops get their own timeout (2 s) and drain (1 s), so a slow flash
+  write's late reply is not credited to the next request.
+- Unit tests pin every frame byte for byte against the research table.
+
+### The takeover guard (`ControllerTakeover`, in the control channel's serial queue)
+
+One owner (a Developer run) at a time. Operations: `softwareMode`, `heartbeat(on|off)`, `lights(colours[9])`,
+`keysToApp([ids])`, `readKeyTable`, `readMode`, `readProfile` (the lights description's read target and property),
+`restore`. Each goes through the existing serial queue, between the 60 s battery and profile reads; `quiet` pauses those
+reads (H3). After `softwareMode` the heartbeat is on unless a later op turns it off. Heartbeats do not flip `isBusy` (no
+spinner flicker every 10 s).
+
+Whether the controller answers GETs in software mode is not known on wireless (only a wired log shows it; the sleep path
+reads after it has restored hardware mode); H2 checks it with `readMode` and nothing in the guard depends on it.
+
+Tests (fake channel): the bytes of each op; the restore from each state (hardware mode already, handle gone, table
+unread, table not written, read-back mismatch); Cmd-Q with a reply and with a deadline miss; launch with a file of a dead
+process (restores) and of a live one (left alone, this copy goes quiet); power cycle outside a power step (restore, run
+ends); the 0x3A09 interface ignored for the restore; `runApply` refused while changed; no second owner; nothing sent while
+the controller is not active.
+
+## K2: Developer mode
+
+The core (`DevRunCore`) stays pure: new `Action.controllerOps([op])` and `Action.restoreController`, new
+`Event.controllerOpResult` and `Event.restoreResult`, a new phase `.controller` while ops are in flight. `DevSession`
+gets the control channel the way it gets the driver (`envision.driverForDeveloper`), and carries the actions out.
+
+1. **`controller` on any step:** an ordered list of ops done at the step's start, before its ready phase:
+   `{"op": "softwareMode"}`; `{"op": "lights", "led": 3, "color": "#ffffff", "others": "#000000"}`;
+   `{"op": "lights", "all": "#ff00ff"}`; `{"op": "keysToApp", "controls": ["profile"]}`; `{"op": "heartbeat", "on":
+   false}`; `{"op": "quiet", "on": true}`; `{"op": "readKeyTable"}`; `{"op": "readMode"}`; `{"op": "readProfile"}`;
+   `{"op": "restore"}`. Any op may carry `"expectRefusal": true` (the status is recorded and the step goes on).
+   Validation: unknown op, a control not in the key table, `led` outside 0…leds-1, a colour that is not `#rrggbb`,
+   `lights` or `keysToApp` before a `softwareMode` in the run (unless `expectRefusal`), and rule 3's consent order. Colours
+   below `minValue` are raised to it. Each op is recorded as `controller: [{op, hex, status, tMs, value?, raw?}]`.
+   A refused or unanswered write without `expectRefusal` ends the step `fail` ("the controller did not accept: lights
+   (status 9)") and the run (rule 5). Stop during an op lets it finish, then restores.
+2. **Kind `ask`:** no controls, no capture window. `title` is the question; `expect.choices` the answers, or `"choices":
+   "lights"` = the names of the lights that are `onDevice`, plus "Nothing lit", "More than one", "Somewhere else". One
+   button per answer in the Developer bar (existing style, no key shortcuts; no text field). `consent: true` makes it the
+   consent ask (rule 3). Optional `seconds` (1…600, its own limit; the 120 s step limit stays for the other kinds): a
+   timed question ("Press when the lights stop being magenta") that records the click time or "no change in N s".
+   Verdict `recorded`; the attempt stores `answer`, `answeredMs`. `{profileStart}` and `{profileCycle}` are filled in ask
+   steps too.
+3. **Kind `power`:** no controls; "Switch the controller off, then on". Ends when the run has seen the controller go
+   inactive and then active again on the linked identity, 120 s at most. It is exempt from the controller-off pause and
+   the ready gate's "frames flowing" check, and while it runs the guard's restore-on-power-cycle is suspended, with no
+   restore left queued when it ends (so the test sees what survived).
+4. **Recordings** on every step that records the receiver (`record` steps, `recordReceiver` templates): the 0x06 frames
+   as today, plus `softwareEvents` (input reports 0x03 from the control interface, `{t, hex}`; today they are only
+   logged) and `consumer` (the 0x11 reports, which today are kept only on steps with `expect.volume`; the tap now also
+   starts for templates that record the receiver), and the profile slot readings.
+5. **Report:** the report is written after the restore result arrives (or its deadline passes), not before it; header
+   gains `controllerChanged: Bool` (at the end) and `restore: {ok, readBack, note}`; schema stays 1 (optional keys
+   only). Start stays hidden while a restore is in flight. `scripts/tools/controller-tests.py <run.json>` prints the
+   answers per question (U1–U6).
+6. **Docs:** `developer-mode-files.md` (ops, consent, ask, power, recordings, report keys; "Developer mode never asks
+   the controller" is no longer true), the comment at `EnvisionProDevice.swift:178-180`.
+
+## K3: the templates (picker rows 13–18, appended so rows 1–12 keep their numbers)
+
+Every one has `notes`, no `paths` (the input path does not matter here) and `recordReceiver: true`. "Record X n times"
+is a `record` step on that control with `rises` n. Each template reads the table itself, so none depends on an earlier
+report file.
+
+| Row | Id | Title | Steps |
+|---|---|---|---|
+| 13 | `hw-read` | Controller settings: read only (H1) | `readMode`; `readKeyTable` (hardware mode; a refusal is the answer, recorded: no fallback to software mode); a closing `rest` |
+| 14 | `hw-lights` | Controller lights: which LED is which (H2) | consent ask; `lights` LED 0 white with `expectRefusal` (hardware mode) + ask "Did any light change?"; `softwareMode`, `readMode` (does it answer, and with 2?); for LED 0…8: `lights` that LED white, others dark + ask "Which light is lit?" (`lights` choices); `lights all #ff00ff` + ask "Are all lights magenta?"; `restore` + ask "Is the light back to {profileStart}?" |
+| 15 | `hw-software-mode` | Controller software mode: how long it lasts (H3) | consent ask; record A twice and Paddle outer right twice (hardware mode: the baseline); `softwareMode`, `lights all #ff00ff`, `heartbeat off`, `quiet on`; timed ask (600 s) "Press when the lights stop being magenta"; `readMode`; `quiet off`; `softwareMode`, `lights all #ff00ff`, `heartbeat on`; timed ask (180 s) "Press if the lights stop being magenta"; record A twice and Paddle outer right twice (software mode); `restore` |
+| 16 | `hw-profile-to-app` | Controller keys: Profile handed to the app (H4) | consent ask; `readKeyTable`; record Profile once + `readProfile` (hardware mode: the slot steps); `softwareMode`; record Profile once + `readProfile` (software mode alone, table untouched: the control); `keysToApp ["profile"]`; record Profile once + `readProfile`; ask "Did the light change colour on that last press?"; `restore`; the Full check's `profileBack` step (Profile steps the colour again, back to the start) |
+| 17 | `hw-gkeys-to-app` | Controller keys: G2, G3, G4 handed to the app (H5) | every step `requires.mapping` g2/g3/g4 `built_in` (Start blocked if unmet); consent ask (Mac volume about half, not muted); record G4 twice (hardware mode: mute on, off, 0x11 seen); `softwareMode`; record G4 twice (the control); `readKeyTable`, `keysToApp ["g2","g3","g4"]`; record G2 twice, G3 twice, G4 twice; ask "Did the Mac's volume or mute change on these presses?"; `restore`; G4 twice, digital, `expect.volume: "changes"` (works again) |
+| 18 | `hw-after-power-off` | Controller keys: after switching off (H6) | consent ask; `readKeyTable`; `softwareMode`, `keysToApp ["profile"]`; power step "Switch the controller off, then on"; `readMode`; `readKeyTable` (recorded, not adopted); record Profile once + `readProfile`; ask "Did the light change colour?"; `restore`; `profileBack` |
+
+What each control step rules out: H3's first record is the input before software mode; H4's and H5's software-mode
+steps show what software mode alone does before a key is handed over, so a change at the next step belongs to the key
+table. H4 judges on the slot readings (`readProfile` right after each press), not on the colour, because the colour in
+software mode is U2's question; the ask is a second witness.
+
+Order for the owner: H1 first (it shows whether the table can be read); H2 and H3; then H4, H5, H6.
+
+## K4–K5: owner runs
+
+The owner picks the row, presses Start, answers the questions. After each run: read the report with
+`controller-tests.py`, write the result below, check `controllerChanged: false` and the read-back. A run that ends with
+the controller still changed stops the series until the restore is confirmed.
+
+## K6: results and direction
+
+"Results" below, the research doc's U table with answers, HANDOFF. Then the owner chooses: app profiles per game on the
+Profile button (needs U4), real lights driven by the app (U1, U2, U3), Mac functions on G2–G4 at the controller (U5),
+lights sharing a button's zone (U1).
+
+## Not in this plan
+
+U7 (SET 0x6E), onboard profile writes, brightness, the receiver's own LED, paddles and SAX in the key table, effects or
+animation, keeping the controller in software mode while the app runs (the feature after K6, if U2/U3 allow), a text
+answer in ask steps (the owner says it in chat).
+
+## Results
+
+(none yet)
+
+## Review (v2)
+
+Review of v1, 2026-11-29, read-only, against the code. Every finding was checked; the main claims were confirmed in the
+code (`DevSession.swift:357` synchronous termination, `DevModel.swift:377` 120 s limit, `DevRunCore.swift:1785-1787`
+report before path restore, `DevSession.swift:502-503` 0x11 tap only for volume steps, `EnvisionProControl.swift:416-422`
+hardware mode restored before the reads, `DeveloperRun.swift:160-173` bare-key Back and Skip).
+
+| # | Severity | Finding | Where it went |
+|---|---|---|---|
+| 1 | blocker | Restore cannot run on Cmd-Q (termination path is synchronous, replies hop through main) | rule 6 |
+| 2 | blocker | Writes possible without the owner's yes (Skip, Back, re-run, `requires` skipping the ask, local templates) | rule 3 |
+| 3 | major | Restore fails from hardware mode, closed handles, open handles left behind; writes a table H2 never wrote | rule 5, close-then-open |
+| 4 | major | Report written before the restore | K2.5 |
+| 5 | major | The pure core has no place to wait for ops; resume after a mid-run restore | K2 intro, rule 5 (a run ends on any early restore) |
+| 6 | major | H2's hardware-mode probe contradicts the refusal rule | `expectRefusal` |
+| 7 | major | H3's asks exceed the 120 s limit | ask `seconds` up to 600 |
+| 8 | major | H6's power step cannot be a record step (needs a control, pauses on controller off) | kind `power` |
+| 9 | major | Key tests confound software mode with the key byte; three Profile presses return the slot; "GETs answered in software mode" unproven | control steps in H3/H4/H5, one press + `readProfile`, `readMode` in H2 |
+| 10 | major | 0x11 reports not recorded on record steps | K2.4 |
+| 11 | major | Key-table read format and acceptance unpinned; `Reply` keeps 4 bytes; "ZeroCue writes all-keep" was wrong (it writes 0 at G5) | rule 4, read sequence, full payload |
+| 12 | major | A second GDHub copy talks to the controller; launch restore while the first copy lives | rule 7 |
+| 13 | minor | H1's software-mode fallback writes without consent | H1 has no fallback |
+| 14 | minor | Hex string in the description; heartbeat targets and default | decimal, `targets`, on by default |
+| 15 | minor | Handle ops share the 0.6 s timeout | 2 s timeout, 1 s drain |
+| 16 | minor | Two sleep controls; queued apply; spinner flicker | rule 9, heartbeats do not flip `isBusy` |
+| 17 | minor | `{profileStart}` not filled in ask steps | K2.2 |
+| 18 | minor | "lights" choices would offer the Mute light | `onDevice` |
+| 19 | minor | A text field fights the bare-key shortcuts | no text field |
+| 20 | minor | After a power cycle the 0x3A09 interface also has page 0xFF42 | rule 7: restore on the linked identity only |
+| 21 | minor | Docs and wiring: "never asks the controller", how `DevSession` reaches the channel, Mac sleep | K2 intro, K2.6, rule 5 (Mac sleep restores) |
