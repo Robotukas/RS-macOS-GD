@@ -683,6 +683,54 @@ final class ControllerTakeoverTests: ControllerTakeoverTestCase {
         XCTAssertEqual(device.keyTable, [UInt8](repeating: 1, count: 32))
     }
 
+    /// H6's first run: the run hears that the controller is back before this channel does, so its power step ends while the
+    /// channel still has the controller off. That "active" still belongs to the owner's power step; a later cycle restores.
+    func testPowerStepThatEndsBeforeTheChannelHearsTheControllerIsBackDoesNotRestore() async throws {
+        await activate()
+        let lease = try beginLease()
+        _ = await lease.perform(.readKeyTable)
+        _ = await lease.perform(.softwareMode)
+        _ = await lease.perform(.keysToApp(["profile"]))
+        lease.suspendPowerCycleRestore(true)
+        var early: [ControllerRestoreReason] = []
+        lease.onRestoredEarly = { r, _ in early.append(r) }
+        device.powerCycle(keyTableSurvives: true)
+        control.statusChanged(.disconnected)
+        lease.suspendPowerCycleRestore(false)
+        device.clearLog()
+        control.statusChanged(.active)
+        await settle(5)
+        XCTAssertEqual(early, [], "the owner's own power cycle")
+        XCTAssertFalse(lease.isEnded)
+        XCTAssertEqual(device.count("set mode 1"), 0)
+        let seen = await lease.perform(.readKeyTable)
+        XCTAssertEqual(seen.table, table(app: [31]), "the run can still read what survived")
+
+        device.powerCycle(keyTableSurvives: true)
+        control.statusChanged(.disconnected)
+        control.statusChanged(.active)
+        await settle()
+        XCTAssertEqual(early, [.powerCycle], "a cycle outside the power step restores as before")
+        XCTAssertTrue(lease.isEnded)
+        XCTAssertEqual(device.mode, 1)
+    }
+
+    /// A power step that ends with the controller on (it never went off: the step timed out) leaves nothing behind.
+    func testPowerStepThatEndsWithTheControllerOnLeavesTheNextCycleToRestore() async throws {
+        await activate()
+        let lease = try beginLease()
+        _ = await lease.perform(.softwareMode)
+        lease.suspendPowerCycleRestore(true)
+        lease.suspendPowerCycleRestore(false)
+        var early: [ControllerRestoreReason] = []
+        lease.onRestoredEarly = { r, _ in early.append(r) }
+        device.powerCycle(keyTableSurvives: true)
+        control.statusChanged(.disconnected)
+        control.statusChanged(.active)
+        await settle()
+        XCTAssertEqual(early, [.powerCycle])
+    }
+
     func testMacSleepRestoresWhenTheControllerIsReachable() async throws {
         await activate()
         let lease = try beginLease()

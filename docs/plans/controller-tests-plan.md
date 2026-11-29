@@ -17,7 +17,7 @@ controller changed. U7 (setting the profile slot 0x6E) and writing onboard profi
 | 3 | K2 | Developer mode: controller ops, the consent rule, ask and power steps, new recordings | Tests green; `developer-mode-files.md` updated; Python readers green | ✅ done 2026-11-29 (1597 Swift + 141 Python tests; 63 + 9 new; not installed, nothing sent to the controller; see "K2 result") |
 | 4 | K3 | Templates H1–H6, reader script, install; owner runs H1 (read only) | Installed app-only; H1 report read; layout and mapping equal to their copies | ✅ done 2026-11-29 (installed 13:53 on driver 24; H1 run 13:58, see "H1 result"; fixes after the first runs in "K3 fixes") |
 | 5 | K4 | Owner runs H2 and H3 (lights, software mode) | U1, U2, U3 answered in "Results" | ✅ done 2026-11-29 16:09 ("H2 result", "H3 result"; open: how often a colour must be rewritten in software mode) |
-| 6 | K5 | Owner runs H4, H5, H6 (keys) | U4, U5, U6 answered; the controller's own settings back (read-back equal) | ▶ current: H4 ✅ (row 16 version 2); H5 ✅ (row 17); H6 (row 18) next |
+| 6 | K5 | Owner runs H4, H5, H6 (keys) | U4, U5, U6 answered; the controller's own settings back (read-back equal) | ▶ current: H4 ✅ (row 16 version 2); H5 ✅ (row 17); H6 (row 18): first run stopped by the guard at the power step (fixed), run again |
 | 7 | K6 | Results and direction | Research doc updated; the owner chooses the next feature; HANDOFF | planned |
 
 App-only installs (`scripts/build-xcode.sh --no-open --release --same-build`); driver build 24, `Dext/`, `Shared/` and
@@ -474,6 +474,26 @@ Green, as in H4.
   own mode or the table back. The same gap as row 16's "Back over `keysToApp`". Fix to plan: on a Back past a step that
   changed the controller, restore first, then redo the ops of every step up to the one landed on; the reader marks an
   attempt that ran after such a Back.
+
+### H6 first run (2026-11-29 21:44, row 18 version 2, run `2026-11-29T21-44-11_engine_hw-after-power-off.json`)
+
+Ended at the power step, the controller put back (`controllerChanged: false`, the controller's own mode, the key table read
+back "as it was"); no in-flight file afterwards. The owner switched the controller off and on (off for 3.6 s). The run's power
+step saw it come back; then the guard restored and ended the run ("given back early because the controller was switched off
+and on"). **U6 is not answered:** the restore ran before anything was read after switching on.
+
+- **Cause.** The run and the guard both follow the device's status, but the guard hears it a main-queue turn later
+  (`App.swift` passes `statusChanged` to the control channel with `DispatchQueue.main.async`; Developer mode's sink sends it
+  at once). So the power step ended, and lifted the guard's hold, while the guard still had the controller off, and the
+  "active" that came next looked like a power cycle outside the step. The unit test let the guard hear both changes before
+  the hold was lifted, which is not the order in the app.
+- **Fix.** A power step that ends while the guard still has the controller off leaves a mark on the lease. The next "active"
+  belongs to that cycle and is not restored; a cycle after it restores as before. Two new tests: the app's order (it fails
+  without the fix) and a power step that ends with the controller on.
+  Built and unit-tested (1636 Swift + 161 Python tests); installed app-only 21:53 on driver 24, layout and mapping equal to
+  `pre-h6fix-1129-2148`. Not run on the controller yet.
+- **Seen in passing:** holding the power button shows in report 0x06 (byte 12, 0x40) and as software event bit 16
+  (key-table index 16, not named in the hardware description, byte 1 on the owner's controller).
 
 ### K3 fixes after the owner's first runs (2026-11-29)
 
