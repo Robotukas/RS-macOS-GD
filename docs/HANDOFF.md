@@ -55,7 +55,11 @@ the old chat. Read in this order:
       before the guard does.
   - **Open in Developer mode:** Back to an earlier step does not put the controller back as that step first had it (see
     "H5 result").
-  - **K6 (now):** the owner chooses the next feature. Lights L6 is on hold for this.
+  - **K6:** the owner chose **app profiles per game** (2026-11-29). Lights L6 is on hold for this.
+- **App profiles per game (planning, 2026-11-29):** `docs/plans/app-profiles-plan.md` (v4, reviewed twice) and
+  `docs/plans/controller-in-engine-plan.md` (the move of the controller connection into the engine, which the owner chose;
+  C0–C4, the engine-agent plan's E2b). Mockup `docs/mockups/app-profiles.html` (v1b). Waiting for the owner's OK on both
+  plans and the mockup; then P1 (rows 19 and 20, the Back fix).
 - **Remap step 1 is done** (R0–R5, 2026-11-10; results in `docs/plans/remap-plan.md`). Mapping mode (toolbar → Mapping →
   click a label or a button → menu), 23 remappable controls, a mapped G2–G4 loses its volume function (the engine sets
   `UserKeyMapping` on the receiver's consumer service only; read it with `scripts/receiver-check.sh`). The templates in
