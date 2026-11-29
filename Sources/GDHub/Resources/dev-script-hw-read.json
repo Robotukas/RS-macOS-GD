@@ -1,0 +1,32 @@
+{
+  "id" : "hw-read",
+  "notes" : "Reads the controller's mode and its key-assignment table and writes nothing (no consent question, nothing to put back). Run it first: it shows whether the key table can be read, which is the copy the key tests put back. Plan: docs/plans/controller-tests-plan.md (H1).",
+  "recordReceiver" : true,
+  "schema" : 1,
+  "steps" : [
+    {
+      "controller" : [
+        {
+          "op" : "readMode"
+        },
+        {
+          "op" : "readKeyTable"
+        }
+      ],
+      "controls" : [
+
+      ],
+      "detail" : "Nothing was changed on the controller.",
+      "expect" : {
+        "choices" : [
+          "OK"
+        ]
+      },
+      "id" : "read",
+      "kind" : "ask",
+      "title" : "The controller's settings were read"
+    }
+  ],
+  "title" : "Controller settings: read only (H1)",
+  "version" : 1
+}

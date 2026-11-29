@@ -1,0 +1,102 @@
+{
+  "id" : "hw-after-power-off",
+  "notes" : "Hands the Profile button to the app, has you switch the controller off and on, and reads the key table again, to see whether the change survives switching off (U6). At the end the table and the mode are put back and Profile is pressed until the colour is back. Nothing is changed before Go on. Plan: docs/plans/controller-tests-plan.md (H6).",
+  "recordReceiver" : true,
+  "schema" : 1,
+  "steps" : [
+    {
+      "consent" : true,
+      "controls" : [
+
+      ],
+      "detail" : "Everything is put back at the end, also if the change survives switching off. Go on?",
+      "id" : "consent",
+      "kind" : "ask",
+      "title" : "This test hands the Profile button to the app and asks you to switch the controller off and on"
+    },
+    {
+      "controller" : [
+        {
+          "op" : "readKeyTable"
+        },
+        {
+          "op" : "softwareMode"
+        },
+        {
+          "controls" : [
+            "profile"
+          ],
+          "op" : "keysToApp"
+        }
+      ],
+      "controls" : [
+
+      ],
+      "detail" : "Hold its power button until it turns off, then turn it on again.",
+      "id" : "power",
+      "kind" : "power",
+      "title" : "Switch the controller off, then on"
+    },
+    {
+      "controller" : [
+        {
+          "op" : "readMode"
+        },
+        {
+          "op" : "readKeyTable"
+        }
+      ],
+      "controls" : [
+        "profile"
+      ],
+      "detail" : "After switching on.",
+      "expect" : {
+        "rises" : 1
+      },
+      "id" : "after-press",
+      "kind" : "record",
+      "title" : "Press Profile once"
+    },
+    {
+      "controller" : [
+        {
+          "op" : "readProfile"
+        }
+      ],
+      "controls" : [
+
+      ],
+      "detail" : "The press after switching on.",
+      "expect" : {
+        "choices" : [
+          "Yes",
+          "No",
+          "Not sure"
+        ]
+      },
+      "id" : "colour",
+      "kind" : "ask",
+      "title" : "Did the light change colour on that press?"
+    },
+    {
+      "controller" : [
+        {
+          "op" : "restore"
+        }
+      ],
+      "controls" : [
+        "profile"
+      ],
+      "detail" : "Press Profile; the light steps {profileCycle}. Stop when it is {profileStart} again.",
+      "expect" : {
+        "profileBack" : true
+      },
+      "id" : "profile-back",
+      "kind" : "digital",
+      "seconds" : 10,
+      "title" : "Press Profile until the light is {profileStart} again"
+    }
+  ],
+  "title" : "Controller keys: after switching off (H6)",
+  "version" : 1
+}

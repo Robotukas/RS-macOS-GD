@@ -1,0 +1,119 @@
+{
+  "id" : "hw-profile-to-app",
+  "notes" : "Hands the Profile button to the app through the controller's key table and checks whether a press still steps the onboard profile (U4). A press in the controller's own mode and one in software mode alone come first, as the comparison; the slot is read after each press. At the end the table and the mode are put back and Profile is pressed until the colour is back. Nothing is changed before Go on. Plan: docs/plans/controller-tests-plan.md (H4).",
+  "recordReceiver" : true,
+  "schema" : 1,
+  "steps" : [
+    {
+      "consent" : true,
+      "controls" : [
+
+      ],
+      "detail" : "It reads the controller's key table, puts the controller in software mode and changes one entry of the table (Profile). Everything is put back at the end. Go on?",
+      "id" : "consent",
+      "kind" : "ask",
+      "title" : "This test hands the Profile button to the app for a moment"
+    },
+    {
+      "controller" : [
+        {
+          "op" : "readKeyTable"
+        }
+      ],
+      "controls" : [
+        "profile"
+      ],
+      "detail" : "The controller is in its own mode, so the light should change colour.",
+      "expect" : {
+        "rises" : 1
+      },
+      "id" : "own-mode-press",
+      "kind" : "record",
+      "title" : "Press Profile once"
+    },
+    {
+      "controller" : [
+        {
+          "op" : "readProfile"
+        },
+        {
+          "op" : "softwareMode"
+        }
+      ],
+      "controls" : [
+        "profile"
+      ],
+      "detail" : "Software mode; nothing is handed to the app yet.",
+      "expect" : {
+        "rises" : 1
+      },
+      "id" : "software-press",
+      "kind" : "record",
+      "title" : "Press Profile once more"
+    },
+    {
+      "controller" : [
+        {
+          "op" : "readProfile"
+        },
+        {
+          "controls" : [
+            "profile"
+          ],
+          "op" : "keysToApp"
+        }
+      ],
+      "controls" : [
+        "profile"
+      ],
+      "detail" : "Profile is handed to the app now.",
+      "expect" : {
+        "rises" : 1
+      },
+      "id" : "handed-press",
+      "kind" : "record",
+      "title" : "Press Profile once more"
+    },
+    {
+      "controller" : [
+        {
+          "op" : "readProfile"
+        }
+      ],
+      "controls" : [
+
+      ],
+      "detail" : "Only the last press counts.",
+      "expect" : {
+        "choices" : [
+          "Yes",
+          "No",
+          "Not sure"
+        ]
+      },
+      "id" : "colour",
+      "kind" : "ask",
+      "title" : "Did the light change colour on that last press?"
+    },
+    {
+      "controller" : [
+        {
+          "op" : "restore"
+        }
+      ],
+      "controls" : [
+        "profile"
+      ],
+      "detail" : "Press Profile; the light steps {profileCycle}. Stop when it is {profileStart} again.",
+      "expect" : {
+        "profileBack" : true
+      },
+      "id" : "profile",
+      "kind" : "digital",
+      "seconds" : 10,
+      "title" : "Press Profile until the light is {profileStart} again"
+    }
+  ],
+  "title" : "Controller keys: Profile handed to the app (H4)",
+  "version" : 1
+}

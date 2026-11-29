@@ -50,7 +50,10 @@ final class DevControllerModelTests: XCTestCase {
             let t = try XCTUnwrap(entry.template)
             let data = try t.encoded()
             XCTAssertEqual(try DevTemplate.decode(data), t, entry.id)
-            XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("\"controller\""), entry.id)
+            // rows 13-18 are the controller tests: they carry ops on purpose
+            if !DevTemplates.builtInOrder.suffix(6).contains(entry.id) {
+                XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("\"controller\""), entry.id)
+            }
         }
     }
 
