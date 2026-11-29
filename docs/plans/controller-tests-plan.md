@@ -255,6 +255,34 @@ controller. Format and rules: `docs/protocol/developer-mode-files.md`, "Controll
   `softwareMode`; whether 0x03 events arrive (and on which page) is first seen in H4; the reader's per-question lines key
   off `stepId`, `answer`, `controller[].value` and the counts.
 
+### H1 result (2026-11-29 13:58, row 13, run `2026-11-29T13-58-11_driver_hw-read.json`)
+
+Complete; nothing written (`controllerChanged: false`; the restore only read the mode back: 1, the controller's own).
+
+- **Mode:** 1 (the controller's own).
+- **The key table can be read.** Close `05 01 01`, open `0D 01 02`, probe `09 01` → payload `00 0E 20 …` (0x20 = 32
+  bytes), read `08 01` → `01 01 08 00` then the 32 bytes straight after the status (the next bytes are zero padding).
+- **What the controller holds:** `00 01×14 00 01×8 00 00 00×5 01`, by byte:
+
+  | Bytes | Keys (OpenLinkHub's names) | Value |
+  |---|---|---|
+  | 0, 15, 25 | not keys | 0 |
+  | 1–14 | D-pad, A X Y B, LB RB, LT RT, stick presses | 1 |
+  | 16–23 | Lock, Menu, paddles P1–P4, SAX S1 S2 | 1 |
+  | 24 | Power | 0 |
+  | 26–30 | G1–G5 | **0** |
+  | 31 | Profile | 1 |
+
+- **The guard did not accept it,** because byte 0 is 0 and rule 4 asked for 1 (OpenLinkHub forces 1 when it writes). The
+  unused bytes 15 and 25 are 0 too, so byte 0 being 0 is the controller's own value, not a misread.
+- **Consequences:**
+  - The all-keep fallback (every byte 1) would *change* nine bytes if it were ever written back (0, 15, 24–30). Rule 4 must
+    put back exactly what was read and never fall back to a table the controller did not have.
+  - **G2–G4 are already 0.** H5's `keysToApp ["g2","g3","g4"]` would write the same values: it tests nothing as designed.
+    So 0 on a G key does not stop its volume key; either 0 does not mean "to the app" for those keys or the volume key does
+    not depend on the table.
+  - Profile is 1, so H4 (Profile → 0) still changes one byte as planned.
+
 ## Review (v2)
 
 Review of v1, 2026-11-29, read-only, against the code. Every finding was checked; the main claims were confirmed in the
