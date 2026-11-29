@@ -117,9 +117,13 @@ struct DevResolvedStep: Equatable {
     var hiddenKeys: [String] = []
     /// A `profileBack` step: the owner's word for its button ("Profile"), for the text a run without a start slot falls back to.
     var profileLabel: String?
+    /// An ask step: the words on its buttons, in order (the consent ask's `Go on` and `Stop`, or the step's `expect.choices`
+    /// with `"lights"` worked out from the lights description). Empty for every other step.
+    var choices: [String] = []
 
-    /// Resolves every step against `mapping` and `layout`.
-    static func resolve(template: DevTemplate, mapping: ControlMapping, layout: ControlLayout) -> [DevResolvedStep] {
+    /// Resolves every step against `mapping` and `layout`; `lights` names the lights an ask's `"lights"` choice offers.
+    static func resolve(template: DevTemplate, mapping: ControlMapping, layout: ControlLayout,
+                        lights: LightsDescription = .bundled) -> [DevResolvedStep] {
         template.steps.enumerated().map { (index, step) in
             let kind = step.devKind
             var expected = DevExpectedItems()
@@ -138,6 +142,9 @@ struct DevResolvedStep: Equatable {
                                            skipReason: requirementSkip(step, mapping: mapping, layout: layout),
                                            builtInEcho: echo, background: background, hiddenKeys: hidden)
             if step.expect?.profileBack == true, let id = step.controls.first { resolved.profileLabel = label(id, layout) }
+            if kind == .ask {
+                resolved.choices = step.isConsentAsk ? DevChoices.consentAnswers : (step.expect?.choices?.answers(lights: lights) ?? [])
+            }
             return resolved
         }
     }
@@ -225,6 +232,23 @@ enum DevProfileText {
         names.indices.contains(slot) ? names[slot].lowercased() : "slot \(slot)"
     }
 
+    /// An ask step's title and detail with the placeholders filled. Without a usable start slot the words say "the colour it had
+    /// when the run began" (the question still makes sense; only the name of the colour is missing).
+    static func filledAsk(_ step: DevStep, names: [String], start: Int?) -> DevStep {
+        var out = step
+        func fill(_ t: String) -> String {
+            if let start = validStart(start, names: names) {
+                return t.replacingOccurrences(of: startPlaceholder, with: names[start])
+                    .replacingOccurrences(of: cyclePlaceholder, with: cycle(names: names, start: start))
+            }
+            return t.replacingOccurrences(of: startPlaceholder, with: "the colour it had when the run began")
+                .replacingOccurrences(of: cyclePlaceholder, with: "the colours in turn")
+        }
+        out.title = fill(step.title)
+        out.detail = fill(step.detail)
+        return out
+    }
+
     /// The step with its placeholders filled. Without a usable start slot the colour cannot be checked: the step becomes
     /// "press twice, pad quiet" and says so.
     static func filled(_ step: DevStep, names: [String], start: Int?, label: String?) -> DevStep {
@@ -280,7 +304,15 @@ struct DevRunSetup {
 // MARK: - Core
 
 struct DevRunCore {
-    enum Phase: Equatable { case ready, window, release, judging }
+    enum Phase: Equatable {
+        case ready, window, release, judging
+        /// The step's controller ops are in flight (entered at the step's start, before its ready phase).
+        case controller
+        /// An ask step waits for the owner's answer.
+        case ask
+        /// A power step waits for the controller to go off and on.
+        case power
+    }
 
     /// Where Resume goes back to.
     enum Resume: Equatable {
@@ -299,6 +331,8 @@ struct DevRunCore {
         case paused(index: Int, resumeTo: Resume)
         /// The switch to the next pass of a `paths` template: the same confirmation, but with the drawing cleared.
         case betweenPasses(next: Int, startedNs: UInt64, expectedArmed: String)
+        /// The run is over and the controller is being given back; the report is written when the result arrives.
+        case restoring
         case finished
     }
 
@@ -323,6 +357,18 @@ struct DevRunCore {
         /// frames' clock). Every reading counts, also one that repeats the last value. Never asked for by a run.
         case profileSlot(Int?, tNs: UInt64)
         case pause, resume, back, skip, stop, terminate
+        /// What the controller answered to the ops of the step at `step`: one record per op, in order (fewer when the shell
+        /// stopped after an op that was refused).
+        case controllerOpResult(step: Int, results: [DevControllerOpRecord], tNs: UInt64)
+        /// The result of the `restoreController` action.
+        case restoreResult(DevControllerRestoreRecord)
+        /// The guard gave the controller back for a reason of its own (the controller was switched off and on outside a power
+        /// step, the Mac slept, the menu item, Cmd-Q): the run ends. The reason is in plain words.
+        case restoredEarly(reason: String, DevControllerRestoreRecord)
+        /// An input report 0x03 of the control interface as hex, with the time it reached the app.
+        case softwareEvent(hex: String, tNs: UInt64)
+        /// The owner's answer to the open ask (one of its buttons).
+        case answer(String)
         /// Answers the open prompt: "Run anyway" for `.runAnyway`, "Re-arm" for `.rearmLatched`.
         case runAnyway
         case cancelSwitch
@@ -339,6 +385,14 @@ struct DevRunCore {
         case takeSnapshot
         case writePath(String)
         case restorePath
+        /// Do these ops through the lease, one by one, and answer with `controllerOpResult` (one record each).
+        case controllerOps(step: Int, ops: [DevControllerOpSpec])
+        /// The owner said "Go on" on the consent ask: the lease may change the controller from now on (and not before).
+        case grantConsent
+        /// Give the controller back its own settings, and answer with `restoreResult`.
+        case restoreController
+        /// The power step starts (true) or ends (false): the guard does not restore on a power cycle while it is true.
+        case setPowerCycleSuspended(Bool)
         case writeReport(DevRunReport, complete: Bool)
         case setHighlights([String: DevHighlight])
         case setInstruction(title: String, detail: String, ringTotalNs: UInt64?, ringElapsedNs: UInt64?)
@@ -366,6 +420,10 @@ struct DevRunCore {
         static let liveEvery: UInt64 = 250_000_000
         /// A held step's last 2 s say "Keep holding…" without the hand-over count.
         static let holdingTail: UInt64 = 2_000_000_000
+        /// How long the shell may take for the ops of one step before the core stops waiting.
+        static let opsDeadline: UInt64 = 60_000_000_000
+        /// The report waits this long for the restore result.
+        static let restoreDeadline: UInt64 = 10_000_000_000
     }
 
     // MARK: State
@@ -432,6 +490,23 @@ struct DevRunCore {
         var other = 0
         var unconfirmed = 0
     }
+
+    // Controller ops (docs/plans/controller-tests-plan.md, K2).
+    /// The owner said "Go on" on the consent ask: set only by that answer, never by anything else.
+    private(set) var consentGiven = false
+    /// Some op was handed to the shell, so the controller has to be given back at the end.
+    private var opsEmitted = false
+    /// A write op (software mode, the lights, the key table) was handed to the shell.
+    private(set) var controllerTouched = false
+    /// What the ops of each step answered, so a step that is entered again (Resume) does not do them again.
+    private var opsRecords: [Int: [DevControllerOpRecord]] = [:]
+    /// Stop was pressed while ops were in flight: finish when their result is in.
+    private var stopAfterOps = false
+    private var powerSuspended = false
+    private var restoreStartNs: UInt64 = 0
+    private var finishComplete = false
+    /// What the restore found; set when the run finishes.
+    private(set) var restoreRecord: DevControllerRestoreRecord?
 
     // Per pass.
     private var pathUnconfirmed = false
@@ -534,6 +609,25 @@ struct DevRunCore {
         /// The presses of remapped paddle and SAX keys since the step began, and the run's echo counters at its start.
         var echoHolds: [EchoHold] = []
         var echoBefore: (counters: EchoCounters, valid: Bool)?
+        /// A step that records the receiver: the software events (0x03) and consumer reports (0x11) since the step began, the
+        /// ones left out over the cap.
+        var softwareEvents: [TimedHexSample] = []
+        var softwareEventsDropped = 0
+        var consumerRecorded: [TimedHexSample] = []
+        var consumerDropped = 0
+        /// A step with controller ops: what the controller answered.
+        var controllerRecords: [DevControllerOpRecord] = []
+        /// An ask step: when the question was put.
+        var askStartNs: UInt64 = 0
+        /// A power step: whether the controller has been seen inactive since it began, and when it first was.
+        var powerStartNs: UInt64 = 0
+        var powerSawInactive = false
+        var powerOffNs: UInt64?
+    }
+
+    private struct TimedHexSample: Equatable {
+        var tNs: UInt64
+        var hex: String
     }
 
     private struct EchoHold {
@@ -577,9 +671,34 @@ struct DevRunCore {
     }
 
     /// True when Back would go to a previous step; false when it restarts this one ("Restart step").
-    var canGoToPreviousStep: Bool { previousPos(before: pos) != nil }
+    var canGoToPreviousStep: Bool { !usesController && previousPos(before: pos) != nil }
 
     var setupSteps: [DevResolvedStep] { setup?.steps ?? [] }
+
+    /// The template asks the controller for something: it ran under a lease, and it has no Back, no re-run and no "Re-run
+    /// failed" (the views hide them).
+    var usesController: Bool { setup?.template.hasControllerOps ?? false }
+
+    /// The question on screen: its buttons, whether it is the consent ask, and its limit in seconds (nil = none).
+    struct AskInfo: Equatable {
+        var step: Int
+        var choices: [String]
+        var isConsent: Bool
+        var seconds: Double?
+    }
+
+    var currentAsk: AskInfo? {
+        guard case .step(let i, .ask) = state, let r = rs else { return nil }
+        return AskInfo(step: i, choices: r.choices, isConsent: r.step.isConsentAsk, seconds: r.step.askSeconds)
+    }
+
+    /// The step on hand takes no pause (ops in flight, a question, the power step).
+    var isDialogueStep: Bool {
+        if case .step(_, let p) = state { return p == .controller || p == .ask || p == .power }
+        return false
+    }
+
+    var isRestoring: Bool { state == .restoring }
 
     /// The verdict a step stands on: the last attempt that was not superseded.
     static func latestVerdict(_ r: DevStepResult?) -> DevVerdict? {
@@ -609,9 +728,14 @@ struct DevRunCore {
         case .resume: resume(a: &a)
         case .back: back(a: &a)
         case .skip: skip(a: &a)
-        case .stop: if isRunning { finish(complete: false, note: nil, a: &a) }
-        case .terminate: if isRunning { finish(complete: false, note: "the app was quit during the run", a: &a) }
-        case .abort(let note): if isRunning { finish(complete: false, note: note, a: &a) }
+        case .stop: stopRun(a: &a)
+        case .terminate: if isRunning { finishForQuit(a: &a) }
+        case .abort(let note): if isRunning, state != .restoring { finish(complete: false, note: note, a: &a) }
+        case .controllerOpResult(let step, let results, _): onOpResults(step: step, results: results, a: &a)
+        case .restoreResult(let r): onRestoreResult(r, a: &a)
+        case .restoredEarly(let why, let r): onRestoredEarly(why, r, a: &a)
+        case .softwareEvent(let hex, let t): onSoftwareEvent(hex: hex, tNs: t)
+        case .answer(let text): onAnswer(text, a: &a)
         case .runAnyway: answerRunAnyway(a: &a)
         case .cancelSwitch: cancelSwitch(a: &a)
         case .rerun(let i, let p): rerun([i], pass: p, a: &a)
@@ -626,6 +750,9 @@ struct DevRunCore {
 
     private mutating func start(_ s: DevRunSetup, a: inout [Action]) {
         guard !isRunning else { return }
+        // A template that asks the controller for something does not start while a step is skipped for the mapping (the bar
+        // says which control to set first): a skipped step would leave the questions about it unasked.
+        if s.template.hasControllerOps, s.steps.contains(where: { $0.skipReason != nil }) { return }
         var s = s
         // Actions switch the input path, which only the background engine can follow.
         if s.target == .inApp {
@@ -641,6 +768,17 @@ struct DevRunCore {
             s.steps[i].step = DevProfileText.filled(s.steps[i].step, names: s.profileSlotNames, start: profileStart,
                                                     label: s.steps[i].profileLabel)
         }
+        for i in s.steps.indices where s.steps[i].step.devKind == .ask {
+            s.steps[i].step = DevProfileText.filledAsk(s.steps[i].step, names: s.profileSlotNames, start: profileStart)
+        }
+        consentGiven = false
+        opsEmitted = false
+        controllerTouched = false
+        opsRecords = [:]
+        stopAfterOps = false
+        powerSuspended = false
+        restoreRecord = nil
+        finishComplete = false
         setup = s
         clock = max(clock, s.nowNs)
         passes = Self.passes(for: s)
@@ -870,13 +1008,51 @@ struct DevRunCore {
             c.parityBefore = parity()
             c.echoBefore = (echoCounters, echoState.flags & EchoState.valid != 0)
             cur = c
-            state = .step(index: idx, phase: .ready)
-            phaseStartNs = clock
             pauseReason = nil
-            evaluateReady(now: clock, a: &a)
+            beginStep(a: &a)
             return
         }
         passFinished(a: &a)
+    }
+
+    /// The start of the step on hand: its controller ops first (once per run), then the step itself.
+    private mutating func beginStep(a: inout [Action]) {
+        guard let c = cur, let r = rs else { return }
+        if let ops = r.step.controller, !ops.isEmpty {
+            if let done = opsRecords[c.idx] {
+                // Entered again (Resume): the ops were done, they are not done twice.
+                cur!.controllerRecords = done
+            } else {
+                startOps(ops, a: &a)
+                return
+            }
+        }
+        beginBody(a: &a)
+    }
+
+    /// What the step is about, after its ops: a question, the power step, or the ready phase of every other kind.
+    private mutating func beginBody(a: inout [Action]) {
+        guard let c = cur, let r = rs else { return }
+        switch r.step.devKind {
+        case .ask?:
+            cur!.askStartNs = clock
+            state = .step(index: c.idx, phase: .ask)
+            phaseStartNs = clock
+        case .power?:
+            cur!.powerStartNs = clock
+            cur!.powerSawInactive = !controllerActive
+            if !controllerActive { cur!.powerOffNs = clock }
+            state = .step(index: c.idx, phase: .power)
+            phaseStartNs = clock
+            if !powerSuspended {
+                powerSuspended = true
+                a.append(.setPowerCycleSuspended(true))
+            }
+        default:
+            state = .step(index: c.idx, phase: .ready)
+            phaseStartNs = clock
+            evaluateReady(now: clock, a: &a)
+        }
     }
 
     private mutating func passFinished(a: inout [Action]) {
@@ -1189,7 +1365,12 @@ struct DevRunCore {
                 DevReceiverFrame(n: $0.n, t: ($0.tNs >= base ? Double($0.tNs - base) : -Double(base - $0.tNs)) / 1e6, bytes: $0.bytes)
             }
             if c.receiverDropped > 0 { att.receiverDropped = c.receiverDropped }
+            if !c.softwareEvents.isEmpty { att.softwareEvents = hexSamples(c.softwareEvents, base: base) }
+            if c.softwareEventsDropped > 0 { att.softwareEventsDropped = c.softwareEventsDropped }
+            if !c.consumerRecorded.isEmpty { att.consumer = hexSamples(c.consumerRecorded, base: base) }
+            if c.consumerDropped > 0 { att.consumerDropped = c.consumerDropped }
         }
+        if !c.controllerRecords.isEmpty { att.controller = c.controllerRecords }
         return att
     }
 
@@ -1197,7 +1378,8 @@ struct DevRunCore {
     private mutating func closeOpen(_ verdict: DevVerdict, superseded: Bool, detail: String) {
         guard let c = cur else { return }
         defer { cur = nil }
-        guard let ws = c.windowStartNs else { return }
+        // Only an attempt that reached its window is worth keeping, or one whose ops were done (the report shows them).
+        guard let ws = c.windowStartNs ?? (c.controllerRecords.isEmpty ? nil : c.startedNs) else { return }
         let we = c.windowEndNs ?? ws
         let input = DevJudge.Input(step: rs?.step ?? DevStep(id: "", kind: .rest, title: ""), entryState: c.entry,
                                    reports: c.reports, windowStartNs: ws, windowEndNs: min(we, max(clock, ws)),
@@ -1464,6 +1646,13 @@ struct DevRunCore {
 
     private mutating func onConsumerReport(_ r: DevConsumerReport) {
         if cur != nil, watchesVolume { cur!.consumerReports.append(r) }
+        // A step that records the receiver keeps the 0x11 reports too (the volume keys).
+        guard cur != nil, setup?.template.recordsReceiver(stepAt: cur!.idx) == true else { return }
+        if cur!.consumerRecorded.count < DevRecorder.maxFramesPerStep {
+            cur!.consumerRecorded.append(TimedHexSample(tNs: r.tNs, hex: DevRawReport.hex(r.bytes)))
+        } else {
+            cur!.consumerDropped += 1
+        }
     }
 
     // MARK: Profile slot
@@ -1544,8 +1733,20 @@ struct DevRunCore {
         switch state {
         case .switching, .betweenPasses:
             checkSwitch(now: now, a: &a)
+        case .restoring:
+            if now >= restoreStartNs, now - restoreStartNs >= Timing.restoreDeadline {
+                restoreRecord = DevControllerRestoreRecord(ok: false, readBack: "not read back",
+                    note: "The controller did not answer in \(Timing.restoreDeadline / 1_000_000_000) s. It is put back when it is next on, or use Controller > Give the controller back its own settings.")
+                completeFinish(complete: finishComplete, a: &a)
+            }
         case .step(_, let phase):
             switch phase {
+            case .controller:
+                tickOps(now: now, a: &a)
+            case .ask:
+                tickAsk(now: now, a: &a)
+            case .power:
+                tickPower(now: now, a: &a)
             case .ready:
                 // No time limit before the first press (owner, 2026-11-27: "I need to read the text first, but the time is
                 // running while I am reading"). The step's clock starts on the first movement of a wanted control; until
@@ -1660,7 +1861,21 @@ struct DevRunCore {
     private mutating func onController(_ on: Bool, a: inout [Action]) {
         let was = controllerActive
         controllerActive = on
-        guard isRunning, was, !on, case .step(_, let phase) = state else { return }
+        guard isRunning, case .step(_, let phase) = state else { return }
+        // The power step is about exactly this: it is never paused by it, and it ends when the controller is back.
+        if phase == .power {
+            if !on, cur?.powerSawInactive == false {
+                cur!.powerSawInactive = true
+                cur!.powerOffNs = clock
+            } else if on, cur?.powerSawInactive == true {
+                finishPower(timedOut: false, a: &a)
+            }
+            return
+        }
+        guard was, !on else { return }
+        // A question and the ops in flight need no input from the controller; a run that changed it is ended by the guard when
+        // the controller is back (`restoredEarly`).
+        if phase == .ask || phase == .controller { return }
         // A rest step may run while the controller dozes off: that is the sleep check.
         if phase != .ready, rs?.step.devKind == .rest { return }
         pause(reason: "Paused: the controller left the connected state", a: &a)
@@ -1673,10 +1888,196 @@ struct DevRunCore {
         pause(reason: "Paused: the pad reader sees \(n) virtual pads (needs exactly 1)", a: &a)
     }
 
+    // MARK: Controller ops, questions, the power step, the restore
+
+    private func hexSamples(_ list: [TimedHexSample], base: UInt64) -> [DevTimedHex] {
+        list.map { DevTimedHex(t: ($0.tNs >= base ? Double($0.tNs - base) : -Double(base - $0.tNs)) / 1e6, hex: $0.hex) }
+    }
+
+    /// Hands the step's ops to the shell. A write op without the owner's yes is never handed over (plan rule 3): the step fails
+    /// and the run ends.
+    private mutating func startOps(_ ops: [DevControllerOpSpec], a: inout [Action]) {
+        guard let c = cur else { return }
+        state = .step(index: c.idx, phase: .controller)
+        phaseStartNs = clock
+        if ops.contains(where: \.changesController), !consentGiven {
+            failOpStep("the owner has not said yes to changing the controller, so nothing was sent", a: &a)
+            return
+        }
+        opsEmitted = true
+        if ops.contains(where: \.changesController) { controllerTouched = true }
+        a.append(.controllerOps(step: c.idx, ops: ops))
+    }
+
+    private mutating func onOpResults(step: Int, results: [DevControllerOpRecord], a: inout [Action]) {
+        guard case .step(let idx, .controller) = state, idx == step, cur != nil, let r = rs else { return }
+        let specs = r.step.controller ?? []
+        cur!.controllerRecords = results
+        opsRecords[idx] = results
+        for (i, record) in results.enumerated() where i < specs.count && specs[i].failed(record) {
+            failOpStep("the controller did not accept: \(specs[i].op) (\(record.statusWords))", a: &a)
+            return
+        }
+        if results.count < specs.count {
+            failOpStep("the controller did not do all of this step's ops (\(results.count) of \(specs.count))", a: &a)
+            return
+        }
+        if stopAfterOps {
+            stopAfterOps = false
+            finish(complete: false, note: nil, a: &a)
+            return
+        }
+        beginBody(a: &a)
+    }
+
+    /// The step failed on its ops: the attempt says why, and the run restores and ends (incomplete).
+    private mutating func failOpStep(_ reason: String, a: inout [Action]) {
+        guard let c = cur else { return }
+        var att = makeAttempt(c, raw: [])
+        att.verdict = .fail(reason)
+        att.metrics.detail = reason
+        append(att, to: c.idx)
+        cur = nil
+        finish(complete: false, note: reason.prefix(1).uppercased() + reason.dropFirst() + ".", a: &a)
+    }
+
+    private mutating func tickOps(now: UInt64, a: inout [Action]) {
+        guard now >= phaseStartNs, now - phaseStartNs >= Timing.opsDeadline else { return }
+        let seen = cur?.controllerRecords.count ?? 0
+        let total = rs?.step.controller?.count ?? 0
+        failOpStep("the controller did not answer (\(seen) of \(total) ops done after \(Timing.opsDeadline / 1_000_000_000) s)", a: &a)
+    }
+
+    // MARK: Questions
+
+    private mutating func onAnswer(_ text: String, a: inout [Action]) {
+        guard case .step(let idx, .ask) = state, let c = cur, let r = rs, r.choices.contains(text) else { return }
+        var att = makeAttempt(c, raw: [])
+        let seconds = clock >= c.askStartNs ? Double(clock - c.askStartNs) / 1e9 : 0
+        att.answer = text
+        att.answeredMs = (seconds * 1000 * 10).rounded() / 10
+        att.verdict = .recorded("Answered: \(text).")
+        att.metrics.detail = "Answer: \(text) (after \(String(format: "%.1f", seconds)) s)"
+        append(att, to: idx)
+        cur = nil
+        guard r.step.isConsentAsk else {
+            enterStep(at: pos + 1, a: &a)
+            return
+        }
+        if text == DevChoices.goOn {
+            consentGiven = true
+            a.append(.grantConsent)
+            enterStep(at: pos + 1, a: &a)
+        } else {
+            finish(complete: false, note: "The owner answered Stop at the consent question; nothing was written to the controller.", a: &a)
+        }
+    }
+
+    private mutating func tickAsk(now: UInt64, a: inout [Action]) {
+        guard let c = cur, let r = rs, case .step(let idx, .ask) = state, let limit = r.step.askSeconds,
+              now >= c.askStartNs, now - c.askStartNs >= UInt64(limit * 1e9) else { return }
+        var att = makeAttempt(c, raw: [])
+        let words = "no change in \(limit == limit.rounded() ? String(Int(limit)) : String(limit)) s"
+        att.timedOut = true
+        att.verdict = .recorded(words.prefix(1).uppercased() + words.dropFirst() + ".")
+        att.metrics.detail = words
+        append(att, to: idx)
+        cur = nil
+        if r.step.isConsentAsk {
+            finish(complete: false, note: "The consent question ran out of time; nothing was written to the controller.", a: &a)
+        } else {
+            enterStep(at: pos + 1, a: &a)
+        }
+    }
+
+    // MARK: Power step
+
+    /// The run has seen the controller go inactive and then active again, or the time is up.
+    private mutating func finishPower(timedOut: Bool, a: inout [Action]) {
+        guard let c = cur, case .step(let idx, .power) = state else { return }
+        endPowerSuspension(&a)
+        var att = makeAttempt(c, raw: [])
+        if timedOut {
+            let words = "the controller was not switched off and on"
+            att.verdict = .inconclusive(words)
+            att.metrics.detail = words.prefix(1).uppercased() + words.dropFirst() + " within \(Int(rs?.step.effectiveSeconds ?? 120)) s."
+        } else {
+            let off = c.powerOffNs.map { clock >= $0 ? Double(clock - $0) / 1e9 : 0 } ?? 0
+            let text = "The controller went off and came back after \(String(format: "%.1f", off)) s."
+            att.verdict = .recorded(text)
+            att.metrics.detail = text
+        }
+        append(att, to: idx)
+        cur = nil
+        enterStep(at: pos + 1, a: &a)
+    }
+
+    private mutating func tickPower(now: UInt64, a: inout [Action]) {
+        guard let c = cur, let r = rs, now >= c.powerStartNs, now - c.powerStartNs >= UInt64(r.step.effectiveSeconds * 1e9) else { return }
+        finishPower(timedOut: true, a: &a)
+    }
+
+    private mutating func endPowerSuspension(_ a: inout [Action]) {
+        guard powerSuspended else { return }
+        powerSuspended = false
+        a.append(.setPowerCycleSuspended(false))
+    }
+
+    // MARK: Recordings
+
+    private mutating func onSoftwareEvent(hex: String, tNs t: UInt64) {
+        guard isRunning, cur != nil, setup?.template.recordsReceiver(stepAt: cur!.idx) == true else { return }
+        if cur!.softwareEvents.count < DevRecorder.maxFramesPerStep {
+            cur!.softwareEvents.append(TimedHexSample(tNs: t, hex: hex))
+        } else {
+            cur!.softwareEventsDropped += 1
+        }
+    }
+
+    // MARK: Stop, quit, restore
+
+    private mutating func stopRun(a: inout [Action]) {
+        guard isRunning, state != .restoring else { return }
+        // Ops in flight are not recalled: their result is awaited, then the controller is given back.
+        if case .step(_, .controller) = state {
+            stopAfterOps = true
+            return
+        }
+        finish(complete: false, note: nil, a: &a)
+    }
+
+    /// Cmd-Q: no waiting. The report is written now with what is known of the restore.
+    private mutating func finishForQuit(a: inout [Action]) {
+        if state == .restoring {
+            restoreRecord = DevControllerRestoreRecord(ok: false, readBack: "not read back",
+                note: "The app was quit before the controller was confirmed back; it is put back the next time the controller is on.")
+            completeFinish(complete: false, a: &a)
+            return
+        }
+        finish(complete: false, note: "the app was quit during the run", a: &a, quit: true)
+    }
+
+    private mutating func onRestoreResult(_ r: DevControllerRestoreRecord, a: inout [Action]) {
+        guard state == .restoring else { return }
+        restoreRecord = r
+        completeFinish(complete: finishComplete, a: &a)
+    }
+
+    private mutating func onRestoredEarly(_ why: String, _ r: DevControllerRestoreRecord, a: inout [Action]) {
+        guard isRunning else { return }
+        if state == .restoring {
+            restoreRecord = r
+            completeFinish(complete: finishComplete, a: &a)
+            return
+        }
+        finish(complete: false, note: "The controller was given back early because \(why); the run ended there and is not resumed.",
+               a: &a, restored: r)
+    }
+
     // MARK: Pause, resume, back, skip
 
     private mutating func pause(reason: String?, a: inout [Action]) {
-        guard prompt == nil else { return }
+        guard prompt == nil, !isDialogueStep else { return }
         switch state {
         case .step(let idx, _):
             closeOpen(.invalid("paused" + (reason.map { ": " + $0 } ?? "")), superseded: true, detail: reason ?? "Paused by the owner.")
@@ -1701,6 +2102,8 @@ struct DevRunCore {
     }
 
     private mutating func back(a: inout [Action]) {
+        // A run that changes the controller is never taken back a step: the ops would be done twice.
+        guard !usesController else { return }
         switch state {
         case .step(_, let phase):
             let early = phase == .ready || (phase == .window && (cur?.windowStartNs).map { clock >= $0 && clock - $0 < Timing.backRestartsWithin } ?? true)
@@ -1732,10 +2135,20 @@ struct DevRunCore {
             return att
         }
         switch state {
-        case .step(let idx, _):
+        case .step(_, .controller):
+            // The ops are already on their way: they are not recalled, and the step is not skipped.
+            return
+        case .step(_, .ask) where rs?.step.isConsentAsk == true:
+            // Skip on the consent question is "no": the run ends with nothing written.
+            finish(complete: false, note: "The owner skipped the consent question; nothing was written to the controller.", a: &a)
+        case .step(let idx, let phase):
+            if phase == .power { endPowerSuspension(&a) }
+            let records = cur?.controllerRecords ?? []
             // A window that was already open is kept, superseded, as what the owner walked away from.
             closeOpen(.invalid("skipped"), superseded: true, detail: "Skipped by the owner.")
-            append(skipped(idx), to: idx)
+            var att = skipped(idx)
+            if !records.isEmpty { att.controller = records }
+            append(att, to: idx)
             cur = nil
             enterStep(at: pos + 1, a: &a)
         case .paused(let idx, .step(let at)):
@@ -1761,7 +2174,12 @@ struct DevRunCore {
 
     /// The single exit of a run: stop capture, close the open attempt as "stopped", write the report once, put the path
     /// back, say done.
-    private mutating func finish(complete: Bool, note: String?, a: inout [Action]) {
+    ///
+    /// A run that handed ops to the controller gives it back first: `restoreController` goes out and the report waits for
+    /// `restoreResult` (or `Timing.restoreDeadline`). `restored` is a restore that already happened (the guard's own, with
+    /// the reason it gave); `quit` writes at once, with the restore not confirmed (Cmd-Q cannot wait).
+    private mutating func finish(complete: Bool, note: String?, a: inout [Action],
+                                 restored: DevControllerRestoreRecord? = nil, quit: Bool = false) {
         guard isRunning else { return }
         closeOpen(.invalid("stopped"), superseded: false, detail: "The run was stopped during this step.")
         if let note { notes.append(note) }
@@ -1773,6 +2191,39 @@ struct DevRunCore {
             notes.append(words)
         }
         promptStandDownWhy = nil
+        endPowerSuspension(&a)
+        if usesController {
+            if let restored {
+                restoreRecord = restored
+            } else if !opsEmitted {
+                restoreRecord = .nothingChanged
+            } else if quit {
+                restoreRecord = controllerTouched
+                    ? DevControllerRestoreRecord(ok: false, readBack: "not read back",
+                        note: "The app was quit before the controller was confirmed back; it is put back the next time the controller is on.")
+                    : .nothingChanged
+            } else {
+                state = .restoring
+                phaseStartNs = clock
+                restoreStartNs = clock
+                finishComplete = complete
+                prompt = nil
+                pauseReason = nil
+                a.append(.setCapture(false))
+                a.append(.clearPrompt)
+                a.append(.restoreController)
+                refreshOutputs(&a)
+                return
+            }
+        }
+        completeFinish(complete: complete, a: &a)
+    }
+
+    /// The end of every run: the report (after the restore, for a run that changed the controller), the path, done.
+    private mutating func completeFinish(complete: Bool, a: inout [Action]) {
+        if usesController, let r = restoreRecord, !r.ok {
+            notes.append("The controller could not be confirmed back: \(r.note.isEmpty ? r.readBack : r.note)")
+        }
         let hasAttempt = results.indices.contains(pass) && results[pass].contains { $0 != nil }
         state = .finished
         phaseStartNs = clock
@@ -1799,6 +2250,11 @@ struct DevRunCore {
         r.effectivePath = armedBaseline.map(DevTarget.pathName(forArmed:)) ?? observedPathName()
         r.pathEvents = pathEvents
         r.header = s.header
+        if s.template.hasControllerOps {
+            let restore = restoreRecord ?? .nothingChanged
+            r.header.restore = restore
+            r.header.controllerChanged = controllerTouched && !restore.ok
+        }
         r.header.readerMatched = matched
         r.steps = results.indices.contains(pass) ? results[pass].compactMap { $0 } : []
         r.notes = notes
@@ -1812,6 +2268,7 @@ struct DevRunCore {
     // MARK: Re-run
 
     private mutating func rerunFailed(pass p: Int?, a: inout [Action]) {
+        guard !usesController else { return }
         let p = p ?? shownPass
         guard results.indices.contains(p) else { return }
         let idx = results[p].enumerated().compactMap { (i, r) -> Int? in
@@ -1825,7 +2282,7 @@ struct DevRunCore {
     }
 
     private mutating func rerun(_ indices: [Int], pass p: Int?, a: inout [Action]) {
-        guard state == .finished, let s = setup, !indices.isEmpty else { return }
+        guard state == .finished, let s = setup, !indices.isEmpty, !usesController else { return }
         let p = p ?? shownPass
         let valid = indices.filter { s.steps.indices.contains($0) && s.steps[$0].skipReason == nil }
         guard results.indices.contains(p), !valid.isEmpty else { return }
@@ -1924,9 +2381,22 @@ struct DevRunCore {
                         nominal + Timing.releaseGrace, c.windowEndNs)
             case .judging:
                 return ("Checking…", "", nil, nil)
+            case .controller:
+                return ("Talking to the controller…", "", nil, nil)
+            case .ask:
+                let total = r.step.askSeconds.map { UInt64($0 * 1e9) }
+                return (r.step.title, r.step.detail, total, total == nil ? nil : c.askStartNs)
+            case .power:
+                let total = UInt64(r.step.effectiveSeconds * 1e9)
+                let title = r.step.title.isEmpty ? "Switch the controller off, then on" : r.step.title
+                let detail = r.step.detail.isEmpty
+                    ? "Switch it off, wait a moment, then switch it on again. The run goes on when it is back." : r.step.detail
+                return (title, detail, total, c.powerStartNs)
             }
         case .paused:
             return ("Paused", pauseReason ?? "Press Resume to carry on.", nil, nil)
+        case .restoring:
+            return ("Putting the controller back…", "Keep it switched on until this is done.", nil, nil)
         case .finished:
             return lastFinishedText
         }

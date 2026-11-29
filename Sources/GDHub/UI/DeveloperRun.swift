@@ -154,21 +154,30 @@ struct DevInstructionBox: View {
                 if !session.instruction.detail.isEmpty {
                     Text(session.instruction.detail).foregroundStyle(.secondary)
                 }
+                askAnswers
             }
             Spacer(minLength: 8)
             HStack(spacing: 6) {
-                Button { session.back() } label: { Text("↶ " + session.backLabel) }
-                    .keyboardShortcut(.leftArrow, modifiers: [])
-                    .disabled(!session.canGoToPreviousStep && !session.isRunning)
-                    .help("During a step: redo it; before it starts: previous step (←)")
+                // A run that changes the controller is never taken back a step (its ops would be done twice): no Back at all.
+                if !session.usesController {
+                    Button { session.back() } label: { Text("↶ " + session.backLabel) }
+                        .keyboardShortcut(.leftArrow, modifiers: [])
+                        .disabled(!session.canGoToPreviousStep && !session.isRunning)
+                        .help("During a step: redo it; before it starts: previous step (←)")
+                }
                 Button { session.skip() } label: { Text("Skip →") }
                     .keyboardShortcut(.rightArrow, modifiers: [])
-                    .help("Skip this step; it is marked skipped (→)")
-                Button { session.isPaused ? session.resume() : session.pause() } label: {
-                    Text(session.isPaused ? "▶ Resume" : "❚❚ Pause")
+                    .help(session.ask?.isConsent == true
+                          ? "Same as Stop: the run ends and nothing is written to the controller (→)"
+                          : "Skip this step; it is marked skipped (→)")
+                // A question, the ops in flight and the power step cannot be paused.
+                if !session.isDialogueStep {
+                    Button { session.isPaused ? session.resume() : session.pause() } label: {
+                        Text(session.isPaused ? "▶ Resume" : "❚❚ Pause")
+                    }
+                    .keyboardShortcut(.space, modifiers: [])
+                    .help("Pause for a call or a break and resume from the same step (Space)")
                 }
-                .keyboardShortcut(.space, modifiers: [])
-                .help("Pause for a call or a break and resume from the same step (Space)")
                 Button { session.stop() } label: { Text("■ Stop") }
                     .keyboardShortcut(.cancelAction)
                     .help("End the run now; the table shows the steps done so far (Esc)")
@@ -179,6 +188,19 @@ struct DevInstructionBox: View {
         .background(DevPalette.purpleSoft.opacity(0.9), in: RoundedRectangle(cornerRadius: 10))
         .overlay(RoundedRectangle(cornerRadius: 10).stroke(DevPalette.purple, lineWidth: 1))
         .padding(.horizontal)
+    }
+
+    /// One button per answer of the open question (no key shortcuts, no text field); the consent ask has Go on and Stop.
+    @ViewBuilder private var askAnswers: some View {
+        if let ask = session.ask {
+            DevFlowLayout(spacing: 8) {
+                ForEach(Array(ask.choices.enumerated()), id: \.offset) { i, choice in
+                    Button(choice) { session.answer(choice) }
+                        .accessibilityIdentifier("dev.ask.\(i)")
+                }
+            }
+            .padding(.top, 6)
+        }
     }
 }
 
@@ -287,7 +309,7 @@ struct DevChips: View {
     @ObservedObject var session: DevSession
 
     var body: some View {
-        let canRerun = !session.isRunning && session.finishedWithResults
+        let canRerun = !session.isRunning && session.finishedWithResults && !session.usesController
         VStack(alignment: .leading, spacing: 4) {
             ForEach(session.chips) { row in
                 HStack(alignment: .top, spacing: 8) {
@@ -380,7 +402,7 @@ struct DevResultTable: View {
                     Text(url.lastPathComponent).font(.caption.monospaced()).foregroundStyle(.secondary)
                 }
                 let failed = session.failedCount()
-                if failed > 0 && !session.isRunning {
+                if failed > 0 && !session.isRunning && !session.usesController {
                     Button("Re-run failed (\(failed))") { session.rerunFailed() }
                 }
                 Spacer()

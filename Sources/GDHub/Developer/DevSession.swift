@@ -108,6 +108,14 @@ final class DevSession: ObservableObject {
     @Published private(set) var currentPass = 0
     /// Back goes to the previous step; false = it restarts this one ("Restart step").
     @Published private(set) var canGoToPreviousStep = false
+    /// The question on screen (its buttons, whether it is the consent ask, its limit); nil while no question is open.
+    @Published private(set) var ask: DevRunCore.AskInfo?
+    /// The run changes the controller (its template has controller ops): no Back, no re-run, no "Re-run failed".
+    @Published private(set) var usesController = false
+    /// The step on hand takes no pause and no Back (ops in flight, a question, the power step).
+    @Published private(set) var isDialogueStep = false
+    /// The run is over and the controller is being given back; the report is written when that is done.
+    @Published private(set) var isRestoring = false
 
     // Choices.
     @Published private(set) var targets: [DevTarget] = []
@@ -159,16 +167,27 @@ final class DevSession: ObservableObject {
     private var matchedTask: Task<Void, Never>?
     private var closed = false
     private var volumeWatching = false
+    private var tapsOn = false
+    /// The run's hold on the controller's own channel; only a template with controller ops has one.
+    private var lease: ControllerLease?
+    /// Set when the restore begins: a step's op list that is still being worked through sends nothing more (an op queued after
+    /// the restore would change the controller again once it had been given back).
+    private var opsCutOff = false
+    /// Where templates are read from and reports go; nil = the support folder (tests pass their own).
+    private let templateFolder: URL?
+    private let reportDirectory: URL?
 
     init(device: EnvisionProDevice, driver: DriverManager, reader: VirtualPadReader = VirtualPadReader(),
          pathControl: DevInputPathControlling = DevInputPathControl(), defaults: UserDefaults = .standard,
-         volumeObserver: VolumeObserving = CoreAudioVolumeObserver()) {
+         volumeObserver: VolumeObserving = CoreAudioVolumeObserver(), templateFolder: URL? = nil, reportDirectory: URL? = nil) {
         self.device = device
         self.driver = driver
         self.reader = reader
         self.pathControl = pathControl
         self.volumeObserver = volumeObserver
         self.defaults = defaults
+        self.templateFolder = templateFolder
+        self.reportDirectory = reportDirectory
         reader.open()
         reloadTemplates()
         refreshTargets()
@@ -227,7 +246,8 @@ final class DevSession: ObservableObject {
             selectedTemplateID = nil
             return
         }
-        templates = DevTemplates.load(layout: layout)
+        templates = DevTemplates.load(folder: templateFolder, layout: layout,
+                                      hardware: device?.takeoverForDeveloper?.hardware ?? .bundled, lights: device?.lights ?? .bundled)
         let wanted = selectedTemplateID ?? defaults.string(forKey: Self.lastTemplateKey)
         if let wanted, templates.contains(where: { $0.id == wanted }) {
             if selectedTemplateID != wanted { selectedTemplateID = wanted }
@@ -274,6 +294,11 @@ final class DevSession: ObservableObject {
             return "This template switches who drives the controller, which needs the background engine; in-app mode has none."
         }
         guard let device, let layout = device.layout else { return "No controller layout loaded" }
+        if template.hasControllerOps {
+            if device.takeoverForDeveloper == nil { return "This copy of GDHub has no way to reach the controller's own channel." }
+            // A step skipped for the mapping would leave its questions unasked: every `requires.mapping` has to be met.
+            if let why = DevRequirementCheck.controllerStartBlock(template: template, mapping: device.mapping, layout: layout) { return why }
+        }
         // Every step would be skipped for the mapping: nothing to record, so say what to set first.
         return DevRequirementCheck.startBlock(template: template, mapping: device.mapping, layout: layout)
     }
@@ -288,6 +313,26 @@ final class DevSession: ObservableObject {
         if let why = startBlockReason { hint = why; return }
         guard let device, let layout = device.layout, let target = selectedTarget,
               let template = selectedEntry?.template else { return }
+        // A template that asks the controller for something runs under a lease of the takeover guard. Without one the run does
+        // not start, and the bar says why (another run, another copy, a controller not yet given back).
+        var newLease: ControllerLease?
+        if template.hasControllerOps {
+            guard let takeover = device.takeoverForDeveloper else {
+                hint = "This copy of GDHub has no way to reach the controller's own channel."
+                return
+            }
+            if let why = takeover.beginRefusal { hint = why; return }
+            guard let l = takeover.begin(owner: "developer run") else {
+                hint = takeover.beginRefusal ?? "The controller is not available for this run."
+                return
+            }
+            l.onRestoredEarly = { [weak self] reason, result in
+                MainActor.assumeIsolated {
+                    self?.send(.restoredEarly(reason: DevControllerOps.words(reason), DevControllerRestoreRecord(result)))
+                }
+            }
+            newLease = l
+        }
         error = nil
         hint = nil
         restoreNote = nil
@@ -296,7 +341,7 @@ final class DevSession: ObservableObject {
         core = DevRunCore()
         wroteAnyPath = false
         let mapping = device.mapping
-        let steps = DevResolvedStep.resolve(template: template, mapping: mapping, layout: layout)
+        let steps = DevResolvedStep.resolve(template: template, mapping: mapping, layout: layout, lights: device.lights)
         let held = reader.heldSnapshot()
         cursor = held.seq
         let now = LatencyMeter.nowNs()
@@ -313,8 +358,21 @@ final class DevSession: ObservableObject {
             s.header.profileName = s.profileSlotNames[slot]
         }
         setup = s
+        lease = newLease
+        opsCutOff = false
         feedCurrentInputs()
         send(.start(s))
+        // The core can refuse a start (a template with ops and a step skipped for the mapping): give the controller back.
+        if !core.isRunning {
+            endLease()
+            hint = "The run did not start."
+        }
+    }
+
+    /// The run's hold on the controller is over (after the report is written, or when a start was refused).
+    private func endLease() {
+        lease?.end()
+        lease = nil
     }
 
     func pause() { send(.pause) }
@@ -322,19 +380,21 @@ final class DevSession: ObservableObject {
     func back() { send(.back) }
     func skip() { send(.skip) }
     func stop() { send(.stop) }
+    /// The owner's answer to the open question (one of `ask.choices`). Only "Go on" on the consent ask lets the run change the controller.
+    func answer(_ choice: String) { send(.answer(choice)) }
     func answerRunAnyway() { send(.runAnyway) }
     func cancelPrompt() { send(.cancelSwitch) }
 
     /// Runs one finished step again, on the path of its pass (the last pass unless `pass` says otherwise).
     func rerun(index: Int, pass: Int? = nil) {
-        guard !isRunning, finishedWithResults, startBlockReason == nil else { return }
+        guard !isRunning, finishedWithResults, startBlockReason == nil, !core.usesController else { return }
         prepareForRerun()
         send(.rerun(index, pass: pass))
     }
 
     /// Runs every step that ended red or amber again.
     func rerunFailed(pass: Int? = nil) {
-        guard !isRunning, finishedWithResults, startBlockReason == nil else { return }
+        guard !isRunning, finishedWithResults, startBlockReason == nil, !core.usesController else { return }
         prepareForRerun()
         send(.rerunFailed(pass: pass))
     }
@@ -477,6 +537,14 @@ final class DevSession: ObservableObject {
                 writePath(value)
             case .restorePath:
                 restorePath()
+            case .controllerOps(let step, let ops):
+                runControllerOps(step: step, ops: ops)
+            case .grantConsent:
+                lease?.grantConsent()
+            case .restoreController:
+                restoreController()
+            case .setPowerCycleSuspended(let on):
+                lease?.suspendPowerCycleRestore(on)
             case .writeReport(let report, _):
                 write(report)
             case .setHighlights(let h):
@@ -497,26 +565,83 @@ final class DevSession: ObservableObject {
 
     // MARK: Volume watch
 
-    /// Only a template with a volume step pays for the listeners: CoreAudio on the default output device and the
-    /// receiver's 0x11 reports. Both only observe; nothing here sets a volume or a mute.
+    /// Only a template with a volume step pays for CoreAudio on the default output device; the receiver's 0x11 reports (the
+    /// consumer tap) are read for a volume step and for a template that records the receiver, and the software events (0x03 of
+    /// the control interface) for a template that records the receiver. All of it only observes; nothing here sets a volume or a
+    /// mute, and nothing is asked of the controller.
     private func startVolumeWatch() {
-        guard setup?.template.steps.contains(where: { $0.expect?.volume != nil }) == true else { return }
+        guard let t = setup?.template else { return }
+        let volume = t.steps.contains { $0.expect?.volume != nil }
+        let records = t.recordReceiver == true || t.steps.contains { $0.devKind == .record }
+        guard volume || records else { return }
         stopVolumeWatch()
-        volumeObserver.start { [weak self] event in
-            DispatchQueue.main.async { MainActor.assumeIsolated { self?.send(.volumeEvent(event)) } }
+        if volume {
+            volumeObserver.start { [weak self] event in
+                DispatchQueue.main.async { MainActor.assumeIsolated { self?.send(.volumeEvent(event)) } }
+            }
+            send(.volumeState(volumeObserver.currentState(), tNs: LatencyMeter.nowNs()))
         }
-        send(.volumeState(volumeObserver.currentState(), tNs: LatencyMeter.nowNs()))
         device?.consumerTap = { [weak self] bytes, t in
             MainActor.assumeIsolated { self?.send(.consumerReport(DevConsumerReport(tNs: t, bytes: bytes))) }
         }
-        volumeWatching = true
+        if records {
+            device?.softwareEventTap = { [weak self] bytes, t in
+                MainActor.assumeIsolated { self?.send(.softwareEvent(hex: DevRawReport.hex(bytes), tNs: t)) }
+            }
+        }
+        volumeWatching = volume
+        tapsOn = true
     }
 
     private func stopVolumeWatch() {
-        guard volumeWatching else { return }
+        guard volumeWatching || tapsOn else { return }
+        if volumeWatching { volumeObserver.stop() }
         volumeWatching = false
-        volumeObserver.stop()
+        tapsOn = false
         device?.consumerTap = nil
+        device?.softwareEventTap = nil
+    }
+
+    // MARK: Controller ops
+
+    /// Does the step's ops through the lease, one after the other, and sends all their records as one event. An op that had to
+    /// be accepted and was not ends the list there (the rest would act on a controller that is not as the template expects).
+    private func runControllerOps(step: Int, ops: [DevControllerOpSpec]) {
+        guard let lease, let hardware = device?.takeoverForDeveloper?.hardware else {
+            let gone = ops.map { DevControllerOpRecord(op: $0.op, status: ControllerOpStatus.leaseEnded, note: "the run does not hold the controller") }
+            send(.controllerOpResult(step: step, results: gone, tNs: LatencyMeter.nowNs()))
+            return
+        }
+        Task { [weak self] in
+            var records: [DevControllerOpRecord] = []
+            for spec in ops {
+                // The run went on to its restore (the ops deadline, a stop): nothing more goes to the controller.
+                if self?.opsCutOff ?? true { break }
+                let built = DevControllerOps.operation(for: spec, hardware: hardware)
+                let record: DevControllerOpRecord
+                if let op = built.op {
+                    record = DevControllerOpRecord(await lease.perform(op))
+                } else {
+                    record = DevControllerOps.invalidRecord(spec, why: built.why ?? "")
+                }
+                records.append(record)
+                if spec.failed(record) { break }
+            }
+            self?.send(.controllerOpResult(step: step, results: records, tNs: LatencyMeter.nowNs()))
+        }
+    }
+
+    /// The run is over: give the controller back its own settings, then tell the core what the read-back found.
+    private func restoreController() {
+        opsCutOff = true
+        guard let lease else {
+            send(.restoreResult(DevControllerRestoreRecord(ok: false, readBack: "not read back", note: "the run no longer holds the controller")))
+            return
+        }
+        Task { [weak self] in
+            let result = await lease.restore(reason: .runEnd)
+            self?.send(.restoreResult(DevControllerRestoreRecord(result)))
+        }
     }
 
     private func writePath(_ value: String) {
@@ -551,7 +676,7 @@ final class DevSession: ObservableObject {
         lastReport = r
         let started = DevRunReport.date(fromISO: r.startedAt) ?? Date()
         do {
-            lastReportURL = try DevRunReportStore.write(r, startedAt: started)
+            lastReportURL = try DevRunReportStore.write(r, startedAt: started, directory: reportDirectory)
         } catch {
             lastReportURL = nil
             self.error = "Could not save the report: \(error.localizedDescription). It is kept in memory until the next run."
@@ -575,8 +700,13 @@ final class DevSession: ObservableObject {
         if let t = hint, !t.isEmpty, t.hasPrefix("The pad reader") { parts.append(t) }
         if let note = core.standDownNote { parts.append(note) }
         if let note = restoreNote { parts.append(note) }
+        if core.usesController, let r = core.restoreRecord {
+            parts.append(r.ok ? "Controller put back (\(r.readBack))"
+                              : "The controller could not be confirmed back: \(r.note.isEmpty ? r.readBack : r.note). It is put back when it is next on, or use Controller > Give the controller back its own settings")
+        }
         if let url = lastReportURL { parts.append("Report saved: \(url.lastPathComponent)") }
         hint = Self.joinedHint(parts)
+        endLease()
         // The last tick may not have run: leave the table and strip in their final state.
         publishDerived()
     }
@@ -596,6 +726,10 @@ final class DevSession: ObservableObject {
         if currentPass != core.pass { currentPass = core.pass }
         let canPrev = core.canGoToPreviousStep
         if canGoToPreviousStep != canPrev { canGoToPreviousStep = canPrev }
+        if ask != core.currentAsk { ask = core.currentAsk }
+        if usesController != core.usesController { usesController = core.usesController }
+        if isDialogueStep != core.isDialogueStep { isDialogueStep = core.isDialogueStep }
+        if isRestoring != core.isRestoring { isRestoring = core.isRestoring }
         let newChips = buildChips()
         if chips != newChips { chips = newChips }
         let results = core.results.map { $0.compactMap { $0 } }
@@ -661,7 +795,7 @@ final class DevSession: ObservableObject {
             if let times = rs.step.expect?.times, rs.step.devKind == .digital || rs.step.devKind == .trigger { text = expected.summary(times: times) }
             // A held step watches one item (a trigger has no place in the expected buttons).
             if rs.step.devKind == .held { text = DevJudge.heldSummary(step: rs.step, expected: expected) }
-            if rs.step.devKind == .record { text = recordExpected }
+            if rs.step.devKind == .record || rs.step.devKind == .ask || rs.step.devKind == .power { text = recordExpected }
             if rs.builtInEcho { text = builtInEchoExpected }
             if !rs.background.isEmpty {
                 background = rs.background.sorted().map(\.ownerName).joined(separator: " and ")

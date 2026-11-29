@@ -26,11 +26,17 @@ enum DevKind: String, Codable, CaseIterable {
     /// No verdict: the step only records what the receiver sends while the owner works through it ("recorded"). It
     /// needs `recordReceiver` frames, so it always stores them. See `DevRecorder`.
     case record
+    /// A question for the owner (no controls, no capture window): one button per answer in the bar. `consent: true` makes it
+    /// the consent ask, the one that lets a run change the controller. Verdict `recorded`. See `DevChoices`.
+    case ask
+    /// "Switch the controller off, then on": ends when the run has seen the controller go inactive and then active again.
+    case power
 
     /// Whether a control of this layout kind fits a step of this kind; `rest` takes no control. A held step watches
     /// one pad item: a button, or a trigger held down.
     func fits(_ control: ControlLayout.Kind) -> Bool {
         switch self {
+        case .ask, .power: return false
         case .rest: return true
         case .stick: return control == .stick
         case .trigger: return control == .trigger
@@ -49,8 +55,12 @@ enum DevKind: String, Codable, CaseIterable {
         case .digital: return "a button"
         case .held: return "a button or a trigger"
         case .record: return "a button or a trigger"
+        case .ask, .power: return "no control"
         }
     }
+
+    /// Steps that never take a control, a capture window or the ready gate.
+    var isDialogue: Bool { self == .ask || self == .power }
 
     var defaultSeconds: Double {
         switch self {
@@ -60,6 +70,8 @@ enum DevKind: String, Codable, CaseIterable {
         case .digital: return 3
         case .held: return 5
         case .record: return 20
+        case .ask: return DevTemplate.askMaxSeconds
+        case .power: return 120
         }
     }
 
@@ -117,6 +129,9 @@ struct DevExpect: Codable, Equatable {
     /// `{profileCycle}`, which the run core fills from the lights description's slot names (see `DevProfileText`). Without a
     /// start slot (nothing was read) the step is "press twice, pad quiet".
     var profileBack: Bool?
+    /// Ask steps only: the answers, a list of words or the word `"lights"` (the lights description's `onDevice` light names,
+    /// then "Nothing lit", "More than one", "Somewhere else"). See `DevChoices`.
+    var choices: DevChoices?
 
     init() {}
 
@@ -142,6 +157,7 @@ struct DevExpect: Codable, Equatable {
         builtInEcho = try c.decodeIfPresent(Bool.self, forKey: .builtInEcho)
         background = try c.decodeIfPresent([String].self, forKey: .background)
         profileBack = try c.decodeIfPresent(Bool.self, forKey: .profileBack)
+        choices = try c.decodeIfPresent(DevChoices.self, forKey: .choices)
     }
 
     /// `volume` as a value; nil when absent or not a word this build knows.
@@ -277,6 +293,12 @@ struct DevStep: Codable, Equatable {
     var expect: DevExpect?
     var requires: DevRequires?
     var actions: [DevAction]?
+    /// Ask steps only: this is the consent ask (its answers are always "Go on" and "Stop"). Only "Go on" lets the run change
+    /// the controller. Left out of the file when nil.
+    var consent: Bool?
+    /// Named operations on the controller's own channel, done in order at the step's start (before its ready phase). The bytes
+    /// come from the device's hardware description, never from the template. Left out of the file when nil.
+    var controller: [DevControllerOpSpec]?
 
     init(id: String, kind: DevKind, controls: [String] = [], title: String, detail: String = "",
          seconds: Double? = nil, readySeconds: Double? = nil, releaseSeconds: Double? = nil) {
@@ -303,9 +325,23 @@ struct DevStep: Codable, Equatable {
         expect = try c.decodeIfPresent(DevExpect.self, forKey: .expect)
         requires = try c.decodeIfPresent(DevRequires.self, forKey: .requires)
         actions = try c.decodeIfPresent([DevAction].self, forKey: .actions)
+        consent = try c.decodeIfPresent(Bool.self, forKey: .consent)
+        controller = try c.decodeIfPresent([DevControllerOpSpec].self, forKey: .controller)
     }
 
     var devKind: DevKind? { DevKind(rawValue: kind) }
+
+    /// The consent ask: only an ask step can be one.
+    var isConsentAsk: Bool { devKind == .ask && consent == true }
+
+    /// The step asks the controller for something (it has at least one op).
+    var hasControllerOps: Bool { !(controller ?? []).isEmpty }
+
+    /// A timed ask's length in seconds (1...`DevTemplate.askMaxSeconds`); nil for every other step and for a question without a limit.
+    var askSeconds: Double? {
+        guard devKind == .ask, let s = seconds else { return nil }
+        return min(max(s, 1), DevTemplate.askMaxSeconds)
+    }
 
     /// The toggle actions in order. They run one after the other.
     var toggleActions: [DevToggleInputPath] { (actions ?? []).compactMap(\.toggleInputPath) }
@@ -342,7 +378,7 @@ struct DevStep: Codable, Equatable {
 
     /// Length of the capture window after clamping into 1…`DevTemplate.maxSeconds`.
     var effectiveSeconds: Double {
-        min(max(seconds ?? devKind?.defaultSeconds ?? 3, 1), DevTemplate.maxSeconds)
+        min(max(seconds ?? devKind?.defaultSeconds ?? 3, 1), devKind == .ask ? DevTemplate.askMaxSeconds : DevTemplate.maxSeconds)
     }
 
     /// How long the window really runs: `effectiveSeconds`, except that a held step with actions ends
@@ -375,6 +411,8 @@ struct DevTemplate: Codable, Equatable {
     static let schemaVersion = 1
     /// Longest window a template may ask for (the sleep test waits two minutes for the controller to doze off).
     static let maxSeconds = 120.0
+    /// Longest an ask step may wait (a timed question such as "press when the lights stop being magenta").
+    static let askMaxSeconds = 600.0
     static let knownPaths = ["engine", "shadow", "driver"]
 
     var schema = DevTemplate.schemaVersion
@@ -413,6 +451,10 @@ struct DevTemplate: Codable, Equatable {
         steps = try c.value(.steps, [])
     }
 
+    /// True when any step asks the controller for something. Such a template runs under the takeover guard (a lease, the
+    /// consent ask, one restore at the end); it has no Back, no re-run and no `paths`.
+    var hasControllerOps: Bool { steps.contains { $0.hasControllerOps } }
+
     /// Whether the step at `index` stores receiver frames.
     func recordsReceiver(stepAt index: Int) -> Bool {
         recordReceiver == true || (steps.indices.contains(index) && steps[index].devKind == .record)
@@ -442,10 +484,15 @@ struct DevTemplate: Codable, Equatable {
     }
 
     /// Messages in the plan's style ("full.json step 7: unknown control g6"), errors first.
-    func validate(layout: ControlLayout) -> [String] { validation(layout: layout).messages }
+    func validate(layout: ControlLayout, hardware: HardwareDescription = .bundled, lights: LightsDescription = .bundled) -> [String] {
+        validation(layout: layout, hardware: hardware, lights: lights).messages
+    }
 
-    func validation(layout: ControlLayout) -> Validation {
+    /// `hardware` and `lights` are the device's descriptions: the controller ops are checked against them (the key table, the
+    /// number of LEDs), and so is the `"lights"` choice of an ask.
+    func validation(layout: ControlLayout, hardware: HardwareDescription = .bundled, lights: LightsDescription = .bundled) -> Validation {
         var v = Validation()
+        var controllerState = ControllerValidationState()
         let file = (id.isEmpty ? "template" : id) + ".json"
         if !Self.isValidID(id) {
             v.errors.append("\(file): id \"\(id)\" may only use lowercase letters, digits and dashes")
@@ -472,6 +519,8 @@ struct DevTemplate: Codable, Equatable {
             if kind == nil { v.errors.append("\(at): unknown kind \"\(step.kind)\"") }
             if kind == .rest {
                 if !step.controls.isEmpty { v.errors.append("\(at): a rest step takes no controls") }
+            } else if kind == .ask || kind == .power {
+                if !step.controls.isEmpty { v.errors.append("\(at): \(kind == .ask ? "an ask" : "a power") step takes no controls") }
             } else if kind != nil, step.controls.isEmpty {
                 v.errors.append("\(at): needs at least one control")
             }
@@ -480,12 +529,13 @@ struct DevTemplate: Codable, Equatable {
                     v.errors.append("\(at): unknown control \(cid)")
                     continue
                 }
-                if let kind, kind != .rest, !kind.fits(control.kind) {
+                if let kind, kind != .rest, !kind.isDialogue, !kind.fits(control.kind) {
                     v.errors.append("\(at): a \(kind.rawValue) step does not fit control \(cid) (a \(control.kind.rawValue))")
                 }
             }
-            if let s = step.seconds, !(1...Self.maxSeconds).contains(s) {
-                v.warnings.append("\(at): seconds \(Self.number(s)) is outside 1…\(Self.number(Self.maxSeconds)), using \(Self.number(step.effectiveSeconds))")
+            let secondsLimit = kind == .ask ? Self.askMaxSeconds : Self.maxSeconds
+            if let s = step.seconds, !(1...secondsLimit).contains(s) {
+                v.warnings.append("\(at): seconds \(Self.number(s)) is outside 1…\(Self.number(secondsLimit)), using \(Self.number(step.effectiveSeconds))")
             }
             if let s = step.readySeconds, !DevStep.readyRange.contains(s) {
                 v.warnings.append("\(at): readySeconds \(Self.number(s)) is outside \(Self.number(DevStep.readyRange.lowerBound))…\(Self.number(DevStep.readyRange.upperBound)), using \(Self.number(step.effectiveReadySeconds))")
@@ -590,6 +640,11 @@ struct DevTemplate: Codable, Equatable {
                     v.errors.append("\(at): toggleInputPath needs values, a count of 1 or more and an intervalMs of 1 or more")
                 }
             }
+            Self.validateController(step, kind: kind, at: at, index: i, hardware: hardware, lights: lights,
+                                    state: &controllerState, into: &v)
+        }
+        if hasControllerOps, paths != nil {
+            v.errors.append("\(file): a template with controller ops runs once, on the chosen target (leave paths out)")
         }
         return v
     }
@@ -808,6 +863,21 @@ struct DevAttempt: Codable, Equatable {
     var echoItem: String?
     /// The profile slot at the step's Go and at its end; absent when the app had no reading at either time.
     var profile: DevAttemptProfile?
+    /// A step that records the receiver: the software events (input reports 0x03 of the control interface) and the consumer
+    /// reports (0x11, the volume keys) that arrived during the step, as `{t, hex}` with `t` in ms like `receiver`. Absent when
+    /// none arrived (the step's `receiver` key says it recorded). At most `DevRecorder.maxFramesPerStep` each; the dropped
+    /// count says how many did not fit.
+    var softwareEvents: [DevTimedHex]?
+    var softwareEventsDropped: Int?
+    var consumer: [DevTimedHex]?
+    var consumerDropped: Int?
+    /// A step with controller ops: what each op sent and what the controller answered. Absent for every other step.
+    var controller: [DevControllerOpRecord]?
+    /// An ask step: the answer the owner gave, the time from the question to the click in ms, and for a timed question that
+    /// ran out `timedOut` (then there is no answer). Absent for every other step.
+    var answer: String?
+    var answeredMs: Double?
+    var timedOut: Bool?
 
     init() {}
 
@@ -831,6 +901,14 @@ struct DevAttempt: Codable, Equatable {
         hiding = try c.decodeIfPresent(DevHiding.self, forKey: .hiding)
         echoItem = try c.decodeIfPresent(String.self, forKey: .echoItem)
         profile = try? c.decodeIfPresent(DevAttemptProfile.self, forKey: .profile)
+        softwareEvents = try? c.decodeIfPresent([DevTimedHex].self, forKey: .softwareEvents)
+        softwareEventsDropped = try? c.decodeIfPresent(Int.self, forKey: .softwareEventsDropped)
+        consumer = try? c.decodeIfPresent([DevTimedHex].self, forKey: .consumer)
+        consumerDropped = try? c.decodeIfPresent(Int.self, forKey: .consumerDropped)
+        controller = try? c.decodeIfPresent([DevControllerOpRecord].self, forKey: .controller)
+        answer = try? c.decodeIfPresent(String.self, forKey: .answer)
+        answeredMs = try? c.decodeIfPresent(Double.self, forKey: .answeredMs)
+        timedOut = try? c.decodeIfPresent(Bool.self, forKey: .timedOut)
     }
 }
 
@@ -989,6 +1067,10 @@ struct DevRunHeader: Codable, Equatable {
     /// lights description ("Green"); absent when the app had no reading.
     var profileAtStart: Int?
     var profileName: String?
+    /// A run with controller ops only: whether the controller was still changed when the run ended (a write was made and the
+    /// restore was not confirmed), and what the restore found. Absent from every other report.
+    var controllerChanged: Bool?
+    var restore: DevControllerRestoreRecord?
 
     init() {}
 
@@ -1010,6 +1092,8 @@ struct DevRunHeader: Codable, Equatable {
         decodeTable = try c.value(.decodeTable, DevDecodeTable())
         profileAtStart = try? c.decodeIfPresent(Int.self, forKey: .profileAtStart)
         profileName = try? c.decodeIfPresent(String.self, forKey: .profileName)
+        controllerChanged = try? c.decodeIfPresent(Bool.self, forKey: .controllerChanged)
+        restore = try? c.decodeIfPresent(DevControllerRestoreRecord.self, forKey: .restore)
     }
 }
 
