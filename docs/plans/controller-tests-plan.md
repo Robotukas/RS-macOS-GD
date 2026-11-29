@@ -492,8 +492,10 @@ and on"). **U6 is not answered:** the restore ran before anything was read after
   without the fix) and a power step that ends with the controller on.
   Built and unit-tested (1636 Swift + 161 Python tests); installed app-only 21:53 on driver 24, layout and mapping equal to
   `pre-h6fix-1129-2148`. Not run on the controller yet.
-- **Seen in passing:** holding the power button shows in report 0x06 (byte 12, 0x40) and as software event bit 16
-  (key-table index 16, not named in the hardware description, byte 1 on the owner's controller).
+- **Seen in passing:** while the owner switched the controller off, report 0x06 showed byte 12 0x40 and software event
+  bit 16 (key-table index 16, not named in the hardware description, byte 1 on the owner's controller). Which control that
+  is, is not known: the receiver doc names the centre power button Start (button 11), and OpenLinkHub calls index 16
+  "Lock". The app-profiles plan's row 20 settles it.
 
 ### H6 result (2026-11-29 22:05, row 18 version 2, run `2026-11-29T22-05-05_engine_hw-after-power-off.json`)
 
