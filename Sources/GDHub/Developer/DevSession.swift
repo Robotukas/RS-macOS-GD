@@ -110,9 +110,9 @@ final class DevSession: ObservableObject {
     @Published private(set) var canGoToPreviousStep = false
     /// The question on screen (its buttons, whether it is the consent ask, its limit); nil while no question is open.
     @Published private(set) var ask: DevRunCore.AskInfo?
-    /// The run changes the controller (its template has controller ops): no Back, no re-run, no "Re-run failed".
+    /// The run changes the controller (its template has controller ops): no re-run and no "Re-run failed" after it (Back stays).
     @Published private(set) var usesController = false
-    /// The step on hand takes no pause and no Back (ops in flight, a question, the power step).
+    /// The step on hand takes no pause (ops in flight, a question, the power step).
     @Published private(set) var isDialogueStep = false
     /// The run is over and the controller is being given back; the report is written when that is done.
     @Published private(set) var isRestoring = false

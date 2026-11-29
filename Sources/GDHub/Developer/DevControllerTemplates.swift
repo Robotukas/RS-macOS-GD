@@ -73,24 +73,26 @@ extension DevBuiltins {
             consent("This test lights the controller's LEDs one by one",
                     "It puts the controller in software mode and sets its light colours from the app. Everything is put back at the end. Go on?"),
             ask("own-mode-led", "Did any light on the controller change?",
-                "The app asked for one white light while the controller is still in its own mode.", choices: ["Yes", "No"],
+                "The app asked for one white light while the controller is still in its own mode.",
+                choices: ["A light changed", "Nothing changed"],
                 ops: [op("lights", led: 0, color: "#ffffff", others: "#000000", expectRefusal: true)]),
             ask("software-mode", "Did the lights change when the controller went into software mode?", "Nothing else was asked for yet.",
                 choices: ["They went dark", "They changed colour", "No change"], ops: [op("softwareMode"), op("readMode")]),
         ]
-        let places = ["Light bar, left part", "Light bar, middle", "Light bar, right part", "Whole light bar", "G2 label", "G3 label",
-                      "G4 label", "Battery bolt", "Profile button", "Nothing lit", "More than one", "Somewhere else"]
+        let places = ["All lights off", "Light bar", "G2 label", "G3 label", "G4 label", "Battery bolt", "Profile button",
+                      "More than one", "Somewhere else"]
         for i in 0..<leds {
             steps.append(ask("led-\(i)", "Which light is lit?", "One LED is white and every other LED is dark (LED \(i + 1) of \(leds)).",
                              choices: places, ops: [op("lights", led: i, color: "#ffffff", others: "#000000")]))
         }
         steps.append(ask("all-magenta", "Are all the lights magenta?", "Every LED was set to magenta.",
-                         choices: ["Yes, all of them", "Some of them", "No"], ops: [op("lights", all: "#ff00ff")]))
+                         choices: ["Yes, all of them", "Some of them", "No, the lights are off", "No, another colour"],
+                         ops: [op("lights", all: "#ff00ff")]))
         steps.append(ask("given-back", "Is the light back to \(DevProfileText.startPlaceholder)?",
                          "The app gave the controller back its own settings.",
                          choices: ["Yes", "No, still magenta", "No, another colour", "It is dark"], ops: [op("restore")]))
         return DevTemplate(
-            id: "hw-lights", title: "Controller lights: which LED is which (H2)",
+            id: "hw-lights", version: 2, title: "Controller lights: which LED is which (H2)",
             notes: "Lights the controller's nine LEDs one at a time from the app, so each LED can be tied to a light on the controller (U1), "
                 + "and checks whether a colour needs software mode and whether the profile colour comes back afterwards (U2). Nothing is "
                 + "changed before Go on; everything is put back at the end. \(planNote) (H2).",
@@ -102,7 +104,7 @@ extension DevBuiltins {
     static func hwSoftwareMode() -> DevTemplate {
         let magenta = op("lights", all: "#ff00ff")
         return DevTemplate(
-            id: "hw-software-mode", title: "Controller software mode: how long it lasts (H3)",
+            id: "hw-software-mode", version: 2, title: "Controller software mode: how long it lasts (H3)",
             notes: "Leaves the controller in software mode with magenta lights, no keep-alive and the app's own reads paused, to see when it "
                 + "falls back to its own mode by itself (U3); then the same with the keep-alive. A and Paddle outer right are recorded before "
                 + "and during software mode, to see whether software mode changes what they send. Up to about 14 minutes. Nothing is changed "
@@ -116,7 +118,8 @@ extension DevBuiltins {
                 ask("alone", "Press Now when the lights stop being magenta",
                     "Software mode with no keep-alive from the app. Leave the controller alone; this waits up to 10 minutes.",
                     choices: ["Now"], ops: [op("softwareMode"), magenta, op("heartbeat", on: false), op("quiet", on: true)], seconds: 600),
-                ask("after-alone", "Are the lights magenta now?", "The app read the controller's mode.", choices: ["Yes", "No"],
+                ask("after-alone", "Are the lights magenta now?", "The app read the controller's mode.",
+                    choices: ["Yes, magenta", "No, back to its own colour", "No, the lights are off"],
                     ops: [op("readMode"), op("quiet", on: false)]),
                 ask("with-keepalive", "Press Now if the lights stop being magenta",
                     "Software mode with the app's keep-alive every 10 s. This waits 3 minutes.",
@@ -124,7 +127,7 @@ extension DevBuiltins {
                 recording("during-a", "a", times: 2, "Press A twice", "The controller is in software mode."),
                 recording("during-paddle", "paddle_outer_right", times: 2, "Press Paddle outer right twice", "The controller is in software mode."),
                 ask("given-back", "Is the light back to \(DevProfileText.startPlaceholder)?", "The app gave the controller back its own settings.",
-                    choices: ["Yes", "No"], ops: [op("restore")]),
+                    choices: ["Yes", "No, still magenta", "No, the lights are off", "No, another colour"], ops: [op("restore")]),
             ])
     }
 
@@ -165,26 +168,27 @@ extension DevBuiltins {
         works.expect = e
         works.controller = [op("restore")]
         let steps: [DevStep] = [
-            consent("This test hands G2, G3 and G4 to the app for a moment",
+            consent("This test sets G2, G3 and G4 the other way for a moment",
                     "Set the Mac's sound to about half and not muted first. It reads the key table, puts the controller in software mode and changes three entries (G2, G3, G4). Everything is put back at the end. Go on?"),
             recording("own-mode-g4", "g4", times: 2, "Press G4 twice", "The controller is in its own mode: the sound mutes, then unmutes.",
                       ops: [op("readKeyTable")]),
-            recording("software-g4", "g4", times: 2, "Press G4 twice", "Software mode; nothing is handed to the app yet.",
+            recording("software-g4", "g4", times: 2, "Press G4 twice", "Software mode; the key table is not changed yet.",
                       ops: [op("softwareMode")]),
-            recording("handed-g2", "g2", times: 2, "Press G2 twice", "G2, G3 and G4 are handed to the app now.",
-                      ops: [op("keysToApp", controls: ["g2", "g3", "g4"])]),
-            recording("handed-g3", "g3", times: 2, "Press G3 twice", "Handed to the app."),
-            recording("handed-g4", "g4", times: 2, "Press G4 twice", "Handed to the app."),
+            recording("changed-g2", "g2", times: 2, "Press G2 twice", "G2, G3 and G4 are set the other way now.",
+                      ops: [op("keysToController", controls: ["g2", "g3", "g4"])]),
+            recording("changed-g3", "g3", times: 2, "Press G3 twice", "Set the other way."),
+            recording("changed-g4", "g4", times: 2, "Press G4 twice", "Set the other way."),
             ask("sound", "Did the Mac's sound change on the last three steps (G2, G3, G4)?", "Volume down, volume up or mute.",
                 choices: ["Yes", "No", "Not sure"]),
             works,
         ]
         return DevTemplate(
-            id: "hw-gkeys-to-app", title: "Controller keys: G2, G3, G4 handed to the app (H5)",
-            notes: "Hands G2, G3 and G4 to the app through the key table and checks whether the controller stops sending its own volume and "
-                + "mute keys (U5). G4 in the controller's own mode and in software mode alone come first, as the comparison. Before you start: "
-                + "G2, G3 and G4 at their built-in functions in Mapping (Reset them if needed), the Mac's own speakers at about half volume and "
-                + "not muted. Nothing is changed before Go on; everything is put back at the end. \(planNote) (H5).",
+            id: "hw-gkeys-to-app", version: 2, title: "Controller keys: G2, G3, G4 set the other way (H5)",
+            notes: "On this controller G2, G3 and G4 are 0 in the key table and still send volume and mute. This test sets them to 1 and "
+                + "checks whether the controller's volume and mute keys change (U5). G4 in the controller's own mode and in software mode "
+                + "alone come first, as the comparison. Before you start: G2, G3 and G4 at their built-in functions in Mapping (Reset them "
+                + "if needed), the Mac's own speakers at about half volume and not muted. Nothing is changed before Go on; everything is "
+                + "put back at the end. \(planNote) (H5).",
             recordReceiver: true, steps: steps.map { requiring(need, $0) })
     }
 

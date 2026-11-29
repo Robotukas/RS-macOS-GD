@@ -15,8 +15,11 @@ enum ControllerOp: Equatable {
     case heartbeat(on: Bool)
     /// One colour per LED (the description's `leds`).
     case lights([LEDColor])
-    /// Hands these keys (layout control ids from the description's key table) to the app.
+    /// Hands these keys (layout control ids from the description's key table) to the app: their bytes become `toApp`.
     case keysToApp([String])
+    /// Sets these keys' bytes to `keep` (the key table's value for "the controller keeps the key's own job"). Same rules as
+    /// `keysToApp`.
+    case keysToController([String])
     case readKeyTable
     case readMode
     case readProfile
@@ -31,6 +34,7 @@ enum ControllerOp: Equatable {
         case .heartbeat: return "heartbeat"
         case .lights: return "lights"
         case .keysToApp: return "keysToApp"
+        case .keysToController: return "keysToController"
         case .readKeyTable: return "readKeyTable"
         case .readMode: return "readMode"
         case .readProfile: return "readProfile"
@@ -42,7 +46,7 @@ enum ControllerOp: Equatable {
     /// Operations that change the controller: refused unless the owner said yes (`ControllerLease.grantConsent`).
     var changesController: Bool {
         switch self {
-        case .softwareMode, .lights, .keysToApp: return true
+        case .softwareMode, .lights, .keysToApp, .keysToController: return true
         default: return false
         }
     }
@@ -59,7 +63,7 @@ enum ControllerOpStatus {
     static let noConsent = -3
     /// The lease is over (restored early, or ended).
     static let leaseEnded = -4
-    /// The operation cannot be done as asked (an unknown control, no key table copy yet, nothing in the description).
+    /// The operation cannot be done as asked (an unknown control, no accepted key table reading yet, nothing in the description).
     static let invalid = -5
 }
 
@@ -404,19 +408,23 @@ final class ControllerTakeover: ObservableObject {
             let ex = await send("write", target: targets.controller, command: command, frames: &frames)
             out.status = ex.status
 
-        case .keysToApp(let ids):
+        case .keysToApp(let ids), .keysToController(let ids):
             guard let kt = hardware.keyTable else { return invalid("the device description has no key table") }
-            guard let copy = state.keyTableCopy, copy.count == kt.length else {
-                return invalid("read the key table first: there is no copy to put back")
+            // Only a reading the controller really gave (and the acceptance rule passed) is ever written back, so only then is a
+            // key changed: there is no default table to fall back to.
+            guard state.keyTableCopyRead == true, let copy = state.keyTableCopy, copy.count == kt.length else {
+                return invalid("the key table could not be read, so nothing is handed over")
             }
             let unknown = ids.filter { kt.keys[$0] == nil }
             guard unknown.isEmpty, !ids.isEmpty else {
                 return invalid(ids.isEmpty ? "no keys named" : "not in the key table: \(unknown.joined(separator: ", "))")
             }
-            l.handedOver.formUnion(ids)
+            let value: UInt8
+            if case .keysToApp = op { value = kt.toApp } else { value = kt.keep }
+            for id in ids { l.keyBytes[id] = value }
+            // The read copy with the bytes of the named keys changed and nothing else.
             var table = copy
-            for id in l.handedOver { if let byte = kt.keys[id] { table[byte] = kt.toApp } }
-            for (i, v) in kt.fixed { table[i] = v }
+            for (id, v) in l.keyBytes { if let byte = kt.keys[id] { table[byte] = v } }
             out.status = await writeKeyTable(table, keyTable: kt, target: targets.controller, frames: &frames)
 
         case .readKeyTable:
@@ -427,9 +435,10 @@ final class ControllerTakeover: ObservableObject {
             out.table = r.table
             out.accepted = r.status == ControllerOpStatus.notSent ? nil : r.table != nil
             out.note = r.note
-            if r.status != ControllerOpStatus.notSent, state.keyTableCopy == nil {
-                // The first read of a lease sets the copy: what was read, or the table in which every key keeps its job.
-                state.keyTableCopy = r.table ?? kt.allKeep
+            if r.status != ControllerOpStatus.notSent, state.keyTableCopyRead == nil {
+                // The first read of a lease sets the copy, and only an accepted reading is a copy: a reading that failed leaves
+                // none (the table is then never written, so there is nothing to put back). Later reads are never adopted.
+                state.keyTableCopy = r.table
                 state.keyTableCopyRead = r.table != nil
                 if state.isChanged { persist() }
             }
@@ -447,12 +456,12 @@ final class ControllerTakeover: ObservableObject {
         colors.map { max($0.r, minValue) } + colors.map { max($0.g, minValue) } + colors.map { max($0.b, minValue) }
     }
 
-    /// A key-table reading is accepted only when it is the table's length, the fixed bytes are right and every byte is the
-    /// description's `keep` or `toApp`. Returns the table, or nil with the reason.
+    /// A key-table reading is accepted only when it is the table's length and every byte is the description's `keep` or `toApp`
+    /// (no byte has a value of its own that is demanded: the controller's table is put back as it was read). Returns the table,
+    /// or nil with the reason.
     static func acceptKeyTable(_ payload: [UInt8], keyTable kt: HardwareDescription.KeyTable) -> (table: [UInt8]?, why: String?) {
         guard payload.count >= kt.length else { return (nil, "the reply holds \(payload.count) bytes, the table has \(kt.length)") }
         let table = Array(payload.prefix(kt.length))
-        for (i, v) in kt.fixed where table[i] != v { return (nil, "byte \(i) is \(table[i]), it must be \(v)") }
         if let bad = table.firstIndex(where: { $0 != kt.keep && $0 != kt.toApp }) {
             return (nil, "byte \(bad) is \(table[bad]), not \(kt.keep) or \(kt.toApp)")
         }
@@ -642,7 +651,7 @@ final class ControllerTakeover: ObservableObject {
 
         // 2. software mode and the copy back, only if the table needs it
         if wroteTable, let kt {
-            if let copy = state.keyTableCopy, copy.count == kt.length {
+            if state.keyTableCopyRead == true, let copy = state.keyTableCopy, copy.count == kt.length {
                 let same = tableNow?.table == copy
                 if !same {
                     if mode0 != mode.software {
@@ -687,7 +696,7 @@ final class ControllerTakeover: ObservableObject {
         var tableOK = true
         if wroteTable, let kt {
             let after = await readKeyTable(keyTable: kt, target: controller, frames: &frames)
-            if let t = after.table, let copy = state.keyTableCopy {
+            if let t = after.table, state.keyTableCopyRead == true, let copy = state.keyTableCopy {
                 tableOK = t == copy
                 readBack.append(tableOK ? "key table: as it was" : "key table: differs from the saved copy")
             } else {
@@ -696,9 +705,6 @@ final class ControllerTakeover: ObservableObject {
         }
         result.ok = modeOK && tableOK
         result.readBack = readBack.joined(separator: "; ")
-        if state.keyTableCopyRead == false, wroteTable {
-            notes.append("the table had not been read at the start, so it was put back as 'every key keeps its own job'")
-        }
         if !result.ok {
             notes.append("The controller could not be confirmed back. Switch it off and on to reset the lights; the key table needs iCUE if it stays changed. GDHub tries again when the controller is next on.")
         }
@@ -781,7 +787,8 @@ final class ControllerLease {
     fileprivate var quiet = false
     fileprivate var heartbeatOn = true
     fileprivate var powerCycleSuspended = false
-    fileprivate var handedOver: Set<String> = []
+    /// The byte each changed key has been given so far (`toApp` or `keep`); the table written is the read copy with these bytes.
+    fileprivate var keyBytes: [String: UInt8] = [:]
     /// Called when the controller was given back for a reason other than the owner's own request (a power cycle, the Mac's
     /// sleep, the menu item, Cmd-Q): the run ends itself. The lease is over by then.
     var onRestoredEarly: ((ControllerRestoreReason, ControllerRestoreResult) -> Void)?
@@ -793,9 +800,10 @@ final class ControllerLease {
     /// The owner said yes in the app: writes are allowed from now on (never before).
     func grantConsent() { hasConsent = true }
 
-    /// The key table as the first read of this lease saw it, or the all-keep table when that read failed; nil before a read.
+    /// The key table as the first read of this lease saw it, when that reading was accepted; nil before a read and after a
+    /// reading that was not accepted (the table is never written then).
     var keyTableCopy: [UInt8]? { takeover?.state.keyTableCopy }
-    /// True when the copy is what the controller held; false when it is the all-keep fallback; nil before a read.
+    /// True when the first read was accepted (the copy exists); false when it was not (no copy); nil before a read.
     var keyTableCopyWasRead: Bool? { takeover?.state.keyTableCopyRead }
     /// What the controller has changed, as the guard knows it.
     var isChanged: Bool { takeover?.state.isChanged ?? false }
@@ -824,6 +832,6 @@ final class ControllerLease {
 
     fileprivate func markEnded() { isEnded = true; powerCycleSuspended = false }
 
-    /// After a good restore: the keep-alive and the handed-over keys start from nothing again.
-    fileprivate func afterRestore() { heartbeatOn = true; handedOver = [] }
+    /// After a good restore: the keep-alive and the changed keys start from nothing again.
+    fileprivate func afterRestore() { heartbeatOn = true; keyBytes = [:] }
 }

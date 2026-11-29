@@ -58,16 +58,16 @@ struct DevControllerOpSpec: Codable, Equatable {
     var color: String?
     var others: String?
     var all: String?
-    /// `keysToApp`: layout control ids from the hardware description's key table.
+    /// `keysToApp` and `keysToController`: layout control ids from the hardware description's key table.
     var controls: [String]?
     /// `heartbeat` and `quiet`.
     var on: Bool?
     /// The controller is expected to refuse this op (or not answer): the status is recorded and the step goes on.
     var expectRefusal: Bool?
 
-    static let writeOps: Set<String> = ["softwareMode", "lights", "keysToApp"]
+    static let writeOps: Set<String> = ["softwareMode", "lights", "keysToApp", "keysToController"]
     static let readOps: Set<String> = ["readKeyTable", "readMode", "readProfile"]
-    static let knownOps = ["softwareMode", "lights", "keysToApp", "heartbeat", "quiet", "readKeyTable", "readMode", "readProfile", "restore"]
+    static let knownOps = ["softwareMode", "lights", "keysToApp", "keysToController", "heartbeat", "quiet", "readKeyTable", "readMode", "readProfile", "restore"]
 
     init(op: String, led: Int? = nil, color: String? = nil, others: String? = nil, all: String? = nil,
          controls: [String]? = nil, on: Bool? = nil, expectRefusal: Bool? = nil) {
@@ -208,6 +208,9 @@ enum DevControllerOps {
         case "keysToApp":
             guard let controls = spec.controls, !controls.isEmpty else { return (nil, "keysToApp needs controls") }
             return (.keysToApp(controls), nil)
+        case "keysToController":
+            guard let controls = spec.controls, !controls.isEmpty else { return (nil, "keysToController needs controls") }
+            return (.keysToController(controls), nil)
         case "lights":
             guard let leds = hardware.lighting?.leds else { return (nil, "the device description has no lighting") }
             if let all = spec.all {
@@ -315,12 +318,12 @@ extension DevTemplate {
                         v.errors.append("\(op): this device has no lights channel in its hardware description")
                     }
                 }
-            case "keysToApp":
+            case "keysToApp", "keysToController":
                 if (spec.controls ?? []).isEmpty {
-                    v.errors.append("\(op): keysToApp needs controls")
+                    v.errors.append("\(op): \(spec.op) needs controls")
                 } else if let table = hardware.keyTable {
                     for id in spec.controls ?? [] where table.keys[id] == nil {
-                        v.errors.append("\(op): keysToApp names \(id), which is not in the controller's key table")
+                        v.errors.append("\(op): \(spec.op) names \(id), which is not in the controller's key table")
                     }
                 } else {
                     v.errors.append("\(op): this device has no key table in its hardware description")
@@ -330,7 +333,7 @@ extension DevTemplate {
             default:
                 break
             }
-            if (spec.op == "lights" || spec.op == "keysToApp"), !state.softwareModeSeen, !spec.expectsRefusal {
+            if ["lights", "keysToApp", "keysToController"].contains(spec.op), !state.softwareModeSeen, !spec.expectsRefusal {
                 v.errors.append("\(op): \(spec.op) comes before any softwareMode op (add expectRefusal if the refusal is the point)")
             }
             if spec.op == "softwareMode" { state.softwareModeSeen = true }

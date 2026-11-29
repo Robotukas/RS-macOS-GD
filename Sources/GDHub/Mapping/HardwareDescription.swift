@@ -49,17 +49,10 @@ struct HardwareDescription: Equatable, Decodable {
         /// The byte for "the key keeps its own job" and for "the key goes to the app".
         var keep: UInt8
         var toApp: UInt8
-        /// Bytes that never change, by index (byte 0 is always 1).
-        var fixed: [Int: UInt8]
-        /// The layout's control id -> the byte that decides the key.
+        /// The layout's control id -> the byte that decides the key. Every other byte is the controller's own and is written back
+        /// exactly as it was read (there are no fixed bytes and no default table: a table is only ever the copy that was read,
+        /// with the bytes of the named keys changed).
         var keys: [String: Int]
-
-        /// The table in which every key keeps its own job (`keep` everywhere, the fixed bytes in place).
-        var allKeep: [UInt8] {
-            var t = [UInt8](repeating: keep, count: length)
-            for (i, v) in fixed where i >= 0 && i < length { t[i] = v }
-            return t
-        }
     }
 
     var targets: Targets?
@@ -140,24 +133,15 @@ struct HardwareDescription: Equatable, Decodable {
         guard let keep = k.keep.flatMap({ UInt8(exactly: $0) }), let toApp = k.toApp.flatMap({ UInt8(exactly: $0) }), keep != toApp else {
             return fail("keep and toApp must be different bytes")
         }
-        var fixed: [Int: UInt8] = [:]
-        for (key, value) in k.fixed ?? [:] {
-            guard let index = Int(key), index >= 0, index < length, let v = UInt8(exactly: value) else {
-                return fail("a fixed byte is outside the table")
-            }
-            fixed[index] = v
-        }
-        guard fixed[0] == 1 else { return fail("byte 0 must be fixed to 1") }
         var keys: [String: Int] = [:]
         var used = Set<Int>()
         for (id, byte) in k.keys ?? [:] {
             guard !id.isEmpty else { return fail("a key has an empty id") }
-            guard byte >= 1, byte < length else { return fail("key \(id) is outside bytes 1 ... \(length - 1)") }
-            guard fixed[byte] == nil else { return fail("key \(id) sits on a fixed byte") }
+            guard byte >= 0, byte < length else { return fail("key \(id) is outside bytes 0 ... \(length - 1)") }
             guard used.insert(byte).inserted else { return fail("two keys share byte \(byte)") }
             keys[id] = byte
         }
-        return KeyTable(resource: resource, handle: handle, length: length, keep: keep, toApp: toApp, fixed: fixed, keys: keys)
+        return KeyTable(resource: resource, handle: handle, length: length, keep: keep, toApp: toApp, keys: keys)
     }
 
     private enum Keys: String, CodingKey { case targets, mode, heartbeat, lighting, keyTable }
@@ -222,9 +206,8 @@ struct HardwareDescription: Equatable, Decodable {
         var length: Int?
         var keep: Int?
         var toApp: Int?
-        var fixed: [String: Int]?
         var keys: [String: Int]?
-        private enum K: String, CodingKey { case resource, handle, length, keep, toApp, fixed, keys }
+        private enum K: String, CodingKey { case resource, handle, length, keep, toApp, keys }
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: K.self)
             resource = (try? c.decodeIfPresent(Int.self, forKey: .resource)) ?? nil
@@ -232,7 +215,6 @@ struct HardwareDescription: Equatable, Decodable {
             length = (try? c.decodeIfPresent(Int.self, forKey: .length)) ?? nil
             keep = (try? c.decodeIfPresent(Int.self, forKey: .keep)) ?? nil
             toApp = (try? c.decodeIfPresent(Int.self, forKey: .toApp)) ?? nil
-            fixed = (try? c.decodeIfPresent([String: Int].self, forKey: .fixed)) ?? nil
             keys = (try? c.decodeIfPresent([String: Int].self, forKey: .keys)) ?? nil
         }
     }

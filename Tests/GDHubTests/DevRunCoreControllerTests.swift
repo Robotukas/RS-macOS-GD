@@ -201,32 +201,190 @@ final class DevRunCoreControllerTests: XCTestCase {
         XCTAssertEqual(r.attempt(1)?.controller?.map(\.op), ["softwareMode"])
     }
 
-    func testBackAndRerunAreRefusedForATemplateWithOps() {
+    func testRerunIsRefusedForATemplateWithOpsAndWithoutOpsBackStaysAsItWas() {
         let r = CRig()
         r.start([R.consent(), R.rest("ops", ops: [R.readMode]), R.ask("q", ["A", "B"])])
-        XCTAssertFalse(r.core.canGoToPreviousStep)
+        XCTAssertFalse(r.core.canGoToPreviousStep, "the first step has nothing before it")
         XCTAssertTrue(r.core.usesController)
         r.send(.answer("Go on"))
         r.answerOps(step: 1)
-        r.send(.back)
-        XCTAssertEqual(r.core.state, .step(index: 1, phase: .ready), "Back does nothing")
-        XCTAssertEqual(r.opBatches.count, 1)
+        XCTAssertTrue(r.core.canGoToPreviousStep, "Back is offered for a template with ops")
         r.send(.skip)
         r.send(.answer("A"))
         XCTAssertEqual(r.core.state, .restoring)
         r.send(.restoreResult(CRig.restoredOK))
         XCTAssertEqual(r.core.state, .finished)
         let before = r.log.count
+        let batches = r.opBatches.count
         r.send(.rerun(1))
         r.send(.rerunFailed())
-        XCTAssertEqual(r.core.state, .finished)
-        XCTAssertEqual(r.opBatches.count, 1)
+        XCTAssertEqual(r.core.state, .finished, "no re-run after the restore: it would start without consent and software mode")
+        XCTAssertEqual(r.opBatches.count, batches)
         XCTAssertEqual(r.log.count, before, "nothing came out of a re-run")
         // Without ops the same steps keep Back.
         let plain = CRig()
         plain.start([R.rest("a"), R.rest("b")])
         plain.send(.skip)
         XCTAssertTrue(plain.core.canGoToPreviousStep)
+    }
+
+    // MARK: Back during a run with ops
+
+    func testBackFromAnAskWithOpsGoesToThePreviousStepAndItsOpsRunAgain() {
+        let lights = DevControllerOpSpec(op: "lights", led: 0, color: "#ffffff")
+        let r = CRig()
+        r.start([R.consent(), R.ask("one", ["A", "B"], ops: [R.software, lights]), R.ask("two", ["A"], ops: [R.readMode])])
+        r.goOn()
+        r.answerOps(step: 1)
+        XCTAssertEqual(r.core.state, .step(index: 1, phase: .ask))
+        r.send(.answer("B"))
+        r.answerOps(step: 2)
+        XCTAssertEqual(r.core.state, .step(index: 2, phase: .ask))
+        XCTAssertEqual(r.opBatches.map(\.step), [1, 2])
+        XCTAssertTrue(r.core.canGoToPreviousStep)
+
+        r.send(.back)
+        XCTAssertEqual(r.core.state, .step(index: 1, phase: .controller), "the previous step is entered again, its ops first")
+        XCTAssertEqual(r.opBatches.map(\.step), [1, 2, 1], "its ops are done again")
+        XCTAssertEqual(r.opBatches.last?.ops, [R.software, lights])
+        XCTAssertEqual(r.restores, 0, "going back puts nothing back")
+        XCTAssertTrue(r.core.consentGiven, "consent already given stays given")
+        r.send(.back)
+        XCTAssertEqual(r.core.state, .step(index: 1, phase: .controller), "Back is ignored while the ops are in flight")
+        XCTAssertEqual(r.opBatches.count, 3)
+        r.answerOps(step: 1)
+        XCTAssertEqual(r.core.state, .step(index: 1, phase: .ask))
+        // The answer given the first time is kept, superseded, and the step is answered again.
+        let first = r.core.results[0][1]?.attempts.first
+        XCTAssertEqual(first?.answer, "B")
+        XCTAssertEqual(first?.superseded, true)
+        r.send(.answer("A"))
+        XCTAssertEqual(r.core.results[0][1]?.attempts.last?.answer, "A")
+        XCTAssertEqual(r.core.results[0][1]?.attempts.last?.superseded, false)
+        XCTAssertEqual(r.core.state, .step(index: 2, phase: .controller), "the step after it runs its ops as ever")
+        XCTAssertEqual(r.opBatches.map(\.step), [1, 2, 1, 2])
+    }
+
+    func testBackWhileTheOpsAreInFlightIsIgnoredUntilTheyAnswer() {
+        let r = CRig()
+        r.start([R.consent(), R.ask("one", ["A"], ops: [R.software]), R.ask("two", ["A"], ops: [R.readMode])])
+        r.goOn()
+        XCTAssertEqual(r.core.state, .step(index: 1, phase: .controller))
+        r.send(.back)
+        XCTAssertEqual(r.core.state, .step(index: 1, phase: .controller), "ignored: ops cannot be recalled and nothing is left waiting")
+        XCTAssertEqual(r.opBatches.count, 1, "and they are not sent twice")
+        XCTAssertTrue(r.core.consentGiven)
+        r.answerOps(step: 1)
+        XCTAssertEqual(r.core.state, .step(index: 1, phase: .ask))
+        r.send(.back)
+        XCTAssertEqual(r.core.state, .step(index: 0, phase: .ask), "after they answered Back works")
+    }
+
+    func testBackToTheConsentAskAsksAgainAndConsentStaysGiven() {
+        let r = CRig()
+        r.start([R.consent(), R.ask("one", ["A"], ops: [R.software])])
+        r.goOn()
+        r.answerOps(step: 1)
+        r.send(.back)
+        XCTAssertEqual(r.core.state, .step(index: 0, phase: .ask))
+        XCTAssertEqual(r.core.currentAsk, DevRunCore.AskInfo(step: 0, choices: ["Go on", "Stop"], isConsent: true, seconds: nil))
+        XCTAssertTrue(r.core.consentGiven, "the writes already happened: consent stays given")
+        XCTAssertFalse(r.core.canGoToPreviousStep)
+        XCTAssertEqual(r.restores, 0)
+        XCTAssertEqual(r.opBatches.count, 1, "no ops while the question is on screen")
+        // Go on again: the next step's ops are done again.
+        r.goOn()
+        XCTAssertEqual(r.core.state, .step(index: 1, phase: .controller))
+        XCTAssertEqual(r.opBatches.map(\.step), [1, 1])
+        XCTAssertEqual(r.core.results[0][0]?.attempts.first?.superseded, true)
+        XCTAssertEqual(r.core.results[0][0]?.attempts.last?.answer, "Go on")
+    }
+
+    func testStopAtTheConsentAskAfterGoingBackRestoresTheController() {
+        let r = CRig()
+        r.start([R.consent(), R.ask("one", ["A"], ops: [R.software])])
+        r.goOn()
+        r.answerOps(step: 1)
+        r.send(.back)
+        r.send(.answer("Stop"))
+        XCTAssertEqual(r.core.state, .restoring, "the usual restore: something was written")
+        XCTAssertEqual(r.restores, 1)
+        r.send(.restoreResult(CRig.restoredOK))
+        XCTAssertEqual(r.core.state, .finished)
+        XCTAssertEqual(r.reports.count, 1)
+        XCTAssertFalse(r.reports[0].complete)
+        XCTAssertEqual(r.reports[0].header.restore, CRig.restoredOK)
+        XCTAssertEqual(r.reports[0].header.controllerChanged, false)
+        XCTAssertTrue(r.reports[0].notes.contains { $0.contains("after going back to it; the controller is given back") }, "\(r.reports[0].notes)")
+        XCTAssertFalse(r.reports[0].notes.contains { $0.contains("nothing was written") })
+        // Skip and Esc on that ask end the run the same way.
+        let skip = CRig()
+        skip.start([R.consent(), R.ask("one", ["A"], ops: [R.software])])
+        skip.goOn(); skip.answerOps(step: 1); skip.send(.back); skip.send(.skip)
+        XCTAssertEqual(skip.core.state, .restoring)
+        XCTAssertEqual(skip.restores, 1)
+    }
+
+    func testBackFromThePowerStepEndsItsSuspensionAndRedoesTheStepBeforeIt() {
+        let r = CRig()
+        var power = R.power()
+        power.controller = [R.readMode]
+        r.start([R.consent(), R.ask("one", ["A"], ops: [R.software]), power])
+        r.goOn()
+        r.answerOps(step: 1)
+        r.send(.answer("A"))
+        r.answerOps(step: 2)
+        XCTAssertEqual(r.core.state, .step(index: 2, phase: .power))
+        XCTAssertEqual(r.suspends, [true])
+        r.send(.back)
+        XCTAssertEqual(r.suspends, [true, false], "the guard may restore on a power cycle again")
+        XCTAssertEqual(r.core.state, .step(index: 1, phase: .controller))
+        r.answerOps(step: 1)
+        r.send(.answer("A"))
+        r.answerOps(step: 2)
+        XCTAssertEqual(r.suspends, [true, false, true], "the power step starts afresh")
+        XCTAssertEqual(r.opBatches.map(\.step), [1, 2, 1, 2])
+    }
+
+    func testBackOnARestartedStepDoesItsOpsAgainAndIsNotedInTheReport() {
+        let r = CRig()
+        r.start([R.consent(), R.rest("one", ops: [R.software])])
+        r.goOn()
+        r.answerOps(step: 1)
+        // Late in the step's window Back redoes the step.
+        var guardCount = 0
+        while r.core.state != .step(index: 1, phase: .window), guardCount < 200 { r.advance(50); guardCount += 1 }
+        r.advance(1200)
+        r.send(.back)
+        XCTAssertEqual(r.core.state, .step(index: 1, phase: .controller))
+        XCTAssertEqual(r.opBatches.map(\.step), [1, 1], "the ops of a restarted step are done again")
+        r.answerOps(step: 1)
+        // Back to the consent ask after the controller was changed says so in the report.
+        r.send(.back)
+        XCTAssertEqual(r.core.state, .step(index: 0, phase: .ask))
+        r.send(.answer("Stop"))
+        r.send(.restoreResult(CRig.restoredOK))
+        XCTAssertTrue(r.reports[0].notes.contains { $0.contains("went back to step consent after the controller had been changed") },
+                      "\(r.reports[0].notes)")
+    }
+
+    func testBackNeverGoesBeforeAStepWhoseRestoreRan() {
+        let restore = DevControllerOpSpec(op: "restore")
+        let r = CRig()
+        r.start([R.consent(), R.ask("one", ["A"], ops: [R.software]), R.ask("last", ["A", "B"], ops: [restore])])
+        r.goOn()
+        r.answerOps(step: 1)
+        r.send(.answer("A"))
+        XCTAssertTrue(r.core.canGoToPreviousStep, "before the restore Back goes back")
+        r.answerOps(step: 2)
+        XCTAssertEqual(r.core.state, .step(index: 2, phase: .ask))
+        XCTAssertFalse(r.core.canGoToPreviousStep, "the controller is back in its own mode: the steps before expect software mode")
+        r.send(.back)
+        XCTAssertEqual(r.core.state, .step(index: 2, phase: .controller), "Back redoes the step instead (its restore is idempotent)")
+        XCTAssertEqual(r.opBatches.map(\.step), [1, 2, 2])
+        r.answerOps(step: 2)
+        r.send(.answer("B"))
+        XCTAssertEqual(r.core.state, .restoring)
     }
 
     func testStartIsBlockedByAnUnmetMappingRequirement() {

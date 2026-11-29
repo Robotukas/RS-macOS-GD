@@ -86,8 +86,9 @@
       "detail" : "The app read the controller's mode.",
       "expect" : {
         "choices" : [
-          "Yes",
-          "No"
+          "Yes, magenta",
+          "No, back to its own colour",
+          "No, the lights are off"
         ]
       },
       "id" : "after-alone",
@@ -159,7 +160,9 @@
       "expect" : {
         "choices" : [
           "Yes",
-          "No"
+          "No, still magenta",
+          "No, the lights are off",
+          "No, another colour"
         ]
       },
       "id" : "given-back",
@@ -168,5 +171,5 @@
     }
   ],
   "title" : "Controller software mode: how long it lasts (H3)",
-  "version" : 1
+  "version" : 2
 }

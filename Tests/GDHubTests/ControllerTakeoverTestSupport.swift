@@ -199,4 +199,10 @@ class ControllerTakeoverTestCase: XCTestCase {
         for b in bytes { t[b] = 0 }
         return t
     }
+
+    /// The key table of the owner's controller, as read on 2026-11-29: byte 0 is 0, the unused bytes 15 and 25 are 0, Power (24)
+    /// and G1-G5 (26-30) are 0, everything else 1.
+    var ownerTable: [UInt8] {
+        [0] + [UInt8](repeating: 1, count: 14) + [0] + [UInt8](repeating: 1, count: 8) + [0, 0] + [UInt8](repeating: 0, count: 5) + [1]
+    }
 }

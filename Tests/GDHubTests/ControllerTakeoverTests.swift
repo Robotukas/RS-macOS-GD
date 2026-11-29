@@ -16,7 +16,7 @@ final class ControllerTakeoverTests: ControllerTakeoverTestCase {
         let copyFirst = await lease.perform(.readKeyTable)
         XCTAssertTrue(copyFirst.isOK, "reads need no consent")
         device.clearLog()
-        for op in [ControllerOp.softwareMode, .lights(allColours), .keysToApp(["profile"])] {
+        for op in [ControllerOp.softwareMode, .lights(allColours), .keysToApp(["profile"]), .keysToController(["g2"])] {
             let r = await lease.perform(op)
             XCTAssertEqual(r.status, ControllerOpStatus.noConsent, op.name)
             XCTAssertEqual(r.sent, "")
@@ -182,10 +182,10 @@ final class ControllerTakeoverTests: ControllerTakeoverTestCase {
     func testReadingIsRejectedUnlessItIsAKeyTable() async throws {
         await activate()
         let lease = try beginLease(consent: false)
+        // Only the length and "every byte is 0 or 1" count: no byte has a value of its own that is demanded.
         let bad: [(String, [UInt8])] = [
-            ("byte 0 is not 1", [0] + [UInt8](repeating: 1, count: 31)),
             ("a byte other than 0 or 1", [1, 1, 1, 2] + [UInt8](repeating: 1, count: 28)),
-            ("all zeros", [UInt8](repeating: 0, count: 32)),
+            ("a byte of 255", [UInt8](repeating: 1, count: 31) + [255]),
         ]
         for (why, payload) in bad {
             device.readOverride = payload
@@ -197,6 +197,23 @@ final class ControllerTakeoverTests: ControllerTakeoverTestCase {
         }
     }
 
+    func testTheOwnersTableIsAcceptedAsRead() async throws {
+        await activate()
+        device.keyTable = ownerTable
+        XCTAssertEqual(ownerTable.count, 32)
+        let lease = try beginLease(consent: false)
+        let r = await lease.perform(.readKeyTable)
+        XCTAssertEqual(r.accepted, true, r.note ?? "")
+        XCTAssertEqual(r.table, ownerTable)
+        XCTAssertNil(r.note)
+        XCTAssertEqual(lease.keyTableCopy, ownerTable, "byte 0 = 0 is the controller's own value, not a misread")
+        XCTAssertEqual(lease.keyTableCopyWasRead, true)
+        // Any table of zeros and ones is a table (the bytes of one controller are not another's rule).
+        let kt = try XCTUnwrap(HardwareDescription.bundled.keyTable)
+        XCTAssertNotNil(ControllerTakeover.acceptKeyTable([UInt8](repeating: 0, count: 32), keyTable: kt).table)
+        XCTAssertNotNil(ControllerTakeover.acceptKeyTable([0] + [UInt8](repeating: 1, count: 31), keyTable: kt).table)
+    }
+
     func testAcceptanceRuleOnShortAndPaddedPayloads() throws {
         let kt = try XCTUnwrap(HardwareDescription.bundled.keyTable)
         XCTAssertNil(ControllerTakeover.acceptKeyTable([UInt8](repeating: 1, count: 31), keyTable: kt).table)
@@ -205,7 +222,7 @@ final class ControllerTakeoverTests: ControllerTakeoverTestCase {
         XCTAssertEqual(ControllerTakeover.acceptKeyTable([UInt8](repeating: 1, count: 32) + [0, 0, 7], keyTable: kt).table?.count, 32)
     }
 
-    func testRefusedReadIsTheAnswerAndSetsTheAllKeepCopy() async throws {
+    func testRefusedReadIsTheAnswerAndLeavesNoCopy() async throws {
         await activate()
         device.refuseHandlesInHardwareMode = true
         let lease = try beginLease(consent: false)
@@ -213,7 +230,7 @@ final class ControllerTakeoverTests: ControllerTakeoverTestCase {
         XCTAssertEqual(r.status, 9)
         XCTAssertNil(r.table)
         XCTAssertEqual(device.trace, ["close 1", "open 1 2"], "no probe or read after a refused open")
-        XCTAssertEqual(lease.keyTableCopy, [UInt8](repeating: 1, count: 32))
+        XCTAssertNil(lease.keyTableCopy, "no reading, no copy, and no default table in its place")
         XCTAssertEqual(lease.keyTableCopyWasRead, false)
     }
 
@@ -232,19 +249,31 @@ final class ControllerTakeoverTests: ControllerTakeoverTestCase {
         XCTAssertEqual(lease.keyTableCopy, original, "but not adopted")
     }
 
-    func testAFailedFirstReadSetsTheAllKeepCopyForGood() async throws {
+    func testAFailedFirstReadLeavesNoCopyForGoodAndNothingIsHandedOver() async throws {
         await activate()
         device.readOverride = [UInt8](repeating: 9, count: 32)
-        let lease = try beginLease(consent: false)
+        let lease = try beginLease()
         _ = await lease.perform(.readKeyTable)
-        XCTAssertEqual(lease.keyTableCopy, [UInt8](repeating: 1, count: 32))
+        XCTAssertNil(lease.keyTableCopy)
         XCTAssertEqual(lease.keyTableCopyWasRead, false)
         device.readOverride = nil
         device.keyTable[30] = 0
         let good = await lease.perform(.readKeyTable)
         XCTAssertEqual(good.accepted, true)
-        XCTAssertEqual(lease.keyTableCopy, [UInt8](repeating: 1, count: 32), "the later good read is not adopted")
+        XCTAssertNil(lease.keyTableCopy, "the later good read is not adopted")
         XCTAssertEqual(lease.keyTableCopyWasRead, false)
+        _ = await lease.perform(.softwareMode)
+        device.clearLog()
+        for op in [ControllerOp.keysToApp(["profile"]), .keysToController(["g2"])] {
+            let r = await lease.perform(op)
+            XCTAssertEqual(r.status, ControllerOpStatus.invalid, op.name)
+            XCTAssertEqual(r.note, "the key table could not be read, so nothing is handed over", op.name)
+        }
+        XCTAssertEqual(device.frames, [], "nothing went to the controller")
+        let restore = await lease.restore()
+        XCTAssertTrue(restore.ok, restore.note)
+        XCTAssertFalse(restore.wroteKeyTable)
+        XCTAssertEqual(device.count("write 1"), 0, "the table was never written, so none is put back")
     }
 
     func testUnsentReadDoesNotSetTheCopy() async throws {
@@ -277,11 +306,70 @@ final class ControllerTakeoverTests: ControllerTakeoverTestCase {
         _ = await lease.perform(.keysToApp(["g4"]))
         expected[29] = 0
         XCTAssertEqual(device.keyTable, expected)
-        XCTAssertEqual(device.keyTable[0], 1, "byte 0 stays 1")
+        XCTAssertEqual(device.keyTable[0], 1, "byte 0 stays as it was read")
         let file = try XCTUnwrap(store.read())
         XCTAssertTrue(file.keyTableWritten)
         XCTAssertEqual(file.keyTableCopy, copy)
         XCTAssertEqual(file.opened, [], "closed again")
+    }
+
+    func testOwnersTableRoundTripsAndAChangedTableDiffersOnlyInTheNamedBytes() async throws {
+        await activate()
+        device.keyTable = ownerTable
+        let lease = try beginLease()
+        _ = await lease.perform(.readKeyTable)
+        _ = await lease.perform(.softwareMode)
+        let r = await lease.perform(.keysToApp(["profile"]))
+        XCTAssertEqual(r.status, 0)
+        var expected = ownerTable
+        expected[31] = 0
+        XCTAssertEqual(device.keyTable, expected, "only Profile's byte changed")
+        XCTAssertEqual(device.keyTable[0], 0, "byte 0 stays 0")
+        XCTAssertEqual(device.keyTable[15], 0); XCTAssertEqual(device.keyTable[25], 0); XCTAssertEqual(device.keyTable[24], 0)
+        XCTAssertEqual(r.frames[2].sentHex, "09 06 01 20 00 00 00 " + ControllerTakeover.hex(expected))
+        // The other way, on keys that are already 0 here: G2, G3 and G4 get the `keep` value, and the Profile change stays.
+        let back = await lease.perform(.keysToController(["g2", "g3", "g4"]))
+        XCTAssertEqual(back.status, 0)
+        expected[27] = 1; expected[28] = 1; expected[29] = 1
+        XCTAssertEqual(device.keyTable, expected)
+        XCTAssertEqual(lease.keyTableCopy, ownerTable, "the copy itself is never changed")
+        XCTAssertEqual(try XCTUnwrap(store.read()).keyTableCopy, ownerTable)
+        // The restore puts back exactly what was read.
+        device.clearLog()
+        let restore = await lease.restore()
+        XCTAssertTrue(restore.ok, restore.note)
+        XCTAssertTrue(restore.wroteKeyTable)
+        XCTAssertEqual(device.keyTable, ownerTable)
+        XCTAssertTrue(restore.readBack.contains("key table: as it was"), restore.readBack)
+        XCTAssertFalse(store.exists)
+    }
+
+    func testKeysToControllerNeedsConsentLikeKeysToApp() async throws {
+        await activate()
+        device.keyTable = ownerTable
+        let lease = try beginLease(consent: false)
+        _ = await lease.perform(.readKeyTable)
+        device.clearLog()
+        let r = await lease.perform(.keysToController(["g2"]))
+        XCTAssertEqual(r.status, ControllerOpStatus.noConsent)
+        XCTAssertEqual(device.frames, [])
+        XCTAssertTrue(ControllerOp.keysToController(["g2"]).changesController)
+        XCTAssertEqual(ControllerOp.keysToController(["g2"]).name, "keysToController")
+    }
+
+    func testRestoreNeverWritesATableThatWasNotReadFromAnOldFile() async throws {
+        // An in-flight file of an earlier build: the table was written from the all-keep fallback, which was never a reading.
+        let fallback = [UInt8](repeating: 1, count: 32)
+        try writeFile(pid: 777, state: ControllerChangeState(keyTableCopy: fallback, keyTableCopyRead: false, keyTableWritten: true,
+                                                             softwareMode: true, opened: []))
+        device.mode = 2
+        device.keyTable = ownerTable
+        takeover = makeTakeover()
+        control.statusChanged(.active)
+        await settle(2)
+        XCTAssertEqual(device.keyTable, ownerTable, "the fallback is not written over the controller's table")
+        XCTAssertEqual(device.count("write 1"), 0)
+        XCTAssertEqual(device.mode, 1)
     }
 
     func testKeysToAppRefusals() async throws {
@@ -291,6 +379,10 @@ final class ControllerTakeoverTests: ControllerTakeoverTestCase {
         device.clearLog()
         let noCopy = await lease.perform(.keysToApp(["profile"]))
         XCTAssertEqual(noCopy.status, ControllerOpStatus.invalid, "needs the run's key-table copy")
+        XCTAssertEqual(noCopy.note, "the key table could not be read, so nothing is handed over")
+        let noCopyBack = await lease.perform(.keysToController(["profile"]))
+        XCTAssertEqual(noCopyBack.status, ControllerOpStatus.invalid)
+        XCTAssertEqual(device.frames, [], "no frame for a refused op")
         _ = await lease.perform(.readKeyTable)
         device.clearLog()
         let unknown = await lease.perform(.keysToApp(["profile", "nonsense"]))
