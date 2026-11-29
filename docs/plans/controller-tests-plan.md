@@ -299,6 +299,22 @@ afterwards.
 - **LED 2:** the bar went off and nothing else lit; the owner found no answer that said so ("Light went off"), so the run was
   stopped there. Fixed below (answer "All lights off", first).
 
+### H2 result (2026-11-29 14:39, row 14 version 2, run `2026-11-29T14-39-41_engine_hw-lights.json`)
+
+Complete. The owner used Back twice (to `own-mode-led` and to `consent`); the report notes both. Restore confirmed (mode read
+back 1, the lighting handle closed without a refusal; `controllerChanged: false`); no in-flight file afterwards. Profile at
+start and end: slot 2, Green.
+
+- **U1, which LED is which:** LED 1 (index 0) → the light bar; LEDs 2–9 (indexes 1–8) → "All lights off": none of them
+  lights anything the owner can see. With all nine magenta the owner saw "all of them" magenta. So, on this controller, the
+  app's colour reaches the visible front light through index 0 only.
+- **U2, software mode:** a colour sent in the controller's own mode is accepted but not shown (as in the first runs);
+  software mode alone changes nothing visible ("No change"; one earlier run said "They went dark"); in software mode every
+  colour asked for is shown.
+- **U2, after the restore: the light did not come back to Green** ("No, another colour"), although the controller is in its
+  own mode again and still reports slot 2. Open: which colour it shows, and what brings the profile colour back (a Profile
+  press, switching off and on). Until that is known the restore cannot be called complete for the lights.
+
 ### K3 fixes after the owner's first runs (2026-11-29)
 
 Built and unit-tested (1613 Swift + 153 Python tests); installed app-only 14:31 on driver 24, layout and mapping equal to
