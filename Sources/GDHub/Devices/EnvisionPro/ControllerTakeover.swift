@@ -672,6 +672,7 @@ final class ControllerTakeover: ObservableObject {
         }
 
         // 3. close what this lease opened
+        let lightsChanged = hardware.lighting.map { state.opened.contains($0.handle) } ?? false
         for h in state.opened.sorted() {
             let ex = await send("close", target: controller, command: BragiPacket.closeCommand(handle: h), frames: &frames)
             if !ex.isOK { notes.append("closing handle \(h) was answered with \(ex.status == ControllerOpStatus.noReply ? "nothing" : "status \(ex.status)")") }
@@ -708,6 +709,7 @@ final class ControllerTakeover: ObservableObject {
         if !result.ok {
             notes.append("The controller could not be confirmed back. Switch it off and on to reset the lights; the key table needs iCUE if it stays changed. GDHub tries again when the controller is next on.")
         }
+        if lightsChanged { notes.append("The lights show the controller's own rainbow until Profile is pressed once round (3 presses).") }
         result.note = notes.joined(separator: "; ")
         result.frames = frames
         return result

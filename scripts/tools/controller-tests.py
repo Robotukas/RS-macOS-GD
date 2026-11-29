@@ -243,6 +243,14 @@ def summary_h1(by):
     return lines
 
 
+def profile_back_line(by, prefix):
+    step = by.get("profile-back")
+    if step is None:
+        return "%s The Profile step at the end (profile-back): step not in the file." % prefix
+    text = verdict_text(step)
+    return "%s The Profile step at the end (profile-back): %s%s" % (prefix, text, "" if text.endswith(".") else ".")
+
+
 def summary_h2(by):
     lines = []
     own = by.get("own-mode-led")
@@ -261,6 +269,7 @@ def summary_h2(by):
                                               else " (lights op %s)" % status_text(op_named(step, "lights").get("status"))))
     lines.append("U2 All LEDs magenta: %s." % answer_text(by.get("all-magenta")))
     lines.append("U2 Is the profile colour back after the restore: %s." % answer_text(by.get("given-back")))
+    lines.append(profile_back_line(by, "U2"))
     return lines
 
 
@@ -279,6 +288,8 @@ def summary_h3(by):
             else:
                 lines.append("U3 %s, %s: %d receiver reports; non-stick bytes 9-15 seen: %s." %
                              (what, when, r["receiver"], "; ".join(r.get("nonStick") or []) or "none"))
+    lines.append("U3 Is the profile colour back after the restore: %s." % answer_text(by.get("given-back")))
+    lines.append(profile_back_line(by, "U3"))
     return lines
 
 

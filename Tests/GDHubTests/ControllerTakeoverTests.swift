@@ -518,6 +518,26 @@ final class ControllerTakeoverTests: ControllerTakeoverTestCase {
         XCTAssertFalse(store.exists)
     }
 
+    func testRestoreNoteMentionsTheRainbowWhenTheLightsWereChanged() async throws {
+        let rainbow = "The lights show the controller's own rainbow until Profile is pressed once round (3 presses)."
+        await activate()
+        let lit = try beginLease()
+        _ = await lit.perform(.softwareMode)
+        _ = await lit.perform(.lights(allColours))
+        let r1 = await lit.restore()
+        XCTAssertTrue(r1.ok, r1.note)
+        XCTAssertTrue(r1.note.contains(rainbow), r1.note)
+    }
+
+    func testRestoreNoteHasNoRainbowWhenTheLightsWereNotChanged() async throws {
+        await activate()
+        let plain = try beginLease()
+        _ = await plain.perform(.softwareMode)
+        let r2 = await plain.restore()
+        XCTAssertTrue(r2.ok, r2.note)
+        XCTAssertFalse(r2.note.contains("rainbow"), r2.note)
+    }
+
     func testRestoreWhenTheControllerIsAlreadyInHardwareModeAndNothingChanged() async throws {
         await activate()
         let lease = try beginLease()

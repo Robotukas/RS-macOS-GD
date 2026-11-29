@@ -6,7 +6,7 @@ import Foundation
 extension DevBuiltins {
     static func controllerTests(layout: ControlLayout, lights: LightsDescription) -> [DevTemplate] {
         let profile = (lights.profile?.button).flatMap { layout.control(id: $0) } ?? layout.control(id: "profile")
-        return [hwRead(), hwLights(), hwSoftwareMode(), hwProfileToApp(profile: profile), hwGKeysToApp(), hwAfterPowerOff(profile: profile)]
+        return [hwRead(), hwLights(profile: profile), hwSoftwareMode(profile: profile), hwProfileToApp(profile: profile), hwGKeysToApp(), hwAfterPowerOff(profile: profile)]
     }
 
     // MARK: Step helpers
@@ -43,13 +43,16 @@ extension DevBuiltins {
         return s
     }
 
-    private static func profileBack(_ profile: ControlLayout.Control?, id: String = "profile-back") -> [DevStep] {
+    private static func profileBack(_ profile: ControlLayout.Control?, id: String = "profile-back", restore: Bool = true) -> [DevStep] {
         guard let profile else { return [] }
         var s = profileStep(for: profile)
         s.id = id
-        s.controller = [op("restore")]
+        s.controller = restore ? [op("restore")] : nil
         return [s]
     }
+
+    private static let rainbowNote = "After the controller is given back it shows its own moving rainbow until Profile is pressed once round, "
+        + "so the test ends with that."
 
     private static let planNote = "Plan: docs/plans/controller-tests-plan.md"
 
@@ -67,7 +70,7 @@ extension DevBuiltins {
 
     // MARK: H2
 
-    static func hwLights() -> DevTemplate {
+    static func hwLights(profile: ControlLayout.Control?) -> DevTemplate {
         let leds = 9
         var steps = [
             consent("This test lights the controller's LEDs one by one",
@@ -90,25 +93,27 @@ extension DevBuiltins {
                          ops: [op("lights", all: "#ff00ff")]))
         steps.append(ask("given-back", "Is the light back to \(DevProfileText.startPlaceholder)?",
                          "The app gave the controller back its own settings.",
-                         choices: ["Yes", "No, still magenta", "No, another colour", "It is dark"], ops: [op("restore")]))
+                         choices: ["Yes", "No, a moving rainbow", "No, still magenta", "No, another colour", "It is dark"],
+                         ops: [op("restore")]))
+        steps += profileBack(profile, restore: false)
         return DevTemplate(
-            id: "hw-lights", version: 2, title: "Controller lights: which LED is which (H2)",
+            id: "hw-lights", version: 3, title: "Controller lights: which LED is which (H2)",
             notes: "Lights the controller's nine LEDs one at a time from the app, so each LED can be tied to a light on the controller (U1), "
                 + "and checks whether a colour needs software mode and whether the profile colour comes back afterwards (U2). Nothing is "
-                + "changed before Go on; everything is put back at the end. \(planNote) (H2).",
+                + "changed before Go on; everything is put back at the end. \(rainbowNote) \(planNote) (H2).",
             recordReceiver: true, steps: steps)
     }
 
     // MARK: H3
 
-    static func hwSoftwareMode() -> DevTemplate {
+    static func hwSoftwareMode(profile: ControlLayout.Control?) -> DevTemplate {
         let magenta = op("lights", all: "#ff00ff")
         return DevTemplate(
-            id: "hw-software-mode", version: 2, title: "Controller software mode: how long it lasts (H3)",
+            id: "hw-software-mode", version: 3, title: "Controller software mode: how long it lasts (H3)",
             notes: "Leaves the controller in software mode with magenta lights, no keep-alive and the app's own reads paused, to see when it "
                 + "falls back to its own mode by itself (U3); then the same with the keep-alive. A and Paddle outer right are recorded before "
                 + "and during software mode, to see whether software mode changes what they send. Up to about 14 minutes. Nothing is changed "
-                + "before Go on; everything is put back at the end. \(planNote) (H3).",
+                + "before Go on; everything is put back at the end. \(rainbowNote) \(planNote) (H3).",
             recordReceiver: true,
             steps: [
                 consent("This test leaves the controller in software mode for up to 13 minutes",
@@ -127,8 +132,9 @@ extension DevBuiltins {
                 recording("during-a", "a", times: 2, "Press A twice", "The controller is in software mode."),
                 recording("during-paddle", "paddle_outer_right", times: 2, "Press Paddle outer right twice", "The controller is in software mode."),
                 ask("given-back", "Is the light back to \(DevProfileText.startPlaceholder)?", "The app gave the controller back its own settings.",
-                    choices: ["Yes", "No, still magenta", "No, the lights are off", "No, another colour"], ops: [op("restore")]),
-            ])
+                    choices: ["Yes", "No, a moving rainbow", "No, still magenta", "No, the lights are off", "No, another colour"],
+                    ops: [op("restore")]),
+            ] + profileBack(profile, restore: false))
     }
 
     // MARK: H4

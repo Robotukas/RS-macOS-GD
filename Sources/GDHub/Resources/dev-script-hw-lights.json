@@ -1,6 +1,6 @@
 {
   "id" : "hw-lights",
-  "notes" : "Lights the controller's nine LEDs one at a time from the app, so each LED can be tied to a light on the controller (U1), and checks whether a colour needs software mode and whether the profile colour comes back afterwards (U2). Nothing is changed before Go on; everything is put back at the end. Plan: docs/plans/controller-tests-plan.md (H2).",
+  "notes" : "Lights the controller's nine LEDs one at a time from the app, so each LED can be tied to a light on the controller (U1), and checks whether a colour needs software mode and whether the profile colour comes back afterwards (U2). Nothing is changed before Go on; everything is put back at the end. After the controller is given back it shows its own moving rainbow until Profile is pressed once round, so the test ends with that. Plan: docs/plans/controller-tests-plan.md (H2).",
   "recordReceiver" : true,
   "schema" : 1,
   "steps" : [
@@ -368,6 +368,7 @@
       "expect" : {
         "choices" : [
           "Yes",
+          "No, a moving rainbow",
           "No, still magenta",
           "No, another colour",
           "It is dark"
@@ -376,8 +377,21 @@
       "id" : "given-back",
       "kind" : "ask",
       "title" : "Is the light back to {profileStart}?"
+    },
+    {
+      "controls" : [
+        "profile"
+      ],
+      "detail" : "Press Profile; the light steps {profileCycle}. Stop when it is {profileStart} again.",
+      "expect" : {
+        "profileBack" : true
+      },
+      "id" : "profile-back",
+      "kind" : "digital",
+      "seconds" : 10,
+      "title" : "Press Profile until the light is {profileStart} again"
     }
   ],
   "title" : "Controller lights: which LED is which (H2)",
-  "version" : 2
+  "version" : 3
 }
