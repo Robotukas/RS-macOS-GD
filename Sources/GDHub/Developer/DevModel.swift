@@ -115,6 +115,11 @@ struct DevExpect: Codable, Equatable {
     /// owner is asked for. The step may end early once it is reached, every control has gone down and up, and the
     /// receiver has been quiet; nil = no count condition.
     var rises: Int?
+    /// Record steps only: the step may end with no press at all. When no press has reached the app (not as a receiver report and
+    /// not as a software event) this many seconds after Go, the step ends by itself, recorded as "No press reached the app in N s"
+    /// (a result, not a failure or a skip), and the run goes on. Range 1...`DevTemplate.maxSeconds`; absent = the step waits for
+    /// the press for as long as the owner takes (Skip is there). Used where a press may legitimately show nowhere.
+    var noPressSeconds: Double?
     /// Digital steps on one untouched paddle or SAX key: exactly one pad item (a button, a D-pad direction or a trigger
     /// pull) comes with each press, whichever the controller's profile gives; the result names it. A step on one of those
     /// six keys that is left on Controller's profile takes this rule without saying so (`DevExpectation.resolve`).
@@ -154,6 +159,7 @@ struct DevExpect: Codable, Equatable {
         releases = try c.decodeIfPresent([String].self, forKey: .releases)
         volume = try c.decodeIfPresent(String.self, forKey: .volume)
         rises = try c.decodeIfPresent(Int.self, forKey: .rises)
+        noPressSeconds = try c.decodeIfPresent(Double.self, forKey: .noPressSeconds)
         builtInEcho = try c.decodeIfPresent(Bool.self, forKey: .builtInEcho)
         background = try c.decodeIfPresent([String].self, forKey: .background)
         profileBack = try c.decodeIfPresent(Bool.self, forKey: .profileBack)
@@ -600,6 +606,13 @@ struct DevTemplate: Codable, Equatable {
                     v.errors.append("\(at): expect rises \(rises) must be 1 or more")
                 }
             }
+            if let wait = step.expect?.noPressSeconds {
+                if kind != nil, kind != .record {
+                    v.errors.append("\(at): expect noPressSeconds only applies to record steps")
+                } else if !(1...Self.maxSeconds).contains(wait) {
+                    v.errors.append("\(at): expect noPressSeconds \(Self.number(wait)) must be between 1 and \(Self.number(Self.maxSeconds))")
+                }
+            }
             if step.expect?.builtInEcho == true {
                 if kind != nil, kind != .digital {
                     v.errors.append("\(at): expect builtInEcho only applies to digital steps")
@@ -878,6 +891,11 @@ struct DevAttempt: Codable, Equatable {
     var answer: String?
     var answeredMs: Double?
     var timedOut: Bool?
+    /// A record step whose window was opened by a software event (input report 0x03: a key handed to the app does not show in
+    /// report 0x06 any more) and not by a receiver report: the word `softwareEvent`. Absent when a receiver report opened it
+    /// (as always) and for every other step. A record step that ended for want of a press (`expect.noPressSeconds`) has
+    /// `timedOut: true` and no window.
+    var pressSource: String?
 
     init() {}
 
@@ -909,6 +927,7 @@ struct DevAttempt: Codable, Equatable {
         answer = try? c.decodeIfPresent(String.self, forKey: .answer)
         answeredMs = try? c.decodeIfPresent(Double.self, forKey: .answeredMs)
         timedOut = try? c.decodeIfPresent(Bool.self, forKey: .timedOut)
+        pressSource = try? c.decodeIfPresent(String.self, forKey: .pressSource)
     }
 }
 

@@ -10,10 +10,15 @@ First the header: whether the controller was still changed when the run ended (`
 found (`restore`: ok, the read-back, the note). Then one block per step: its kind, its verdict, each controller op (the op,
 the controller's status, the value it read, whether a key table reading was accepted, the note), an ask's answer (or that a
 timed question ran out), and, for a step that records the receiver, how many receiver reports, software events (0x03) and
-consumer reports (0x11) it kept. Then, for the built-in templates H1-H6 (hw-read, hw-lights, hw-software-mode,
+consumer reports (0x11) it kept; a press step that ended because no press reached the app (version 2 of H4 and H6) says so, and
+one whose press showed only as a software event says that. Then, for the built-in templates H1-H6 (hw-read, hw-lights, hw-software-mode,
 hw-profile-to-app, hw-gkeys-to-app, hw-after-power-off, found by the header's templateId and the step ids), a block of
 summary lines, each labelled with the question it answers (U1-U6 of the plan). The summary only quotes what the file
-holds (values, answers, counts, verdicts); it does not judge. Any other template gets the generic dump alone.
+holds (values, answers, counts, verdicts); it does not judge. H4 is read in both versions: version 1 (press steps carrying their
+own slot reading at the start, one colour question at the end) and version 2 (each press followed by a light step: the slot
+read and the owner's answer). Any other template gets the generic dump alone. A run that ended with the controller on another
+profile than it began on carries a note saying so ("The controller is on Green now; it began on Red ..."): it is printed on a
+line of its own near the top.
 
 Exit 0: the file was read. 2: a file cannot be used (unreadable, not a report, or a schema newer than 1). Standard library
 only."""
@@ -32,6 +37,10 @@ STATUS_WORDS = {
     -4: "the run no longer held the controller",
     -5: "cannot be done as asked",
 }
+
+
+# The end-of-run note of a run that left the controller on another profile than it began on (DevRunCore.leftoverProfileNote).
+LEFTOVER_PROFILE_PREFIX = "The controller is on "
 
 
 class ReportError(Exception):
@@ -110,10 +119,15 @@ def step_data(step):
         "reason": reason,
         "ops": [op for op in (a.get("controller") or []) if isinstance(op, dict)],
     }
-    if "answer" in a or a.get("timedOut"):
+    if out["kind"] == "record" and a.get("timedOut"):
+        # A press step with a time limit that saw no press from either source: a result, not a question that ran out.
+        out["noPress"] = True
+    elif "answer" in a or a.get("timedOut"):
         out["answer"] = a.get("answer")
         out["answeredMs"] = a.get("answeredMs")
         out["timedOut"] = bool(a.get("timedOut"))
+    if a.get("pressSource"):
+        out["pressSource"] = a.get("pressSource")
     if isinstance(a.get("receiver"), list):
         out["recorded"] = {
             "receiver": count(a, "receiver"),
@@ -300,18 +314,38 @@ def next_step(steps, step):
     return None
 
 
+def press_text(step):
+    """'receiver reports 5, software events 2' (and how it began), or 'no press reached the app (...)'."""
+    if step.get("noPress"):
+        return "%s (receiver reports %d, software events %d)" % (
+            (step.get("reason") or "No press reached the app").rstrip("."), (counts(step) or {}).get("receiver", 0),
+            (counts(step) or {}).get("softwareEvents", 0))
+    r = counts(step) or {"receiver": 0, "softwareEvents": 0}
+    text = "receiver reports %d, software events %d" % (r["receiver"], r["softwareEvents"])
+    if step.get("pressSource") == "softwareEvent":
+        text += " (the press showed first as a software event)"
+    return text
+
+
 def summary_h4(by, steps):
     lines = []
-    for sid, what in (("own-mode-press", "own mode"), ("software-press", "software mode alone"), ("handed-press", "Profile handed to the app")):
+    for sid, light, what in (("own-mode-press", "own-mode-light", "own mode"), ("software-press", "software-light", "software mode alone"),
+                             ("handed-press", "handed-light", "Profile handed to the app")):
         s = by.get(sid)
         if s is None:
             lines.append("U4 Profile press, %s: step not in the file." % what)
             continue
-        r = counts(s) or {"receiver": 0, "softwareEvents": 0}
+        if light in by:
+            # Version 2: the slot is read in the light step that follows the press, together with the owner's answer.
+            lt = by[light]
+            lines.append("U4 Profile press, %s: %s; slot read after it: %s; asked what the light did: %s." %
+                         (what, press_text(s), read_value(lt, "readProfile"), answer_text(lt)))
+            continue
         nxt = next_step(steps, s)
-        lines.append("U4 Profile press, %s: receiver reports %d, software events %d; slot read at the start of the next step: %s." %
-                     (what, r["receiver"], r["softwareEvents"], read_value(nxt, "readProfile")))
-    lines.append("U4 Asked \"Did the light change colour on that last press?\": %s." % answer_text(by.get("colour")))
+        lines.append("U4 Profile press, %s: %s; slot read at the start of the next step: %s." %
+                     (what, press_text(s), read_value(nxt, "readProfile")))
+    if "colour" in by:
+        lines.append("U4 Asked \"Did the light change colour on that last press?\": %s." % answer_text(by.get("colour")))
     lines.append("U4 Profile step (pressed back to the start colour): %s." % verdict_text(by.get("profile")))
     return lines
 
@@ -332,19 +366,22 @@ def summary_h5(by):
     return lines
 
 
-def summary_h6(by):
+def summary_h6(by, version=1):
     lines = ["U6 Power step: %s." % verdict_text(by.get("power"))]
     ap = by.get("after-press")
+    if ap is not None:
+        lines.append("U6 Profile press after switching on: %s." % press_text(ap))
     word, table = key_table_words(op_named(ap, "readKeyTable"))
     lines.append("U6 After switching on: mode read %s (1 = own, 2 = software)." % read_value(ap, "readMode"))
     lines.append("U6 After switching on: key table reading %s; Profile byte (index %d): %s (1 = the controller's, 0 = handed to the app)." %
                  (word, PROFILE_BYTE, DASH if table is None else str(table[PROFILE_BYTE])))
-    lines.append("U6 Asked \"Did the light change colour on that press?\": %s." % answer_text(by.get("colour")))
+    question = "What did the light do on that press?" if version >= 2 else "Did the light change colour on that press?"
+    lines.append("U6 Asked \"%s\": %s." % (question, answer_text(by.get("colour"))))
     lines.append("U6 Profile step (pressed back to the start colour): %s." % verdict_text(by.get("profile-back")))
     return lines
 
 
-def summary_lines(template_id, steps):
+def summary_lines(template_id, steps, version=1):
     by = {}
     for s in steps:
         by.setdefault(s["stepId"], s)
@@ -359,7 +396,7 @@ def summary_lines(template_id, steps):
     if template_id == "hw-gkeys-to-app":
         return summary_h5(by)
     if template_id == "hw-after-power-off":
-        return summary_h6(by)
+        return summary_h6(by, version)
     return []
 
 
@@ -368,13 +405,19 @@ def report_data(report):
     restore = header.get("restore") if isinstance(header.get("restore"), dict) else None
     steps = [step_data(s) for s in (report.get("steps") or []) if isinstance(s, dict)]
     template_id = header.get("templateId", "")
+    version = header.get("templateVersion")
+    version = version if isinstance(version, int) and not isinstance(version, bool) else 1
+    all_notes = [n for n in (report.get("notes") or []) if isinstance(n, str)]
+    leftover = [n for n in all_notes if n.startswith(LEFTOVER_PROFILE_PREFIX)]
     return {
         "templateId": template_id,
         "complete": bool(report.get("complete")),
         "controllerChanged": header.get("controllerChanged"),
         "restore": restore,
-        "notes": [n for n in (report.get("notes") or []) if isinstance(n, str)],
-        "summary": summary_lines(template_id, steps),
+        "templateVersion": version,
+        "leftoverProfile": leftover[-1] if leftover else None,
+        "notes": [n for n in all_notes if n not in leftover],
+        "summary": summary_lines(template_id, steps, version),
         "steps": steps,
     }
 
@@ -396,6 +439,8 @@ def render(data, path):
         lines.append("  read-back: %s" % (restore.get("readBack") or DASH))
         if restore.get("note"):
             lines.append("  note: %s" % restore["note"])
+    if data.get("leftoverProfile"):
+        lines.append("PROFILE LEFT ON ANOTHER SLOT: %s" % data["leftoverProfile"])
     for n in data["notes"]:
         lines.append("note: %s" % n)
     if data["summary"]:
@@ -411,6 +456,10 @@ def render(data, path):
         lines.append(head)
         for op in s["ops"]:
             lines.append("  op %s" % op_line(op))
+        if s.get("noPress"):
+            lines.append("  no press reached the app before the step moved on by itself")
+        if s.get("pressSource") == "softwareEvent":
+            lines.append("  the window was opened by a software event (the receiver reports showed no press)")
         if "answer" in s:
             if s["timedOut"]:
                 lines.append("  answer: none (the question ran out of time)")

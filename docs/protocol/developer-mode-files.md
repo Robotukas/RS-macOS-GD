@@ -62,7 +62,8 @@ empty means "nothing on the pad"), `times` (2) and `volume` (absent; `"unchanged
 checks" below); held `item` (`RT`, `LT`, a button name such as `A`, `D-pad left`,
 or a hat direction `N`…`NW`; absent = derived from the control), `minLevel` (0.5, the trigger value that counts as
 held) and `releases` (absent; a list of the step's own controls that must be let go while the item stays held, see "Held
-steps" below); record `rises` (absent; how many presses in all the step asks for, see "Recording the receiver" below);
+steps" below); record `rises` (absent; how many presses in all the step asks for, see "Recording the receiver" below) and `noPressSeconds`
+(absent; the step ends by itself when no press has reached the app this long after Go, see "Recording the receiver" below);
 digital `builtInEcho` and digital, trigger and held `background` (see "Paddles, SAX keys and the hiding check" below);
 digital `profileBack` (absent; see "The Profile step and the light colour" below); ask `choices` (a list of answers, or the word `"lights"`; see "Controller ops, questions and the power step").
 `items` may also carry `lt` and `rt` (`true` = the pad's trigger that the step pulls all the way, the other one staying
@@ -278,6 +279,24 @@ and its verdict is `recorded` (the table says "recorded", in grey, and the chip 
   controls' presses reaches `expect.rises` (absent = no count condition); and the receiver's non-stick bytes (9 to 15)
   have equalled the report at Go for 350 ms, so a late echo release is still seen. `seconds` stays the upper limit.
 - `expect.rises` is for record steps only and must be 1 or more.
+- **A software event opens the window too.** Once a key has been handed to the app (`keysToApp`), its press no longer appears
+  in report 0x06; it arrives only as a software event (input report 0x03, `03 01 02 <u32 little-endian mask>`, bit n = the key
+  table's index n; see "Software events and consumer reports" below). A rising bit of a listed control (the control's index is
+  `keyTable.keys` of the device's hardware description, so no control id or index is in the runner) opens the window exactly as a
+  receiver report would, and counts as a press of that control; a falling bit is its release. The runner remembers the last mask
+  over the whole run, so a key already held when a step begins is not a rise. Where both arrive (software mode, key not handed
+  over: the report first, the event 30 to 60 ms later) two rises of the same control less than **150 ms** apart, in either order,
+  are **one** press. Only `record` steps use the events for presses; `digital` steps and the others still count receiver
+  reports only. An attempt whose window was opened by a software event has `pressSource: "softwareEvent"`; it is absent when a
+  receiver report opened it (every report from before).
+- **A press that may show nowhere (`expect.noPressSeconds`).** A record step with `expect.noPressSeconds` (record steps only, 1 to
+  120) has a time limit before the press: when neither a receiver report nor a software event has shown a press that many
+  seconds after Go, the step ends by itself and the run goes on. Its verdict is `recorded` with the words "No press reached the
+  app in 10 s." (also in `metrics.detail`), the attempt has `timedOut: true` and no window (`windowStartNs` is the Go,
+  `windowEndNs` the moment it gave up; `receiver` keeps what the receiver showed meanwhile). It is a result, not a failure and
+  not a skip. A press that comes in time opens the window as always and the limit no longer applies. Absent = the step waits
+  for the press for as long as the owner takes (Skip is there). The step's text says so: "If nothing happens, wait: this step
+  moves on by itself after 10 s."
 - No verdict means no pad judging either: the pad reader, the entry state and the pad's report count do not matter.
 
 What is stored (per attempt, next to `raw`): `receiver` = `[{n, t, hex}]` and, when some did not fit, `receiverDropped`.
@@ -362,7 +381,11 @@ controller back its own settings (read the mode, write the key table back if thi
 hardware mode, read back), and **the report is written after the restore result** (or after 10 s, with `restore.ok` false). A
 run that ends because the guard gave the controller back for another reason (the controller was switched off and on outside a
 power step, the Mac slept, Controller > Give the controller back its own settings, Cmd-Q) ends there, incomplete, with the
-reason in `notes`; it is never resumed. Cmd-Q writes the report synchronously with the restore result it has. When the run had
+reason in `notes`; it is never resumed. Cmd-Q writes the report synchronously with the restore result it has. **The profile left
+behind:** when a run (complete, stopped, failed, quit) knew the slot it began on (`header.profileAtStart`) and the last slot
+reading differs from it, `notes` gets "The controller is on Blue now; it began on Green. Press Profile until it is Green again."
+(slot names from the lights description, the button's word from the layout) and the end-of-run hint shows the same sentence; no
+reading, an unknown start or the same slot gives no note. When the run had
 opened the lighting handle, the restore's note adds that the controller shows its own rainbow until Profile is pressed once
 round (3 presses); a restore without lights keeps its note as it is.
 
@@ -514,12 +537,16 @@ with the answers to the question (U1-U6) the template exists for.
   software mode changes what A and Paddle outer right send: the reader prints, per recording step, the receiver report count
   and the distinct non-stick bytes (report bytes 9 to 15) so the before and during steps can be compared.
 - **`hw-profile-to-app`** ("Controller keys: Profile handed to the app (H4)", row 16): consent; `own-mode-press`
-  (`readKeyTable`; record Profile once), `software-press` (`readProfile`, `softwareMode`), `handed-press` (`readProfile`,
-  `keysToApp ["profile"]`), each recording one Profile press; `colour` (`readProfile`; "Did the light change colour on that
-  last press?"); `profile` (the Full check's Profile step with the `restore` op: press it until the colour is back). Each press
-  step's reading is of the slot the previous press left, so the reader prints, per press, the receiver and software-event
-  counts and the slot read at the start of the next step. Answers U4 (does a press still step the onboard profile once the key
-  is the app's).
+  (`readKeyTable`; record Profile once), `own-mode-light`, `software-press` (`softwareMode`), `software-light`,
+  `handed-press` (`keysToApp ["profile"]`; `noPressSeconds` 10: once handed over the press reaches the app only as a software
+  event, which opens the window, and a press that shows nowhere ends the step by itself), `handed-light`; each `*-light` step is
+  an ask with the op `readProfile` (the slot after that press) and "What did the light do on that press?": "Changed colour",
+  "Nothing happened", "Went off", "A moving rainbow", "Something else", "Not sure"; `profile` (the Full check's Profile step with
+  the `restore` op: press it until the colour is back). **Version 2** (version 1 had `colour`, "Did the light change colour on
+  that last press?", and each press step read the slot of the press before it, so its handed press never started). The reader
+  prints, per press, the receiver and software-event counts (or the "No press reached the app" outcome), the slot read after it
+  and the owner's answer, and still reads a version 1 report. Answers U4 (does a press still step the onboard profile once the
+  key is the app's).
 - **`hw-gkeys-to-app`** ("Controller keys: G2, G3, G4 set the other way (H5)", row 17, version 2): on this controller G2 to G4 are
   already 0 in the key table and still send volume and mute, so `keysToApp` would have changed nothing; the test sets them to
   1 instead (`keysToController`). Every step requires G2, G3 and G4 at `built_in` (the run is blocked otherwise); consent (Mac
@@ -530,8 +557,9 @@ with the answers to the question (U1-U6) the template exists for.
   and software-event counts, the sound answer and the works-again verdict.
 - **`hw-after-power-off`** ("Controller keys: after switching off (H6)", row 18): consent; `power` (ops `readKeyTable`,
   `softwareMode`, `keysToApp ["profile"]`, then "Switch the controller off, then on"); `after-press` (`readMode`,
-  `readKeyTable`; Profile once); `colour` (`readProfile`; did the light change colour); `profile-back` (the Profile step with
-  `restore`). Answers U6 (does the key table change survive switching off): the reader prints the power verdict, the mode and
+  `readKeyTable`; Profile once; `noPressSeconds` 10, since it is not known whether the press shows anywhere after switching
+  on); `colour` (`readProfile`; "What did the light do on that press?" with the six answers of H4, version 1 asked "Did the
+  light change colour on that press?"); `profile-back` (the Profile step with `restore`). Version 2. Answers U6 (does the key table change survive switching off): the reader prints the power verdict, the mode and
   the key table read after switching on with the Profile byte (index 31; 0 = handed to the app), the colour answer and the
   Profile step's verdict.
 
@@ -634,7 +662,7 @@ An attempt: `startedNs`, `readyNs`, `windowStartNs`, `windowEndNs`, `superseded`
 a path confirmation timed out), `verdict`, `metrics`, `entryState` (pad state the judge started from; absent = no report
 seen yet), `entryRaw` (last report of each ID before the step, hex), `effectivePath` (`{atReady, atStart, atEnd}`), `raw`,
 and, only for a step with `expect.volume`, `volume`, and, only for a step that records the receiver, `receiver` and
-`receiverDropped` (see "Recording the receiver") and `softwareEvents`, `consumer` and their dropped counts (see "Software events
+`receiverDropped` and `pressSource` (see "Recording the receiver") and `softwareEvents`, `consumer` and their dropped counts (see "Software events
 and consumer reports"), and, only for a step with controller ops or an ask step, `controller`, `answer`, `answeredMs`, `timedOut`
 (see "Controller ops, questions and the power step"), and, only where they apply, `hiding` (`{conclusive, line, presses}`) and
 `echoItem` (see "Paddles, SAX keys and the hiding check"), and `profile` (`{atStart?, atEnd?}`: the profile slot as the app

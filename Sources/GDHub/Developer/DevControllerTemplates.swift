@@ -34,10 +34,11 @@ extension DevBuiltins {
     }
 
     private static func recording(_ id: String, _ control: String, times: Int, _ title: String, _ detail: String,
-                                  ops: [DevControllerOpSpec] = []) -> DevStep {
+                                  ops: [DevControllerOpSpec] = [], noPressSeconds: Double? = nil) -> DevStep {
         var s = DevStep(id: id, kind: .record, controls: [control], title: title, detail: detail)
         var e = DevExpect()
         e.rises = times
+        e.noPressSeconds = noPressSeconds
         s.expect = e
         if !ops.isEmpty { s.controller = ops }
         return s
@@ -53,6 +54,13 @@ extension DevBuiltins {
 
     private static let rainbowNote = "After the controller is given back it shows its own moving rainbow until Profile is pressed once round, "
         + "so the test ends with that."
+
+    /// What a press step that may legitimately see nothing tells the owner (`expect.noPressSeconds` is 10).
+    private static let noPressText = "If nothing happens, wait: this step moves on by itself after 10 s."
+
+    /// What the light did on the press just made: the answers of every light question of H4 and H6, the "nothing happened" ones
+    /// near the top.
+    private static let lightAnswers = ["Changed colour", "Nothing happened", "Went off", "A moving rainbow", "Something else", "Not sure"]
 
     private static let planNote = "Plan: docs/plans/controller-tests-plan.md"
 
@@ -140,24 +148,32 @@ extension DevBuiltins {
     // MARK: H4
 
     static func hwProfileToApp(profile: ControlLayout.Control?) -> DevTemplate {
-        DevTemplate(
-            id: "hw-profile-to-app", title: "Controller keys: Profile handed to the app (H4)",
+        func light(_ id: String) -> DevStep {
+            ask(id, "What did the light do on that press?", "Only the press just made counts.", choices: lightAnswers,
+                ops: [op("readProfile")])
+        }
+        return DevTemplate(
+            id: "hw-profile-to-app", version: 2, title: "Controller keys: Profile handed to the app (H4)",
             notes: "Hands the Profile button to the app through the controller's key table and checks whether a press still steps the onboard "
-                + "profile (U4). A press in the controller's own mode and one in software mode alone come first, as the comparison; the slot is "
-                + "read after each press. At the end the table and the mode are put back and Profile is pressed until the colour is back. "
-                + "Nothing is changed before Go on. \(planNote) (H4).",
+                + "profile (U4). A press in the controller's own mode and one in software mode alone come first, as the comparison; after each "
+                + "press the app reads the profile slot and asks what the light did. Once Profile is handed over, the press reaches the app as "
+                + "its own key event and not in the controller's report; that step moves on by itself after 10 s if nothing arrives. At the end "
+                + "the table and the mode are put back and Profile is pressed until the colour is back. Nothing is changed before Go on. "
+                + "\(planNote) (H4).",
             recordReceiver: true,
             steps: [
                 consent("This test hands the Profile button to the app for a moment",
                         "It reads the controller's key table, puts the controller in software mode and changes one entry of the table (Profile). Everything is put back at the end. Go on?"),
                 recording("own-mode-press", "profile", times: 1, "Press Profile once",
                           "The controller is in its own mode, so the light should change colour.", ops: [op("readKeyTable")]),
+                light("own-mode-light"),
                 recording("software-press", "profile", times: 1, "Press Profile once more", "Software mode; nothing is handed to the app yet.",
-                          ops: [op("readProfile"), op("softwareMode")]),
-                recording("handed-press", "profile", times: 1, "Press Profile once more", "Profile is handed to the app now.",
-                          ops: [op("readProfile"), op("keysToApp", controls: ["profile"])]),
-                ask("colour", "Did the light change colour on that last press?", "Only the last press counts.",
-                    choices: ["Yes", "No", "Not sure"], ops: [op("readProfile")]),
+                          ops: [op("softwareMode")]),
+                light("software-light"),
+                recording("handed-press", "profile", times: 1, "Press Profile once",
+                          "Profile is handed to the app now; the press reaches the app as its own key event. \(noPressText)",
+                          ops: [op("keysToApp", controls: ["profile"])], noPressSeconds: 10),
+                light("handed-light"),
             ] + profileBack(profile, id: "profile"))
     }
 
@@ -205,19 +221,21 @@ extension DevBuiltins {
                             detail: "Hold its power button until it turns off, then turn it on again.")
         power.controller = [op("readKeyTable"), op("softwareMode"), op("keysToApp", controls: ["profile"])]
         return DevTemplate(
-            id: "hw-after-power-off", title: "Controller keys: after switching off (H6)",
+            id: "hw-after-power-off", version: 2, title: "Controller keys: after switching off (H6)",
             notes: "Hands the Profile button to the app, has you switch the controller off and on, and reads the key table again, to see whether "
-                + "the change survives switching off (U6). At the end the table and the mode are put back and Profile is pressed until the "
-                + "colour is back. Nothing is changed before Go on. \(planNote) (H6).",
+                + "the change survives switching off (U6). After switching on, the Profile press may show nowhere (that is what the test asks): "
+                + "the press step moves on by itself after 10 s if nothing arrives. At the end the table and the mode are put back and Profile "
+                + "is pressed until the colour is back. Nothing is changed before Go on. \(planNote) (H6).",
             recordReceiver: true,
             steps: [
                 consent("This test hands the Profile button to the app and asks you to switch the controller off and on",
                         "Everything is put back at the end, also if the change survives switching off. Go on?"),
                 power,
-                recording("after-press", "profile", times: 1, "Press Profile once", "After switching on.",
-                          ops: [op("readMode"), op("readKeyTable")]),
-                ask("colour", "Did the light change colour on that press?", "The press after switching on.",
-                    choices: ["Yes", "No", "Not sure"], ops: [op("readProfile")]),
+                recording("after-press", "profile", times: 1, "Press Profile once",
+                          "After switching on; Profile is handed to the app, so the press may reach the app as its own key event, or nowhere. \(noPressText)",
+                          ops: [op("readMode"), op("readKeyTable")], noPressSeconds: 10),
+                ask("colour", "What did the light do on that press?", "The press after switching on.", choices: lightAnswers,
+                    ops: [op("readProfile")]),
             ] + profileBack(profile))
     }
 }

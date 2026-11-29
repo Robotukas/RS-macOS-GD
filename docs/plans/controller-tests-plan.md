@@ -176,9 +176,9 @@ report file.
 | 13 | `hw-read` | Controller settings: read only (H1) | `readMode`; `readKeyTable` (hardware mode; a refusal is the answer, recorded: no fallback to software mode); a closing `rest` |
 | 14 | `hw-lights` | Controller lights: which LED is which (H2) | consent ask; `lights` LED 0 white with `expectRefusal` (hardware mode) + ask "Did any light change?"; `softwareMode`, `readMode` (does it answer, and with 2?); for LED 0…8: `lights` that LED white, others dark + ask "Which light is lit?" (`lights` choices); `lights all #ff00ff` + ask "Are all lights magenta?"; `restore` + ask "Is the light back to {profileStart}?" |
 | 15 | `hw-software-mode` | Controller software mode: how long it lasts (H3) | consent ask; record A twice and Paddle outer right twice (hardware mode: the baseline); `softwareMode`, `lights all #ff00ff`, `heartbeat off`, `quiet on`; timed ask (600 s) "Press when the lights stop being magenta"; `readMode`; `quiet off`; `softwareMode`, `lights all #ff00ff`, `heartbeat on`; timed ask (180 s) "Press if the lights stop being magenta"; record A twice and Paddle outer right twice (software mode); `restore` |
-| 16 | `hw-profile-to-app` | Controller keys: Profile handed to the app (H4) | consent ask; `readKeyTable`; record Profile once + `readProfile` (hardware mode: the slot steps); `softwareMode`; record Profile once + `readProfile` (software mode alone, table untouched: the control); `keysToApp ["profile"]`; record Profile once + `readProfile`; ask "Did the light change colour on that last press?"; `restore`; the Full check's `profileBack` step (Profile steps the colour again, back to the start) |
+| 16 | `hw-profile-to-app` | Controller keys: Profile handed to the app (H4, version 2) | consent ask; `readKeyTable`; record Profile once (`own-mode-press`, hardware mode: the slot steps); ask "What did the light do on that press?" with `readProfile` (`own-mode-light`); `softwareMode`; record Profile once (`software-press`, software mode alone, table untouched: the control) + the same ask (`software-light`); `keysToApp ["profile"]`; record Profile once (`handed-press`: the press arrives only as a software event, and the step moves on by itself after 10 s if nothing arrives) + the same ask (`handed-light`); `restore`; the Full check's `profileBack` step (Profile steps the colour again, back to the start). The answers of every light ask: "Changed colour", "Nothing happened", "Went off", "A moving rainbow", "Something else", "Not sure" |
 | 17 | `hw-gkeys-to-app` | Controller keys: G2, G3, G4 set the other way (H5; version 2: `keysToController`, since they are already 0 on the owner's controller) | every step `requires.mapping` g2/g3/g4 `built_in` (Start blocked if unmet); consent ask (Mac volume about half, not muted); record G4 twice (hardware mode: mute on, off, 0x11 seen); `softwareMode`; record G4 twice (the control); `readKeyTable`, `keysToApp ["g2","g3","g4"]`; record G2 twice, G3 twice, G4 twice; ask "Did the Mac's volume or mute change on these presses?"; `restore`; G4 twice, digital, `expect.volume: "changes"` (works again) |
-| 18 | `hw-after-power-off` | Controller keys: after switching off (H6) | consent ask; `readKeyTable`; `softwareMode`, `keysToApp ["profile"]`; power step "Switch the controller off, then on"; `readMode`; `readKeyTable` (recorded, not adopted); record Profile once + `readProfile`; ask "Did the light change colour?"; `restore`; `profileBack` |
+| 18 | `hw-after-power-off` | Controller keys: after switching off (H6, version 2) | consent ask; `readKeyTable`; `softwareMode`, `keysToApp ["profile"]`; power step "Switch the controller off, then on"; `readMode`; `readKeyTable` (recorded, not adopted); record Profile once (it moves on by itself after 10 s if no press reaches the app, since after switching on it is not known whether it shows anywhere) + `readProfile`; ask "What did the light do on that press?" with the same six answers as row 16; `restore`; `profileBack` |
 
 What each control step rules out: H3's first record is the input before software mode; H4's and H5's software-mode
 steps show what software mode alone does before a key is handed over, so a change at the next step belongs to the key
@@ -374,6 +374,33 @@ end-of-run restore did the same.
 - **The slot drifted across the runs:** runs 1 and 2 stopped before their Profile step, so their own-mode presses stayed:
   Green after row 15 → Blue (run 2's start) → Red (run 3's start). Run 3's Profile step brought it back to Red, its own start,
   not Green.
+
+### H4 fixes (2026-11-29)
+
+Built and unit-tested (1634 Swift + 161 Python tests); installed app-only 17:33 on driver 24, layout and mapping equal to
+`pre-h4fix-1129-1731`. Not run on the controller yet.
+
+- **A press that shows only as a software event now counts.** In a record step's ready phase a rising bit in a software event
+  (`03 01 02 <mask>`) of a control the step records starts the window, as a receiver frame does. The control is found from the key
+  table's indexes in the hardware description (passed into the run core's setup; nothing about Profile or 31 is in the core). The
+  previous mask is kept over the whole run, so a key already held when a step begins is not a rise.
+- **One press, not two.** Where both arrive (software mode, key not handed over: the report first, the event 30 to 60 ms
+  later), two rises of the same control less than 150 ms apart count once, in either order. Only record steps use the events;
+  digital steps are unchanged. An attempt opened by an event has `pressSource: "softwareEvent"`.
+- **A press that may show nowhere.** New `expect.noPressSeconds` on a record step: with no press from either source 10 s after
+  Go, the step ends by itself, recorded as "No press reached the app in 10 s." (`timedOut: true`, a result, not a failure or a
+  skip) and the run moves on. No existing mechanism fitted: a record step's `seconds` only starts at the first press, and the
+  timed ask is a question.
+- **Row 16 is version 2:** every press is followed by a light question with `readProfile` first (the slot read now belongs to the
+  press just made), the six answers above ("Nothing happened" and "Went off" near the top), and the handed press carries the 10 s
+  rule and the text "If nothing happens, wait: this step moves on by itself after 10 s." **Row 18 is version 2:** its press
+  after switching on takes the 10 s rule, its colour question the same six answers.
+- **The profile left behind.** A run that ends (complete, stopped, failed, Cmd-Q) on another slot than it began on says so in the
+  end-of-run note and in the report's `notes`: "The controller is on Green now; it began on Red. Press Profile until it is Red
+  again." Nothing is said when the start slot or the last reading is unknown, or when they are the same.
+- **The reader** (`scripts/tools/controller-tests.py`) reads row 16 versions 1 and 2 (per press: receiver reports, software
+  events, the slot read after it, the owner's answer, the "No press reached the app" outcome) and row 18's new question and
+  outcome, and prints the leftover-profile note on a line of its own.
 
 ### K3 fixes after the owner's first runs (2026-11-29)
 

@@ -289,15 +289,18 @@ struct DevRunSetup {
     /// description; empty / nil for a device without a profile. The slot the run began on is `header.profileAtStart`.
     var profileSlotNames: [String]
     var profileButton: String?
+    /// The key table's index of each control (`keyTable.keys` of the hardware description): bit n of a software event's mask is
+    /// the key with index n. Empty for a device without a key table (then software events open no record window).
+    var keyTableIndexes: [String: Int]
 
     init(target: DevTarget, template: DevTemplate, steps: [DevResolvedStep], mapping: ControlMapping,
          allControlIDs: [String] = [], header: DevRunHeader = DevRunHeader(), startedAt: Date = Date(),
          t0Ns: UInt64 = 0, nowNs: UInt64 = 0, padSeed: PadDecodedState? = nil,
-         profileSlotNames: [String] = [], profileButton: String? = nil) {
+         profileSlotNames: [String] = [], profileButton: String? = nil, keyTableIndexes: [String: Int] = [:]) {
         self.target = target; self.template = template; self.steps = steps; self.mapping = mapping
         self.allControlIDs = allControlIDs; self.header = header; self.startedAt = startedAt
         self.t0Ns = t0Ns == 0 ? nowNs : t0Ns; self.nowNs = nowNs; self.padSeed = padSeed
-        self.profileSlotNames = profileSlotNames; self.profileButton = profileButton
+        self.profileSlotNames = profileSlotNames; self.profileButton = profileButton; self.keyTableIndexes = keyTableIndexes
     }
 }
 
@@ -465,6 +468,8 @@ struct DevRunCore {
     /// run's `profileBack` steps want to see again (nil when the run began without a reading: those steps fall back).
     private var profileNow: Int?
     private var profileStart: Int?
+    /// The keys a software event last said were down (bit n = key-table index n), over the run: a rising bit is a press.
+    private var softwareMask: UInt32 = 0
     /// The run-long filter: the rule that hides a remapped paddle or SAX key's own button (`EchoFilter`), stepped on every
     /// receiver report of the run, so that the reference, the window of a step and the hiding check all see the report the
     /// pad is meant to show. Parameters come from the mapping the run started with.
@@ -608,6 +613,8 @@ struct DevRunCore {
         var quietSinceNs: UInt64?
         /// A `record` step: for each of its controls, how often it came down and whether it has gone back up.
         var recordControls: [String: RecordedControl] = [:]
+        /// A record step's window was opened by a software event (the receiver showed nothing).
+        var openedBySoftwareEvent = false
         /// The presses of remapped paddle and SAX keys since the step began, and the run's echo counters at its start.
         var echoHolds: [EchoHold] = []
         var echoBefore: (counters: EchoCounters, valid: Bool)?
@@ -650,9 +657,14 @@ struct DevRunCore {
     }
 
     private struct RecordedControl: Equatable {
+        /// Down in the receiver reports / down in the software events.
         var active = false
+        var softwareActive = false
         var rises = 0
         var fell = false
+        /// When a rise of one source was counted and the other source has not yet shown the same press (`DevRecorder.samePressNs`).
+        var openFrameRiseNs: UInt64?
+        var openSoftwareRiseNs: UInt64?
     }
 
     // MARK: Read-only views for the shell
@@ -737,7 +749,7 @@ struct DevRunCore {
         case .controllerOpResult(let step, let results, _): onOpResults(step: step, results: results, a: &a)
         case .restoreResult(let r): onRestoreResult(r, a: &a)
         case .restoredEarly(let why, let r): onRestoredEarly(why, r, a: &a)
-        case .softwareEvent(let hex, let t): onSoftwareEvent(hex: hex, tNs: t)
+        case .softwareEvent(let hex, let t): onSoftwareEvent(hex: hex, tNs: t, a: &a)
         case .answer(let text): onAnswer(text, a: &a)
         case .runAnyway: answerRunAnyway(a: &a)
         case .cancelSwitch: cancelSwitch(a: &a)
@@ -764,6 +776,7 @@ struct DevRunCore {
             }
         }
         // The profile steps' words, from the slot the run begins on.
+        softwareMask = 0
         profileNow = s.header.profileAtStart
         profileStart = DevProfileText.validStart(s.header.profileAtStart, names: s.profileSlotNames)
         if let st = profileStart, s.header.profileName == nil { s.header.profileName = s.profileSlotNames[st] }
@@ -1384,6 +1397,7 @@ struct DevRunCore {
             if c.consumerDropped > 0 { att.consumerDropped = c.consumerDropped }
         }
         if !c.controllerRecords.isEmpty { att.controller = c.controllerRecords }
+        if c.openedBySoftwareEvent { att.pressSource = "softwareEvent" }
         return att
     }
 
@@ -1525,7 +1539,7 @@ struct DevRunCore {
             cur!.controlActivity.append(.init(tNs: t, active: Set(Set(ids).union(r.step.controls).filter { m.isActive($0, f) })))
         }
         if changed { cur!.refChanges.append(t) }
-        if r.step.devKind == .record, phase2 == .window { noteRecordedControls(r, raw) }
+        if r.step.devKind == .record, phase2 == .window { noteRecordedControls(r, raw, tNs: t) }
         // Tracked in the release phase too: the tail ends when the control has come back to rest.
         let act = wantedActive(r, seen, sum.pad)
         let background = Set(r.step.expect?.background ?? [])
@@ -1625,12 +1639,18 @@ struct DevRunCore {
     }
 
     /// A record step counts how often each of its controls comes down and whether it has gone back up.
-    private mutating func noteRecordedControls(_ r: DevResolvedStep, _ f: GamepadFrame) {
+    private mutating func noteRecordedControls(_ r: DevResolvedStep, _ f: GamepadFrame, tNs t: UInt64) {
         let m = setup!.mapping
         for cid in r.step.controls {
             var s = cur!.recordControls[cid] ?? RecordedControl()
             let on = DevRecorder.isActive(cid, f, mapping: m)
-            if on && !s.active { s.rises += 1 }
+            if on && !s.active {
+                // The software event of the same press came first: one press, not two.
+                if let p = s.openSoftwareRiseNs, Self.within(t, p) { s.openSoftwareRiseNs = nil } else {
+                    s.rises += 1
+                    s.openFrameRiseNs = t
+                }
+            }
             if !on && s.active { s.fell = true }
             s.active = on
             cur!.recordControls[cid] = s
@@ -1645,6 +1665,42 @@ struct DevRunCore {
               c.recordControls.values.reduce(0, { $0 + $1.rises }) >= (r.step.expect?.rises ?? 0),
               let quiet = c.quietSinceNs, now >= quiet, now - quiet >= Timing.restForEarlyEnd else { return false }
         return true
+    }
+
+    private static func within(_ a: UInt64, _ b: UInt64) -> Bool { (a >= b ? a - b : b - a) <= DevRecorder.samePressNs }
+
+    /// A software event on a record step: a rising bit of a control the step records is a press of it, and a falling bit lets go.
+    /// With Profile handed to the app this is the only trace of the press (report 0x06 stays quiet); with the key not handed over
+    /// both arrive, and `within` makes the pair one press, in either order.
+    private mutating func noteSoftwareRecord(rising: UInt32, falling: UInt32, tNs t: UInt64, a: inout [Action]) {
+        guard cur != nil, let r = rs, r.step.devKind == .record, let table = setup?.keyTableIndexes else { return }
+        let bit: (String) -> UInt32 = { id in
+            guard let n = table[id], (0..<32).contains(n) else { return 0 }
+            return UInt32(1) << UInt32(n)
+        }
+        let up = r.step.controls.filter { rising & bit($0) != 0 }
+        if case .step(_, .ready) = state, cur!.goNs != nil, cur!.windowStartNs == nil {
+            guard !up.isEmpty else { return }
+            // The window starts on the event exactly as it would on a frame that first moves a wanted control.
+            cur!.openedBySoftwareEvent = true
+            startWindow(at: t, a: &a)
+        }
+        guard case .step(_, .window) = state else { return }
+        for cid in r.step.controls {
+            var s = cur!.recordControls[cid] ?? RecordedControl()
+            if rising & bit(cid) != 0 {
+                if let p = s.openFrameRiseNs, Self.within(t, p) { s.openFrameRiseNs = nil } else {
+                    s.rises += 1
+                    s.openSoftwareRiseNs = t
+                }
+                s.softwareActive = true
+            }
+            if falling & bit(cid) != 0, s.softwareActive {
+                s.softwareActive = false
+                s.fell = true
+            }
+            cur!.recordControls[cid] = s
+        }
     }
 
     // MARK: Volume
@@ -1765,6 +1821,7 @@ struct DevRunCore {
                 // running while I am reading"). The step's clock starts on the first movement of a wanted control; until
                 // then it waits, and Skip is there for a step the owner does not want to do.
                 evaluateReady(now: now, a: &a)
+                endWithoutPressIfDue(now: now, a: &a)
             case .window:
                 tickWindow(now: now, a: &a)
             case .release, .judging:
@@ -2010,6 +2067,27 @@ struct DevRunCore {
         }
     }
 
+    // MARK: A press that may show nowhere
+
+    /// A record step with `expect.noPressSeconds` that has had its Go for that long without a press from either source (the
+    /// window opens on the first one) ends by itself: the result is "No press reached the app in N s", a recorded outcome like
+    /// an ask that ran out, not a failure and not a skip, and the run goes on.
+    private mutating func endWithoutPressIfDue(now: UInt64, a: inout [Action]) {
+        guard let c = cur, let r = rs, case .step(let idx, .ready) = state, r.step.devKind == .record,
+              c.windowStartNs == nil, let go = c.goNs, let wait = r.step.expect?.noPressSeconds,
+              now >= go, now - go >= UInt64(min(max(wait, 1), DevTemplate.maxSeconds) * 1e9) else { return }
+        cur!.windowStartNs = go
+        cur!.windowEndNs = now
+        var att = makeAttempt(cur!, raw: [])
+        let text = DevRecorder.noPressText(seconds: min(max(wait, 1), DevTemplate.maxSeconds))
+        att.timedOut = true
+        att.verdict = .recorded(text)
+        att.metrics.detail = text
+        append(att, to: idx)
+        cur = nil
+        enterStep(at: pos + 1, a: &a)
+    }
+
     // MARK: Power step
 
     /// The run has seen the controller go inactive and then active again, or the time is up.
@@ -2045,8 +2123,14 @@ struct DevRunCore {
 
     // MARK: Recordings
 
-    private mutating func onSoftwareEvent(hex: String, tNs t: UInt64) {
-        guard isRunning, cur != nil, setup?.template.recordsReceiver(stepAt: cur!.idx) == true else { return }
+    private mutating func onSoftwareEvent(hex: String, tNs t: UInt64, a: inout [Action]) {
+        guard isRunning else { return }
+        if let mask = DevRecorder.softwareEventMask(hex: hex) {
+            let rising = mask & ~softwareMask, falling = softwareMask & ~mask
+            softwareMask = mask
+            noteSoftwareRecord(rising: rising, falling: falling, tNs: t, a: &a)
+        }
+        guard cur != nil, setup?.template.recordsReceiver(stepAt: cur!.idx) == true else { return }
         if cur!.softwareEvents.count < DevRecorder.maxFramesPerStep {
             cur!.softwareEvents.append(TimedHexSample(tNs: t, hex: hex))
         } else {
@@ -2269,6 +2353,8 @@ struct DevRunCore {
         if usesController, let r = restoreRecord, !r.ok {
             notes.append("The controller could not be confirmed back: \(r.note.isEmpty ? r.readBack : r.note)")
         }
+        notes.removeAll { $0.hasPrefix(Self.leftoverProfilePrefix) }
+        if let note = leftoverProfileNote { notes.append(note) }
         let hasAttempt = results.indices.contains(pass) && results[pass].contains { $0 != nil }
         state = .finished
         phaseStartNs = clock
@@ -2282,6 +2368,19 @@ struct DevRunCore {
         }
         if setup?.target != .inApp { a.append(.restorePath) }
         a.append(.done)
+    }
+
+    private static let leftoverProfilePrefix = "The controller is on "
+
+    /// What the owner has to do when the run ends with the controller on another profile than it began on (a stopped run, a
+    /// failed one, Cmd-Q): "The controller is on Green now; it began on Red. Press Profile until it is Red again." Nil when the run
+    /// did not know its start slot, has no later reading, or the last reading is the start slot. The slot names are the lights
+    /// description's ("Red"), the button's word the one a `profileBack` step carries.
+    var leftoverProfileNote: String? {
+        guard let s = setup, let start = profileStart, let now = profileNow, now != start else { return nil }
+        func name(_ slot: Int) -> String { s.profileSlotNames.indices.contains(slot) ? s.profileSlotNames[slot] : "slot \(slot)" }
+        let button = s.steps.lazy.compactMap(\.profileLabel).first ?? "Profile"
+        return "\(Self.leftoverProfilePrefix)\(name(now)) now; it began on \(name(start)). Press \(button) until it is \(name(start)) again."
     }
 
     private func buildReport(complete: Bool) -> DevRunReport {

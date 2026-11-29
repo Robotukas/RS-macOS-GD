@@ -1,6 +1,6 @@
 {
   "id" : "hw-after-power-off",
-  "notes" : "Hands the Profile button to the app, has you switch the controller off and on, and reads the key table again, to see whether the change survives switching off (U6). At the end the table and the mode are put back and Profile is pressed until the colour is back. Nothing is changed before Go on. Plan: docs/plans/controller-tests-plan.md (H6).",
+  "notes" : "Hands the Profile button to the app, has you switch the controller off and on, and reads the key table again, to see whether the change survives switching off (U6). After switching on, the Profile press may show nowhere (that is what the test asks): the press step moves on by itself after 10 s if nothing arrives. At the end the table and the mode are put back and Profile is pressed until the colour is back. Nothing is changed before Go on. Plan: docs/plans/controller-tests-plan.md (H6).",
   "recordReceiver" : true,
   "schema" : 1,
   "steps" : [
@@ -49,8 +49,9 @@
       "controls" : [
         "profile"
       ],
-      "detail" : "After switching on.",
+      "detail" : "After switching on; Profile is handed to the app, so the press may reach the app as its own key event, or nowhere. If nothing happens, wait: this step moves on by itself after 10 s.",
       "expect" : {
+        "noPressSeconds" : 10,
         "rises" : 1
       },
       "id" : "after-press",
@@ -69,14 +70,17 @@
       "detail" : "The press after switching on.",
       "expect" : {
         "choices" : [
-          "Yes",
-          "No",
+          "Changed colour",
+          "Nothing happened",
+          "Went off",
+          "A moving rainbow",
+          "Something else",
           "Not sure"
         ]
       },
       "id" : "colour",
       "kind" : "ask",
-      "title" : "Did the light change colour on that press?"
+      "title" : "What did the light do on that press?"
     },
     {
       "controller" : [
@@ -98,5 +102,5 @@
     }
   ],
   "title" : "Controller keys: after switching off (H6)",
-  "version" : 1
+  "version" : 2
 }
