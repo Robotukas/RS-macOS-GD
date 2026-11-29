@@ -1,6 +1,7 @@
 # Controller lights and functions: what the hardware allows, what the app adds
 
-Status: research, 2026-11-29. Nothing has been written to the controller for this yet. Sources: the open-source code of
+Status: research, 2026-11-29; **U1–U6 answered on the owner's controller the same day** (controller tests H1–H6,
+`docs/plans/controller-tests-plan.md` "Results"; summary in "Answers" below). Sources: the open-source code of
 OpenLinkHub (Linux, has a driver for this exact controller over Slipstream) and ZeroCue (Windows), read 2026-11-29, and
 this repository's protocol notes. Tags: **[here]** measured on this Mac, **[code]** seen in another project's source,
 **[logged]** a real device log in another project, **[inferred]**.
@@ -35,7 +36,7 @@ Profile + G1…G5 to jump to app profile 1…5); lights on the picture for anyth
 
 ## What the hardware lets an app take over
 
-From the code of the two projects; **not yet tried on this controller**.
+From the code of the two projects; tried on this controller on 2026-11-29: see the answers to U1–U6 below.
 
 ### 1. The lights: every LED, any colour
 
@@ -67,7 +68,8 @@ keeps the key's built-in job; 0 hands it to the app (its press then arrives as a
 
 - OpenLinkHub sets G2, G3 and G4 to 0 and does volume down, up and mute itself [code].
 - ZeroCue sets only G5 to 0, "to suppress G5 hardware ECO toggle" [code].
-- Profile is left at 1 by both; **what a 0 on Profile does is not known.**
+- Profile is left at 1 by both. On this controller a 0 on Profile hands the press to the app and the profile no longer
+  steps (U4). The table counts only in software mode (U5).
 
 ### 3. Brightness
 
@@ -77,24 +79,43 @@ Property 0x02 (0–1000; this unit reads 330 [here]). ZeroCue scales to at most 
 
 Setting the profile slot (0x6E); writing the onboard profiles (they can be read: zlib blobs through handles [code]).
 
-## Not known yet (needs a test on this controller)
+## Questions for this controller (U1–U6 answered 2026-11-29)
 
-| # | Question | Why it matters |
-|---|---|---|
-| U1 | Which of the 9 LEDs is which light | to draw and drive each light |
-| U2 | Does the LED write need software mode; does the colour stay after hardware mode is restored, or when the app quits | whether the app must keep the controller in software mode while it runs |
-| U3 | How long software mode lasts without a heartbeat; does it change input (report 0x06, the paddle echoes) | safety when the app crashes; what remaps see |
-| U4 | Profile byte 0: does a press still step the onboard profile and its colour; does the app still see the press | the app's own profiles on the Profile button, the controller kept on one profile |
-| U5 | G2–G4 bytes 0: do the volume and mute keys stop at the controller | would replace today's switch-off of the media keys on the Mac |
-| U6 | Does the key table survive a power cycle | if it does, a Profile or G key does nothing without the app until the table is restored |
-| U7 | Can 0x6E be set | a direct "use slot N"; untested anywhere, so last |
+| # | Question | Why it matters | Answer [here] |
+|---|---|---|---|
+| U1 | Which of the 9 LEDs is which light | to draw and drive each light | Only LED index 0 shows: it lights the whole front light bar. Indexes 1–8 light nothing the owner can see (H2). |
+| U2 | Does the LED write need software mode; does the colour stay after hardware mode is restored, or when the app quits | whether the app must keep the controller in software mode while it runs | Yes, software mode: a colour sent in the controller's own mode is accepted but not shown. Given back, the bar plays a moving rainbow until Profile is pressed once round (H2). In software mode the light goes off about 16 s after software mode begins, whatever is pressed (H3, H4): the app must write it again; how often is still open. |
+| U3 | How long software mode lasts without a heartbeat; does it change input (report 0x06, the paddle echoes) | safety when the app crashes; what remaps see | About 60 s without host traffic, then the controller's own mode; the keep-alive (`12` every 10 s) holds it. Report 0x06 byte 15 bit 0x02 shows the mode. Software mode drops the paddles' profile echo (a paddle sends only its own bit), and stops Profile switching the profile. Software events (`03 01 02 <mask>`) arrive in software mode only (H3, H4). |
+| U4 | Profile byte 0: does a press still step the onboard profile and its colour; does the app still see the press | the app's own profiles on the Profile button, the controller kept on one profile | It does not step the profile (software mode alone already stops it). The app sees the press only as software event bit 31; it leaves report 0x06 (H4). |
+| U5 | G2–G4 bytes 0: do the volume and mute keys stop at the controller | would replace today's switch-off of the media keys on the Mac | Yes, in software mode: at 0 a G key sends no media key and no gamepad button, only a software event. At 1 it does its volume or mute, shows in report 0x06, and the app gets a software event too. In the controller's own mode the table is ignored (G2–G4 are 0 on this controller and still change the volume) (H1, H5). |
+| U6 | Does the key table survive a power cycle | if it does, a Profile or G key does nothing without the app until the table is restored | No. Switching off and on brings back the controller's own mode and its own key table, and Profile steps the profile again (H6). |
+| U7 | Can 0x6E be set | a direct "use slot N"; untested anywhere, so last | not tested |
+
+**What the answers mean for the app.**
+
+- **Taking over is safe.** Nothing the app writes is kept. Switching the controller off and on, or a minute without the app,
+  gives it back its own settings.
+- **The app must hold the controller and set it up again.** While it runs: software mode with the keep-alive, the key table
+  and the light, every time the controller comes on (power, sleep, reconnect). The light needs writing again in less than
+  16 s.
+- **App profiles on the Profile button work.** In software mode the onboard profile no longer changes and the paddles
+  always send the same thing, so the app can switch its own profiles (per game) on a Profile press.
+- **Per key, the app chooses whether the controller's own function runs:** byte 0 = only the app gets the press; byte 1 =
+  the controller does its job as well. A key at 0 is gone from the gamepad report, so a game sees it only if the app passes
+  it on.
+- **Open:**
+  - how often the light must be written;
+  - why the first Profile press after the controller returns to its own mode often does nothing;
+  - LEDs 1–8 (no visible light; the bar may have segments the firmware drives, H2's rainbow);
+  - U7.
 
 ## Risks and guards
 
 - **Every write is undone by the app.** Read what is there first and keep it; restore it and hardware mode when the app
   quits (OpenLinkHub does; ZeroCue never restores).
 - **A crash leaves software mode on.** One headset fell back to hardware mode by itself after a few minutes without host
-  traffic [logged, different device]; unknown for this controller. The app restores on its next launch, and a "Give the
+  traffic [logged, different device]; this controller falls back after about 60 s, and switching it off and on resets the
+  mode and the key table [here, U3 and U6]. The app restores on its next launch, and a "Give the
   controller back its own settings" action does it on demand.
 - **Flash wear.** Write on change only, never on a timer (ZeroCue rewrites every 45 s, and its own notes warn about it).
 - **Never brightness 0.** On a headset it survived a power cycle and left the lights dark [logged].

@@ -39,8 +39,23 @@ the old chat. Read in this order:
   guard (`ControllerTakeover`: one owner, the owner's yes before any write, a converging restore, the in-flight file
   `dev-runs/.controller-inflight`, restore on power cycle, Mac sleep, launch and Cmd-Q, Controller > Give the controller
   back its own settings), Developer-mode controller ops, ask and power steps, and picker rows 13–18 (H1–H6). Read a run
-  with `python3 scripts/tools/controller-tests.py <run.json>`. Next: the owner runs row 13 (read only), then 14–18. Lights
-  L6 is on hold for this.
+  with `python3 scripts/tools/controller-tests.py <run.json>`.
+  - **K5 done 2026-11-29 22:05: U1–U6 are answered** (the plan's "Results"; summary in the research doc's "Questions for
+    this controller" table).
+    - Only LED index 0 shows, as the whole bar, and only in software mode, where it goes off about 16 s after software
+      mode begins unless written again.
+    - Software mode lasts about 60 s without the keep-alive. It stops Profile switching the profile and drops the paddle
+      echo.
+    - Key-table byte 0 = the press reaches only the app (software event); 1 = the controller's own job as well. The table
+      counts only in software mode.
+    - Switching off and on undoes everything.
+  - **Fixes during K5:**
+    - Software-event presses count in record steps.
+    - The guard no longer restores at the end of the owner's own power step: the run hears "active" a main-queue turn
+      before the guard does.
+  - **Open in Developer mode:** Back to an earlier step does not put the controller back as that step first had it (see
+    "H5 result").
+  - **K6 (now):** the owner chooses the next feature. Lights L6 is on hold for this.
 - **Remap step 1 is done** (R0–R5, 2026-11-10; results in `docs/plans/remap-plan.md`). Mapping mode (toolbar → Mapping →
   click a label or a button → menu), 23 remappable controls, a mapped G2–G4 loses its volume function (the engine sets
   `UserKeyMapping` on the receiver's consumer service only; read it with `scripts/receiver-check.sh`). The templates in
