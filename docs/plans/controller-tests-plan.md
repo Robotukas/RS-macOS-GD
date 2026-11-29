@@ -16,8 +16,8 @@ controller changed. U7 (setting the profile slot 0x6E) and writing onboard profi
 | 2 | K1 | Channel: hardware description, handle commands, the takeover guard | Tests green with a fake channel: every op's bytes, the converging restore from every state, Cmd-Q, launch, power cycle, other copies | ✅ done 2026-11-29 (1534 Swift + 132 Python tests; 92 new; not installed, nothing sent to the controller; see "K1 result") |
 | 3 | K2 | Developer mode: controller ops, the consent rule, ask and power steps, new recordings | Tests green; `developer-mode-files.md` updated; Python readers green | ✅ done 2026-11-29 (1597 Swift + 141 Python tests; 63 + 9 new; not installed, nothing sent to the controller; see "K2 result") |
 | 4 | K3 | Templates H1–H6, reader script, install; owner runs H1 (read only) | Installed app-only; H1 report read; layout and mapping equal to their copies | ✅ done 2026-11-29 (installed 13:53 on driver 24; H1 run 13:58, see "H1 result"; fixes after the first runs in "K3 fixes") |
-| 5 | K4 | Owner runs H2 and H3 (lights, software mode) | U1, U2, U3 answered in "Results" | ▶ current: H2 done (see "H2 result"); rows 14 and 15 end with a Profile round since 15:28 (installed app-only, driver 24, layout and mapping equal to `pre-profileround-1129-1528`); H3 next |
-| 6 | K5 | Owner runs H4, H5, H6 (keys) | U4, U5, U6 answered; the controller's own settings back (read-back equal) | planned |
+| 5 | K4 | Owner runs H2 and H3 (lights, software mode) | U1, U2, U3 answered in "Results" | ✅ done 2026-11-29 16:09 ("H2 result", "H3 result"; open: how often a colour must be rewritten in software mode) |
+| 6 | K5 | Owner runs H4, H5, H6 (keys) | U4, U5, U6 answered; the controller's own settings back (read-back equal) | ▶ current: H4 (row 16) next |
 | 7 | K6 | Results and direction | Research doc updated; the owner chooses the next feature; HANDOFF | planned |
 
 App-only installs (`scripts/build-xcode.sh --no-open --release --same-build`); driver build 24, `Dext/`, `Shared/` and
@@ -318,6 +318,28 @@ start and end: slot 2, Green.
   Green back** (the owner, 14:45). So after any lights test the controller is fully back only after a Profile round: rows 14
   and 15 end with the Full check's Profile step (as rows 16 and 18 already do), the question "Is the light back to …?" gets a
   "moving rainbow" answer, and a restore that closed the lights says so in its note.
+
+### H3 result (2026-11-29 15:47, row 15 version 3, run `2026-11-29T15-47-28_engine_hw-software-mode.json`)
+
+Complete. Restore confirmed (mode read back 1, `controllerChanged: false`, the rainbow note shown); the owner saw the
+profile colour back ("Yes") and the closing Profile step passed; no in-flight file afterwards.
+
+- **Report 0x06 shows software mode by itself: byte 15 bit 0x02.** It is set in every report from about 0.15 s after
+  `softwareMode` and clear in the controller's own mode, so the app can see the mode without asking.
+- **U3, without a keep-alive** (no heartbeat, the app's own reads paused): byte 15 went back to 0x00 **60.4 s** after
+  software mode began, so the controller falls back to its own mode after about a minute without host traffic. The owner did
+  not see the moment (nobody pressed Now in the 600 s); afterwards mode read 1 and the owner saw the lights off.
+- **U3, with the keep-alive** (`12` to targets 8 and 9 every 10 s): the controller stayed in software mode (byte 15 = 0x02
+  through the later A and paddle steps), but **the magenta stopped after about 16 s** (the owner pressed Now at 16.4 s). So
+  the keep-alive holds the mode, and a colour written once does not stay lit: the lights need writing again (ZeroCue rewrites
+  every 45 s). How often is open.
+- **Software mode removes the profile echo of the paddles.** Paddle outer right in the controller's own mode: its paddle bit
+  (byte 14 0x08) **plus D-pad right** (hat 2, the green profile's echo); in software mode: **its paddle bit only**, hat
+  neutral. A is the same in both modes (byte 12 0x01).
+- **Software events (input report 0x03) arrive in software mode**, on the control interface, from the controller
+  (source byte 01): `03 01 02 <u32 LE mask>`, A = bit 5 (0x20 in byte 3), Paddle outer right = bit 18 (0x04 in byte 5, which
+  OpenLinkHub calls P1), about 40–60 ms after the same press in report 0x06. They came although A's and the paddles' key-table
+  bytes are 1 (ZeroCue's code reads them the same way).
 
 ### K3 fixes after the owner's first runs (2026-11-29)
 
