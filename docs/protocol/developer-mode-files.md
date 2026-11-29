@@ -205,7 +205,7 @@ style `<id>.json step <n>: ...`:
 - `step n: toggleInputPath value "X" is not engine, shadow or driver` / `toggleInputPath needs values, a count of 1 or more and an intervalMs of 1 or more`
 - controller ops, asks and the power step (see "Controller ops, questions and the power step"): `step n: controller op k: unknown op "X"` /
   `lights led L must be 0…N` / `colour "X" is not #rrggbb` / `lights needs either all, or led with color` / `lights takes either all, or led with color (and others)` /
-  `keysToApp names X, which is not in the controller's key table` / `keysToApp needs controls` / `heartbeat needs on (true or false)` /
+  `keysToApp` or `keysToController names X, which is not in the controller's key table` / `keysToApp needs controls` (the same for `keysToController`) / `heartbeat needs on (true or false)` /
   `lights comes before any softwareMode op (add expectRefusal if the refusal is the point)` /
   `softwareMode changes the controller, so an ask step with consent: true must come in an earlier step` /
   `this device has no lights channel (no key table) in its hardware description`
@@ -310,26 +310,52 @@ guard (`ControllerTakeover`). Each is `{"op": …}` with the keys of that op; an
 |---|---|---|
 | `softwareMode` | | Puts the controller in software mode (it hands its lights and keys to the app) and starts the keep-alive. |
 | `lights` | `led`, `color`, `others?` **or** `all` | `led` (0…leds-1) in `color` (`#rrggbb`), every other LED in `others` (dark when left out); or every LED in `all`. A channel below the description's `minValue` is raised to it. Needs `softwareMode` before it. |
-| `keysToApp` | `controls` | Hands these keys (layout control ids from the description's key table) to the app. Needs `softwareMode` before it and reads the key table first. |
+| `keysToApp` | `controls` | Hands these keys (layout control ids from the description's key table) to the app: their bytes in the key table become the description's `toApp` (0). Needs `softwareMode` before it and an accepted `readKeyTable` first (see "The key table" below). |
+| `keysToController` | `controls` | The other way: the named keys' bytes become the description's `keep` (1), "the controller keeps the key's own job". Same rules as `keysToApp`. A key that already holds 1 is written as 1 again, so on a controller whose table says 0 for G2 to G4 it changes them to 1 (H5). |
 | `heartbeat` | `on` | Turns the keep-alive off or on (it runs only in software mode). |
 | `quiet` | `on` | Pauses (or resumes) the app's own periodic battery and profile reads. |
-| `readKeyTable`, `readMode`, `readProfile` | | Reads. The first `readKeyTable` of a run sets the run's copy of the table; later ones are recorded, never adopted. |
+| `readKeyTable`, `readMode`, `readProfile` | | Reads. The first `readKeyTable` of a run sets the run's copy of the table (when the reading is accepted); later ones are recorded, never adopted. |
 | `restore` | | The converging restore, as an op (the run goes on afterwards). |
 
-`lights`, `keysToApp` and `softwareMode` **change the controller**. An op that had to be accepted (every op except the three
+`lights`, `keysToApp`, `keysToController` and `softwareMode` **change the controller**. An op that had to be accepted (every op except the three
 reads) and was refused or not answered **fails the step** (`the controller did not accept: lights (status 9)`) and the run
 restores and ends (incomplete); the ops after it are not tried. With `expectRefusal` the status is recorded and the step goes
-on. A read that is refused is recorded as the finding it is; it never fails a step. `lights` or `keysToApp` before a
-`softwareMode` op earlier in the template is a validation error unless the op itself has `expectRefusal` (asking for a light
+on. A read that is refused is recorded as the finding it is; it never fails a step. `lights`, `keysToApp` or `keysToController`
+before a `softwareMode` op earlier in the template is a validation error unless the op itself has `expectRefusal` (asking for a light
 in hardware mode, to see the refusal). A template with controller ops has no `paths`.
+
+**The key table (no fallback writes).** The controller's table is 32 bytes; the description names the bytes of the keys (`keys`)
+and the two values (`keep` 1, `toApp` 0) and **nothing else**: there are no fixed bytes and no default table. A reading is
+**accepted** when it has the table's length and every byte is `keep` or `toApp` (0 or 1); no byte has to hold a given value.
+The owner's controller reads `00 01×14 00 01×8 00 00 00×5 01` (byte 0 is 0, the unused bytes 15 and 25 are 0, Power 24 is 0,
+G1 to G5 are 0, Profile is 1) and is accepted as it is. The first `readKeyTable` of a run sets the run's copy, and only an
+accepted reading is a copy. `keysToApp` and `keysToController` write that copy with the named keys' bytes changed and **no
+other byte touched** (byte 0 stays 0). They are refused (status -5, note "the key table could not be read, so nothing is handed
+over") unless this run's copy was read and accepted; a first read that was not accepted leaves no copy for the whole run and a
+later good read is not adopted. The restore writes the copy back only when it was a real reading (`keyTableCopyRead` true in the
+in-flight file); with no accepted copy the table was never written, so there is nothing to put back.
 
 **The consent rule.** Before the first op that changes the controller, an earlier step must be an `ask` with `"consent": true`
 (validation refuses the template otherwise, built-in or local). Its answers are always **Go on** and **Stop**; it takes no
 `expect.choices`. Only "Go on" lets the run change the controller: the run core never hands such an op out before it, and the
 lease refuses it too. Stop, Esc, Skip (→) on that question, its time running out, or the run ending there end the run with
 nothing written. A template with controller ops cannot start while any of its steps has an unmet `requires.mapping` (the bar
-names the control), and it has **no Back (←), no per-chip re-run and no "Re-run failed"** (the bar and the table do not show
-them). Pause is not offered while ops are in flight, on a question or on the power step.
+names the control). Pause is not offered while ops are in flight, on a question or on the power step.
+
+**Back (←) is always there**, also in a run with controller ops. On a question, on the power step and at the start of a step it
+goes to the previous step (late in a window it redoes the step, as for any template; with no step before it, it redoes the
+step it is on). **The ops of the step it lands on, and of every later step, are done again** when they are entered (they are
+idempotent: the same reads, the same mode, the same lights, the same key bytes; a second `readKeyTable` is recorded and never
+adopted), so that the LED of the question you go back to is the one that lights. The answer or recording given the first time stays in `attempts`,
+marked `superseded`, and the step is judged on its last attempt. **Consent already given stays given** (the writes have happened):
+going back to the consent ask asks it again, "Go on" carries on, and "Stop" (or Skip, Esc) there ends the run with the usual
+restore (its note says the controller is given back, not "nothing was written"). Back never goes to a step before one whose
+`restore` op has run (the controller is back in its own mode there); on that step it redoes the step. Back does not undo what
+earlier steps changed: a step entered again runs with the controller as it is now, and the report says so in `notes` ("went back
+to step X after the controller had been changed"). **Back is ignored while a step's ops are in flight** (they cannot be recalled;
+press it again once the question or the step is on screen) and while the controller is being put back. What stays hidden is the
+**per-chip re-run and "Re-run failed" after the run**: a re-run after the restore would start without the owner's yes and
+without software mode.
 
 **The restore.** When the run ends (complete, Stop, an error) and an op was handed to the controller, the run gives the
 controller back its own settings (read the mode, write the key table back if this run wrote it, close what this run opened,
@@ -358,7 +384,7 @@ and on". While it runs the guard does not restore on the power cycle, and nothin
 nothing sent, -3 no consent, -4 the run no longer held the controller, -5 not doable as asked), `tMs` ms since the run took
 hold of the controller, `value` a property read (`readMode`: 1 hardware, 2 software; `readProfile`: the slot), `raw` the raw
 replies worth keeping (the key table's probe and read), `accepted` whether a key-table reading passed the acceptance rule
-(32 bytes, byte 0 is 1, every byte 0 or 1), `note` words. Also `answer`, `answeredMs`, `timedOut` (asks).
+(32 bytes, every byte 0 or 1), `note` words. Also `answer`, `answeredMs`, `timedOut` (asks).
 
 **What the header gains** (only in a run with controller ops; both keys are absent from every other report):
 `controllerChanged` (true when a change was made and the restore was not confirmed: the controller may still be changed) and
@@ -459,7 +485,7 @@ run with the time it arrived.
 `hw-profile-to-app` (16), `hw-gkeys-to-app` (17) and `hw-after-power-off` (18), appended so rows 1 to 12 keep their numbers. The bundled files are the generator's output (`DevBuiltins.generate`); a unit test fails when they drift, and
 `GDHUB_WRITE_DEV_TEMPLATES=1 swift test --filter DevTemplateTests/testWriteBundledTemplates` rewrites them.
 
-**Controller tests, rows 13 to 18** (plan: `docs/plans/controller-tests-plan.md`, K3). All six are version 1, have
+**Controller tests, rows 13 to 18** (plan: `docs/plans/controller-tests-plan.md`, K3). All six started as version 1 (H2, H3 and H5 are version 2 after the owner's first runs), have
 `recordReceiver: true`, no `paths` and notes that say what is changed and that everything is put back. Every question's
 `controller` ops sit on the ask step itself (ops first, then the question). Only `hw-read` writes nothing; the others open
 with a consent ask (`consent`), and the run gives the controller back at the end. Read each report with
@@ -470,16 +496,19 @@ with the answers to the question (U1-U6) the template exists for.
   one button "OK"). No consent, nothing to put back. Answers whether the key table can be read (the copy the key tests put
   back): the reader prints the mode, whether the reading was accepted, the table bytes and which are 0.
 - **`hw-lights`** ("Controller lights: which LED is which (H2)", row 14): consent; `own-mode-led` (LED 0 white with
-  `expectRefusal`, in the controller's own mode; "Did any light on the controller change?"); `software-mode` (`softwareMode`,
-  `readMode`; three answers); `led-0` to `led-8` (one LED white, the rest dark; "Which light is lit?", twelve answers: the
-  nine lights by name and "Nothing lit", "More than one", "Somewhere else"); `all-magenta`; `given-back` (`restore`; "Is the
-  light back to {profileStart}?"). Answers U1 (which LED is which light) and U2 (does a colour need software mode, does the
+  `expectRefusal`, in the controller's own mode; "Did any light on the controller change?": "A light changed" or "Nothing
+  changed"); `software-mode` (`softwareMode`, `readMode`; three answers); `led-0` to `led-8` (one LED white, the rest dark;
+  "Which light is lit?", nine answers, "all lights off" first: "All lights off", "Light bar", "G2 label", "G3 label", "G4
+  label", "Battery bolt", "Profile button", "More than one", "Somewhere else"; the owner's run showed that LED 1 lights the
+  whole bar, so the bar's parts are gone); `all-magenta` ("Yes, all of them", "Some of them", "No, the lights are off", "No,
+  another colour"); `given-back` (`restore`; "Is the light back to {profileStart}?"). Answers U1 (which LED is which light) and U2 (does a colour need software mode, does the
   profile colour come back). The reader prints the LED map "LED 1 ... LED 9 -> answer".
 - **`hw-software-mode`** ("Controller software mode: how long it lasts (H3)", row 15, up to about 14 minutes): consent;
   `before-a` and `before-paddle` (record twice each, own mode); `alone` (`softwareMode`, magenta, `heartbeat` off, `quiet` on;
-  a timed ask of 600 s with the one button "Now"); `after-alone` (`readMode`, `quiet` off; are the lights magenta);
+  a timed ask of 600 s with the one button "Now"); `after-alone` (`readMode`, `quiet` off; are the lights magenta: "Yes, magenta", "No, back to its own colour", "No, the lights are
+  off");
   `with-keepalive` (software mode again, `heartbeat` on, 180 s); `during-a` and `during-paddle` (record twice each, software
-  mode); `given-back` (`restore`). Answers U3 (when software mode ends by itself, with and without the keep-alive) and whether
+  mode); `given-back` (`restore`; "Yes", "No, still magenta", "No, the lights are off", "No, another colour"). Answers U3 (when software mode ends by itself, with and without the keep-alive) and whether
   software mode changes what A and Paddle outer right send: the reader prints, per recording step, the receiver report count
   and the distinct non-stick bytes (report bytes 9 to 15) so the before and during steps can be compared.
 - **`hw-profile-to-app`** ("Controller keys: Profile handed to the app (H4)", row 16): consent; `own-mode-press`
@@ -489,12 +518,14 @@ with the answers to the question (U1-U6) the template exists for.
   step's reading is of the slot the previous press left, so the reader prints, per press, the receiver and software-event
   counts and the slot read at the start of the next step. Answers U4 (does a press still step the onboard profile once the key
   is the app's).
-- **`hw-gkeys-to-app`** ("Controller keys: G2, G3, G4 handed to the app (H5)", row 17): every step requires G2, G3 and G4 at
-  `built_in` (the run is blocked otherwise); consent (Mac sound at about half, not muted); `own-mode-g4` (`readKeyTable`) and
-  `software-g4` (`softwareMode`), G4 twice each, as the comparison; `handed-g2` (`keysToApp ["g2","g3","g4"]`), `handed-g3`,
-  `handed-g4`, twice each; `sound` (did the Mac's sound change); `works-again` (`restore`, then G4 twice as a digital step with
-  `expect.volume: "changes"`). Answers U5 (does the controller stop sending its own volume and mute keys): the reader prints,
-  per record step, the consumer (0x11) and software-event counts, the sound answer and the works-again verdict.
+- **`hw-gkeys-to-app`** ("Controller keys: G2, G3, G4 set the other way (H5)", row 17, version 2): on this controller G2 to G4 are
+  already 0 in the key table and still send volume and mute, so `keysToApp` would have changed nothing; the test sets them to
+  1 instead (`keysToController`). Every step requires G2, G3 and G4 at `built_in` (the run is blocked otherwise); consent (Mac
+  sound at about half, not muted); `own-mode-g4` (`readKeyTable`) and `software-g4` (`softwareMode`), G4 twice each, as the
+  comparison; `changed-g2` (`keysToController ["g2","g3","g4"]`), `changed-g3`, `changed-g4`, twice each; `sound` (did the Mac's
+  sound change); `works-again` (`restore`, then G4 twice as a digital step with `expect.volume: "changes"`). Answers U5 (do
+  the controller's volume and mute keys change once the table holds 1): the reader prints, per record step, the consumer (0x11)
+  and software-event counts, the sound answer and the works-again verdict.
 - **`hw-after-power-off`** ("Controller keys: after switching off (H6)", row 18): consent; `power` (ops `readKeyTable`,
   `softwareMode`, `keysToApp ["profile"]`, then "Switch the controller off, then on"); `after-press` (`readMode`,
   `readKeyTable`; Profile once); `colour` (`readProfile`; did the light change colour); `profile-back` (the Profile step with

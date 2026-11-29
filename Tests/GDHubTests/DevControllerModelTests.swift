@@ -63,6 +63,7 @@ final class DevControllerModelTests: XCTestCase {
             DevControllerOpSpec(op: "lights", led: 3, color: "#ffffff", others: "#000000", expectRefusal: true),
             DevControllerOpSpec(op: "lights", all: "#ff00ff"),
             DevControllerOpSpec(op: "keysToApp", controls: ["g2", "g3"]),
+            DevControllerOpSpec(op: "keysToController", controls: ["g4"]),
             DevControllerOpSpec(op: "heartbeat", on: false),
         ])
         step.consent = nil
@@ -108,6 +109,7 @@ final class DevControllerModelTests: XCTestCase {
             rest(ops: [op("readMode"), op("readKeyTable"), op("softwareMode"),
                        DevControllerOpSpec(op: "lights", led: 8, color: "#ffffff", others: "#000000"),
                        DevControllerOpSpec(op: "keysToApp", controls: ["profile", "g4"]),
+                       DevControllerOpSpec(op: "keysToController", controls: ["g2", "g3", "g4"]),
                        DevControllerOpSpec(op: "quiet", on: true), DevControllerOpSpec(op: "heartbeat", on: false),
                        op("readProfile"), op("restore")]),
             ask(choices: .lights),
@@ -124,6 +126,19 @@ final class DevControllerModelTests: XCTestCase {
         XCTAssertEqual(e, ["t.json step 2: controller op 2: keysToApp names paddle_outer_left, which is not in the controller's key table"])
         XCTAssertEqual(errors([consent(), rest(ops: [op("softwareMode"), DevControllerOpSpec(op: "keysToApp")])]),
                        ["t.json step 2: controller op 2: keysToApp needs controls"])
+    }
+
+    func testAKeysToControllerControlMustBeInTheKeyTableAndNeedsSoftwareModeAndConsent() {
+        let e = errors([consent(), rest(ops: [op("softwareMode"), DevControllerOpSpec(op: "keysToController", controls: ["g2", "paddle_outer_left"])])])
+        XCTAssertEqual(e, ["t.json step 2: controller op 2: keysToController names paddle_outer_left, which is not in the controller's key table"])
+        XCTAssertEqual(errors([consent(), rest(ops: [op("softwareMode"), DevControllerOpSpec(op: "keysToController")])]),
+                       ["t.json step 2: controller op 2: keysToController needs controls"])
+        let keys = DevControllerOpSpec(op: "keysToController", controls: ["g2"])
+        XCTAssertEqual(errors([consent(), rest(ops: [keys])]),
+                       ["t.json step 2: controller op 1: keysToController comes before any softwareMode op (add expectRefusal if the refusal is the point)"])
+        XCTAssertEqual(errors([rest(ops: [op("softwareMode"), keys])]).count, 2, "no consent ask earlier: both writes are refused")
+        XCTAssertTrue(keys.changesController)
+        XCTAssertTrue(keys.mustBeAccepted)
     }
 
     func testTheLedMustBeOnTheDeviceAndIsCheckedAgainstTheDescription() {
@@ -174,10 +189,10 @@ final class DevControllerModelTests: XCTestCase {
 
     func testEveryWriteOpNeedsAnEarlierConsentAsk() {
         let want = "changes the controller, so an ask step with consent: true must come in an earlier step"
-        for name in ["softwareMode", "lights", "keysToApp"] {
+        for name in ["softwareMode", "lights", "keysToApp", "keysToController"] {
             var spec = op(name)
             if name == "lights" { spec.all = "#ffffff"; spec.expectRefusal = true }
-            if name == "keysToApp" { spec.controls = ["g2"]; spec.expectRefusal = true }
+            if name == "keysToApp" || name == "keysToController" { spec.controls = ["g2"]; spec.expectRefusal = true }
             let e = errors([rest(ops: [spec])])
             XCTAssertEqual(e, ["t.json step 1: controller op 1: \(name) \(want)"], name)
         }
@@ -307,6 +322,8 @@ final class DevControllerModelTests: XCTestCase {
         XCTAssertEqual(make(op("softwareMode")), .softwareMode)
         XCTAssertEqual(make(DevControllerOpSpec(op: "heartbeat", on: false)), .heartbeat(on: false))
         XCTAssertEqual(make(DevControllerOpSpec(op: "keysToApp", controls: ["profile"])), .keysToApp(["profile"]))
+        XCTAssertEqual(make(DevControllerOpSpec(op: "keysToController", controls: ["g2", "g3"])), .keysToController(["g2", "g3"]))
+        XCTAssertNil(make(DevControllerOpSpec(op: "keysToController")), "needs controls")
         guard case .lights(let one)? = make(DevControllerOpSpec(op: "lights", led: 3, color: "#ffffff", others: "#000000")) else { return XCTFail() }
         XCTAssertEqual(one.count, 9)
         XCTAssertEqual(one[3], .white)

@@ -190,6 +190,69 @@ final class DevSessionControllerTests: ControllerTakeoverTestCase {
         XCTAssertFalse(takeover.isChanged)
     }
 
+    // MARK: Back
+
+    func testBackIsOfferedAndRedoesTheOpsOfTheStepItLandsOn() async throws {
+        let read = DevControllerOpSpec(op: "readMode")
+        let session = try makeSession([consentStep(), askStep("one", ops: writeOps), askStep("two", ops: [read])])
+        session.start()
+        XCTAssertTrue(session.usesController)
+        XCTAssertFalse(session.canGoToPreviousStep, "nothing before the consent ask")
+        session.answer("Go on")
+        await settle(2)
+        XCTAssertTrue(session.canGoToPreviousStep, "Back is there for a run with ops")
+        session.answer("Yes")
+        await settle(2)
+        XCTAssertEqual(session.currentStepIndexForTest, 2)
+        let writesBefore = device.count("write 0")
+        XCTAssertEqual(writesBefore, 1)
+        session.back()
+        await settle(2)
+        XCTAssertEqual(session.currentStepIndexForTest, 1)
+        XCTAssertEqual(device.count("write 0"), writesBefore + 1, "the lights of that step were set again: \(device.trace)")
+        XCTAssertEqual(session.ask?.choices, ["Yes", "No"])
+        XCTAssertFalse(device.hardwareMode, "Back puts nothing back")
+        XCTAssertTrue(takeover.isChanged)
+        XCTAssertTrue(session.isRunning)
+        session.answer("No")
+        await settle(2)
+        XCTAssertEqual(session.currentStepIndexForTest, 2)
+        session.answer("Yes")
+        await settle(2)
+        XCTAssertFalse(session.isRunning)
+        let report = try XCTUnwrap(session.lastReport)
+        XCTAssertTrue(report.complete)
+        XCTAssertEqual(report.steps[1].attempts.filter { !$0.superseded }.map(\.answer), ["No"], "the answer given after going back counts")
+        XCTAssertTrue(report.notes.contains { $0.contains("went back to step one after the controller had been changed") }, "\(report.notes)")
+        XCTAssertTrue(device.hardwareMode)
+        // A finished run offers no re-run.
+        session.rerun(index: 1)
+        XCTAssertFalse(session.isRunning)
+    }
+
+    func testBackToTheConsentAskKeepsConsentAndStopThereGivesTheControllerBack() async throws {
+        let session = try makeSession([consentStep(), askStep("one", ops: writeOps)])
+        session.start()
+        let lease = try XCTUnwrap(takeover.lease)
+        session.answer("Go on")
+        await settle(2)
+        XCTAssertTrue(takeover.isChanged)
+        session.back()
+        XCTAssertEqual(session.ask?.isConsent, true, "the question is asked again")
+        XCTAssertTrue(lease.hasConsent, "consent already given stays given")
+        XCTAssertTrue(takeover.isChanged)
+        session.answer("Stop")
+        XCTAssertTrue(session.isRestoring)
+        await settle(2)
+        XCTAssertFalse(session.isRunning)
+        XCTAssertTrue(device.hardwareMode)
+        XCTAssertFalse(takeover.isChanged)
+        let report = try XCTUnwrap(session.lastReport)
+        XCTAssertFalse(report.complete)
+        XCTAssertEqual(report.header.restore?.ok, true)
+        XCTAssertEqual(report.header.controllerChanged, false)
+    }
+
     // MARK: Cmd-Q and the restore
 
     func testCmdQAfterTheGuardsRestoreWritesTheReportWithItsResultAndNoSecondOne() async throws {

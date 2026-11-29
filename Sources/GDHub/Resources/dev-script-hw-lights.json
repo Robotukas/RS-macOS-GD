@@ -30,8 +30,8 @@
       "detail" : "The app asked for one white light while the controller is still in its own mode.",
       "expect" : {
         "choices" : [
-          "Yes",
-          "No"
+          "A light changed",
+          "Nothing changed"
         ]
       },
       "id" : "own-mode-led",
@@ -77,16 +77,13 @@
       "detail" : "One LED is white and every other LED is dark (LED 1 of 9).",
       "expect" : {
         "choices" : [
-          "Light bar, left part",
-          "Light bar, middle",
-          "Light bar, right part",
-          "Whole light bar",
+          "All lights off",
+          "Light bar",
           "G2 label",
           "G3 label",
           "G4 label",
           "Battery bolt",
           "Profile button",
-          "Nothing lit",
           "More than one",
           "Somewhere else"
         ]
@@ -110,16 +107,13 @@
       "detail" : "One LED is white and every other LED is dark (LED 2 of 9).",
       "expect" : {
         "choices" : [
-          "Light bar, left part",
-          "Light bar, middle",
-          "Light bar, right part",
-          "Whole light bar",
+          "All lights off",
+          "Light bar",
           "G2 label",
           "G3 label",
           "G4 label",
           "Battery bolt",
           "Profile button",
-          "Nothing lit",
           "More than one",
           "Somewhere else"
         ]
@@ -143,16 +137,13 @@
       "detail" : "One LED is white and every other LED is dark (LED 3 of 9).",
       "expect" : {
         "choices" : [
-          "Light bar, left part",
-          "Light bar, middle",
-          "Light bar, right part",
-          "Whole light bar",
+          "All lights off",
+          "Light bar",
           "G2 label",
           "G3 label",
           "G4 label",
           "Battery bolt",
           "Profile button",
-          "Nothing lit",
           "More than one",
           "Somewhere else"
         ]
@@ -176,16 +167,13 @@
       "detail" : "One LED is white and every other LED is dark (LED 4 of 9).",
       "expect" : {
         "choices" : [
-          "Light bar, left part",
-          "Light bar, middle",
-          "Light bar, right part",
-          "Whole light bar",
+          "All lights off",
+          "Light bar",
           "G2 label",
           "G3 label",
           "G4 label",
           "Battery bolt",
           "Profile button",
-          "Nothing lit",
           "More than one",
           "Somewhere else"
         ]
@@ -209,16 +197,13 @@
       "detail" : "One LED is white and every other LED is dark (LED 5 of 9).",
       "expect" : {
         "choices" : [
-          "Light bar, left part",
-          "Light bar, middle",
-          "Light bar, right part",
-          "Whole light bar",
+          "All lights off",
+          "Light bar",
           "G2 label",
           "G3 label",
           "G4 label",
           "Battery bolt",
           "Profile button",
-          "Nothing lit",
           "More than one",
           "Somewhere else"
         ]
@@ -242,16 +227,13 @@
       "detail" : "One LED is white and every other LED is dark (LED 6 of 9).",
       "expect" : {
         "choices" : [
-          "Light bar, left part",
-          "Light bar, middle",
-          "Light bar, right part",
-          "Whole light bar",
+          "All lights off",
+          "Light bar",
           "G2 label",
           "G3 label",
           "G4 label",
           "Battery bolt",
           "Profile button",
-          "Nothing lit",
           "More than one",
           "Somewhere else"
         ]
@@ -275,16 +257,13 @@
       "detail" : "One LED is white and every other LED is dark (LED 7 of 9).",
       "expect" : {
         "choices" : [
-          "Light bar, left part",
-          "Light bar, middle",
-          "Light bar, right part",
-          "Whole light bar",
+          "All lights off",
+          "Light bar",
           "G2 label",
           "G3 label",
           "G4 label",
           "Battery bolt",
           "Profile button",
-          "Nothing lit",
           "More than one",
           "Somewhere else"
         ]
@@ -308,16 +287,13 @@
       "detail" : "One LED is white and every other LED is dark (LED 8 of 9).",
       "expect" : {
         "choices" : [
-          "Light bar, left part",
-          "Light bar, middle",
-          "Light bar, right part",
-          "Whole light bar",
+          "All lights off",
+          "Light bar",
           "G2 label",
           "G3 label",
           "G4 label",
           "Battery bolt",
           "Profile button",
-          "Nothing lit",
           "More than one",
           "Somewhere else"
         ]
@@ -341,16 +317,13 @@
       "detail" : "One LED is white and every other LED is dark (LED 9 of 9).",
       "expect" : {
         "choices" : [
-          "Light bar, left part",
-          "Light bar, middle",
-          "Light bar, right part",
-          "Whole light bar",
+          "All lights off",
+          "Light bar",
           "G2 label",
           "G3 label",
           "G4 label",
           "Battery bolt",
           "Profile button",
-          "Nothing lit",
           "More than one",
           "Somewhere else"
         ]
@@ -374,7 +347,8 @@
         "choices" : [
           "Yes, all of them",
           "Some of them",
-          "No"
+          "No, the lights are off",
+          "No, another colour"
         ]
       },
       "id" : "all-magenta",
@@ -405,5 +379,5 @@
     }
   ],
   "title" : "Controller lights: which LED is which (H2)",
-  "version" : 1
+  "version" : 2
 }

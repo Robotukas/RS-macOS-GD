@@ -158,17 +158,17 @@ struct DevInstructionBox: View {
             }
             Spacer(minLength: 8)
             HStack(spacing: 6) {
-                // A run that changes the controller is never taken back a step (its ops would be done twice): no Back at all.
-                if !session.usesController {
-                    Button { session.back() } label: { Text("↶ " + session.backLabel) }
-                        .keyboardShortcut(.leftArrow, modifiers: [])
-                        .disabled(!session.canGoToPreviousStep && !session.isRunning)
-                        .help("During a step: redo it; before it starts: previous step (←)")
-                }
+                // Back is always there, also for a run that changes the controller: the step it lands on does its ops again
+                // (they are idempotent), and consent already given stays given. Not offered while ops are in flight (the
+                // core ignores it then) nor while the controller is being put back.
+                Button { session.back() } label: { Text("↶ " + session.backLabel) }
+                    .keyboardShortcut(.leftArrow, modifiers: [])
+                    .disabled(!session.canGoToPreviousStep && !session.isRunning)
+                    .help("During a step: redo it; before it starts: previous step (←)")
                 Button { session.skip() } label: { Text("Skip →") }
                     .keyboardShortcut(.rightArrow, modifiers: [])
                     .help(session.ask?.isConsent == true
-                          ? "Same as Stop: the run ends and nothing is written to the controller (→)"
+                          ? "Same as Stop: the run ends and anything changed on the controller is put back (→)"
                           : "Skip this step; it is marked skipped (→)")
                 // A question, the ops in flight and the power step cannot be paused.
                 if !session.isDialogueStep {

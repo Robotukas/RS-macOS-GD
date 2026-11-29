@@ -185,6 +185,13 @@ def table(profile_byte=1, zeros=()):
     return "01 01 00 00 " + " ".join("%02x" % b for b in t)
 
 
+def owner_table():
+    """The key table of the owner's controller: 00, 14 x 01, 00, 8 x 01, 00 00, 5 x 00, 01."""
+    t = [0] + [1] * 14 + [0] + [1] * 8 + [0, 0] + [0] * 5 + [1]
+    assert len(t) == 32
+    return "01 01 00 00 " + " ".join("%02x" % b for b in t)
+
+
 def key_op(accepted=True, **kw):
     return {"op": "readKeyTable", "status": 0, "accepted": accepted, "raw": ["01 00 00 00", kw.get("read", table())]}
 
@@ -223,30 +230,38 @@ class SummaryTests(unittest.TestCase):
         self.assertIn("H1 Bytes that are 0: 3, 26, 31", lines)
         self.assertIn("what the run found out", self.text("hw-read", steps))
 
+    def test_h1_the_owners_table_is_shown_as_read(self):
+        steps = [step(0, "read", "ask", ask("OK", ops=[{"op": "readMode", "status": 0, "value": 1}, key_op(read=owner_table())]))]
+        lines = self.summary("hw-read", steps)
+        self.assertIn("H1 Key table reading: accepted.", lines)
+        self.assertIn("H1 Table bytes: 00 01 01 01 01 01 01 01 01 01 01 01 01 01 01 00 01 01 01 01 01 01 01 01 00 00 00 00 00 00 00 01", lines)
+        self.assertIn("H1 Bytes that are 0: 0, 15, 24, 25, 26, 27, 28, 29, 30", lines)
+
     def test_h1_refused_and_unaccepted_reads(self):
         steps = [step(0, "read", "ask", ask("OK", ops=[
             {"op": "readMode", "status": -1},
-            {"op": "readKeyTable", "status": 0, "accepted": False, "note": "byte 0 is 0", "raw": ["01"]}]))]
+            {"op": "readKeyTable", "status": 0, "accepted": False, "note": "byte 3 is 2, not 1 or 0", "raw": ["01"]}]))]
         lines = self.summary("hw-read", steps)
         self.assertIn("H1 Can the key table be read? Mode read: no answer (1 = controller's own, 2 = software).", lines)
-        self.assertIn("H1 Key table reading: not accepted (byte 0 is 0).", lines)
+        self.assertIn("H1 Key table reading: not accepted (byte 3 is 2, not 1 or 0).", lines)
         self.assertIn("H1 Table bytes: none to show.", lines)
 
     def test_h2_led_map_and_answers(self):
         steps = [
-            step(0, "own-mode-led", "ask", ask("No", ops=[{"op": "lights", "status": 5}])),
+            step(0, "own-mode-led", "ask", ask("Nothing changed", ops=[{"op": "lights", "status": 5}])),
             step(1, "software-mode", "ask", ask("They went dark", ops=[{"op": "softwareMode", "status": 0}, {"op": "readMode", "status": 0, "value": 2}])),
-        ] + [step(2 + i, "led-%d" % i, "ask", ask("Whole light bar" if i == 3 else "G2 label", ops=[{"op": "lights", "status": 0}])) for i in range(9)] + [
-            step(11, "all-magenta", "ask", ask("Yes, all of them")),
+        ] + [step(2 + i, "led-%d" % i, "ask", ask({0: "All lights off", 3: "Light bar", 8: "Profile button"}.get(i, "G2 label"), ops=[{"op": "lights", "status": 0}])) for i in range(9)] + [
+            step(11, "all-magenta", "ask", ask("No, the lights are off")),
             step(12, "given-back", "ask", ask("Yes")),
         ]
         lines = self.summary("hw-lights", steps)
-        self.assertIn("U2 A colour in the controller's own mode: lights op refused (status 5); asked \"Did any light change?\": No.", lines)
+        self.assertIn("U2 A colour in the controller's own mode: lights op refused (status 5); asked \"Did any light change?\": Nothing changed.", lines)
         self.assertIn("U2 Software mode alone: mode read 2; asked \"Did the lights change when the controller went into software mode?\": They went dark.", lines)
-        self.assertIn("U1 LED 1 -> G2 label", lines)
-        self.assertIn("U1 LED 4 -> Whole light bar", lines)
-        self.assertIn("U1 LED 9 -> G2 label", lines)
-        self.assertIn("U2 All LEDs magenta: Yes, all of them.", lines)
+        self.assertIn("U1 LED 1 -> All lights off", lines)
+        self.assertIn("U1 LED 2 -> G2 label", lines)
+        self.assertIn("U1 LED 4 -> Light bar", lines)
+        self.assertIn("U1 LED 9 -> Profile button", lines)
+        self.assertIn("U2 All LEDs magenta: No, the lights are off.", lines)
         self.assertIn("U2 Is the profile colour back after the restore: Yes.", lines)
 
     def test_h2_a_missing_led_step_is_said(self):
@@ -258,14 +273,14 @@ class SummaryTests(unittest.TestCase):
             step(0, "before-a", "record", attempt("recorded", receiver=rec((0, 0, 0, 0, 0, 0, 0), (0, 0, 0, 0, 0x10, 0, 0), (0, 0, 0, 0, 0, 0, 0)))),
             step(1, "before-paddle", "record", attempt("recorded", receiver=rec((0, 0, 0, 0, 0, 0, 0), (0, 0, 0, 0, 0, 0, 0x40)))),
             step(2, "alone", "ask", ask("Now", ms=312400.0)),
-            step(3, "after-alone", "ask", ask("No", ops=[{"op": "readMode", "status": 0, "value": 1}])),
+            step(3, "after-alone", "ask", ask("No, back to its own colour", ops=[{"op": "readMode", "status": 0, "value": 1}])),
             step(4, "with-keepalive", "ask", ask(timed_out=True)),
             step(5, "during-a", "record", attempt("recorded", receiver=rec((0, 0, 0, 0, 0, 0, 0), (0, 0, 0, 0, 0x10, 0x02, 0)))),
             step(6, "during-paddle", "record", attempt("recorded")),
         ]
         lines = self.summary("hw-software-mode", steps)
         self.assertIn("U3 No keep-alive: answered Now after 312.4 s (a timeout means the lights stayed magenta for the whole wait).", lines)
-        self.assertIn("U3 After that: mode read 1 (1 = own, 2 = software); lights still magenta? No.", lines)
+        self.assertIn("U3 After that: mode read 1 (1 = own, 2 = software); lights still magenta? No, back to its own colour.", lines)
         self.assertIn("U3 With the keep-alive every 10 s: timed out: nobody pressed Now.", lines)
         self.assertIn("U3 A, own mode: 3 receiver reports; non-stick bytes 9-15 seen: 00 00 00 00 00 00 00; 00 00 00 00 10 00 00.", lines)
         self.assertIn("U3 Paddle outer right, own mode: 2 receiver reports; non-stick bytes 9-15 seen: 00 00 00 00 00 00 00; 00 00 00 00 00 00 40.", lines)
@@ -293,14 +308,21 @@ class SummaryTests(unittest.TestCase):
         def rc(sid, n_consumer, n_soft):
             return step(0, sid, "record", attempt("recorded", receiver=rec((0,) * 7), consumer=[{"t": 0, "hex": "11 04"}] * n_consumer,
                                                    softwareEvents=[{"t": 0, "hex": "03 01"}] * n_soft))
-        steps = [rc("own-mode-g4", 2, 0), rc("software-g4", 2, 0), rc("handed-g2", 0, 2), rc("handed-g3", 0, 2), rc("handed-g4", 0, 2),
+        steps = [rc("own-mode-g4", 2, 0), rc("software-g4", 2, 0), rc("changed-g2", 0, 2), rc("changed-g3", 0, 2), rc("changed-g4", 0, 2),
                  step(5, "sound", "ask", ask("No")), step(6, "works-again", "digital", attempt("pass"))]
         lines = self.summary("hw-gkeys-to-app", steps)
         self.assertIn("U5 G4, own mode: consumer (0x11) reports 2, software events 0.", lines)
-        self.assertIn("U5 G2, handed to the app: consumer (0x11) reports 0, software events 2.", lines)
-        self.assertIn("U5 G4, handed to the app: consumer (0x11) reports 0, software events 2.", lines)
-        self.assertIn("U5 Asked whether the Mac's sound changed on G2, G3, G4: No.", lines)
+        self.assertIn("U5 G2, set to 1: consumer (0x11) reports 0, software events 2.", lines)
+        self.assertIn("U5 G4, set to 1: consumer (0x11) reports 0, software events 2.", lines)
+        self.assertIn("U5 Asked whether the Mac's sound changed on G2, G3, G4 set to 1: No.", lines)
         self.assertIn("U5 Works again after the restore (G4 changes the volume): pass.", lines)
+
+    def test_h2_an_answer_given_again_after_going_back_is_the_one_that_counts(self):
+        first = ask("Light bar", ops=[{"op": "lights", "status": 0}])
+        first["superseded"] = True
+        second = ask("G3 label", ops=[{"op": "lights", "status": 0}])
+        lines = self.summary("hw-lights", [step(2, "led-0", "ask", first, second)])
+        self.assertIn("U1 LED 1 -> G3 label", lines)
 
     def test_h6_power_table_and_profile_byte(self):
         steps = [

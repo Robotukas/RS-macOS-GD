@@ -502,6 +502,8 @@ struct DevRunCore {
     private var opsRecords: [Int: [DevControllerOpRecord]] = [:]
     /// Stop was pressed while ops were in flight: finish when their result is in.
     private var stopAfterOps = false
+    /// The position of the step whose `restore` op was accepted (the controller is back in its own mode from there on).
+    private var restoredAtPos: Int?
     private var powerSuspended = false
     private var restoreStartNs: UInt64 = 0
     private var finishComplete = false
@@ -671,12 +673,13 @@ struct DevRunCore {
     }
 
     /// True when Back would go to a previous step; false when it restarts this one ("Restart step").
-    var canGoToPreviousStep: Bool { !usesController && previousPos(before: pos) != nil }
+    var canGoToPreviousStep: Bool { backTarget(before: pos) != nil }
 
     var setupSteps: [DevResolvedStep] { setup?.steps ?? [] }
 
-    /// The template asks the controller for something: it ran under a lease, and it has no Back, no re-run and no "Re-run
-    /// failed" (the views hide them).
+    /// The template asks the controller for something: it ran under a lease, and it has no re-run and no "Re-run failed" after
+    /// the run (the views hide them: a re-run would start without the owner's yes and without software mode). Back stays: it
+    /// does the step's ops again when the step is entered.
     var usesController: Bool { setup?.template.hasControllerOps ?? false }
 
     /// The question on screen: its buttons, whether it is the consent ask, and its limit in seconds (nil = none).
@@ -775,6 +778,7 @@ struct DevRunCore {
         opsEmitted = false
         controllerTouched = false
         opsRecords = [:]
+        restoredAtPos = nil
         stopAfterOps = false
         powerSuspended = false
         restoreRecord = nil
@@ -976,6 +980,15 @@ struct DevRunCore {
     private mutating func beginSteps(a: inout [Action]) {
         order = isRerun ? order : Array(setup!.steps.indices)
         enterStep(at: 0, a: &a)
+    }
+
+    /// Where Back goes from `p`: the previous step that is not skipped, but never to a step before the one whose `restore` op
+    /// has run (the controller is back in its own mode there, which the earlier steps' ops do not expect). Nil: Back restarts
+    /// the step.
+    private func backTarget(before p: Int) -> Int? {
+        guard let q = previousPos(before: p) else { return nil }
+        if let r = restoredAtPos, q < r { return nil }
+        return q
     }
 
     private func previousPos(before p: Int) -> Int? {
@@ -1914,6 +1927,7 @@ struct DevRunCore {
         let specs = r.step.controller ?? []
         cur!.controllerRecords = results
         opsRecords[idx] = results
+        if zip(specs, results).contains(where: { $0.op == "restore" && $1.status == 0 }) { restoredAtPos = pos }
         for (i, record) in results.enumerated() where i < specs.count && specs[i].failed(record) {
             failOpStep("the controller did not accept: \(specs[i].op) (\(record.statusWords))", a: &a)
             return
@@ -1969,8 +1983,14 @@ struct DevRunCore {
             a.append(.grantConsent)
             enterStep(at: pos + 1, a: &a)
         } else {
-            finish(complete: false, note: "The owner answered Stop at the consent question; nothing was written to the controller.", a: &a)
+            finish(complete: false, note: consentEndNote("The owner answered Stop at the consent question"), a: &a)
         }
+    }
+
+    /// The note of a run that ended at the consent question: nothing was written, unless the owner went back to it after the
+    /// ops had begun (the consent already given stays given and the controller is given back as for any Stop).
+    private func consentEndNote(_ what: String) -> String {
+        what + (controllerTouched ? " after going back to it; the controller is given back." : "; nothing was written to the controller.")
     }
 
     private mutating func tickAsk(now: UInt64, a: inout [Action]) {
@@ -1984,7 +2004,7 @@ struct DevRunCore {
         append(att, to: idx)
         cur = nil
         if r.step.isConsentAsk {
-            finish(complete: false, note: "The consent question ran out of time; nothing was written to the controller.", a: &a)
+            finish(complete: false, note: consentEndNote("The consent question ran out of time"), a: &a)
         } else {
             enterStep(at: pos + 1, a: &a)
         }
@@ -2101,29 +2121,54 @@ struct DevRunCore {
         }
     }
 
+    /// Back is always there. During a step it goes to the previous step (a question, the power step and the start of a window)
+    /// or redoes the step; the ops of the step it lands on are done again when it is entered (they are idempotent: a read, the
+    /// mode, the lights, the same key bytes), and what the ops answered the first time stays in the report as a superseded
+    /// attempt. Consent already given stays given. Ops in flight are not recalled and Back is ignored until they have answered
+    /// (pressing it again is cheap; waiting would leave a decision hanging behind the ops).
     private mutating func back(a: inout [Action]) {
-        // A run that changes the controller is never taken back a step: the ops would be done twice.
-        guard !usesController else { return }
         switch state {
+        case .step(_, .controller):
+            return
         case .step(_, let phase):
-            let early = phase == .ready || (phase == .window && (cur?.windowStartNs).map { clock >= $0 && clock - $0 < Timing.backRestartsWithin } ?? true)
-            if early, let p = previousPos(before: pos) {
+            let early = phase == .ready || phase == .ask || phase == .power
+                || (phase == .window && (cur?.windowStartNs).map { clock >= $0 && clock - $0 < Timing.backRestartsWithin } ?? true)
+            if phase == .power { endPowerSuspension(&a) }
+            if early, let p = backTarget(before: pos) {
                 closeOpen(.invalid("went back"), superseded: true, detail: "The owner went back.")
                 supersedeLast(of: order[p])
+                noteBackAfterChange(to: order[p])
+                forgetOps(from: p)
                 enterStep(at: p, a: &a)
             } else {
                 closeOpen(.invalid("restarted"), superseded: true, detail: "The owner restarted the step.")
+                forgetOps(from: pos)
                 enterStep(at: pos, a: &a)
             }
         case .paused(_, .step(let at)):
-            if let p = previousPos(before: at) {
+            if let p = backTarget(before: at) {
                 supersedeLast(of: order[p])
+                noteBackAfterChange(to: order[p])
+                forgetOps(from: p)
                 pos = p
                 state = .paused(index: order[p], resumeTo: .step(p))
             }
         default:
             break
         }
+    }
+
+    /// The ops of the step at `p` and of every later step are done again when they are entered: the controller is no longer as
+    /// their first run left it (the lit LED of the step before is another one now). Only a Resume keeps a step's ops as done.
+    private mutating func forgetOps(from p: Int) {
+        for q in p..<max(order.count, p) { opsRecords[order[q]] = nil }
+    }
+
+    /// Going back does not undo what the earlier steps changed: the step it lands on runs with the controller as it is now. The
+    /// report says so once the controller has been changed.
+    private mutating func noteBackAfterChange(to idx: Int) {
+        guard controllerTouched, let s = setup, s.steps.indices.contains(idx) else { return }
+        notes.append("The owner went back to step \(s.steps[idx].step.id) after the controller had been changed; that step ran with the controller as it was then, not as it was the first time.")
     }
 
     private mutating func skip(a: inout [Action]) {
@@ -2140,7 +2185,7 @@ struct DevRunCore {
             return
         case .step(_, .ask) where rs?.step.isConsentAsk == true:
             // Skip on the consent question is "no": the run ends with nothing written.
-            finish(complete: false, note: "The owner skipped the consent question; nothing was written to the controller.", a: &a)
+            finish(complete: false, note: consentEndNote("The owner skipped the consent question"), a: &a)
         case .step(let idx, let phase):
             if phase == .power { endPowerSuspension(&a) }
             let records = cur?.controllerRecords ?? []

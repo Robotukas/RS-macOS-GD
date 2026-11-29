@@ -307,15 +307,16 @@ def summary_h4(by, steps):
 
 def summary_h5(by):
     lines = []
-    for sid, what in (("own-mode-g4", "G4, own mode"), ("software-g4", "G4, software mode alone"), ("handed-g2", "G2, handed to the app"),
-                      ("handed-g3", "G3, handed to the app"), ("handed-g4", "G4, handed to the app")):
+    # G2-G4 are 0 in this controller's key table; the test sets them to 1 (keysToController) and compares with the two runs before.
+    for sid, what in (("own-mode-g4", "G4, own mode"), ("software-g4", "G4, software mode alone"), ("changed-g2", "G2, set to 1"),
+                      ("changed-g3", "G3, set to 1"), ("changed-g4", "G4, set to 1")):
         s = by.get(sid)
         if s is None:
             lines.append("U5 %s: step not in the file." % what)
             continue
         r = counts(s) or {"consumer": 0, "softwareEvents": 0}
         lines.append("U5 %s: consumer (0x11) reports %d, software events %d." % (what, r["consumer"], r["softwareEvents"]))
-    lines.append("U5 Asked whether the Mac's sound changed on G2, G3, G4: %s." % answer_text(by.get("sound")))
+    lines.append("U5 Asked whether the Mac's sound changed on G2, G3, G4 set to 1: %s." % answer_text(by.get("sound")))
     lines.append("U5 Works again after the restore (G4 changes the volume): %s." % verdict_text(by.get("works-again")))
     return lines
 

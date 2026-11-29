@@ -1,6 +1,6 @@
 {
   "id" : "hw-gkeys-to-app",
-  "notes" : "Hands G2, G3 and G4 to the app through the key table and checks whether the controller stops sending its own volume and mute keys (U5). G4 in the controller's own mode and in software mode alone come first, as the comparison. Before you start: G2, G3 and G4 at their built-in functions in Mapping (Reset them if needed), the Mac's own speakers at about half volume and not muted. Nothing is changed before Go on; everything is put back at the end. Plan: docs/plans/controller-tests-plan.md (H5).",
+  "notes" : "On this controller G2, G3 and G4 are 0 in the key table and still send volume and mute. This test sets them to 1 and checks whether the controller's volume and mute keys change (U5). G4 in the controller's own mode and in software mode alone come first, as the comparison. Before you start: G2, G3 and G4 at their built-in functions in Mapping (Reset them if needed), the Mac's own speakers at about half volume and not muted. Nothing is changed before Go on; everything is put back at the end. Plan: docs/plans/controller-tests-plan.md (H5).",
   "recordReceiver" : true,
   "schema" : 1,
   "steps" : [
@@ -19,7 +19,7 @@
           "g4" : "built_in"
         }
       },
-      "title" : "This test hands G2, G3 and G4 to the app for a moment"
+      "title" : "This test sets G2, G3 and G4 the other way for a moment"
     },
     {
       "controller" : [
@@ -54,7 +54,7 @@
       "controls" : [
         "g4"
       ],
-      "detail" : "Software mode; nothing is handed to the app yet.",
+      "detail" : "Software mode; the key table is not changed yet.",
       "expect" : {
         "rises" : 2
       },
@@ -77,17 +77,17 @@
             "g3",
             "g4"
           ],
-          "op" : "keysToApp"
+          "op" : "keysToController"
         }
       ],
       "controls" : [
         "g2"
       ],
-      "detail" : "G2, G3 and G4 are handed to the app now.",
+      "detail" : "G2, G3 and G4 are set the other way now.",
       "expect" : {
         "rises" : 2
       },
-      "id" : "handed-g2",
+      "id" : "changed-g2",
       "kind" : "record",
       "requires" : {
         "mapping" : {
@@ -102,11 +102,11 @@
       "controls" : [
         "g3"
       ],
-      "detail" : "Handed to the app.",
+      "detail" : "Set the other way.",
       "expect" : {
         "rises" : 2
       },
-      "id" : "handed-g3",
+      "id" : "changed-g3",
       "kind" : "record",
       "requires" : {
         "mapping" : {
@@ -121,11 +121,11 @@
       "controls" : [
         "g4"
       ],
-      "detail" : "Handed to the app.",
+      "detail" : "Set the other way.",
       "expect" : {
         "rises" : 2
       },
-      "id" : "handed-g4",
+      "id" : "changed-g4",
       "kind" : "record",
       "requires" : {
         "mapping" : {
@@ -193,6 +193,6 @@
       "title" : "Press G4 twice"
     }
   ],
-  "title" : "Controller keys: G2, G3, G4 handed to the app (H5)",
-  "version" : 1
+  "title" : "Controller keys: G2, G3, G4 set the other way (H5)",
+  "version" : 2
 }

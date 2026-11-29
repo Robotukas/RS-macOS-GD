@@ -29,20 +29,24 @@ compare after the relaunch. Tests never touch the real data folder (`GDHUB_SUPPO
 1. **Named operations only.** A template asks for an operation by name (K2); the bytes come from the device's hardware
    description, never from the template, so a template cannot send raw bytes.
 2. **Never written:** brightness (0x02), the profile slot (0x6E), onboard profiles, the sleep timer (it keeps its own
-   path), rumble strength, dead zones, curves. Key-table byte 0 stays 1 (OpenLinkHub forces it).
+   path), rumble strength, dead zones, curves. The key table is only ever written as the copy that was read, with the named keys' bytes
+   changed (rule 4; byte 0 is the controller's own, 0 on the owner's).
 3. **The owner says yes in the app, once per run, before any write.** A template with a write op must have, before its
    first write, an ask step with `consent: true` ("This test puts the controller in software mode and lights its LEDs one
    by one. Everything is put back at the end." · Go on · Stop). Only "Go on" sets the run's consent flag; the core refuses
    every write op without it. Stop, Esc, Skip (→) on that ask, or the run ending there, end the run with nothing written.
-   A skipped step never runs its ops. Back (←), the per-chip re-run and "Re-run failed" are hidden for templates with
-   controller ops (hidden, not greyed). Validation refuses a template (built-in or local) whose first write op is not
+   A skipped step never runs its ops. The per-chip re-run and "Re-run failed" are hidden for templates with controller ops
+   (hidden, not greyed). Back (←) is offered (changed after the owner's first runs): the step it lands on does its ops again,
+   consent already given stays given, ops in flight make Back wait (it is ignored), Back never goes before a step whose
+   `restore` ran. Validation refuses a template (built-in or local) whose first write op is not
    preceded by a consent ask. A template with controller ops cannot start while any of its steps has an unmet
    `requires.mapping` (the bar names it, as today's all-skipped rule does).
 4. **The key-table copy.** The first `readKeyTable` of a run sets the run's copy; later reads are recorded, never
-   adopted. A read is accepted only if it has 32 bytes, byte 0 is 1 and every byte is 0 or 1; otherwise the copy is the
-   all-keep table (every byte 1, OpenLinkHub's default for bytes it does not list) and the run says, before any key write:
-   "The controller's key table could not be read; it will be put back as 'every key keeps its own job', which may differ
-   from what was there (for example G5's eco)". `keysToApp` changes the copy's bytes for the named keys only.
+   adopted. A read is accepted only if it has the table's length and every byte is 0 or 1 (no byte is demanded to hold a
+   value: the owner's table has byte 0 = 0). A reading that is not accepted leaves **no copy and no fallback**: `keysToApp`
+   and `keysToController` are then refused ("the key table could not be read, so nothing is handed over") and the table is
+   never written, so there is nothing to put back. `keysToApp` / `keysToController` change the copy's bytes for the named
+   keys only; the restore writes the copy back only when it was a real reading.
 5. **One converging restore, used everywhere.** In order: read the mode and (if this run wrote the key table) the table;
    enter software mode if a write is needed; write the copy back only if this run wrote the table and the read differs;
    close only the handles this run opened (a non-zero reply to a close is noted, not fatal); set hardware mode; read back
@@ -173,7 +177,7 @@ report file.
 | 14 | `hw-lights` | Controller lights: which LED is which (H2) | consent ask; `lights` LED 0 white with `expectRefusal` (hardware mode) + ask "Did any light change?"; `softwareMode`, `readMode` (does it answer, and with 2?); for LED 0…8: `lights` that LED white, others dark + ask "Which light is lit?" (`lights` choices); `lights all #ff00ff` + ask "Are all lights magenta?"; `restore` + ask "Is the light back to {profileStart}?" |
 | 15 | `hw-software-mode` | Controller software mode: how long it lasts (H3) | consent ask; record A twice and Paddle outer right twice (hardware mode: the baseline); `softwareMode`, `lights all #ff00ff`, `heartbeat off`, `quiet on`; timed ask (600 s) "Press when the lights stop being magenta"; `readMode`; `quiet off`; `softwareMode`, `lights all #ff00ff`, `heartbeat on`; timed ask (180 s) "Press if the lights stop being magenta"; record A twice and Paddle outer right twice (software mode); `restore` |
 | 16 | `hw-profile-to-app` | Controller keys: Profile handed to the app (H4) | consent ask; `readKeyTable`; record Profile once + `readProfile` (hardware mode: the slot steps); `softwareMode`; record Profile once + `readProfile` (software mode alone, table untouched: the control); `keysToApp ["profile"]`; record Profile once + `readProfile`; ask "Did the light change colour on that last press?"; `restore`; the Full check's `profileBack` step (Profile steps the colour again, back to the start) |
-| 17 | `hw-gkeys-to-app` | Controller keys: G2, G3, G4 handed to the app (H5) | every step `requires.mapping` g2/g3/g4 `built_in` (Start blocked if unmet); consent ask (Mac volume about half, not muted); record G4 twice (hardware mode: mute on, off, 0x11 seen); `softwareMode`; record G4 twice (the control); `readKeyTable`, `keysToApp ["g2","g3","g4"]`; record G2 twice, G3 twice, G4 twice; ask "Did the Mac's volume or mute change on these presses?"; `restore`; G4 twice, digital, `expect.volume: "changes"` (works again) |
+| 17 | `hw-gkeys-to-app` | Controller keys: G2, G3, G4 set the other way (H5; version 2: `keysToController`, since they are already 0 on the owner's controller) | every step `requires.mapping` g2/g3/g4 `built_in` (Start blocked if unmet); consent ask (Mac volume about half, not muted); record G4 twice (hardware mode: mute on, off, 0x11 seen); `softwareMode`; record G4 twice (the control); `readKeyTable`, `keysToApp ["g2","g3","g4"]`; record G2 twice, G3 twice, G4 twice; ask "Did the Mac's volume or mute change on these presses?"; `restore`; G4 twice, digital, `expect.volume: "changes"` (works again) |
 | 18 | `hw-after-power-off` | Controller keys: after switching off (H6) | consent ask; `readKeyTable`; `softwareMode`, `keysToApp ["profile"]`; power step "Switch the controller off, then on"; `readMode`; `readKeyTable` (recorded, not adopted); record Profile once + `readProfile`; ask "Did the light change colour?"; `restore`; `profileBack` |
 
 What each control step rules out: H3's first record is the input before software mode; H4's and H5's software-mode
@@ -282,6 +286,30 @@ Complete; nothing written (`controllerChanged: false`; the restore only read the
     So 0 on a G key does not stop its volume key; either 0 does not mean "to the app" for those keys or the volume key does
     not depend on the table.
   - Profile is 1, so H4 (Profile → 0) still changes one byte as planned.
+
+### H2 first runs (2026-11-29 14:09–14:13, row 14 version 1, three runs, each stopped by the owner)
+
+Every run ended with the controller put back (`controllerChanged: false`, read-back mode 1); the in-flight file was gone
+afterwards.
+
+- **A colour in the controller's own mode:** `lights` accepted (status 0) in all three runs, but the owner saw no light change.
+  So the write is taken, but only software mode shows it (U2, first half).
+- **Software mode alone** (mode read back 2): "No change" in one run, "They went dark" in another: not settled yet.
+- **LED 1 (index 0) white, the rest dark: the whole light bar** (U1, first LED).
+- **LED 2:** the bar went off and nothing else lit; the owner found no answer that said so ("Light went off"), so the run was
+  stopped there. Fixed below (answer "All lights off", first).
+
+### K3 fixes after the owner's first runs (2026-11-29)
+
+Built and unit-tested only; not installed, nothing sent to the controller.
+
+- **The key table is put back exactly as read.** Acceptance is the length plus "every byte is 0 or 1"; `fixed` is gone from
+  the hardware description and the all-keep fallback can never be written (rule 4).
+- **H5 sets G2 to G4 the other way** (new op `keysToController`, version 2, steps `changed-g2`, `changed-g3`, `changed-g4`).
+- **Back is always there** (the owner: "also always include step back") in a run with controller ops (rule 3): the ops of the step it lands on, and of every later step, are
+  done again; consent stays given; the report notes a Back after the controller was changed.
+- **Answers that fit what the owner sees:** H2 `own-mode-led`, `led-0` to `led-8`, `all-magenta`; H3 `after-alone`,
+  `given-back` (versions 2). The LED 1 run showed the whole light bar, so the bar's parts are gone from the answers.
 
 ## Review (v2)
 

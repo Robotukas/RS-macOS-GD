@@ -3,10 +3,11 @@ import Foundation
 /// What the app has changed on the controller and has to give back: software mode, handles it opened, the key table it wrote,
 /// and the copy of the key table to put back.
 struct ControllerChangeState: Codable, Equatable {
-    /// The key table as it was when the run began (or the all-keep table when it could not be read): what the restore writes
-    /// back. Set once per lease.
+    /// The key table exactly as the controller held it when the run began, from an accepted reading: what the restore writes
+    /// back. Set once per lease; nil when there was no accepted reading (then the table is never written).
     var keyTableCopy: [UInt8]?
-    /// True when `keyTableCopy` is what the controller held; false when it is the all-keep fallback; nil while there is no copy.
+    /// True when the lease's first read was accepted (`keyTableCopy` is that reading); false when it was not (no copy); nil
+    /// before any read. The restore writes the copy only when this is true.
     var keyTableCopyRead: Bool?
     /// This lease wrote the key table.
     var keyTableWritten = false
@@ -26,7 +27,7 @@ struct ControllerInflightFile: Codable, Equatable {
     /// Seconds since 1970 at which that process started: tells a reused pid from the process that wrote the file.
     var processStart: Double?
     var keyTableCopy: [UInt8]?
-    /// Not part of the plan's list; says whether the copy is what the controller held (nil = unknown, older file).
+    /// Not part of the plan's list; says whether the first read was accepted, so the copy is a real reading.
     var keyTableCopyRead: Bool?
     var keyTableWritten: Bool
     var softwareMode: Bool

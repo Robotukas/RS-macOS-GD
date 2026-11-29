@@ -16,13 +16,11 @@ final class HardwareDescriptionTests: XCTestCase {
         let kt = try XCTUnwrap(d.keyTable)
         XCTAssertEqual([kt.resource, kt.handle, kt.keep, kt.toApp], [2, 1, 1, 0])
         XCTAssertEqual(kt.length, 32)
-        XCTAssertEqual(kt.fixed, [0: 1])
         XCTAssertEqual(kt.keys["profile"], 31)
         XCTAssertEqual(kt.keys["g1"], 26)
         XCTAssertEqual(kt.keys["g4"], 29)
         XCTAssertEqual(kt.keys["dpad_up"], 1)
         XCTAssertEqual(kt.keys.count, 20)
-        XCTAssertEqual(kt.allKeep, [UInt8](repeating: 1, count: 32))
     }
 
     func testEveryKeyIsAControlOfTheLayout() throws {
@@ -43,7 +41,7 @@ final class HardwareDescriptionTests: XCTestCase {
     func testTwoKeysOnOneByteLeaveTheKeyTableOut() {
         let d = decode("""
         { "targets": {"controller": 9, "receiver": 8},
-          "keyTable": {"resource":2,"handle":1,"length":32,"keep":1,"toApp":0,"fixed":{"0":1},"keys":{"a":5,"b":5}} }
+          "keyTable": {"resource":2,"handle":1,"length":32,"keep":1,"toApp":0,"keys":{"a":5,"b":5}} }
         """)
         XCTAssertNil(d.keyTable)
         XCTAssertNotNil(d.targets, "the rest is kept")
@@ -51,33 +49,29 @@ final class HardwareDescriptionTests: XCTestCase {
     }
 
     func testKeyByteOutsideTheTableLeavesTheKeyTableOut() {
-        for byte in [0, 32, 99, -1] {
+        for byte in [32, 99, -1] {
             let d = decode("""
-            { "keyTable": {"resource":2,"handle":1,"length":32,"keep":1,"toApp":0,"fixed":{"0":1},"keys":{"a":\(byte)}} }
+            { "keyTable": {"resource":2,"handle":1,"length":32,"keep":1,"toApp":0,"keys":{"a":\(byte)}} }
             """)
             XCTAssertNil(d.keyTable, "byte \(byte)")
         }
     }
 
-    func testByteZeroMustBeFixedToOne() {
-        for fixed in ["{}", "{\"0\": 0}", "{\"1\": 1}"] {
-            let d = decode("""
-            { "keyTable": {"resource":2,"handle":1,"length":32,"keep":1,"toApp":0,"fixed":\(fixed),"keys":{"a":5}} }
-            """)
-            XCTAssertNil(d.keyTable, "fixed \(fixed)")
-        }
-    }
-
-    func testAKeyOnAFixedByteIsRefused() {
+    func testNoByteIsFixedAndByteZeroIsTheControllersOwn() throws {
+        // A "fixed" entry of an older file is ignored: a table is only the copy that was read with the named keys changed.
         let d = decode("""
-        { "keyTable": {"resource":2,"handle":1,"length":32,"keep":1,"toApp":0,"fixed":{"0":1,"7":1},"keys":{"a":7}} }
+        { "keyTable": {"resource":2,"handle":1,"length":32,"keep":1,"toApp":0,"fixed":{"0":1},"keys":{"a":5}} }
         """)
-        XCTAssertNil(d.keyTable)
+        XCTAssertEqual(try XCTUnwrap(d.keyTable).keys, ["a": 5])
+        XCTAssertTrue(d.problems.isEmpty)
+        XCTAssertNotNil(decode("""
+        { "keyTable": {"resource":2,"handle":1,"length":32,"keep":1,"toApp":0,"keys":{"a":0}} }
+        """).keyTable, "byte 0 is an ordinary byte now")
     }
 
     func testTableLongerThanOneFrameIsRefused() {
         let d = decode("""
-        { "keyTable": {"resource":2,"handle":1,"length":57,"keep":1,"toApp":0,"fixed":{"0":1},"keys":{"a":5}} }
+        { "keyTable": {"resource":2,"handle":1,"length":57,"keep":1,"toApp":0,"keys":{"a":5}} }
         """)
         XCTAssertNil(d.keyTable)
     }
@@ -113,11 +107,6 @@ final class HardwareDescriptionTests: XCTestCase {
             XCTAssertNil(d.lighting); XCTAssertNil(d.keyTable)
         }
         XCTAssertNil(HardwareDescription.empty.keyTable)
-    }
-
-    func testAllKeepKeepsTheFixedBytes() {
-        let kt = HardwareDescription.KeyTable(resource: 2, handle: 1, length: 4, keep: 7, toApp: 0, fixed: [0: 1], keys: ["a": 2])
-        XCTAssertEqual(kt.allKeep, [1, 7, 7, 7])
     }
 
     // MARK: colours

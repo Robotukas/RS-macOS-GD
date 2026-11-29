@@ -452,7 +452,7 @@ struct DevTemplate: Codable, Equatable {
     }
 
     /// True when any step asks the controller for something. Such a template runs under the takeover guard (a lease, the
-    /// consent ask, one restore at the end); it has no Back, no re-run and no `paths`.
+    /// consent ask, one restore at the end); it has no re-run after the run and no `paths` (Back stays: the ops of the step it lands on are done again).
     var hasControllerOps: Bool { steps.contains { $0.hasControllerOps } }
 
     /// Whether the step at `index` stores receiver frames.
