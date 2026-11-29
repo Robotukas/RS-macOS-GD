@@ -732,9 +732,11 @@ final class ControllerTakeover: ObservableObject {
         refreshFile()
         let cycled = wasInactiveWhileChanged
         wasInactiveWhileChanged = false
+        let ownersCycle = lease?.powerCycleSuspended == true || lease?.powerStepEndedWhileOff == true
+        lease?.powerStepEndedWhileOff = false
         guard state.isChanged else { return }
-        if lease?.powerCycleSuspended == true {
-            Self.log.notice("takeover: the controller came back during the owner's power step; not restoring")
+        if ownersCycle {
+            Self.log.notice("takeover: the controller came back from the owner's power step; not restoring")
             return
         }
         restoreIfOwed(reason: cycled ? .powerCycle : (lease == nil ? .launch : .retry))
@@ -774,6 +776,10 @@ final class ControllerTakeover: ObservableObject {
     fileprivate func setPowerCycleSuspended(_ on: Bool, for l: ControllerLease) {
         guard lease === l else { return }
         l.powerCycleSuspended = on
+        // The run hears that the controller is back before this channel does (both follow the device's status, this channel a
+        // main-queue turn later), so the run's power step can end while the controller is still off here. The "active" that
+        // follows is the end of the owner's own power cycle, not a reason to restore (H6's first run, 2026-11-29).
+        l.powerStepEndedWhileOff = !on && !control.isActive
         if on { wasInactiveWhileChanged = false }
     }
 }
@@ -789,6 +795,8 @@ final class ControllerLease {
     fileprivate var quiet = false
     fileprivate var heartbeatOn = true
     fileprivate var powerCycleSuspended = false
+    /// The owner's power step ended while the control channel still had the controller off: the next "active" is that cycle's.
+    fileprivate var powerStepEndedWhileOff = false
     /// The byte each changed key has been given so far (`toApp` or `keep`); the table written is the read copy with these bytes.
     fileprivate var keyBytes: [String: UInt8] = [:]
     /// Called when the controller was given back for a reason other than the owner's own request (a power cycle, the Mac's
@@ -832,7 +840,7 @@ final class ControllerLease {
     /// Gives the lease up. A controller that is still changed is restored.
     func end() { takeover?.end(self) }
 
-    fileprivate func markEnded() { isEnded = true; powerCycleSuspended = false }
+    fileprivate func markEnded() { isEnded = true; powerCycleSuspended = false; powerStepEndedWhileOff = false }
 
     /// After a good restore: the keep-alive and the changed keys start from nothing again.
     fileprivate func afterRestore() { heartbeatOn = true; keyBytes = [:] }
