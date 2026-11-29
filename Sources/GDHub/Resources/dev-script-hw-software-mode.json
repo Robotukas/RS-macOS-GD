@@ -1,0 +1,172 @@
+{
+  "id" : "hw-software-mode",
+  "notes" : "Leaves the controller in software mode with magenta lights, no keep-alive and the app's own reads paused, to see when it falls back to its own mode by itself (U3); then the same with the keep-alive. A and Paddle outer right are recorded before and during software mode, to see whether software mode changes what they send. Up to about 14 minutes. Nothing is changed before Go on; everything is put back at the end. Plan: docs/plans/controller-tests-plan.md (H3).",
+  "recordReceiver" : true,
+  "schema" : 1,
+  "steps" : [
+    {
+      "consent" : true,
+      "controls" : [
+
+      ],
+      "detail" : "Its lights turn magenta. Keep it switched on and near the Mac; you can put it down. Everything is put back at the end. Go on?",
+      "id" : "consent",
+      "kind" : "ask",
+      "title" : "This test leaves the controller in software mode for up to 13 minutes"
+    },
+    {
+      "controls" : [
+        "a"
+      ],
+      "detail" : "The controller is in its own mode.",
+      "expect" : {
+        "rises" : 2
+      },
+      "id" : "before-a",
+      "kind" : "record",
+      "title" : "Press A twice"
+    },
+    {
+      "controls" : [
+        "paddle_outer_right"
+      ],
+      "detail" : "The controller is in its own mode.",
+      "expect" : {
+        "rises" : 2
+      },
+      "id" : "before-paddle",
+      "kind" : "record",
+      "title" : "Press Paddle outer right twice"
+    },
+    {
+      "controller" : [
+        {
+          "op" : "softwareMode"
+        },
+        {
+          "all" : "#ff00ff",
+          "op" : "lights"
+        },
+        {
+          "on" : false,
+          "op" : "heartbeat"
+        },
+        {
+          "on" : true,
+          "op" : "quiet"
+        }
+      ],
+      "controls" : [
+
+      ],
+      "detail" : "Software mode with no keep-alive from the app. Leave the controller alone; this waits up to 10 minutes.",
+      "expect" : {
+        "choices" : [
+          "Now"
+        ]
+      },
+      "id" : "alone",
+      "kind" : "ask",
+      "seconds" : 600,
+      "title" : "Press Now when the lights stop being magenta"
+    },
+    {
+      "controller" : [
+        {
+          "op" : "readMode"
+        },
+        {
+          "on" : false,
+          "op" : "quiet"
+        }
+      ],
+      "controls" : [
+
+      ],
+      "detail" : "The app read the controller's mode.",
+      "expect" : {
+        "choices" : [
+          "Yes",
+          "No"
+        ]
+      },
+      "id" : "after-alone",
+      "kind" : "ask",
+      "title" : "Are the lights magenta now?"
+    },
+    {
+      "controller" : [
+        {
+          "op" : "softwareMode"
+        },
+        {
+          "all" : "#ff00ff",
+          "op" : "lights"
+        },
+        {
+          "on" : true,
+          "op" : "heartbeat"
+        }
+      ],
+      "controls" : [
+
+      ],
+      "detail" : "Software mode with the app's keep-alive every 10 s. This waits 3 minutes.",
+      "expect" : {
+        "choices" : [
+          "Now"
+        ]
+      },
+      "id" : "with-keepalive",
+      "kind" : "ask",
+      "seconds" : 180,
+      "title" : "Press Now if the lights stop being magenta"
+    },
+    {
+      "controls" : [
+        "a"
+      ],
+      "detail" : "The controller is in software mode.",
+      "expect" : {
+        "rises" : 2
+      },
+      "id" : "during-a",
+      "kind" : "record",
+      "title" : "Press A twice"
+    },
+    {
+      "controls" : [
+        "paddle_outer_right"
+      ],
+      "detail" : "The controller is in software mode.",
+      "expect" : {
+        "rises" : 2
+      },
+      "id" : "during-paddle",
+      "kind" : "record",
+      "title" : "Press Paddle outer right twice"
+    },
+    {
+      "controller" : [
+        {
+          "op" : "restore"
+        }
+      ],
+      "controls" : [
+
+      ],
+      "detail" : "The app gave the controller back its own settings.",
+      "expect" : {
+        "choices" : [
+          "Yes",
+          "No"
+        ]
+      },
+      "id" : "given-back",
+      "kind" : "ask",
+      "title" : "Is the light back to {profileStart}?"
+    }
+  ],
+  "title" : "Controller software mode: how long it lasts (H3)",
+  "version" : 1
+}

@@ -10,8 +10,10 @@ First the header: whether the controller was still changed when the run ended (`
 found (`restore`: ok, the read-back, the note). Then one block per step: its kind, its verdict, each controller op (the op,
 the controller's status, the value it read, whether a key table reading was accepted, the note), an ask's answer (or that a
 timed question ran out), and, for a step that records the receiver, how many receiver reports, software events (0x03) and
-consumer reports (0x11) it kept. The tool is generic: it names no template and judges nothing. The per-question lines of
-each test come with the templates.
+consumer reports (0x11) it kept. Then, for the built-in templates H1-H6 (hw-read, hw-lights, hw-software-mode,
+hw-profile-to-app, hw-gkeys-to-app, hw-after-power-off, found by the header's templateId and the step ids), a block of
+summary lines, each labelled with the question it answers (U1-U6 of the plan). The summary only quotes what the file
+holds (values, answers, counts, verdicts); it does not judge. Any other template gets the generic dump alone.
 
 Exit 0: the file was read. 2: a file cannot be used (unreadable, not a report, or a schema newer than 1). Standard library
 only."""
@@ -120,20 +122,248 @@ def step_data(step):
             "receiverDropped": a.get("receiverDropped") or 0,
             "softwareEventsDropped": a.get("softwareEventsDropped") or 0,
             "consumerDropped": a.get("consumerDropped") or 0,
+            "nonStick": distinct_non_stick(a.get("receiver")),
         }
     return out
+
+
+def distinct_non_stick(receiver):
+    """The distinct values of report bytes 9-15 (triggers, hat, buttons, extra bits) over the stored receiver reports, as hex
+    words in order of first appearance. The first stored report is the baseline."""
+    seen = []
+    for r in receiver if isinstance(receiver, list) else []:
+        hexs = r.get("hex") if isinstance(r, dict) else None
+        if not isinstance(hexs, str):
+            continue
+        parts = hexs.split()
+        if len(parts) < 16:
+            continue
+        word = " ".join(parts[9:16])
+        if word not in seen:
+            seen.append(word)
+    return seen
+
+
+# ---- Per-template summaries (the questions of the plan, H1-H6) -----------------------------------------------------------
+
+KEY_TABLE_OFFSET = 4        # a key-table reply is `01 <source> <echo> <status> <32 table bytes>`
+KEY_TABLE_LENGTH = 32
+PROFILE_BYTE = 31           # the Profile button's byte in the key table (envision-pro-hardware.json)
+
+
+def op_named(step, name):
+    for op in (step or {}).get("ops", []):
+        if op.get("op") == name:
+            return op
+    return None
+
+
+def read_value(step, name):
+    """'2', or why there is none ('no such step', 'not run', 'no answer', 'refused (status 9)')."""
+    if step is None:
+        return "step not in the file"
+    op = op_named(step, name)
+    if op is None:
+        return "not run"
+    if op.get("status") != 0:
+        return status_text(op.get("status"))
+    v = op.get("value")
+    return DASH if v is None else str(v)
+
+
+def table_bytes(op):
+    """The 32 table bytes of a readKeyTable op, from the read reply (the second raw reply), or None."""
+    raw = (op or {}).get("raw")
+    if not isinstance(raw, list) or len(raw) < 2 or not isinstance(raw[1], str):
+        return None
+    try:
+        b = [int(x, 16) for x in raw[1].split()]
+    except ValueError:
+        return None
+    t = b[KEY_TABLE_OFFSET:KEY_TABLE_OFFSET + KEY_TABLE_LENGTH]
+    return t if len(t) == KEY_TABLE_LENGTH else None
+
+
+def key_table_words(op):
+    """('accepted' / 'not accepted' / why not read, bytes or None)."""
+    if op is None:
+        return "not run", None
+    if op.get("status") != 0:
+        return status_text(op.get("status")), None
+    acc = op.get("accepted")
+    word = DASH if acc is None else ("accepted" if acc else "not accepted" + (" (%s)" % op["note"] if op.get("note") else ""))
+    return word, table_bytes(op)
+
+
+def answer_text(step):
+    if step is None:
+        return "step not in the file"
+    if step.get("timedOut"):
+        return "none, the question ran out of time"
+    if "answer" not in step:
+        return "not asked"
+    return "%s" % step.get("answer")
+
+
+def waited_text(step):
+    """'answered "Now" after 312.4 s' or 'timed out (no press)'."""
+    if step is None:
+        return "step not in the file"
+    if step.get("timedOut"):
+        return "timed out: nobody pressed Now"
+    if "answer" not in step:
+        return "not asked"
+    ms = step.get("answeredMs")
+    after = " after %.1f s" % (ms / 1000.0) if isinstance(ms, (int, float)) and not isinstance(ms, bool) else ""
+    return "answered %s%s" % (step.get("answer"), after)
+
+
+def verdict_text(step):
+    if step is None:
+        return "step not in the file"
+    return step["verdict"] + (": %s" % step["reason"] if step["reason"] else "")
+
+
+def counts(step):
+    r = (step or {}).get("recorded")
+    return r
+
+
+def summary_h1(by):
+    s = by.get("read")
+    word, table = key_table_words(op_named(s, "readKeyTable"))
+    lines = ["H1 Can the key table be read? Mode read: %s (1 = controller's own, 2 = software)." % read_value(s, "readMode"),
+             "H1 Key table reading: %s." % word]
+    if table is None:
+        lines.append("H1 Table bytes: none to show.")
+    else:
+        lines.append("H1 Table bytes: %s" % " ".join("%02x" % x for x in table))
+        zeros = [i for i, x in enumerate(table) if x == 0]
+        lines.append("H1 Bytes that are 0: %s" % (", ".join(str(i) for i in zeros) if zeros else "none"))
+    return lines
+
+
+def summary_h2(by):
+    lines = []
+    own = by.get("own-mode-led")
+    op = None
+    for o in (own or {}).get("ops", []):
+        if o.get("op") == "lights":
+            op = o
+    lines.append("U2 A colour in the controller's own mode: lights op %s; asked \"Did any light change?\": %s." %
+                 (status_text(op.get("status")) if op else "not run", answer_text(own)))
+    sw = by.get("software-mode")
+    lines.append("U2 Software mode alone: mode read %s; asked \"Did the lights change when the controller went into software mode?\": %s." %
+                 (read_value(sw, "readMode"), answer_text(sw)))
+    for i in range(9):
+        step = by.get("led-%d" % i)
+        lines.append("U1 LED %d -> %s%s" % (i + 1, answer_text(step), "" if step is None or not op_named(step, "lights") or op_named(step, "lights").get("status") == 0
+                                              else " (lights op %s)" % status_text(op_named(step, "lights").get("status"))))
+    lines.append("U2 All LEDs magenta: %s." % answer_text(by.get("all-magenta")))
+    lines.append("U2 Is the profile colour back after the restore: %s." % answer_text(by.get("given-back")))
+    return lines
+
+
+def summary_h3(by):
+    lines = ["U3 No keep-alive: %s (a timeout means the lights stayed magenta for the whole wait)." % waited_text(by.get("alone"))]
+    aa = by.get("after-alone")
+    lines.append("U3 After that: mode read %s (1 = own, 2 = software); lights still magenta? %s." % (read_value(aa, "readMode"), answer_text(aa)))
+    lines.append("U3 With the keep-alive every 10 s: %s." % waited_text(by.get("with-keepalive")))
+    for a, b, what in (("before-a", "during-a", "A"), ("before-paddle", "during-paddle", "Paddle outer right")):
+        for sid, when in ((a, "own mode"), (b, "software mode")):
+            r = counts(by.get(sid))
+            if by.get(sid) is None:
+                lines.append("U3 %s, %s: step not in the file." % (what, when))
+            elif r is None:
+                lines.append("U3 %s, %s: nothing recorded." % (what, when))
+            else:
+                lines.append("U3 %s, %s: %d receiver reports; non-stick bytes 9-15 seen: %s." %
+                             (what, when, r["receiver"], "; ".join(r.get("nonStick") or []) or "none"))
+    return lines
+
+
+def next_step(steps, step):
+    for i, s in enumerate(steps):
+        if s is step and i + 1 < len(steps):
+            return steps[i + 1]
+    return None
+
+
+def summary_h4(by, steps):
+    lines = []
+    for sid, what in (("own-mode-press", "own mode"), ("software-press", "software mode alone"), ("handed-press", "Profile handed to the app")):
+        s = by.get(sid)
+        if s is None:
+            lines.append("U4 Profile press, %s: step not in the file." % what)
+            continue
+        r = counts(s) or {"receiver": 0, "softwareEvents": 0}
+        nxt = next_step(steps, s)
+        lines.append("U4 Profile press, %s: receiver reports %d, software events %d; slot read at the start of the next step: %s." %
+                     (what, r["receiver"], r["softwareEvents"], read_value(nxt, "readProfile")))
+    lines.append("U4 Asked \"Did the light change colour on that last press?\": %s." % answer_text(by.get("colour")))
+    lines.append("U4 Profile step (pressed back to the start colour): %s." % verdict_text(by.get("profile")))
+    return lines
+
+
+def summary_h5(by):
+    lines = []
+    for sid, what in (("own-mode-g4", "G4, own mode"), ("software-g4", "G4, software mode alone"), ("handed-g2", "G2, handed to the app"),
+                      ("handed-g3", "G3, handed to the app"), ("handed-g4", "G4, handed to the app")):
+        s = by.get(sid)
+        if s is None:
+            lines.append("U5 %s: step not in the file." % what)
+            continue
+        r = counts(s) or {"consumer": 0, "softwareEvents": 0}
+        lines.append("U5 %s: consumer (0x11) reports %d, software events %d." % (what, r["consumer"], r["softwareEvents"]))
+    lines.append("U5 Asked whether the Mac's sound changed on G2, G3, G4: %s." % answer_text(by.get("sound")))
+    lines.append("U5 Works again after the restore (G4 changes the volume): %s." % verdict_text(by.get("works-again")))
+    return lines
+
+
+def summary_h6(by):
+    lines = ["U6 Power step: %s." % verdict_text(by.get("power"))]
+    ap = by.get("after-press")
+    word, table = key_table_words(op_named(ap, "readKeyTable"))
+    lines.append("U6 After switching on: mode read %s (1 = own, 2 = software)." % read_value(ap, "readMode"))
+    lines.append("U6 After switching on: key table reading %s; Profile byte (index %d): %s (1 = the controller's, 0 = handed to the app)." %
+                 (word, PROFILE_BYTE, DASH if table is None else str(table[PROFILE_BYTE])))
+    lines.append("U6 Asked \"Did the light change colour on that press?\": %s." % answer_text(by.get("colour")))
+    lines.append("U6 Profile step (pressed back to the start colour): %s." % verdict_text(by.get("profile-back")))
+    return lines
+
+
+def summary_lines(template_id, steps):
+    by = {}
+    for s in steps:
+        by.setdefault(s["stepId"], s)
+    if template_id == "hw-read":
+        return summary_h1(by)
+    if template_id == "hw-lights":
+        return summary_h2(by)
+    if template_id == "hw-software-mode":
+        return summary_h3(by)
+    if template_id == "hw-profile-to-app":
+        return summary_h4(by, steps)
+    if template_id == "hw-gkeys-to-app":
+        return summary_h5(by)
+    if template_id == "hw-after-power-off":
+        return summary_h6(by)
+    return []
 
 
 def report_data(report):
     header = report.get("header") if isinstance(report.get("header"), dict) else {}
     restore = header.get("restore") if isinstance(header.get("restore"), dict) else None
+    steps = [step_data(s) for s in (report.get("steps") or []) if isinstance(s, dict)]
+    template_id = header.get("templateId", "")
     return {
-        "templateId": header.get("templateId", ""),
+        "templateId": template_id,
         "complete": bool(report.get("complete")),
         "controllerChanged": header.get("controllerChanged"),
         "restore": restore,
         "notes": [n for n in (report.get("notes") or []) if isinstance(n, str)],
-        "steps": [step_data(s) for s in (report.get("steps") or []) if isinstance(s, dict)],
+        "summary": summary_lines(template_id, steps),
+        "steps": steps,
     }
 
 
@@ -156,6 +386,11 @@ def render(data, path):
             lines.append("  note: %s" % restore["note"])
     for n in data["notes"]:
         lines.append("note: %s" % n)
+    if data["summary"]:
+        lines.append("")
+        lines.append("what the run found out:")
+        for l in data["summary"]:
+            lines.append("  %s" % l)
     for s in data["steps"]:
         lines.append("")
         head = "step %s  %s  [%s]  %s" % (s["index"] + 1 if isinstance(s["index"], int) else DASH, s["stepId"], s["kind"], s["verdict"])

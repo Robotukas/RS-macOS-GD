@@ -455,8 +455,52 @@ run with the time it arrived.
 
 `full` (version 2: its Profile step is the `profileBack` step above, 10 s), `sticks`, `gkeys` (generated from the layout), `paddles-sax-echo`, `remap-g1-as-y`, `remap-swap-a-b`,
 `gkeys-volume`, `t7-rt-hold-toggle`, `t8-latency`, `echo-survey` (picker row 10), `remap-paddles` (row 11) and
-`remap-triggers` (row 12), appended so rows 1 to 9 keep their numbers. The bundled files are the generator's output (`DevBuiltins.generate`); a unit test fails when they drift, and
+`remap-triggers` (row 12), then the controller tests `hw-read` (row 13), `hw-lights` (14), `hw-software-mode` (15),
+`hw-profile-to-app` (16), `hw-gkeys-to-app` (17) and `hw-after-power-off` (18), appended so rows 1 to 12 keep their numbers. The bundled files are the generator's output (`DevBuiltins.generate`); a unit test fails when they drift, and
 `GDHUB_WRITE_DEV_TEMPLATES=1 swift test --filter DevTemplateTests/testWriteBundledTemplates` rewrites them.
+
+**Controller tests, rows 13 to 18** (plan: `docs/plans/controller-tests-plan.md`, K3). All six are version 1, have
+`recordReceiver: true`, no `paths` and notes that say what is changed and that everything is put back. Every question's
+`controller` ops sit on the ask step itself (ops first, then the question). Only `hw-read` writes nothing; the others open
+with a consent ask (`consent`), and the run gives the controller back at the end. Read each report with
+`python3 scripts/tools/controller-tests.py <run.json>`: the generic per-step dump, then a "what the run found out" block
+with the answers to the question (U1-U6) the template exists for.
+
+- **`hw-read`** ("Controller settings: read only (H1)", row 13): one ask step `read` (ops `readMode`, `readKeyTable`; the
+  one button "OK"). No consent, nothing to put back. Answers whether the key table can be read (the copy the key tests put
+  back): the reader prints the mode, whether the reading was accepted, the table bytes and which are 0.
+- **`hw-lights`** ("Controller lights: which LED is which (H2)", row 14): consent; `own-mode-led` (LED 0 white with
+  `expectRefusal`, in the controller's own mode; "Did any light on the controller change?"); `software-mode` (`softwareMode`,
+  `readMode`; three answers); `led-0` to `led-8` (one LED white, the rest dark; "Which light is lit?", twelve answers: the
+  nine lights by name and "Nothing lit", "More than one", "Somewhere else"); `all-magenta`; `given-back` (`restore`; "Is the
+  light back to {profileStart}?"). Answers U1 (which LED is which light) and U2 (does a colour need software mode, does the
+  profile colour come back). The reader prints the LED map "LED 1 ... LED 9 -> answer".
+- **`hw-software-mode`** ("Controller software mode: how long it lasts (H3)", row 15, up to about 14 minutes): consent;
+  `before-a` and `before-paddle` (record twice each, own mode); `alone` (`softwareMode`, magenta, `heartbeat` off, `quiet` on;
+  a timed ask of 600 s with the one button "Now"); `after-alone` (`readMode`, `quiet` off; are the lights magenta);
+  `with-keepalive` (software mode again, `heartbeat` on, 180 s); `during-a` and `during-paddle` (record twice each, software
+  mode); `given-back` (`restore`). Answers U3 (when software mode ends by itself, with and without the keep-alive) and whether
+  software mode changes what A and Paddle outer right send: the reader prints, per recording step, the receiver report count
+  and the distinct non-stick bytes (report bytes 9 to 15) so the before and during steps can be compared.
+- **`hw-profile-to-app`** ("Controller keys: Profile handed to the app (H4)", row 16): consent; `own-mode-press`
+  (`readKeyTable`; record Profile once), `software-press` (`readProfile`, `softwareMode`), `handed-press` (`readProfile`,
+  `keysToApp ["profile"]`), each recording one Profile press; `colour` (`readProfile`; "Did the light change colour on that
+  last press?"); `profile` (the Full check's Profile step with the `restore` op: press it until the colour is back). Each press
+  step's reading is of the slot the previous press left, so the reader prints, per press, the receiver and software-event
+  counts and the slot read at the start of the next step. Answers U4 (does a press still step the onboard profile once the key
+  is the app's).
+- **`hw-gkeys-to-app`** ("Controller keys: G2, G3, G4 handed to the app (H5)", row 17): every step requires G2, G3 and G4 at
+  `built_in` (the run is blocked otherwise); consent (Mac sound at about half, not muted); `own-mode-g4` (`readKeyTable`) and
+  `software-g4` (`softwareMode`), G4 twice each, as the comparison; `handed-g2` (`keysToApp ["g2","g3","g4"]`), `handed-g3`,
+  `handed-g4`, twice each; `sound` (did the Mac's sound change); `works-again` (`restore`, then G4 twice as a digital step with
+  `expect.volume: "changes"`). Answers U5 (does the controller stop sending its own volume and mute keys): the reader prints,
+  per record step, the consumer (0x11) and software-event counts, the sound answer and the works-again verdict.
+- **`hw-after-power-off`** ("Controller keys: after switching off (H6)", row 18): consent; `power` (ops `readKeyTable`,
+  `softwareMode`, `keysToApp ["profile"]`, then "Switch the controller off, then on"); `after-press` (`readMode`,
+  `readKeyTable`; Profile once); `colour` (`readProfile`; did the light change colour); `profile-back` (the Profile step with
+  `restore`). Answers U6 (does the key table change survive switching off): the reader prints the power verdict, the mode and
+  the key table read after switching on with the Profile byte (index 31; 0 = handed to the app), the colour answer and the
+  Profile step's verdict.
 
 **`echo-survey`** ("Paddles and SAX: what the controller adds (survey)", no `paths`, `recordReceiver: true`, no `requires`)
 has `record` steps only, apart from a closing `rest` step (a rest step is judged against the pad's state, which is known

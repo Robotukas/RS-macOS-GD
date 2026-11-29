@@ -123,7 +123,7 @@ final class DevTemplateTests: XCTestCase {
     func testOnlyTheRemapTemplatesUseRequirementsAndAllBuiltInsValidate() {
         // Every `requires` in a built-in must pass the closed vocabulary; only the remap templates use it.
         for t in DevBuiltins.generate(layout: layout) {
-            if t.id.hasPrefix("remap-") || t.id == "gkeys-volume" {
+            if t.id.hasPrefix("remap-") || t.id == "gkeys-volume" || t.id == "hw-gkeys-to-app" {
                 XCTAssertTrue(t.steps.allSatisfy { $0.requires != nil }, t.id)
             } else {
                 XCTAssertTrue(t.steps.allSatisfy { $0.requires == nil }, t.id)
@@ -202,7 +202,7 @@ final class DevTemplateTests: XCTestCase {
     func testBundledFilesAreTheGeneratorsOutputAndValidate() throws {
         let entries = DevTemplates.load(folder: fresh(), layout: layout)
         let generated = DevBuiltins.generate(layout: layout)
-        XCTAssertEqual(entries.map(\.id), generated.map(\.id), "full, sticks, gkeys, paddles-sax-echo, remap-g1-as-y, remap-swap-a-b, gkeys-volume, t7-rt-hold-toggle, t8-latency, echo-survey, remap-paddles, remap-triggers, in that order")
+        XCTAssertEqual(entries.map(\.id), generated.map(\.id), "full, sticks, gkeys, paddles-sax-echo, remap-g1-as-y, remap-swap-a-b, gkeys-volume, t7-rt-hold-toggle, t8-latency, echo-survey, remap-paddles, remap-triggers, hw-read, hw-lights, hw-software-mode, hw-profile-to-app, hw-gkeys-to-app, hw-after-power-off, in that order")
         for (entry, want) in zip(entries, generated) {
             XCTAssertEqual(entry.source, .builtIn)
             XCTAssertEqual(entry.url.lastPathComponent, DevBuiltins.fileName(for: want))
@@ -536,7 +536,7 @@ final class DevTemplateTests: XCTestCase {
 
     func testAMissingFolderIsFine() {
         let entries = DevTemplates.load(folder: fresh().appendingPathComponent("nope"), layout: layout)
-        XCTAssertEqual(entries.count, 12)
+        XCTAssertEqual(entries.count, 18)
     }
 
     func testWarningsKeepATemplateRunnable() throws {
@@ -650,8 +650,9 @@ final class DevTemplateTests: XCTestCase {
             "remap-triggers": "f712c4cf913666ca4e3106c5b8a7e9c2a80a7e14a01718f85c2c4c01f947af18",
         ]
         let generated = DevBuiltins.generate(layout: layout)
-        XCTAssertEqual(Set(generated.map(\.id)), Set(pinned.keys))
-        for t in generated {
+        // rows 13-18 (controller tests) are new files; only rows 1-12 are pinned
+        XCTAssertEqual(Set(generated.map(\.id)).subtracting(DevTemplates.builtInOrder.suffix(6)), Set(pinned.keys))
+        for t in generated where pinned[t.id] != nil {
             XCTAssertEqual(DevRunReportStore.templateSha256(t), pinned[t.id], "\(t.id) changed")
         }
     }
@@ -659,20 +660,20 @@ final class DevTemplateTests: XCTestCase {
     // MARK: echo survey (picker row 10) and the record kind
 
     func testTheEchoSurveyIsRowTenAmongTheBuiltInsAndAfterNineExistingOnes() {
-        XCTAssertEqual(DevTemplates.builtInOrder.count, 12)
+        XCTAssertEqual(DevTemplates.builtInOrder.count, 18)
         XCTAssertEqual(DevTemplates.builtInOrder[9], "echo-survey", "appended: rows 1 to 9 keep their numbers")
         XCTAssertEqual(DevTemplates.builtInOrder[10], "remap-paddles", "row 11, appended after the survey")
         XCTAssertEqual(DevTemplates.builtInOrder[11], "remap-triggers", "row 12")
         XCTAssertEqual(Array(DevTemplates.builtInOrder.prefix(9)), ["full", "sticks", "gkeys", "paddles-sax-echo", "remap-g1-as-y",
                                                                    "remap-swap-a-b", "gkeys-volume", "t7-rt-hold-toggle", "t8-latency"])
-        // A local file that used to be row 12 is row 13 now.
+        // A local file that used to be row 12 is row 19 now (rows 13-18 are the controller tests).
         let dir = fresh()
         let mine = DevTemplate(id: "volume-spike", title: "Mine", steps: [digital("a", ["a"])])
         try? mine.encoded().write(to: dir.appendingPathComponent("volume-spike.json"))
         let ids = DevTemplates.load(folder: dir, layout: layout).map(\.id)
         XCTAssertEqual(ids.firstIndex(of: "echo-survey"), 9)
         XCTAssertEqual(ids.firstIndex(of: "remap-triggers"), 11)
-        XCTAssertEqual(ids.firstIndex(of: "volume-spike"), 12)
+        XCTAssertEqual(ids.firstIndex(of: "volume-spike"), 18)
     }
 
     /// Review of S4, finding 6: the bar shows the checklist part of the notes on one line (the picks, the Profile warning,

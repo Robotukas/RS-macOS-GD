@@ -1,0 +1,409 @@
+{
+  "id" : "hw-lights",
+  "notes" : "Lights the controller's nine LEDs one at a time from the app, so each LED can be tied to a light on the controller (U1), and checks whether a colour needs software mode and whether the profile colour comes back afterwards (U2). Nothing is changed before Go on; everything is put back at the end. Plan: docs/plans/controller-tests-plan.md (H2).",
+  "recordReceiver" : true,
+  "schema" : 1,
+  "steps" : [
+    {
+      "consent" : true,
+      "controls" : [
+
+      ],
+      "detail" : "It puts the controller in software mode and sets its light colours from the app. Everything is put back at the end. Go on?",
+      "id" : "consent",
+      "kind" : "ask",
+      "title" : "This test lights the controller's LEDs one by one"
+    },
+    {
+      "controller" : [
+        {
+          "color" : "#ffffff",
+          "expectRefusal" : true,
+          "led" : 0,
+          "op" : "lights",
+          "others" : "#000000"
+        }
+      ],
+      "controls" : [
+
+      ],
+      "detail" : "The app asked for one white light while the controller is still in its own mode.",
+      "expect" : {
+        "choices" : [
+          "Yes",
+          "No"
+        ]
+      },
+      "id" : "own-mode-led",
+      "kind" : "ask",
+      "title" : "Did any light on the controller change?"
+    },
+    {
+      "controller" : [
+        {
+          "op" : "softwareMode"
+        },
+        {
+          "op" : "readMode"
+        }
+      ],
+      "controls" : [
+
+      ],
+      "detail" : "Nothing else was asked for yet.",
+      "expect" : {
+        "choices" : [
+          "They went dark",
+          "They changed colour",
+          "No change"
+        ]
+      },
+      "id" : "software-mode",
+      "kind" : "ask",
+      "title" : "Did the lights change when the controller went into software mode?"
+    },
+    {
+      "controller" : [
+        {
+          "color" : "#ffffff",
+          "led" : 0,
+          "op" : "lights",
+          "others" : "#000000"
+        }
+      ],
+      "controls" : [
+
+      ],
+      "detail" : "One LED is white and every other LED is dark (LED 1 of 9).",
+      "expect" : {
+        "choices" : [
+          "Light bar, left part",
+          "Light bar, middle",
+          "Light bar, right part",
+          "Whole light bar",
+          "G2 label",
+          "G3 label",
+          "G4 label",
+          "Battery bolt",
+          "Profile button",
+          "Nothing lit",
+          "More than one",
+          "Somewhere else"
+        ]
+      },
+      "id" : "led-0",
+      "kind" : "ask",
+      "title" : "Which light is lit?"
+    },
+    {
+      "controller" : [
+        {
+          "color" : "#ffffff",
+          "led" : 1,
+          "op" : "lights",
+          "others" : "#000000"
+        }
+      ],
+      "controls" : [
+
+      ],
+      "detail" : "One LED is white and every other LED is dark (LED 2 of 9).",
+      "expect" : {
+        "choices" : [
+          "Light bar, left part",
+          "Light bar, middle",
+          "Light bar, right part",
+          "Whole light bar",
+          "G2 label",
+          "G3 label",
+          "G4 label",
+          "Battery bolt",
+          "Profile button",
+          "Nothing lit",
+          "More than one",
+          "Somewhere else"
+        ]
+      },
+      "id" : "led-1",
+      "kind" : "ask",
+      "title" : "Which light is lit?"
+    },
+    {
+      "controller" : [
+        {
+          "color" : "#ffffff",
+          "led" : 2,
+          "op" : "lights",
+          "others" : "#000000"
+        }
+      ],
+      "controls" : [
+
+      ],
+      "detail" : "One LED is white and every other LED is dark (LED 3 of 9).",
+      "expect" : {
+        "choices" : [
+          "Light bar, left part",
+          "Light bar, middle",
+          "Light bar, right part",
+          "Whole light bar",
+          "G2 label",
+          "G3 label",
+          "G4 label",
+          "Battery bolt",
+          "Profile button",
+          "Nothing lit",
+          "More than one",
+          "Somewhere else"
+        ]
+      },
+      "id" : "led-2",
+      "kind" : "ask",
+      "title" : "Which light is lit?"
+    },
+    {
+      "controller" : [
+        {
+          "color" : "#ffffff",
+          "led" : 3,
+          "op" : "lights",
+          "others" : "#000000"
+        }
+      ],
+      "controls" : [
+
+      ],
+      "detail" : "One LED is white and every other LED is dark (LED 4 of 9).",
+      "expect" : {
+        "choices" : [
+          "Light bar, left part",
+          "Light bar, middle",
+          "Light bar, right part",
+          "Whole light bar",
+          "G2 label",
+          "G3 label",
+          "G4 label",
+          "Battery bolt",
+          "Profile button",
+          "Nothing lit",
+          "More than one",
+          "Somewhere else"
+        ]
+      },
+      "id" : "led-3",
+      "kind" : "ask",
+      "title" : "Which light is lit?"
+    },
+    {
+      "controller" : [
+        {
+          "color" : "#ffffff",
+          "led" : 4,
+          "op" : "lights",
+          "others" : "#000000"
+        }
+      ],
+      "controls" : [
+
+      ],
+      "detail" : "One LED is white and every other LED is dark (LED 5 of 9).",
+      "expect" : {
+        "choices" : [
+          "Light bar, left part",
+          "Light bar, middle",
+          "Light bar, right part",
+          "Whole light bar",
+          "G2 label",
+          "G3 label",
+          "G4 label",
+          "Battery bolt",
+          "Profile button",
+          "Nothing lit",
+          "More than one",
+          "Somewhere else"
+        ]
+      },
+      "id" : "led-4",
+      "kind" : "ask",
+      "title" : "Which light is lit?"
+    },
+    {
+      "controller" : [
+        {
+          "color" : "#ffffff",
+          "led" : 5,
+          "op" : "lights",
+          "others" : "#000000"
+        }
+      ],
+      "controls" : [
+
+      ],
+      "detail" : "One LED is white and every other LED is dark (LED 6 of 9).",
+      "expect" : {
+        "choices" : [
+          "Light bar, left part",
+          "Light bar, middle",
+          "Light bar, right part",
+          "Whole light bar",
+          "G2 label",
+          "G3 label",
+          "G4 label",
+          "Battery bolt",
+          "Profile button",
+          "Nothing lit",
+          "More than one",
+          "Somewhere else"
+        ]
+      },
+      "id" : "led-5",
+      "kind" : "ask",
+      "title" : "Which light is lit?"
+    },
+    {
+      "controller" : [
+        {
+          "color" : "#ffffff",
+          "led" : 6,
+          "op" : "lights",
+          "others" : "#000000"
+        }
+      ],
+      "controls" : [
+
+      ],
+      "detail" : "One LED is white and every other LED is dark (LED 7 of 9).",
+      "expect" : {
+        "choices" : [
+          "Light bar, left part",
+          "Light bar, middle",
+          "Light bar, right part",
+          "Whole light bar",
+          "G2 label",
+          "G3 label",
+          "G4 label",
+          "Battery bolt",
+          "Profile button",
+          "Nothing lit",
+          "More than one",
+          "Somewhere else"
+        ]
+      },
+      "id" : "led-6",
+      "kind" : "ask",
+      "title" : "Which light is lit?"
+    },
+    {
+      "controller" : [
+        {
+          "color" : "#ffffff",
+          "led" : 7,
+          "op" : "lights",
+          "others" : "#000000"
+        }
+      ],
+      "controls" : [
+
+      ],
+      "detail" : "One LED is white and every other LED is dark (LED 8 of 9).",
+      "expect" : {
+        "choices" : [
+          "Light bar, left part",
+          "Light bar, middle",
+          "Light bar, right part",
+          "Whole light bar",
+          "G2 label",
+          "G3 label",
+          "G4 label",
+          "Battery bolt",
+          "Profile button",
+          "Nothing lit",
+          "More than one",
+          "Somewhere else"
+        ]
+      },
+      "id" : "led-7",
+      "kind" : "ask",
+      "title" : "Which light is lit?"
+    },
+    {
+      "controller" : [
+        {
+          "color" : "#ffffff",
+          "led" : 8,
+          "op" : "lights",
+          "others" : "#000000"
+        }
+      ],
+      "controls" : [
+
+      ],
+      "detail" : "One LED is white and every other LED is dark (LED 9 of 9).",
+      "expect" : {
+        "choices" : [
+          "Light bar, left part",
+          "Light bar, middle",
+          "Light bar, right part",
+          "Whole light bar",
+          "G2 label",
+          "G3 label",
+          "G4 label",
+          "Battery bolt",
+          "Profile button",
+          "Nothing lit",
+          "More than one",
+          "Somewhere else"
+        ]
+      },
+      "id" : "led-8",
+      "kind" : "ask",
+      "title" : "Which light is lit?"
+    },
+    {
+      "controller" : [
+        {
+          "all" : "#ff00ff",
+          "op" : "lights"
+        }
+      ],
+      "controls" : [
+
+      ],
+      "detail" : "Every LED was set to magenta.",
+      "expect" : {
+        "choices" : [
+          "Yes, all of them",
+          "Some of them",
+          "No"
+        ]
+      },
+      "id" : "all-magenta",
+      "kind" : "ask",
+      "title" : "Are all the lights magenta?"
+    },
+    {
+      "controller" : [
+        {
+          "op" : "restore"
+        }
+      ],
+      "controls" : [
+
+      ],
+      "detail" : "The app gave the controller back its own settings.",
+      "expect" : {
+        "choices" : [
+          "Yes",
+          "No, still magenta",
+          "No, another colour",
+          "It is dark"
+        ]
+      },
+      "id" : "given-back",
+      "kind" : "ask",
+      "title" : "Is the light back to {profileStart}?"
+    }
+  ],
+  "title" : "Controller lights: which LED is which (H2)",
+  "version" : 1
+}

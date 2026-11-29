@@ -1,0 +1,198 @@
+{
+  "id" : "hw-gkeys-to-app",
+  "notes" : "Hands G2, G3 and G4 to the app through the key table and checks whether the controller stops sending its own volume and mute keys (U5). G4 in the controller's own mode and in software mode alone come first, as the comparison. Before you start: G2, G3 and G4 at their built-in functions in Mapping (Reset them if needed), the Mac's own speakers at about half volume and not muted. Nothing is changed before Go on; everything is put back at the end. Plan: docs/plans/controller-tests-plan.md (H5).",
+  "recordReceiver" : true,
+  "schema" : 1,
+  "steps" : [
+    {
+      "consent" : true,
+      "controls" : [
+
+      ],
+      "detail" : "Set the Mac's sound to about half and not muted first. It reads the key table, puts the controller in software mode and changes three entries (G2, G3, G4). Everything is put back at the end. Go on?",
+      "id" : "consent",
+      "kind" : "ask",
+      "requires" : {
+        "mapping" : {
+          "g2" : "built_in",
+          "g3" : "built_in",
+          "g4" : "built_in"
+        }
+      },
+      "title" : "This test hands G2, G3 and G4 to the app for a moment"
+    },
+    {
+      "controller" : [
+        {
+          "op" : "readKeyTable"
+        }
+      ],
+      "controls" : [
+        "g4"
+      ],
+      "detail" : "The controller is in its own mode: the sound mutes, then unmutes.",
+      "expect" : {
+        "rises" : 2
+      },
+      "id" : "own-mode-g4",
+      "kind" : "record",
+      "requires" : {
+        "mapping" : {
+          "g2" : "built_in",
+          "g3" : "built_in",
+          "g4" : "built_in"
+        }
+      },
+      "title" : "Press G4 twice"
+    },
+    {
+      "controller" : [
+        {
+          "op" : "softwareMode"
+        }
+      ],
+      "controls" : [
+        "g4"
+      ],
+      "detail" : "Software mode; nothing is handed to the app yet.",
+      "expect" : {
+        "rises" : 2
+      },
+      "id" : "software-g4",
+      "kind" : "record",
+      "requires" : {
+        "mapping" : {
+          "g2" : "built_in",
+          "g3" : "built_in",
+          "g4" : "built_in"
+        }
+      },
+      "title" : "Press G4 twice"
+    },
+    {
+      "controller" : [
+        {
+          "controls" : [
+            "g2",
+            "g3",
+            "g4"
+          ],
+          "op" : "keysToApp"
+        }
+      ],
+      "controls" : [
+        "g2"
+      ],
+      "detail" : "G2, G3 and G4 are handed to the app now.",
+      "expect" : {
+        "rises" : 2
+      },
+      "id" : "handed-g2",
+      "kind" : "record",
+      "requires" : {
+        "mapping" : {
+          "g2" : "built_in",
+          "g3" : "built_in",
+          "g4" : "built_in"
+        }
+      },
+      "title" : "Press G2 twice"
+    },
+    {
+      "controls" : [
+        "g3"
+      ],
+      "detail" : "Handed to the app.",
+      "expect" : {
+        "rises" : 2
+      },
+      "id" : "handed-g3",
+      "kind" : "record",
+      "requires" : {
+        "mapping" : {
+          "g2" : "built_in",
+          "g3" : "built_in",
+          "g4" : "built_in"
+        }
+      },
+      "title" : "Press G3 twice"
+    },
+    {
+      "controls" : [
+        "g4"
+      ],
+      "detail" : "Handed to the app.",
+      "expect" : {
+        "rises" : 2
+      },
+      "id" : "handed-g4",
+      "kind" : "record",
+      "requires" : {
+        "mapping" : {
+          "g2" : "built_in",
+          "g3" : "built_in",
+          "g4" : "built_in"
+        }
+      },
+      "title" : "Press G4 twice"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Volume down, volume up or mute.",
+      "expect" : {
+        "choices" : [
+          "Yes",
+          "No",
+          "Not sure"
+        ]
+      },
+      "id" : "sound",
+      "kind" : "ask",
+      "requires" : {
+        "mapping" : {
+          "g2" : "built_in",
+          "g3" : "built_in",
+          "g4" : "built_in"
+        }
+      },
+      "title" : "Did the Mac's sound change on the last three steps (G2, G3, G4)?"
+    },
+    {
+      "controller" : [
+        {
+          "op" : "restore"
+        }
+      ],
+      "controls" : [
+        "g4"
+      ],
+      "detail" : "The controller has its own settings back: the sound mutes, then unmutes.",
+      "expect" : {
+        "items" : {
+          "buttons" : [
+
+          ],
+          "guide" : false
+        },
+        "times" : 2,
+        "volume" : "changes"
+      },
+      "id" : "works-again",
+      "kind" : "digital",
+      "releaseSeconds" : 1,
+      "requires" : {
+        "mapping" : {
+          "g2" : "built_in",
+          "g3" : "built_in",
+          "g4" : "built_in"
+        }
+      },
+      "seconds" : 6,
+      "title" : "Press G4 twice"
+    }
+  ],
+  "title" : "Controller keys: G2, G3, G4 handed to the app (H5)",
+  "version" : 1
+}
