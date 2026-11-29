@@ -15,8 +15,8 @@ controller changed. U7 (setting the profile slot 0x6E) and writing onboard profi
 | 1 | K0 | Plan, independent review folded in | Review findings folded in; owner's OK on the plan | ✅ done 2026-11-29 (v2: 21 review findings folded in; owner: "Approve, build K1") |
 | 2 | K1 | Channel: hardware description, handle commands, the takeover guard | Tests green with a fake channel: every op's bytes, the converging restore from every state, Cmd-Q, launch, power cycle, other copies | ✅ done 2026-11-29 (1534 Swift + 132 Python tests; 92 new; not installed, nothing sent to the controller; see "K1 result") |
 | 3 | K2 | Developer mode: controller ops, the consent rule, ask and power steps, new recordings | Tests green; `developer-mode-files.md` updated; Python readers green | ✅ done 2026-11-29 (1597 Swift + 141 Python tests; 63 + 9 new; not installed, nothing sent to the controller; see "K2 result") |
-| 4 | K3 | Templates H1–H6, reader script, install; owner runs H1 (read only) | Installed app-only; H1 report read; layout and mapping equal to their copies | ▶ current: built (1600 Swift + 151 Python tests), installed app-only 2026-11-29 13:53 on driver 24, layout and mapping equal to `pre-k3-1129-1352`; waiting for the owner's row 13 run |
-| 5 | K4 | Owner runs H2 and H3 (lights, software mode) | U1, U2, U3 answered in "Results" | planned |
+| 4 | K3 | Templates H1–H6, reader script, install; owner runs H1 (read only) | Installed app-only; H1 report read; layout and mapping equal to their copies | ✅ done 2026-11-29 (installed 13:53 on driver 24; H1 run 13:58, see "H1 result"; fixes after the first runs in "K3 fixes") |
+| 5 | K4 | Owner runs H2 and H3 (lights, software mode) | U1, U2, U3 answered in "Results" | ▶ current: H2 done (see "H2 result"); rows 14 and 15 end with a Profile round since 15:28 (installed app-only, driver 24, layout and mapping equal to `pre-profileround-1129-1528`); H3 next |
 | 6 | K5 | Owner runs H4, H5, H6 (keys) | U4, U5, U6 answered; the controller's own settings back (read-back equal) | planned |
 | 7 | K6 | Results and direction | Research doc updated; the owner chooses the next feature; HANDOFF | planned |
 
