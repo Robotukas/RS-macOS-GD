@@ -74,6 +74,9 @@ struct LightsDescription: Equatable, Decodable {
         var view: ControlLayout.Side
         /// A fixed colour (the Mute light's), for a source that has no colours of its own.
         var color: String?
+        /// True when the controller really has this light (a physical LED); false for one the app only draws (the Mute
+        /// light). Missing in the file means true.
+        var onDevice: Bool = true
     }
 
     var profile: Profile?
@@ -131,7 +134,7 @@ struct LightsDescription: Equatable, Decodable {
                     continue
                 }
                 lights.append(Light(id: id, name: (l.name?.isEmpty ?? true) ? id : l.name!, source: Source(l.source ?? ""),
-                                    view: view, color: l.color))
+                                    view: view, color: l.color, onDevice: l.onDevice ?? true))
             }
         }
     }
@@ -205,7 +208,8 @@ struct LightsDescription: Equatable, Decodable {
         var source: String?
         var view: String?
         var color: String?
-        private enum K: String, CodingKey { case id, name, source, view, color }
+        var onDevice: Bool?
+        private enum K: String, CodingKey { case id, name, source, view, color, onDevice }
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: K.self)
             id = (try? c.decodeIfPresent(String.self, forKey: .id)) ?? nil
@@ -213,8 +217,12 @@ struct LightsDescription: Equatable, Decodable {
             source = (try? c.decodeIfPresent(String.self, forKey: .source)) ?? nil
             view = (try? c.decodeIfPresent(String.self, forKey: .view)) ?? nil
             color = (try? c.decodeIfPresent(String.self, forKey: .color)) ?? nil
+            onDevice = (try? c.decodeIfPresent(Bool.self, forKey: .onDevice)) ?? nil
         }
     }
+
+    /// The lights the controller really has (`onDevice`), in the description's order.
+    var onDeviceLights: [Light] { lights.filter(\.onDevice) }
 
     /// Reads a description from file contents; an unreadable file is an empty description (no lights), with a log line.
     static func decode(_ data: Data) -> LightsDescription {

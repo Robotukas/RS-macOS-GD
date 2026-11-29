@@ -22,6 +22,6 @@
     { "id": "light.g2", "name": "G2 light", "source": "profile", "view": "front" },
     { "id": "light.g4", "name": "G4 light", "source": "profile", "view": "front" },
     { "id": "light.battery", "name": "Battery light", "source": "battery", "view": "front" },
-    { "id": "light.mute", "name": "Mute light", "source": "hostMute", "view": "front", "color": "#f4f4f8" }
+    { "id": "light.mute", "name": "Mute light", "source": "hostMute", "view": "front", "color": "#f4f4f8", "onDevice": false }
   ]
 }

@@ -1,0 +1,202 @@
+import XCTest
+@testable import GDHub
+
+/// A controller behind `EnvisionProControl.send` for the takeover tests: answers property GET/SET, the handle commands (open,
+/// close, write, probe, read) and the keep-alive, keeps the mode, the key table and the lighting data, and notes every frame
+/// in a short form (`trace`). The replies are delivered inside `send`, so nothing here needs a timer unless a test makes the
+/// device silent.
+@MainActor
+final class FakeCorsairDevice {
+    var mode: UInt32 = 1
+    var keyTable: [UInt8] = [UInt8](repeating: 1, count: 32)
+    private(set) var lighting: [UInt8] = []
+    var openHandles: [UInt8: UInt8] = [:]       // handle -> resource
+    /// Every frame as it went out: the target, then the command bytes.
+    private(set) var frames: [[UInt8]] = []
+    /// A short name per frame ("get mode", "set mode 2", "open 1 2", "write 0", "hb 08"...).
+    private(set) var trace: [String] = []
+
+    // behaviour
+    var silent = false
+    var refuseHandlesInHardwareMode = false
+    var refuseWriteInHardwareMode = false
+    var keyTableReadableInHardwareMode = true
+    /// SET mode = hardware is accepted but the mode does not change.
+    var ignoresHardwareMode = false
+    /// The next n SET mode = hardware are answered with status 9 (and not applied).
+    var refuseHardwareSets = 0
+    var refuseSoftwareMode = false
+    var answersHeartbeat = true
+    /// A key-table read answers with these bytes instead of the table.
+    var readOverride: [UInt8]?
+    var properties: [UInt8: UInt32] = [0x0D: 1, 0x0E: 1_800_000, 0x0F: 420, 0x6E: 1]
+    private weak var control: EnvisionProControl?
+
+    func attach(to control: EnvisionProControl) {
+        self.control = control
+        control.send = { [unowned self] packet in self.receive(packet) }
+    }
+
+    func clearLog() { frames = []; trace = [] }
+
+    func count(_ name: String) -> Int { trace.filter { $0 == name }.count }
+
+    var hardwareMode: Bool { mode == 1 }
+
+    private func reply(target: UInt8, echo: UInt8, status: UInt8 = 0, payload: [UInt8] = []) {
+        var bytes: [UInt8] = [0x01, target == 9 ? 1 : 0, echo, status] + payload
+        while bytes.count < 64 { bytes.append(0) }
+        _ = control?.handleInputReport(bytes)
+    }
+
+    private func receive(_ packet: [UInt8]) -> Bool {
+        guard packet.count == 64, packet[0] == 0x02 else { XCTFail("bad frame"); return false }
+        let target = packet[1]
+        var command = Array(packet[2...])
+        while command.last == 0 { command.removeLast() }
+        let cmd = packet[2]
+        frames.append([target] + command)
+        let h = packet[3]
+        switch cmd {
+        case BragiPacket.cmdGet:
+            trace.append(h == 3 ? "get mode" : String(format: "get %02x", h))
+            if silent { return true }
+            let v = h == 3 ? mode : (properties[h] ?? 0)
+            reply(target: target, echo: cmd, payload: BragiPacket.le32(v))
+        case BragiPacket.cmdSet:
+            let value = UInt32(packet[5]) | UInt32(packet[6]) << 8 | UInt32(packet[7]) << 16 | UInt32(packet[8]) << 24
+            trace.append(h == 3 ? "set mode \(value)" : String(format: "set %02x", h))
+            if silent { return true }
+            var status: UInt8 = 0
+            if h == 3 {
+                if value == 2, refuseSoftwareMode { status = 9 }
+                else if value == 1, refuseHardwareSets > 0 { refuseHardwareSets -= 1; status = 9 }
+                else if value == 1, ignoresHardwareMode { status = 0 }
+                else { mode = value }
+            }
+            reply(target: target, echo: cmd, status: status)
+        case BragiPacket.cmdOpen:
+            let resource = packet[4]
+            trace.append("open \(h) \(resource)")
+            if silent { return true }
+            if refuseHandlesInHardwareMode, hardwareMode { reply(target: target, echo: cmd, status: 9); return true }
+            if openHandles[h] != nil { reply(target: target, echo: cmd, status: 3); return true }
+            openHandles[h] = resource
+            reply(target: target, echo: cmd)
+        case BragiPacket.cmdClose:
+            let handle = packet[4]
+            trace.append("close \(handle)")
+            if silent { return true }
+            if openHandles.removeValue(forKey: handle) != nil { reply(target: target, echo: cmd) }
+            else { reply(target: target, echo: cmd, status: 3) }
+        case BragiPacket.cmdWrite:
+            let length = Int(packet[4]) | Int(packet[5]) << 8
+            let data = Array(packet[8..<(8 + length)])
+            trace.append("write \(h)")
+            if silent { return true }
+            guard let resource = openHandles[h], !(refuseWriteInHardwareMode && hardwareMode) else {
+                reply(target: target, echo: cmd, status: 9); return true
+            }
+            if resource == 1 { lighting = data } else if resource == 2 { keyTable = data }
+            reply(target: target, echo: cmd)
+        case BragiPacket.cmdProbe:
+            trace.append("probe \(h)")
+            if silent { return true }
+            guard openHandles[h] != nil else { reply(target: target, echo: cmd, status: 9); return true }
+            reply(target: target, echo: cmd, payload: [0x20, 0x00, 0x00, 0x00])
+        case BragiPacket.cmdRead:
+            trace.append("read \(h)")
+            if silent { return true }
+            guard openHandles[h] != nil, keyTableReadableInHardwareMode || !hardwareMode else {
+                reply(target: target, echo: cmd, status: 9); return true
+            }
+            reply(target: target, echo: cmd, payload: readOverride ?? keyTable)
+        case 0x12:
+            trace.append(String(format: "hb %02x", target))
+            if silent || !answersHeartbeat { return true }
+            reply(target: target, echo: cmd)
+        default:
+            XCTFail("the fake does not know command \(cmd)")
+        }
+        return true
+    }
+
+    /// A power cycle: the controller comes back in its own mode with no handle open and the lights its own again. The key
+    /// table is whatever the test says it survived as.
+    func powerCycle(keyTableSurvives: Bool) {
+        mode = 1
+        openHandles = [:]
+        lighting = []
+        if !keyTableSurvives { keyTable = [UInt8](repeating: 1, count: 32) }
+    }
+}
+
+/// The takeover on a fake controller with a fake clock and a private in-flight file.
+@MainActor
+class ControllerTakeoverTestCase: XCTestCase {
+    var clock: FakeControlClock!
+    var device: FakeCorsairDevice!
+    var control: EnvisionProControl!
+    var takeover: ControllerTakeover!
+    var store: ControllerInflightStore!
+    let ownPid: Int32 = 4242
+    /// Which pids count as running processes.
+    var alivePids: Set<Int32> = []
+    private var folder: URL!
+
+    override func setUp() async throws {
+        clock = FakeControlClock()
+        device = FakeCorsairDevice()
+        control = EnvisionProControl(lights: .bundled, scheduler: clock.scheduler)
+        device.attach(to: control)
+        // Never the owner's folder: a throw-away one under the unit tests' own (`MappingStore.testSupportDirectory`).
+        folder = try XCTUnwrap(MappingStore.testSupportDirectory).appendingPathComponent("takeover-\(UUID().uuidString)", isDirectory: true)
+        store = ControllerInflightStore(url: folder.appendingPathComponent("dev-runs/.controller-inflight"))
+        XCTAssertTrue(store.url.path.hasPrefix(MappingStore.testSupportDirectory!.path))
+        alivePids = []
+        takeover = makeTakeover()
+    }
+
+    override func tearDown() async throws {
+        control.statusChanged(.disconnected)
+        try? FileManager.default.removeItem(at: folder)
+    }
+
+    func makeTakeover(hardware: HardwareDescription = .bundled) -> ControllerTakeover {
+        ControllerTakeover(control: control, hardware: hardware, store: store, scheduler: clock.scheduler,
+                           now: { [clock] in clock!.now }, pid: ownPid, processStart: 1_000,
+                           isProcessAlive: { [unowned self] pid, _ in self.alivePids.contains(pid) })
+    }
+
+    /// Lets queued work and short timers finish.
+    func settle(_ seconds: TimeInterval = 1) async {
+        await clock.advance(seconds)
+        await clock.advance(0)
+    }
+
+    /// The controller turns on; its first reads are done and forgotten.
+    func activate() async {
+        control.statusChanged(.active)
+        await settle()
+        device.clearLog()
+    }
+
+    func beginLease(consent: Bool = true) throws -> ControllerLease {
+        let lease = try XCTUnwrap(takeover.begin(owner: "test"))
+        if consent { lease.grantConsent() }
+        return lease
+    }
+
+    var allColours: [LEDColor] { [LEDColor](repeating: LEDColor(r: 255, g: 0, b: 255), count: 9) }
+
+    func writeFile(pid: Int32, state: ControllerChangeState) throws {
+        try store.write(ControllerInflightFile(pid: pid, processStart: 1, state: state))
+    }
+
+    /// A key table in which these bytes went to the app.
+    func table(app bytes: [Int]) -> [UInt8] {
+        var t = [UInt8](repeating: 1, count: 32)
+        for b in bytes { t[b] = 0 }
+        return t
+    }
+}

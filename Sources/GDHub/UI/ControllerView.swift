@@ -1695,25 +1695,28 @@ private struct ControllerStatusStrip: View {
                 .accessibilityIdentifier("strip.profile")
                 .help(LightColors.profileHelp(description: control.lights, buttonLabel: profileButtonLabel))
             }
-            Divider().frame(height: 18)
-            Text("Sleep after")
-            Picker("Sleep after", selection: SwiftUI.Binding<SleepSetting?>(
-                get: { control.sleepSetting.flatMap { $0.isPreset ? $0 : nil } },
-                set: { if let v = $0 { control.apply(v) } })) {
-                ForEach(SleepSetting.presets, id: \.self) { Text($0.presetLabel).tag(Optional($0)) }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .frame(maxWidth: 380)
-            .disabled(!active || control.sleepSetting == nil || control.isBusy)
-            if control.isBusy { ProgressView().controlSize(.small) }
-            if let s = control.sleepSetting, !s.isPreset {
-                Text(s.displayText).foregroundStyle(.secondary)
-            }
-            if !active {
-                Text("Turn the controller on to change this").font(.callout).foregroundStyle(.secondary)
-            } else if let e = control.lastError {
-                Text(e).font(.callout).foregroundStyle(.red)
+            // Hidden (not greyed) while the controller is changed by a Developer run or another copy of the app.
+            if !control.sleepControlHidden {
+                Divider().frame(height: 18)
+                Text("Sleep after")
+                Picker("Sleep after", selection: SwiftUI.Binding<SleepSetting?>(
+                    get: { control.sleepSetting.flatMap { $0.isPreset ? $0 : nil } },
+                    set: { if let v = $0 { control.apply(v) } })) {
+                    ForEach(SleepSetting.presets, id: \.self) { Text($0.presetLabel).tag(Optional($0)) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(maxWidth: 380)
+                .disabled(!active || control.sleepSetting == nil || control.isBusy)
+                if control.isBusy { ProgressView().controlSize(.small) }
+                if let s = control.sleepSetting, !s.isPreset {
+                    Text(s.displayText).foregroundStyle(.secondary)
+                }
+                if !active {
+                    Text("Turn the controller on to change this").font(.callout).foregroundStyle(.secondary)
+                } else if let e = control.lastError {
+                    Text(e).font(.callout).foregroundStyle(.red)
+                }
             }
             Spacer()
         }

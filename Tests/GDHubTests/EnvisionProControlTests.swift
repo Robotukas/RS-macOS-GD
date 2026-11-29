@@ -19,7 +19,9 @@ final class EnvisionProControlTests: XCTestCase {
         var bytes: [UInt8] = [0x01, 0x01, 0x02, 0x00, 0x80, 0xEE, 0x36, 0x00]
         bytes += [UInt8](repeating: 0, count: 56)
         let r = BragiPacket.decode(bytes)
-        XCTAssertEqual(r, BragiPacket.Reply(fromController: true, echo: 2, status: 0, value: 3_600_000))
+        // The reply keeps everything after the status byte; `value` is still its first four bytes.
+        XCTAssertEqual(r, BragiPacket.Reply(fromController: true, echo: 2, status: 0, value: 3_600_000,
+                                            payload: Array(bytes.dropFirst(4))))
         XCTAssertEqual(r?.isOK, true)
     }
 

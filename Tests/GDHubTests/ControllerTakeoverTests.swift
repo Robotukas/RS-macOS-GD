@@ -1,0 +1,934 @@
+import XCTest
+@testable import GDHub
+
+// Phase K1 of docs/plans/controller-tests-plan.md: the takeover guard on a fake controller. Every operation's bytes, consent,
+// the key-table copy, the converging restore from each state, the in-flight file, the triggers (power cycle, launch, the other
+// copy), the keep-alive and quiet. A fake clock and a throw-away folder; no hardware, nothing real is touched.
+
+@MainActor
+final class ControllerTakeoverTests: ControllerTakeoverTestCase {
+
+    // MARK: consent
+
+    func testWritesAreRefusedUntilTheOwnerSaidYes() async throws {
+        await activate()
+        let lease = try beginLease(consent: false)
+        let copyFirst = await lease.perform(.readKeyTable)
+        XCTAssertTrue(copyFirst.isOK, "reads need no consent")
+        device.clearLog()
+        for op in [ControllerOp.softwareMode, .lights(allColours), .keysToApp(["profile"])] {
+            let r = await lease.perform(op)
+            XCTAssertEqual(r.status, ControllerOpStatus.noConsent, op.name)
+            XCTAssertEqual(r.sent, "")
+        }
+        XCTAssertEqual(device.frames, [], "nothing was sent")
+        XCTAssertFalse(takeover.isChanged)
+        XCTAssertFalse(store.exists)
+        lease.grantConsent()
+        let ok = await lease.perform(.softwareMode)
+        XCTAssertTrue(ok.isOK)
+        XCTAssertEqual(device.trace, ["set mode 2"])
+    }
+
+    func testReadsNeedNoConsent() async throws {
+        await activate()
+        let lease = try beginLease(consent: false)
+        let mode = await lease.perform(.readMode)
+        XCTAssertEqual(mode.value, 1)
+        let profile = await lease.perform(.readProfile)
+        XCTAssertEqual(profile.value, 1)
+        XCTAssertEqual(control.profileSlot, 1, "a profile reading of the takeover reaches the app's own value too")
+        XCTAssertFalse(takeover.isChanged)
+    }
+
+    func testRestoreNeedsNoConsent() async throws {
+        await activate()
+        let lease = try beginLease(consent: true)
+        _ = await lease.perform(.softwareMode)
+        let other = try XCTUnwrap(takeover.lease)
+        XCTAssertTrue(other === lease)
+        // A lease without consent could never have changed anything, but its restore is always allowed.
+        let r = await lease.restore()
+        XCTAssertTrue(r.ok)
+    }
+
+    // MARK: software mode and the in-flight file
+
+    func testSoftwareModeSetsTheModePropertyFromTheDescription() async throws {
+        await activate()
+        let lease = try beginLease()
+        let r = await lease.perform(.softwareMode)
+        XCTAssertEqual(r.op, "softwareMode")
+        XCTAssertEqual(r.status, 0)
+        XCTAssertEqual(r.sent, "09 01 03 00 02 00 00 00")
+        XCTAssertEqual(device.frames, [[9, 1, 3, 0, 2]], "the fake shows frames without their zero padding")
+        XCTAssertEqual(device.mode, 2)
+        XCTAssertTrue(takeover.isChanged)
+        XCTAssertTrue(control.sleepControlHidden)
+        XCTAssertTrue(takeover.showsGiveBack)
+    }
+
+    func testInflightFileIsWrittenBeforeTheFirstChangeAndHasTheFields() async throws {
+        await activate()
+        let lease = try beginLease()
+        XCTAssertFalse(store.exists, "a lease that changed nothing leaves no file")
+        // The file is there before the controller answers the first changing frame.
+        var seenBeforeReply = false
+        let original = control.send
+        control.send = { [unowned self] packet in
+            if packet[2] == BragiPacket.cmdSet, self.store.exists { seenBeforeReply = true }
+            return original?(packet) ?? false
+        }
+        _ = await lease.perform(.softwareMode)
+        XCTAssertTrue(seenBeforeReply)
+        let file = try XCTUnwrap(store.read())
+        XCTAssertEqual(file.pid, ownPid)
+        XCTAssertEqual(file.processStart, 1_000)
+        XCTAssertTrue(file.softwareMode)
+        XCTAssertFalse(file.keyTableWritten)
+        XCTAssertEqual(file.opened, [])
+        let json = try XCTUnwrap(String(data: Data(contentsOf: store.url), encoding: .utf8))
+        for key in ["pid", "processStart", "keyTableCopy", "keyTableWritten", "softwareMode", "opened"] where key != "keyTableCopy" {
+            XCTAssertTrue(json.contains("\"\(key)\""), key)
+        }
+        _ = await lease.restore()
+        XCTAssertFalse(store.exists, "deleted after a good read-back")
+    }
+
+    func testRefusedSoftwareModeLeavesNothingChanged() async throws {
+        await activate()
+        device.refuseSoftwareMode = true
+        let lease = try beginLease()
+        let r = await lease.perform(.softwareMode)
+        XCTAssertEqual(r.status, 9)
+        XCTAssertFalse(takeover.isChanged)
+        XCTAssertFalse(store.exists)
+        XCTAssertFalse(control.sleepControlHidden)
+    }
+
+    // MARK: lights
+
+    func testFirstLightsOpensCloseThenOpenAndKeepsTheHandleOpen() async throws {
+        await activate()
+        let lease = try beginLease()
+        _ = await lease.perform(.softwareMode)
+        device.clearLog()
+        var colours = allColours
+        colours[3] = LEDColor(r: 1, g: 2, b: 3)
+        let r = await lease.perform(.lights(colours))
+        XCTAssertEqual(r.status, 0)
+        XCTAssertEqual(device.trace, ["close 0", "open 0 1", "write 0"])
+        XCTAssertEqual(r.frames.map(\.step), ["close", "open", "write"])
+        XCTAssertEqual(r.frames[0].sentHex, "09 05 01 00")
+        XCTAssertEqual(r.frames[1].sentHex, "09 0D 00 01")
+        XCTAssertTrue(r.frames[2].sentHex.hasPrefix("09 06 00 1B 00 00 00 "))
+        XCTAssertEqual(r.frames[0].status, 3, "the close of a handle that was not open is noted, not judged")
+        // red of every LED, then green, then blue
+        XCTAssertEqual(Array(device.lighting[0..<9]), [255, 255, 255, 1, 255, 255, 255, 255, 255])
+        XCTAssertEqual(Array(device.lighting[9..<18]), [1, 1, 1, 2, 1, 1, 1, 1, 1], "a 0 is raised to the description's minimum")
+        XCTAssertEqual(Array(device.lighting[18..<27]), [255, 255, 255, 3, 255, 255, 255, 255, 255])
+        XCTAssertEqual(try XCTUnwrap(store.read()).opened, [0], "recorded as opened")
+        device.clearLog()
+        let again = await lease.perform(.lights(allColours))
+        XCTAssertEqual(again.status, 0)
+        XCTAssertEqual(device.trace, ["write 0"], "the handle stays open: only the write")
+    }
+
+    func testLightsNeedTheRightNumberOfColours() async throws {
+        await activate()
+        let lease = try beginLease()
+        let r = await lease.perform(.lights([LEDColor.white]))
+        XCTAssertEqual(r.status, ControllerOpStatus.invalid)
+        XCTAssertEqual(device.frames, [])
+        XCTAssertFalse(takeover.isChanged)
+    }
+
+    func testRefusedLightsOpenIsNotRecordedAsOpen() async throws {
+        await activate()
+        device.refuseHandlesInHardwareMode = true
+        let lease = try beginLease()
+        let r = await lease.perform(.lights(allColours))
+        XCTAssertEqual(r.status, 9, "the refusal is the caller's to judge")
+        XCTAssertEqual(device.trace, ["close 0", "open 0 1"])
+        XCTAssertFalse(takeover.isChanged)
+        XCTAssertFalse(store.exists)
+        // after software mode the open is tried again from the start
+        _ = await lease.perform(.softwareMode)
+        device.clearLog()
+        let ok = await lease.perform(.lights(allColours))
+        XCTAssertEqual(ok.status, 0)
+        XCTAssertEqual(device.trace, ["close 0", "open 0 1", "write 0"])
+    }
+
+    // MARK: key table: reading and acceptance
+
+    func testReadKeyTableSequenceAndRawReplies() async throws {
+        await activate()
+        device.keyTable[30] = 0
+        let lease = try beginLease(consent: false)
+        let r = await lease.perform(.readKeyTable)
+        XCTAssertEqual(device.trace, ["close 1", "open 1 2", "probe 1", "read 1", "close 1"])
+        XCTAssertEqual(r.status, 0)
+        XCTAssertEqual(r.accepted, true)
+        XCTAssertEqual(r.table, device.keyTable)
+        XCTAssertEqual(r.raw.count, 2, "the probe's and the read's raw replies")
+        XCTAssertTrue(r.raw[1].hasPrefix("01 01 08 00 01 01"), r.raw[1])
+        XCTAssertEqual(r.frames.map(\.sentHex), ["09 05 01 01", "09 0D 01 02", "09 09 01", "09 08 01", "09 05 01 01"])
+        XCTAssertEqual(r.sent, "09 05 01 01 | 09 0D 01 02 | 09 09 01 | 09 08 01 | 09 05 01 01")
+        XCTAssertFalse(takeover.isChanged, "a read changes nothing")
+        XCTAssertFalse(store.exists)
+    }
+
+    func testReadingIsRejectedUnlessItIsAKeyTable() async throws {
+        await activate()
+        let lease = try beginLease(consent: false)
+        let bad: [(String, [UInt8])] = [
+            ("byte 0 is not 1", [0] + [UInt8](repeating: 1, count: 31)),
+            ("a byte other than 0 or 1", [1, 1, 1, 2] + [UInt8](repeating: 1, count: 28)),
+            ("all zeros", [UInt8](repeating: 0, count: 32)),
+        ]
+        for (why, payload) in bad {
+            device.readOverride = payload
+            let r = await lease.perform(.readKeyTable)
+            XCTAssertEqual(r.accepted, false, why)
+            XCTAssertNil(r.table, why)
+            XCTAssertEqual(r.status, 0, "the controller answered; the reading is what was not accepted")
+            XCTAssertNotNil(r.note, why)
+        }
+    }
+
+    func testAcceptanceRuleOnShortAndPaddedPayloads() throws {
+        let kt = try XCTUnwrap(HardwareDescription.bundled.keyTable)
+        XCTAssertNil(ControllerTakeover.acceptKeyTable([UInt8](repeating: 1, count: 31), keyTable: kt).table)
+        XCTAssertNotNil(ControllerTakeover.acceptKeyTable([UInt8](repeating: 1, count: 60), keyTable: kt).table)
+        // the report is zero padded after the table: only the table's own 32 bytes count
+        XCTAssertEqual(ControllerTakeover.acceptKeyTable([UInt8](repeating: 1, count: 32) + [0, 0, 7], keyTable: kt).table?.count, 32)
+    }
+
+    func testRefusedReadIsTheAnswerAndSetsTheAllKeepCopy() async throws {
+        await activate()
+        device.refuseHandlesInHardwareMode = true
+        let lease = try beginLease(consent: false)
+        let r = await lease.perform(.readKeyTable)
+        XCTAssertEqual(r.status, 9)
+        XCTAssertNil(r.table)
+        XCTAssertEqual(device.trace, ["close 1", "open 1 2"], "no probe or read after a refused open")
+        XCTAssertEqual(lease.keyTableCopy, [UInt8](repeating: 1, count: 32))
+        XCTAssertEqual(lease.keyTableCopyWasRead, false)
+    }
+
+    func testTheFirstReadSetsTheCopyAndLaterReadsNeverReplaceIt() async throws {
+        await activate()
+        let lease = try beginLease(consent: false)
+        XCTAssertNil(lease.keyTableCopy)
+        device.keyTable[30] = 0
+        let first = await lease.perform(.readKeyTable)
+        XCTAssertEqual(lease.keyTableCopy, first.table)
+        XCTAssertEqual(lease.keyTableCopyWasRead, true)
+        let original = device.keyTable
+        device.keyTable[27] = 0
+        let second = await lease.perform(.readKeyTable)
+        XCTAssertEqual(second.table, device.keyTable, "returned")
+        XCTAssertEqual(lease.keyTableCopy, original, "but not adopted")
+    }
+
+    func testAFailedFirstReadSetsTheAllKeepCopyForGood() async throws {
+        await activate()
+        device.readOverride = [UInt8](repeating: 9, count: 32)
+        let lease = try beginLease(consent: false)
+        _ = await lease.perform(.readKeyTable)
+        XCTAssertEqual(lease.keyTableCopy, [UInt8](repeating: 1, count: 32))
+        XCTAssertEqual(lease.keyTableCopyWasRead, false)
+        device.readOverride = nil
+        device.keyTable[30] = 0
+        let good = await lease.perform(.readKeyTable)
+        XCTAssertEqual(good.accepted, true)
+        XCTAssertEqual(lease.keyTableCopy, [UInt8](repeating: 1, count: 32), "the later good read is not adopted")
+        XCTAssertEqual(lease.keyTableCopyWasRead, false)
+    }
+
+    func testUnsentReadDoesNotSetTheCopy() async throws {
+        let lease = try beginLease(consent: false)       // the controller is not active
+        let r = await lease.perform(.readKeyTable)
+        XCTAssertEqual(r.status, ControllerOpStatus.notSent)
+        XCTAssertNil(lease.keyTableCopy)
+    }
+
+    // MARK: key table: handing keys to the app
+
+    func testKeysToAppChangesOnlyTheNamedBytesOfTheCopy() async throws {
+        await activate()
+        device.keyTable[30] = 0                          // G5 already goes to the app on this controller
+        let lease = try beginLease()
+        _ = await lease.perform(.readKeyTable)
+        let copy = try XCTUnwrap(lease.keyTableCopy)
+        _ = await lease.perform(.softwareMode)
+        device.clearLog()
+        let r = await lease.perform(.keysToApp(["g2", "g3"]))
+        XCTAssertEqual(r.status, 0)
+        var expected = copy
+        expected[27] = 0; expected[28] = 0
+        XCTAssertEqual(device.keyTable, expected)
+        XCTAssertEqual(device.keyTable[30], 0, "a byte that was not named stays as it was")
+        XCTAssertEqual(lease.keyTableCopy, copy, "the copy itself is never changed")
+        XCTAssertEqual(device.trace, ["close 1", "open 1 2", "write 1", "close 1"])
+        XCTAssertEqual(r.frames[2].sentHex, "09 06 01 20 00 00 00 " + ControllerTakeover.hex(expected))
+        // another call adds to what was handed over; the copy is still the base
+        _ = await lease.perform(.keysToApp(["g4"]))
+        expected[29] = 0
+        XCTAssertEqual(device.keyTable, expected)
+        XCTAssertEqual(device.keyTable[0], 1, "byte 0 stays 1")
+        let file = try XCTUnwrap(store.read())
+        XCTAssertTrue(file.keyTableWritten)
+        XCTAssertEqual(file.keyTableCopy, copy)
+        XCTAssertEqual(file.opened, [], "closed again")
+    }
+
+    func testKeysToAppRefusals() async throws {
+        await activate()
+        let lease = try beginLease()
+        _ = await lease.perform(.softwareMode)
+        device.clearLog()
+        let noCopy = await lease.perform(.keysToApp(["profile"]))
+        XCTAssertEqual(noCopy.status, ControllerOpStatus.invalid, "needs the run's key-table copy")
+        _ = await lease.perform(.readKeyTable)
+        device.clearLog()
+        let unknown = await lease.perform(.keysToApp(["profile", "nonsense"]))
+        XCTAssertEqual(unknown.status, ControllerOpStatus.invalid)
+        let none = await lease.perform(.keysToApp([]))
+        XCTAssertEqual(none.status, ControllerOpStatus.invalid)
+        XCTAssertEqual(device.frames, [])
+        XCTAssertFalse(try XCTUnwrap(store.read()).keyTableWritten)
+    }
+
+    func testRefusedKeyTableWriteOpenLeavesTheTableUnwritten() async throws {
+        await activate()
+        let lease = try beginLease()
+        _ = await lease.perform(.readKeyTable)
+        device.refuseHandlesInHardwareMode = true         // still in hardware mode
+        let r = await lease.perform(.keysToApp(["profile"]))
+        XCTAssertEqual(r.status, 9)
+        XCTAssertFalse(takeover.isChanged)
+        XCTAssertFalse(store.exists)
+    }
+
+    // MARK: restore: from each state
+
+    func testRestoreFromALightsOnlyLeaseWritesNoTable() async throws {
+        await activate()
+        let lease = try beginLease()
+        _ = await lease.perform(.softwareMode)
+        _ = await lease.perform(.lights(allColours))
+        device.clearLog()
+        let r = await lease.restore()
+        XCTAssertTrue(r.ok, r.note)
+        XCTAssertEqual(device.trace, ["get mode", "close 0", "set mode 1", "get mode"])
+        XCTAssertEqual(device.mode, 1)
+        XCTAssertEqual(device.openHandles.count, 0)
+        XCTAssertFalse(takeover.isChanged)
+        XCTAssertFalse(store.exists)
+        XCTAssertFalse(control.sleepControlHidden)
+        XCTAssertFalse(lease.isEnded, "an owner's own restore does not end the lease")
+    }
+
+    func testRestoreOrderWhenTheTableWasWrittenAndDiffers() async throws {
+        await activate()
+        let lease = try beginLease()
+        _ = await lease.perform(.readKeyTable)
+        _ = await lease.perform(.softwareMode)
+        _ = await lease.perform(.lights(allColours))
+        _ = await lease.perform(.keysToApp(["profile"]))
+        device.clearLog()
+        let r = await lease.restore()
+        XCTAssertTrue(r.ok, r.note)
+        XCTAssertTrue(r.wroteKeyTable)
+        XCTAssertEqual(device.trace, [
+            "get mode",                                                       // the mode first
+            "close 1", "open 1 2", "probe 1", "read 1", "close 1",           // then the table
+            "close 1", "open 1 2", "write 1", "close 1",                     // the copy back (already software mode)
+            "close 0",                                                        // the handle this lease opened
+            "set mode 1",                                                     // hardware mode
+            "get mode",                                                       // read back
+            "close 1", "open 1 2", "probe 1", "read 1", "close 1",           // read back the table
+        ])
+        XCTAssertEqual(device.keyTable, [UInt8](repeating: 1, count: 32))
+        XCTAssertTrue(r.readBack.contains("key table: as it was"), r.readBack)
+        XCTAssertTrue(r.readBack.contains("mode: the controller's own"), r.readBack)
+        XCTAssertFalse(store.exists)
+    }
+
+    func testRestoreDoesNotWriteATableThatAlreadyMatches() async throws {
+        await activate()
+        let lease = try beginLease()
+        _ = await lease.perform(.readKeyTable)
+        _ = await lease.perform(.softwareMode)
+        _ = await lease.perform(.keysToApp(["profile"]))
+        device.keyTable = [UInt8](repeating: 1, count: 32)                // the controller reverted it
+        device.clearLog()
+        let r = await lease.restore()
+        XCTAssertTrue(r.ok, r.note)
+        XCTAssertFalse(r.wroteKeyTable)
+        XCTAssertEqual(device.count("write 1"), 0)
+        XCTAssertEqual(device.count("set mode 2"), 0, "software mode is only entered for a write")
+    }
+
+    func testRestoreFromHardwareModeEntersSoftwareModeOnlyToWriteTheTable() async throws {
+        await activate()
+        let lease = try beginLease()
+        _ = await lease.perform(.readKeyTable)
+        _ = await lease.perform(.softwareMode)
+        _ = await lease.perform(.keysToApp(["profile"]))
+        device.mode = 1                                                   // the controller is back in hardware mode
+        device.openHandles = [:]
+        device.clearLog()
+        let r = await lease.restore()
+        XCTAssertTrue(r.ok, r.note)
+        XCTAssertEqual(device.trace, [
+            "get mode",
+            "close 1", "open 1 2", "probe 1", "read 1", "close 1",
+            "set mode 2",
+            "close 1", "open 1 2", "write 1", "close 1",
+            "set mode 1", "get mode",
+            "close 1", "open 1 2", "probe 1", "read 1", "close 1",
+        ])
+        XCTAssertEqual(device.keyTable, [UInt8](repeating: 1, count: 32))
+    }
+
+    func testRestoreWritesTheCopyWhenTheTableCannotBeReadAndSaysSo() async throws {
+        await activate()
+        let lease = try beginLease()
+        _ = await lease.perform(.readKeyTable)
+        _ = await lease.perform(.softwareMode)
+        _ = await lease.perform(.keysToApp(["profile"]))
+        device.mode = 1
+        device.openHandles = [:]
+        device.refuseHandlesInHardwareMode = true
+        device.clearLog()
+        let r = await lease.restore()
+        XCTAssertTrue(r.wroteKeyTable)
+        XCTAssertTrue(r.note.contains("could not be read first"), r.note)
+        XCTAssertEqual(device.keyTable, [UInt8](repeating: 1, count: 32))
+        XCTAssertTrue(r.ok, "the mode is back, and the table cannot be compared where it cannot be read")
+        XCTAssertTrue(r.readBack.contains("could not be read back"), r.readBack)
+    }
+
+    func testRestoreWhenTheHandleIsGoneAfterAPowerCycle() async throws {
+        await activate()
+        let lease = try beginLease()
+        _ = await lease.perform(.softwareMode)
+        _ = await lease.perform(.lights(allColours))
+        device.powerCycle(keyTableSurvives: true)
+        device.clearLog()
+        let r = await lease.restore()
+        XCTAssertTrue(r.ok, r.note)
+        XCTAssertTrue(r.note.contains("closing handle 0"), "a refused close is noted: \(r.note)")
+        XCTAssertEqual(device.mode, 1)
+        XCTAssertFalse(store.exists)
+    }
+
+    func testRestoreWhenTheControllerIsAlreadyInHardwareModeAndNothingChanged() async throws {
+        await activate()
+        let lease = try beginLease()
+        _ = await lease.perform(.readKeyTable)
+        device.clearLog()
+        let r = await lease.restore()
+        XCTAssertTrue(r.ok)
+        XCTAssertEqual(device.trace, ["get mode", "get mode"], "nothing to put back: no write at all")
+    }
+
+    func testRestoreWhenTheTableWasNeverRead() async throws {
+        await activate()
+        let lease = try beginLease()
+        _ = await lease.perform(.softwareMode)
+        XCTAssertNil(lease.keyTableCopy)
+        device.clearLog()
+        let r = await lease.restore()
+        XCTAssertTrue(r.ok)
+        XCTAssertEqual(device.trace, ["get mode", "set mode 1", "get mode"])
+    }
+
+    func testRestoreRetriesHardwareModeOnce() async throws {
+        await activate()
+        let lease = try beginLease()
+        _ = await lease.perform(.softwareMode)
+        device.refuseHardwareSets = 1
+        device.clearLog()
+        let r = await lease.restore()
+        XCTAssertTrue(r.ok, r.note)
+        XCTAssertEqual(device.trace, ["get mode", "set mode 1", "set mode 1", "get mode"])
+    }
+
+    func testReadBackMismatchKeepsTheFileAndTheStateAndSaysWhatToDo() async throws {
+        await activate()
+        let lease = try beginLease()
+        _ = await lease.perform(.softwareMode)
+        device.ignoresHardwareMode = true
+        let r = await lease.restore()
+        XCTAssertFalse(r.ok)
+        XCTAssertTrue(r.readBack.contains("expected 1"), r.readBack)
+        XCTAssertTrue(r.note.contains("Switch it off and on"), r.note)
+        XCTAssertTrue(store.exists, "the file stays")
+        XCTAssertTrue(takeover.isChanged)
+        XCTAssertTrue(takeover.showsGiveBack)
+        XCTAssertTrue(control.sleepControlHidden)
+    }
+
+    func testAFailedRestoreIsTriedAgainWhenTheControllerIsNextActive() async throws {
+        await activate()
+        let lease = try beginLease()
+        _ = await lease.perform(.softwareMode)
+        device.ignoresHardwareMode = true
+        let r = await lease.restore()
+        XCTAssertFalse(r.ok)
+        device.ignoresHardwareMode = false
+        device.powerCycle(keyTableSurvives: true)
+        var early: ControllerRestoreResult?
+        lease.onRestoredEarly = { _, result in early = result }
+        control.statusChanged(.disconnected)
+        control.statusChanged(.active)
+        await settle()
+        XCTAssertEqual(device.mode, 1)
+        XCTAssertFalse(store.exists)
+        XCTAssertFalse(takeover.isChanged)
+        XCTAssertEqual(early?.ok, true)
+    }
+
+    func testRestoreWhileTheControllerIsOffSendsNothingAndKeepsTheFile() async throws {
+        await activate()
+        let lease = try beginLease()
+        _ = await lease.perform(.softwareMode)
+        control.statusChanged(.disconnected)
+        device.clearLog()
+        let r = await lease.restore()
+        XCTAssertFalse(r.ok)
+        XCTAssertEqual(device.frames, [])
+        XCTAssertTrue(store.exists)
+        XCTAssertTrue(takeover.isChanged)
+    }
+
+    // MARK: triggers
+
+    func testPowerCycleRestoresAndTellsTheRunItWasRestoredEarly() async throws {
+        await activate()
+        let lease = try beginLease()
+        _ = await lease.perform(.softwareMode)
+        _ = await lease.perform(.lights(allColours))
+        var early: [(ControllerRestoreReason, ControllerRestoreResult)] = []
+        lease.onRestoredEarly = { early.append(($0, $1)) }
+        device.powerCycle(keyTableSurvives: true)
+        control.statusChanged(.disconnected)
+        device.clearLog()
+        control.statusChanged(.active)
+        await settle()
+        XCTAssertEqual(early.count, 1)
+        XCTAssertEqual(early.first?.0, .powerCycle)
+        XCTAssertEqual(early.first?.1.ok, true)
+        XCTAssertTrue(lease.isEnded, "the run is over")
+        XCTAssertNil(takeover.lease)
+        XCTAssertFalse(store.exists)
+        let after = await lease.perform(.readMode)
+        XCTAssertEqual(after.status, ControllerOpStatus.leaseEnded)
+        XCTAssertNotNil(takeover.begin(owner: "next"), "the controller is free again")
+    }
+
+    func testNoRestoreOnAPowerCycleWhenNothingIsChanged() async throws {
+        await activate()
+        let lease = try beginLease()
+        _ = await lease.perform(.readMode)
+        control.statusChanged(.disconnected)
+        control.statusChanged(.active)
+        await settle()
+        XCTAssertFalse(lease.isEnded)
+        XCTAssertEqual(device.count("set mode 1"), 0)
+    }
+
+    func testPowerStepSuspendsTheRestoreAndLeavesNothingQueued() async throws {
+        await activate()
+        let lease = try beginLease()
+        _ = await lease.perform(.readKeyTable)
+        _ = await lease.perform(.softwareMode)
+        _ = await lease.perform(.keysToApp(["profile"]))
+        lease.suspendPowerCycleRestore(true)
+        var early = 0
+        lease.onRestoredEarly = { _, _ in early += 1 }
+        device.powerCycle(keyTableSurvives: true)
+        control.statusChanged(.disconnected)
+        control.statusChanged(.active)
+        await settle(2)
+        XCTAssertEqual(early, 0)
+        XCTAssertFalse(lease.isEnded)
+        XCTAssertEqual(device.count("set mode 1"), 0, "no restore during the owner's power step")
+        device.clearLog()
+        lease.suspendPowerCycleRestore(false)
+        await settle(5)
+        XCTAssertEqual(device.frames, [], "turning it off again queues nothing")
+        XCTAssertEqual(early, 0)
+        // what survived is still readable by the run, and a later restore puts everything back
+        let seen = await lease.perform(.readKeyTable)
+        XCTAssertEqual(seen.table, table(app: [31]), "the table survived the power cycle")
+        let r = await lease.restore()
+        XCTAssertTrue(r.ok)
+        XCTAssertEqual(device.keyTable, [UInt8](repeating: 1, count: 32))
+    }
+
+    func testMacSleepRestoresWhenTheControllerIsReachable() async throws {
+        await activate()
+        let lease = try beginLease()
+        _ = await lease.perform(.softwareMode)
+        var reason: ControllerRestoreReason?
+        lease.onRestoredEarly = { r, _ in reason = r }
+        takeover.macWillSleep()
+        await settle()
+        XCTAssertEqual(reason, .macSleep)
+        XCTAssertEqual(device.mode, 1)
+        XCTAssertTrue(lease.isEnded)
+    }
+
+    func testMacWakeRestoresWhatSleepCouldNot() async throws {
+        await activate()
+        let lease = try beginLease()
+        _ = await lease.perform(.softwareMode)
+        control.statusChanged(.disconnected)                // the controller was off when the Mac slept
+        takeover.macWillSleep()
+        await settle()
+        XCTAssertTrue(takeover.isChanged)
+        control.statusChanged(.active)                      // and is back on waking
+        takeover.macDidWake()
+        await settle()
+        XCTAssertFalse(takeover.isChanged)
+        XCTAssertEqual(device.mode, 1)
+    }
+
+    // MARK: launch
+
+    func testLaunchWithTheFileOfADeadProcessRestoresOnceTheControllerIsActive() async throws {
+        let copy = [UInt8](repeating: 1, count: 32)
+        try writeFile(pid: 777, state: ControllerChangeState(keyTableCopy: copy, keyTableCopyRead: true, keyTableWritten: true,
+                                                             softwareMode: true, opened: [0]))
+        device.mode = 2
+        device.keyTable = table(app: [31])
+        takeover = makeTakeover()                           // the next launch
+        XCTAssertTrue(takeover.isChanged)
+        XCTAssertTrue(takeover.showsGiveBack)
+        XCTAssertTrue(control.sleepControlHidden)
+        XCTAssertEqual(try XCTUnwrap(store.read()).pid, ownPid, "the file is this copy's from now on")
+        XCTAssertNil(takeover.begin(owner: "early"), "no new run until the controller is given back")
+        XCTAssertEqual(device.frames, [], "nothing is sent while the controller is not active")
+        control.statusChanged(.active)
+        await settle(2)
+        XCTAssertEqual(device.mode, 1)
+        XCTAssertEqual(device.keyTable, copy)
+        XCTAssertFalse(store.exists)
+        XCTAssertFalse(takeover.isChanged)
+        XCTAssertFalse(control.sleepControlHidden)
+    }
+
+    func testAFileWithThisPidButAnotherStartTimeIsADeadProcessNotThisCopy() async throws {
+        // The crashed copy's pid was given to this one: the start time tells them apart, so the controller is still given back.
+        try writeFile(pid: ownPid, state: ControllerChangeState(softwareMode: true))   // written with start time 1, this copy's is 1 000
+        device.mode = 2
+        takeover = makeTakeover()
+        XCTAssertTrue(takeover.isChanged, "the file's state is taken over, not ignored as this copy's own")
+        control.statusChanged(.active)
+        await settle(2)
+        XCTAssertEqual(device.mode, 1)
+        XCTAssertFalse(store.exists)
+        XCTAssertFalse(takeover.isChanged)
+    }
+
+    func testLaunchWithTheFileOfALiveProcessLeavesItAlone() async throws {
+        alivePids = [777]
+        try writeFile(pid: 777, state: ControllerChangeState(keyTableCopy: [UInt8](repeating: 1, count: 32), keyTableWritten: true,
+                                                             softwareMode: true, opened: []))
+        takeover = makeTakeover()
+        XCTAssertTrue(takeover.externallyChanged)
+        XCTAssertFalse(takeover.isChanged, "it is not this copy's change")
+        XCTAssertTrue(control.sleepControlHidden)
+        XCTAssertFalse(takeover.showsGiveBack, "this copy does not touch another copy's controller")
+        XCTAssertNil(takeover.begin(owner: "x"))
+        control.statusChanged(.active)
+        await settle(2)
+        control.refreshPeriodic()
+        control.refreshBattery()
+        control.refreshProfileSoon()
+        control.apply(.minutes(5))
+        await settle(5)
+        XCTAssertEqual(device.frames, [], "no read, no apply: the other copy owns the channel")
+        XCTAssertEqual(try XCTUnwrap(store.read()).pid, 777, "its file is left alone")
+        takeover.giveBack()
+        await settle()
+        XCTAssertEqual(device.frames, [])
+    }
+
+    func testTheOtherCopyFinishingLetsThisOneReadAgain() async throws {
+        alivePids = [777]
+        try writeFile(pid: 777, state: ControllerChangeState(softwareMode: true))
+        takeover = makeTakeover()
+        control.statusChanged(.active)
+        await settle()
+        XCTAssertEqual(device.frames, [])
+        store.remove()                                      // the other copy gave the controller back
+        control.refreshPeriodic()
+        await settle()
+        XCTAssertGreaterThan(device.frames.count, 0)
+        XCTAssertFalse(takeover.externallyChanged)
+        XCTAssertFalse(control.sleepControlHidden)
+        XCTAssertNotNil(takeover.begin(owner: "x"))
+    }
+
+    func testTheOtherCopyDyingMakesThisOneGiveTheControllerBack() async throws {
+        alivePids = [777]
+        try writeFile(pid: 777, state: ControllerChangeState(softwareMode: true))
+        device.mode = 2
+        takeover = makeTakeover()
+        control.statusChanged(.active)
+        await settle()
+        XCTAssertEqual(device.mode, 2)
+        alivePids = []                                      // it crashed
+        control.refreshPeriodic()
+        await settle()
+        XCTAssertTrue(takeover.isChanged, "its state is adopted")
+        control.statusChanged(.disconnected)
+        control.statusChanged(.active)
+        await settle(2)
+        XCTAssertEqual(device.mode, 1)
+        XCTAssertFalse(store.exists)
+    }
+
+    func testTheIdleIdentityInterfaceIsIgnoredForTheRestore() async throws {
+        try writeFile(pid: 777, state: ControllerChangeState(softwareMode: true))
+        device.mode = 2
+        var linked = false
+        control.channelGate = { linked }                    // only the idle 0x3A09 interface has the control page
+        takeover = makeTakeover()
+        control.statusChanged(.active)
+        await settle(2)
+        XCTAssertEqual(device.count("set mode 1"), 0, "nothing goes to the idle identity")
+        XCTAssertEqual(device.mode, 2)
+        XCTAssertTrue(store.exists)
+        XCTAssertTrue(takeover.isChanged)
+        let lease = takeover.begin(owner: "x")
+        XCTAssertNil(lease)
+        linked = true                                       // the linked identity's control interface is there
+        control.statusChanged(.disconnected)
+        control.statusChanged(.active)
+        await settle(2)
+        XCTAssertEqual(device.mode, 1)
+        XCTAssertFalse(store.exists)
+    }
+
+    func testUnreadableFileIsRemoved() throws {
+        try FileManager.default.createDirectory(at: store.url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("not json".utf8).write(to: store.url)
+        takeover = makeTakeover()
+        XCTAssertFalse(store.exists)
+        XCTAssertFalse(takeover.isChanged)
+    }
+
+    func testGiveBackFromTheMenuUsesTheFilesCopy() async throws {
+        let copy = table(app: [30])                         // what the controller held before: G5's eco key off
+        try writeFile(pid: 777, state: ControllerChangeState(keyTableCopy: copy, keyTableCopyRead: true, keyTableWritten: true,
+                                                             softwareMode: true, opened: []))
+        device.mode = 2
+        device.keyTable = table(app: [27, 28, 29])
+        device.ignoresHardwareMode = true                   // the launch restore cannot be confirmed
+        takeover = makeTakeover()
+        control.statusChanged(.active)
+        await settle(2)
+        XCTAssertTrue(store.exists)
+        XCTAssertTrue(takeover.showsGiveBack)
+        device.ignoresHardwareMode = false
+        takeover.giveBack()
+        await settle(2)
+        XCTAssertEqual(device.keyTable, copy)
+        XCTAssertEqual(device.mode, 1)
+        XCTAssertFalse(store.exists)
+        XCTAssertFalse(takeover.showsGiveBack)
+    }
+
+    // MARK: the sleep setting
+
+    func testSleepIsRefusedAndHiddenWhileTheControllerIsChanged() async throws {
+        await activate()
+        let lease = try beginLease()
+        XCTAssertFalse(control.sleepControlHidden)
+        _ = await lease.perform(.softwareMode)
+        XCTAssertTrue(control.sleepControlHidden)
+        device.clearLog()
+        control.apply(.minutes(5))
+        await settle()
+        XCTAssertEqual(device.frames, [])
+        _ = await lease.restore()
+        XCTAssertFalse(control.sleepControlHidden)
+        control.apply(.minutes(5))
+        await settle(2)
+        XCTAssertGreaterThan(device.count("set mode 2"), 0, "the sleep setting works again")
+    }
+
+    func testAnApplyQueuedBeforeTheTakeoverIsRefusedWhenItRuns() async throws {
+        await activate()
+        control.apply(.minutes(5))                          // queued, not yet run
+        alivePids = [777]
+        try writeFile(pid: 777, state: ControllerChangeState(softwareMode: true))   // another copy changes the controller
+        await settle()
+        XCTAssertEqual(device.frames, [], "runApply itself said no")
+    }
+
+    // MARK: keep-alive
+
+    func testKeepAliveGoesToEachTargetEveryIntervalWhileSoftwareModeIsHeld() async throws {
+        await activate()
+        let lease = try beginLease()
+        await settle(30)
+        XCTAssertEqual(device.frames, [], "no keep-alive before software mode")
+        _ = await lease.perform(.softwareMode)
+        device.clearLog()
+        var busy: [Bool] = []
+        let sub = control.$isBusy.sink { busy.append($0) }
+        defer { sub.cancel() }
+        await clock.advance(9.5)
+        XCTAssertEqual(device.trace, [])
+        await clock.advance(1)
+        XCTAssertEqual(device.trace, ["hb 08", "hb 09"])
+        XCTAssertEqual(device.frames, [[8, 0x12], [9, 0x12]])
+        await clock.advance(10)
+        XCTAssertEqual(device.trace, ["hb 08", "hb 09", "hb 08", "hb 09"])
+        XCTAssertFalse(busy.contains(true), "the keep-alive does not make the busy spinner flicker")
+        XCTAssertEqual(takeover.heartbeatsSent, 4)
+        XCTAssertEqual(takeover.heartbeatsUnanswered, 0)
+    }
+
+    func testUnansweredKeepAliveIsNeitherAFailureNorBusy() async throws {
+        await activate()
+        let lease = try beginLease()
+        _ = await lease.perform(.softwareMode)
+        device.answersHeartbeat = false
+        var busy: [Bool] = []
+        let sub = control.$isBusy.sink { busy.append($0) }
+        defer { sub.cancel() }
+        await clock.advance(15)
+        XCTAssertEqual(takeover.heartbeatsSent, 2)
+        XCTAssertEqual(takeover.heartbeatsUnanswered, 2)
+        XCTAssertFalse(busy.contains(true))
+        XCTAssertFalse(lease.isEnded)
+        XCTAssertNil(control.lastError)
+        let r = await lease.perform(.readMode)
+        XCTAssertTrue(r.isOK, "the lease goes on")
+    }
+
+    func testHeartbeatOffAndOn() async throws {
+        await activate()
+        let lease = try beginLease()
+        _ = await lease.perform(.softwareMode)
+        _ = await lease.perform(.heartbeat(on: false))
+        device.clearLog()
+        await clock.advance(35)
+        XCTAssertEqual(device.frames, [])
+        _ = await lease.perform(.heartbeat(on: true))
+        await clock.advance(10.5)
+        XCTAssertEqual(device.trace, ["hb 08", "hb 09"])
+        _ = await lease.restore()
+        device.clearLog()
+        await clock.advance(35)
+        XCTAssertEqual(device.frames, [], "the keep-alive stops with the restore")
+    }
+
+    // MARK: quiet
+
+    func testQuietPausesThePeriodicReads() async throws {
+        await activate()
+        let lease = try beginLease(consent: false)
+        _ = await lease.perform(.quiet(on: true))
+        control.refreshPeriodic()
+        control.refreshBattery()
+        control.refreshProfileSoon()
+        await settle(3)
+        XCTAssertEqual(device.frames, [])
+        _ = await lease.perform(.quiet(on: false))
+        control.refreshPeriodic()
+        await settle()
+        XCTAssertEqual(device.trace, ["get 0f", "get 6e"])
+    }
+
+    func testQuietEndsWithTheLease() async throws {
+        await activate()
+        let lease = try beginLease(consent: false)
+        _ = await lease.perform(.quiet(on: true))
+        lease.end()
+        control.refreshPeriodic()
+        await settle()
+        XCTAssertEqual(device.trace, ["get 0f", "get 6e"])
+    }
+
+    // MARK: one owner, nothing sent while off
+
+    func testSecondOwnerIsRefused() throws {
+        let first = try beginLease()
+        XCTAssertNil(takeover.begin(owner: "second"))
+        XCTAssertNotNil(takeover.beginRefusal)
+        first.end()
+        XCTAssertNotNil(takeover.begin(owner: "second"))
+    }
+
+    func testEndingAChangedLeaseGivesTheControllerBack() async throws {
+        await activate()
+        let lease = try beginLease()
+        _ = await lease.perform(.softwareMode)
+        lease.end()
+        await settle()
+        XCTAssertEqual(device.mode, 1)
+        XCTAssertFalse(store.exists)
+        XCTAssertNotNil(takeover.begin(owner: "next"))
+    }
+
+    func testNothingIsSentWhileTheControllerIsNotActive() async throws {
+        let lease = try beginLease()
+        for op in [ControllerOp.readMode, .readProfile, .readKeyTable, .softwareMode, .lights(allColours)] {
+            let r = await lease.perform(op)
+            XCTAssertEqual(r.status, ControllerOpStatus.notSent, op.name)
+        }
+        let restore = await lease.restore()
+        XCTAssertFalse(restore.ok)
+        XCTAssertEqual(device.frames, [])
+        XCTAssertFalse(takeover.isChanged, "a change that was never sent is no change")
+        XCTAssertFalse(store.exists)
+    }
+
+    func testAnOpAfterTheLeaseEndedIsRefused() async throws {
+        await activate()
+        let lease = try beginLease()
+        lease.end()
+        let r = await lease.perform(.readMode)
+        XCTAssertEqual(r.status, ControllerOpStatus.leaseEnded)
+        XCTAssertEqual(device.frames, [])
+    }
+
+    func testResultCarriesTheTimeSinceTheLeaseBegan() async throws {
+        await activate()
+        let lease = try beginLease()
+        await clock.advance(2.5)
+        let r = await lease.perform(.readMode)
+        XCTAssertEqual(r.tMs, 2500)
+    }
+
+    func testRestoreOpReportsThroughTheOpResult() async throws {
+        await activate()
+        let lease = try beginLease()
+        _ = await lease.perform(.softwareMode)
+        let r = await lease.perform(.restore)
+        XCTAssertEqual(r.op, "restore")
+        XCTAssertEqual(r.status, 0)
+        XCTAssertFalse(takeover.isChanged)
+    }
+
+    func testADescriptionWithoutTheSectionRefusesTheOperation() async throws {
+        takeover = makeTakeover(hardware: .empty)
+        await activate()
+        let lease = try beginLease()
+        for op in [ControllerOp.readMode, .readKeyTable, .softwareMode, .lights(allColours)] {
+            let r = await lease.perform(op)
+            XCTAssertEqual(r.status, ControllerOpStatus.invalid, op.name)
+        }
+        XCTAssertEqual(device.frames, [])
+    }
+}

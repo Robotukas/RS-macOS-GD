@@ -118,9 +118,14 @@ struct DevInputPathControl: DevInputPathControlling {
 
     /// A marker is stale when the process that wrote it is gone. A reused pid is told apart by the process start time.
     static func processIsAlive(_ marker: DevInflightMarker) -> Bool {
-        guard marker.pid > 0 else { return false }
-        if kill(marker.pid, 0) != 0 && errno != EPERM { return false }
-        if let written = marker.processStart, let now = processStartTime(pid: marker.pid), abs(now - written) > 2 { return false }
+        processIsAlive(pid: marker.pid, processStart: marker.processStart)
+    }
+
+    /// The same check for any file that records a pid and its start time (the controller's in-flight file uses it too).
+    static func processIsAlive(pid: Int32, processStart: Double?) -> Bool {
+        guard pid > 0 else { return false }
+        if kill(pid, 0) != 0 && errno != EPERM { return false }
+        if let written = processStart, let now = processStartTime(pid: pid), abs(now - written) > 2 { return false }
         return true
     }
 
