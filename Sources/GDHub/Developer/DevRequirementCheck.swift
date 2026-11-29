@@ -33,6 +33,15 @@ enum DevRequirementCheck {
         return "Needs \(needs.joined(separator: "; ")): set it in Mapping first (leave Developer mode, press Mapping, pick, Done)"
     }
 
+    /// The Start block of a template that asks the controller for something: no step may be skipped for the mapping (a skipped
+    /// step would leave its questions unasked), so a single unmet `requires.mapping` blocks Start. Names every need, once.
+    static func controllerStartBlock(template: DevTemplate, mapping: ControlMapping, layout: ControlLayout) -> String? {
+        guard template.hasControllerOps else { return nil }
+        let needs = unmet(template: template, mapping: mapping, layout: layout)
+        guard !needs.isEmpty else { return nil }
+        return "Needs \(needs.joined(separator: "; ")): set it in Mapping first (leave Developer mode, press Mapping, pick, Done)"
+    }
+
     private static func describe(_ miss: DevResolvedStep.RequirementMiss, layout: ControlLayout) -> String {
         let who = DevResolvedStep.label(miss.control, layout)
         guard let output = miss.output else { return "\(who) → \"\(miss.value)\"" }

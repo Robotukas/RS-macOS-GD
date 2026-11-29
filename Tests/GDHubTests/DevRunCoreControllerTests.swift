@@ -1,0 +1,746 @@
+import XCTest
+@testable import GDHub
+
+/// K2, the run core with controller ops: scripted events, a fake clock, no controller. The core hands ops out as actions and the
+/// test plays the shell (the results, the restore).
+private final class CRig {
+    var core = DevRunCore()
+    var now: UInt64 = 10_000_000_000
+    var log: [DevRunCore.Action] = []
+    static let layout = ControlLayout.loadFromBundle()!
+
+    @discardableResult
+    func send(_ e: DevRunCore.Event) -> [DevRunCore.Action] {
+        let a = core.handle(e, now: now)
+        log += a
+        return a
+    }
+
+    func advance(_ ms: Double, step: Double = 50) {
+        var left = ms
+        while left > 0 {
+            let d = min(step, left)
+            now += UInt64(d * 1e6)
+            send(.frame(.idle, tNs: now))
+            send(.tick(now))
+            left -= d
+        }
+    }
+
+    // MARK: Steps
+
+    static func consent(_ id: String = "consent") -> DevStep {
+        var s = DevStep(id: id, kind: .ask, title: "This test changes the controller. Go on?")
+        s.consent = true
+        return s
+    }
+
+    static func ask(_ id: String, _ choices: [String], seconds: Double? = nil, ops: [DevControllerOpSpec]? = nil) -> DevStep {
+        var s = DevStep(id: id, kind: .ask, title: "Which one is lit?", seconds: seconds)
+        var e = DevExpect(); e.choices = .list(choices); s.expect = e
+        s.controller = ops
+        return s
+    }
+
+    static func rest(_ id: String, ops: [DevControllerOpSpec]? = nil) -> DevStep {
+        var s = DevStep(id: id, kind: .rest, title: "Hands off", seconds: 2, readySeconds: 1)
+        s.controller = ops
+        return s
+    }
+
+    static func power(_ id: String = "power", seconds: Double? = nil) -> DevStep {
+        DevStep(id: id, kind: .power, title: "Switch the controller off, then on", seconds: seconds)
+    }
+
+    static let software = DevControllerOpSpec(op: "softwareMode")
+    static let lightsAll = DevControllerOpSpec(op: "lights", all: "#ff00ff")
+    static let readMode = DevControllerOpSpec(op: "readMode")
+
+    func setup(_ steps: [DevStep], recordReceiver: Bool? = nil, profileNames: [String] = [], profileStart: Int? = nil,
+               mapping: ControlMapping = .default) -> DevRunSetup {
+        let t = DevTemplate(id: "ctl", title: "Controller", recordReceiver: recordReceiver, steps: steps)
+        var header = DevRunHeader()
+        header.profileAtStart = profileStart
+        return DevRunSetup(target: .inApp, template: t,
+                           steps: DevResolvedStep.resolve(template: t, mapping: mapping, layout: Self.layout),
+                           mapping: mapping, allControlIDs: Self.layout.controlsByOrder.map(\.id), header: header,
+                           startedAt: Date(timeIntervalSince1970: 1_700_000_000), nowNs: now, padSeed: .neutral,
+                           profileSlotNames: profileNames)
+    }
+
+    func start(_ steps: [DevStep], recordReceiver: Bool? = nil, profileNames: [String] = [], profileStart: Int? = nil) {
+        send(.controllerActive(true))
+        send(.readerMatched(1))
+        advance(400)
+        send(.start(setup(steps, recordReceiver: recordReceiver, profileNames: profileNames, profileStart: profileStart)))
+    }
+
+    // MARK: Looking
+
+    var opBatches: [(step: Int, ops: [DevControllerOpSpec])] {
+        log.compactMap { if case .controllerOps(let s, let o) = $0 { return (s, o) } else { return nil } }
+    }
+    func count(_ match: (DevRunCore.Action) -> Bool) -> Int { log.filter(match).count }
+    var reports: [DevRunReport] { log.compactMap { if case .writeReport(let r, _) = $0 { return r } else { return nil } } }
+    var restores: Int { count { $0 == .restoreController } }
+    var consents: Int { count { $0 == .grantConsent } }
+    var suspends: [Bool] { log.compactMap { if case .setPowerCycleSuspended(let on) = $0 { return on } else { return nil } } }
+    var dones: Int { count { $0 == .done } }
+    func attempt(_ index: Int) -> DevAttempt? { core.results[0][index]?.attempts.last }
+    func verdict(_ index: Int) -> DevVerdict? { DevRunCore.latestVerdict(core.results[0][index]) }
+
+    func index(of match: (DevRunCore.Action) -> Bool) -> Int? { log.firstIndex(where: match) }
+
+    /// The shell's answer for the ops of a step: every op accepted unless `statuses` says otherwise.
+    func answerOps(step: Int, statuses: [Int]? = nil) {
+        guard let batch = opBatches.last(where: { $0.step == step }) else { return XCTFail("no ops were handed out for step \(step)") }
+        let records = batch.ops.enumerated().map { (i, spec) in
+            DevControllerOpRecord(op: spec.op, hex: "09 \(i)", status: statuses.map { $0.indices.contains(i) ? $0[i] : 0 } ?? 0, tMs: i * 10,
+                                  value: spec.op == "readMode" ? 2 : nil)
+        }
+        let n = statuses.map { min($0.count, records.count) } ?? records.count
+        send(.controllerOpResult(step: step, results: Array(records.prefix(n)), tNs: now))
+    }
+
+    func goOn() {
+        XCTAssertEqual(core.currentAsk?.isConsent, true)
+        send(.answer("Go on"))
+    }
+
+    static let restoredOK = DevControllerRestoreRecord(ok: true, readBack: "mode: the controller's own")
+}
+
+final class DevRunCoreControllerTests: XCTestCase {
+    private typealias R = CRig
+
+    // MARK: Consent (rule 3)
+
+    func testNoWriteOpIsHandedOutBeforeGoOn() {
+        let r = CRig()
+        r.start([R.consent(), R.rest("ops", ops: [R.software, R.lightsAll])])
+        XCTAssertEqual(r.core.state, .step(index: 0, phase: .ask))
+        XCTAssertEqual(r.core.currentAsk, DevRunCore.AskInfo(step: 0, choices: ["Go on", "Stop"], isConsent: true, seconds: nil))
+        r.advance(3000)
+        XCTAssertEqual(r.opBatches.count, 0, "the question has no clock: nothing is sent while it waits")
+        XCTAssertEqual(r.consents, 0)
+        // Words that are not one of its buttons do nothing.
+        r.send(.answer("Yes"))
+        r.send(.answer("go on"))
+        XCTAssertEqual(r.core.state, .step(index: 0, phase: .ask))
+        XCTAssertFalse(r.core.consentGiven)
+        r.send(.answer("Go on"))
+        XCTAssertTrue(r.core.consentGiven)
+        XCTAssertEqual(r.consents, 1)
+        XCTAssertEqual(r.core.state, .step(index: 1, phase: .controller))
+        XCTAssertEqual(r.opBatches.count, 1)
+        XCTAssertEqual(r.opBatches[0].step, 1)
+        XCTAssertEqual(r.opBatches[0].ops, [R.software, R.lightsAll])
+        XCTAssertLessThan(try XCTUnwrap(r.index { $0 == .grantConsent }), try XCTUnwrap(r.index { if case .controllerOps = $0 { return true } else { return false } }),
+                          "consent is granted before the first op goes out")
+    }
+
+    func testStopSkipEscAndTheRunEndingOnTheConsentAskWriteNothing() {
+        let cases: [(String, DevRunCore.Event)] = [
+            ("answer Stop", .answer("Stop")), ("Stop / Esc", .stop), ("Skip", .skip),
+            ("terminate", .terminate), ("abort", .abort("the mode flipped")),
+        ]
+        for (name, event) in cases {
+            let r = CRig()
+            r.start([R.consent(), R.rest("ops", ops: [R.software, R.lightsAll])])
+            r.send(event)
+            XCTAssertEqual(r.core.state, .finished, name)
+            XCTAssertEqual(r.opBatches.count, 0, name)
+            XCTAssertEqual(r.consents, 0, name)
+            XCTAssertEqual(r.restores, 0, "\(name): nothing was sent, so nothing is put back")
+            XCTAssertEqual(r.dones, 1, name)
+            XCTAssertFalse(r.core.consentGiven, name)
+            if let report = r.reports.first {
+                XCTAssertFalse(report.complete, name)
+                XCTAssertEqual(report.header.controllerChanged, false, name)
+                XCTAssertEqual(report.header.restore, .nothingChanged, name)
+            }
+        }
+        // The Stop button of the question leaves its answer in the report.
+        let r = CRig()
+        r.start([R.consent(), R.rest("ops", ops: [R.software])])
+        r.send(.answer("Stop"))
+        XCTAssertEqual(r.reports.count, 1)
+        XCTAssertEqual(r.reports[0].steps[0].attempts.last?.answer, "Stop")
+        XCTAssertTrue(r.reports[0].notes.contains { $0.contains("nothing was written") })
+    }
+
+    func testTheCoreRefusesAWriteOpWithoutConsentEvenIfValidationWasSkipped() {
+        let r = CRig()
+        r.start([R.rest("ops", ops: [R.software])])        // no consent ask at all
+        XCTAssertEqual(r.opBatches.count, 0)
+        XCTAssertEqual(r.core.state, .finished)
+        guard case .fail(let why)? = r.verdict(0) else { return XCTFail("\(String(describing: r.verdict(0)))") }
+        XCTAssertTrue(why.contains("has not said yes"), why)
+        XCTAssertEqual(r.restores, 0)
+        // A read-only step needs no consent.
+        let reads = CRig()
+        reads.start([R.rest("ops", ops: [R.readMode])])
+        XCTAssertEqual(reads.opBatches.count, 1)
+        XCTAssertEqual(reads.core.state, .step(index: 0, phase: .controller))
+    }
+
+    func testSkipOnAStepWhoseOpsAreInFlightIsIgnoredAndAStepWithOpsKeepsThem() {
+        let r = CRig()
+        r.start([R.consent(), R.rest("ops", ops: [R.software]), R.ask("q", ["A"])])
+        r.goOn()
+        r.send(.skip)
+        XCTAssertEqual(r.core.state, .step(index: 1, phase: .controller), "ops cannot be recalled")
+        r.send(.pause)
+        XCTAssertEqual(r.core.state, .step(index: 1, phase: .controller), "no pause while they run")
+        r.answerOps(step: 1)
+        XCTAssertEqual(r.core.state, .step(index: 1, phase: .ready))
+        // Skipping after the ops keeps what they said.
+        r.send(.skip)
+        XCTAssertEqual(r.core.state, .step(index: 2, phase: .ask))
+        XCTAssertEqual(r.verdict(1), .skipped("by user"))
+        XCTAssertEqual(r.attempt(1)?.controller?.map(\.op), ["softwareMode"])
+    }
+
+    func testBackAndRerunAreRefusedForATemplateWithOps() {
+        let r = CRig()
+        r.start([R.consent(), R.rest("ops", ops: [R.readMode]), R.ask("q", ["A", "B"])])
+        XCTAssertFalse(r.core.canGoToPreviousStep)
+        XCTAssertTrue(r.core.usesController)
+        r.send(.answer("Go on"))
+        r.answerOps(step: 1)
+        r.send(.back)
+        XCTAssertEqual(r.core.state, .step(index: 1, phase: .ready), "Back does nothing")
+        XCTAssertEqual(r.opBatches.count, 1)
+        r.send(.skip)
+        r.send(.answer("A"))
+        XCTAssertEqual(r.core.state, .restoring)
+        r.send(.restoreResult(CRig.restoredOK))
+        XCTAssertEqual(r.core.state, .finished)
+        let before = r.log.count
+        r.send(.rerun(1))
+        r.send(.rerunFailed())
+        XCTAssertEqual(r.core.state, .finished)
+        XCTAssertEqual(r.opBatches.count, 1)
+        XCTAssertEqual(r.log.count, before, "nothing came out of a re-run")
+        // Without ops the same steps keep Back.
+        let plain = CRig()
+        plain.start([R.rest("a"), R.rest("b")])
+        plain.send(.skip)
+        XCTAssertTrue(plain.core.canGoToPreviousStep)
+    }
+
+    func testStartIsBlockedByAnUnmetMappingRequirement() {
+        var needy = R.ask("q", ["A"])
+        var req = DevRequires(); req.mapping = ["g1": "y"]; needy.requires = req
+        let t = DevTemplate(id: "ctl", title: "t", steps: [R.consent(), needy, R.rest("ops", ops: [R.readMode])])
+        let layout = CRig.layout
+        let block = DevRequirementCheck.controllerStartBlock(template: t, mapping: .default, layout: layout)
+        XCTAssertEqual(block, "Needs G1 → Y: set it in Mapping first (leave Developer mode, press Mapping, pick, Done)")
+        var met = ControlMapping.default
+        met.setOutput(.pad(.y), for: "g1")
+        XCTAssertNil(DevRequirementCheck.controllerStartBlock(template: t, mapping: met, layout: layout))
+        // A template without ops keeps today's rule: only when every step would be skipped.
+        let plain = DevTemplate(id: "p", title: "t", steps: [R.rest("a"), needy])
+        XCTAssertNil(DevRequirementCheck.controllerStartBlock(template: plain, mapping: .default, layout: layout))
+        // The core does not start such a run either.
+        let rig = CRig()
+        rig.send(.start(rig.setup([R.consent(), needy, R.rest("ops", ops: [R.readMode])])))
+        XCTAssertEqual(rig.core.state, .idle)
+        XCTAssertTrue(rig.log.isEmpty)
+    }
+
+    // MARK: Failure, refusal, stop
+
+    func testAnOpThatIsRefusedEndsTheRunWithARestoreAndTheReportWaitsForIt() {
+        let r = CRig()
+        r.start([R.consent(), R.rest("ops", ops: [R.software, R.lightsAll]), R.ask("q", ["A"])])
+        r.goOn()
+        r.answerOps(step: 1, statuses: [0, 9])
+        XCTAssertEqual(r.verdict(1), .fail("the controller did not accept: lights (status 9)"))
+        XCTAssertEqual(r.attempt(1)?.controller?.map(\.status), [0, 9])
+        XCTAssertEqual(r.core.state, .restoring)
+        XCTAssertEqual(r.restores, 1)
+        XCTAssertTrue(r.reports.isEmpty, "the report is written after the restore")
+        XCTAssertEqual(r.dones, 0)
+        XCTAssertEqual(r.core.currentStepIndex, nil)
+        r.send(.restoreResult(CRig.restoredOK))
+        XCTAssertEqual(r.core.state, .finished)
+        XCTAssertEqual(r.reports.count, 1)
+        let report = r.reports[0]
+        XCTAssertFalse(report.complete)
+        XCTAssertEqual(report.header.restore, CRig.restoredOK)
+        XCTAssertEqual(report.header.controllerChanged, false, "touched, and put back")
+        XCTAssertEqual(report.steps.map(\.stepId), ["consent", "ops"], "the question after it was never asked")
+        XCTAssertLessThan(try XCTUnwrap(r.index { $0 == .restoreController }), try XCTUnwrap(r.index { if case .writeReport = $0 { return true } else { return false } }))
+        XCTAssertEqual(r.dones, 1)
+        // Restore events outside a restore do nothing.
+        let n = r.log.count
+        r.send(.restoreResult(CRig.restoredOK))
+        XCTAssertEqual(r.log.count, n)
+    }
+
+    func testNoAnswerAndAShortResultListAreFailuresToo() {
+        let noAnswer = CRig()
+        noAnswer.start([R.consent(), R.rest("ops", ops: [R.software])])
+        noAnswer.goOn()
+        noAnswer.answerOps(step: 1, statuses: [ControllerOpStatus.noReply])
+        XCTAssertEqual(noAnswer.verdict(1), .fail("the controller did not accept: softwareMode (no answer)"))
+        let short = CRig()
+        short.start([R.consent(), R.rest("ops", ops: [R.software, R.lightsAll])])
+        short.goOn()
+        short.send(.controllerOpResult(step: 1, results: [DevControllerOpRecord(op: "softwareMode", status: 0)], tNs: short.now))
+        XCTAssertEqual(short.verdict(1), .fail("the controller did not do all of this step's ops (1 of 2)"))
+    }
+
+    func testExpectRefusalRecordsTheStatusAndGoesOn() {
+        var refusal = R.lightsAll
+        refusal.expectRefusal = true
+        let r = CRig()
+        r.start([R.consent(), R.ask("q", ["Yes", "No"], ops: [refusal])])
+        r.goOn()
+        r.answerOps(step: 1, statuses: [9])
+        XCTAssertEqual(r.core.state, .step(index: 1, phase: .ask), "the question is asked after the refused op")
+        r.send(.answer("No"))
+        XCTAssertEqual(r.attempt(1)?.controller?.first?.status, 9)
+        XCTAssertEqual(r.attempt(1)?.answer, "No")
+        // A read that is refused is not a failure either.
+        let reads = CRig()
+        reads.start([R.consent(), R.ask("q", ["Yes"], ops: [DevControllerOpSpec(op: "readKeyTable")])])
+        reads.goOn()
+        reads.answerOps(step: 1, statuses: [9])
+        XCTAssertEqual(reads.core.state, .step(index: 1, phase: .ask))
+    }
+
+    func testStopDuringAnOpWaitsForItsResultThenRestoresThenWritesTheReport() {
+        let r = CRig()
+        r.start([R.consent(), R.rest("ops", ops: [R.software, R.lightsAll])])
+        r.goOn()
+        r.send(.stop)
+        XCTAssertEqual(r.core.state, .step(index: 1, phase: .controller), "the op is not recalled")
+        XCTAssertEqual(r.restores, 0)
+        r.advance(2000)
+        XCTAssertEqual(r.restores, 0, "still waiting for the op's answer")
+        r.answerOps(step: 1)
+        XCTAssertEqual(r.core.state, .restoring)
+        XCTAssertEqual(r.restores, 1)
+        XCTAssertTrue(r.reports.isEmpty)
+        r.send(.restoreResult(CRig.restoredOK))
+        XCTAssertEqual(r.reports.count, 1)
+        let step = r.reports[0].steps.first { $0.stepId == "ops" }
+        XCTAssertEqual(step?.attempts.last?.controller?.count, 2, "what the ops did is in the report")
+        XCTAssertEqual(step?.attempts.last?.verdict, .invalid("stopped"))
+        XCTAssertFalse(r.reports[0].complete)
+    }
+
+    func testOpsThatNeverAnswerEndTheStepAfterTheDeadline() {
+        let r = CRig()
+        r.start([R.consent(), R.rest("ops", ops: [R.software])])
+        r.goOn()
+        r.advance(61_000, step: 500)
+        guard case .fail(let why)? = r.verdict(1) else { return XCTFail("\(String(describing: r.verdict(1)))") }
+        XCTAssertTrue(why.hasPrefix("the controller did not answer"), why)
+        XCTAssertEqual(r.core.state, .restoring)
+    }
+
+    func testAStopAtAQuestionAfterTheOpsRestoresFirst() {
+        let r = CRig()
+        r.start([R.consent(), R.ask("q", ["A"], ops: [R.software])])
+        r.goOn()
+        r.answerOps(step: 1)
+        XCTAssertEqual(r.core.state, .step(index: 1, phase: .ask))
+        r.send(.stop)
+        XCTAssertEqual(r.core.state, .restoring)
+        XCTAssertEqual(r.restores, 1)
+        // Stop again, Skip, Pause while restoring: nothing.
+        for e in [DevRunCore.Event.stop, .skip, .pause, .back, .answer("A")] { r.send(e) }
+        XCTAssertEqual(r.core.state, .restoring)
+        XCTAssertEqual(r.restores, 1)
+        r.send(.restoreResult(DevControllerRestoreRecord(ok: false, readBack: "mode: no answer", note: "the controller was off")))
+        XCTAssertEqual(r.core.state, .finished)
+        XCTAssertEqual(r.reports[0].header.controllerChanged, true, "touched and not confirmed back")
+        XCTAssertEqual(r.reports[0].header.restore?.ok, false)
+        XCTAssertTrue(r.reports[0].notes.contains { $0.contains("could not be confirmed back") })
+    }
+
+    func testTheReportWaitsForTheRestoreButNotForever() {
+        let r = CRig()
+        r.start([R.consent(), R.ask("q", ["A"], ops: [R.software])])
+        r.goOn()
+        r.answerOps(step: 1)
+        r.send(.stop)
+        r.advance(9_000, step: 500)
+        XCTAssertEqual(r.core.state, .restoring)
+        XCTAssertTrue(r.reports.isEmpty)
+        r.advance(1_500, step: 500)
+        XCTAssertEqual(r.core.state, .finished)
+        XCTAssertEqual(r.reports.count, 1)
+        XCTAssertEqual(r.reports[0].header.restore?.ok, false)
+        XCTAssertEqual(r.reports[0].header.restore?.readBack, "not read back")
+        XCTAssertEqual(r.reports[0].header.controllerChanged, true)
+        // A result that comes after the deadline is ignored.
+        let n = r.log.count
+        r.send(.restoreResult(CRig.restoredOK))
+        XCTAssertEqual(r.log.count, n)
+    }
+
+    func testARunThatOnlyReadStillConfirmsTheControllerButIsNotChanged() {
+        let r = CRig()
+        r.start([R.rest("ops", ops: [R.readMode])])
+        r.answerOps(step: 0)
+        r.send(.stop)
+        XCTAssertEqual(r.restores, 1, "the read-back is worth having")
+        r.send(.restoreResult(CRig.restoredOK))
+        XCTAssertEqual(r.reports[0].header.controllerChanged, false)
+        XCTAssertFalse(r.core.controllerTouched)
+    }
+
+    func testTheReportOfAnOpRunComesBeforeTheInputPathIsPutBack() {
+        // The path comes after the restore and the report, for a run on the engine path.
+        let r = CRig()
+        var s = r.setup([R.consent(), R.ask("q", ["A"], ops: [R.software])])
+        s.target = .engine
+        r.send(.enginePid(100))
+        var st = TapStatusReport()
+        st.pid = 100; st.path = "engine"; st.armed = "inert"; st.connected = true; st.capTap = true; st.capXlate = true
+        r.send(.status(st))
+        r.send(.controllerActive(true)); r.send(.readerMatched(1)); r.advance(400)
+        r.send(.start(s))
+        XCTAssertEqual(r.core.state, .step(index: 0, phase: .ask))
+        r.goOn(); r.answerOps(step: 1)
+        r.send(.stop)
+        r.send(.restoreResult(CRig.restoredOK))
+        let restoreAt = try! XCTUnwrap(r.index { $0 == .restoreController })
+        let reportAt = try! XCTUnwrap(r.index { if case .writeReport = $0 { return true } else { return false } })
+        let pathAt = try! XCTUnwrap(r.index { $0 == .restorePath })
+        XCTAssertLessThan(restoreAt, reportAt)
+        XCTAssertLessThan(reportAt, pathAt)
+        XCTAssertLessThan(pathAt, try! XCTUnwrap(r.index { $0 == .done }))
+    }
+
+    func testATemplateWithoutOpsKeepsTodaysOrderAndHeader() {
+        let r = CRig()
+        r.start([R.rest("a"), R.rest("b")])
+        r.advance(2500)
+        r.send(.stop)
+        XCTAssertEqual(r.core.state, .finished, "no restore, no waiting")
+        XCTAssertEqual(r.restores, 0)
+        XCTAssertFalse(r.core.usesController)
+        let complete = CRig()
+        complete.start([R.ask("q", ["A"])])
+        complete.send(.answer("A"))
+        XCTAssertEqual(complete.reports.count, 1)
+        XCTAssertNil(complete.reports[0].header.restore)
+        XCTAssertNil(complete.reports[0].header.controllerChanged)
+        XCTAssertTrue(complete.reports[0].complete)
+        XCTAssertEqual(complete.restores, 0)
+    }
+
+    // MARK: Restored early
+
+    func testRestoredEarlyEndsTheRunAndIsNeverResumed() {
+        let early = DevControllerRestoreRecord(ok: true, readBack: "mode: the controller's own", note: "")
+        // In the ready phase of a step.
+        let r = CRig()
+        r.start([R.consent(), R.rest("ops", ops: [R.software]), R.ask("q", ["A"])])
+        r.goOn(); r.answerOps(step: 1)
+        XCTAssertEqual(r.core.state, .step(index: 1, phase: .ready))
+        r.send(.restoredEarly(reason: "the controller was switched off and on", early))
+        XCTAssertEqual(r.core.state, .finished)
+        XCTAssertEqual(r.restores, 0, "it was given back already")
+        XCTAssertEqual(r.reports.count, 1)
+        XCTAssertFalse(r.reports[0].complete)
+        XCTAssertEqual(r.reports[0].header.restore, early)
+        XCTAssertEqual(r.reports[0].header.controllerChanged, false)
+        XCTAssertTrue(r.reports[0].notes.contains { $0.contains("the controller was switched off and on") && $0.contains("not resumed") })
+        XCTAssertEqual(r.reports[0].steps.first { $0.stepId == "ops" }?.attempts.last?.controller?.count, 1)
+        let n = r.log.count
+        for e in [DevRunCore.Event.resume, .answer("A"), .controllerOpResult(step: 1, results: [], tNs: r.now), .restoredEarly(reason: "x", early)] { r.send(e) }
+        XCTAssertEqual(r.log.count, n, "a run is never resumed after it")
+
+        // While paused (the controller went off in the ready phase), and the restore was not confirmed.
+        let p = CRig()
+        p.start([R.consent(), R.rest("ops", ops: [R.software])])
+        p.goOn(); p.answerOps(step: 1)
+        p.send(.controllerActive(false))
+        guard case .paused = p.core.state else { return XCTFail("\(p.core.state)") }
+        p.send(.restoredEarly(reason: "the controller was switched off and on", DevControllerRestoreRecord(ok: false, readBack: "not read back", note: "no answer")))
+        XCTAssertEqual(p.core.state, .finished)
+        XCTAssertEqual(p.reports[0].header.controllerChanged, true)
+
+        // While ops are in flight.
+        let f = CRig()
+        f.start([R.consent(), R.rest("ops", ops: [R.software])])
+        f.goOn()
+        f.send(.restoredEarly(reason: "the Mac went to sleep", early))
+        XCTAssertEqual(f.core.state, .finished)
+        f.answerOps(step: 1)
+        XCTAssertEqual(f.reports.count, 1, "the late result changes nothing")
+    }
+
+    func testRestoredEarlyDuringTheFinalRestoreJustCompletesIt() {
+        let r = CRig()
+        r.start([R.consent(), R.ask("q", ["A"], ops: [R.software])])
+        r.goOn(); r.answerOps(step: 1)
+        r.send(.stop)
+        XCTAssertEqual(r.core.state, .restoring)
+        r.send(.restoredEarly(reason: "the Mac woke up", CRig.restoredOK))
+        XCTAssertEqual(r.core.state, .finished)
+        XCTAssertEqual(r.reports.count, 1)
+    }
+
+    func testCmdQWritesTheReportAtOnceWithWhatIsKnown() {
+        // Touched, no restore result: the report says so and nothing waits.
+        let r = CRig()
+        r.start([R.consent(), R.ask("q", ["A"], ops: [R.software])])
+        r.goOn(); r.answerOps(step: 1)
+        r.send(.terminate)
+        XCTAssertEqual(r.core.state, .finished)
+        XCTAssertEqual(r.restores, 0)
+        XCTAssertEqual(r.reports.count, 1)
+        XCTAssertEqual(r.reports[0].header.restore?.ok, false)
+        XCTAssertEqual(r.reports[0].header.controllerChanged, true)
+        XCTAssertTrue(r.reports[0].notes.contains("the app was quit during the run"))
+        // Quit while the restore is in flight.
+        let w = CRig()
+        w.start([R.consent(), R.ask("q", ["A"], ops: [R.software])])
+        w.goOn(); w.answerOps(step: 1)
+        w.send(.stop)
+        w.send(.terminate)
+        XCTAssertEqual(w.core.state, .finished)
+        XCTAssertEqual(w.reports.count, 1)
+        XCTAssertEqual(w.reports[0].header.restore?.ok, false)
+        // Quit before anything was written.
+        let n = CRig()
+        n.start([R.consent(), R.ask("q", ["A"], ops: [R.software])])
+        n.send(.answer("Stop"))
+        XCTAssertEqual(n.reports[0].header.controllerChanged, false)
+    }
+
+    func testOpsAreNotDoneTwiceWhenAPausedStepIsResumed() {
+        let r = CRig()
+        r.start([R.consent(), R.rest("ops", ops: [R.readMode]), R.ask("q", ["A"])])
+        r.goOn(); r.answerOps(step: 1)
+        r.send(.controllerActive(false))
+        guard case .paused = r.core.state else { return XCTFail("\(r.core.state)") }
+        r.send(.controllerActive(true))
+        r.send(.resume)
+        XCTAssertEqual(r.core.state, .step(index: 1, phase: .ready))
+        XCTAssertEqual(r.opBatches.count, 1)
+        r.send(.skip)
+        XCTAssertEqual(r.attempt(1)?.controller?.map(\.op), ["readMode"], "what the ops said is still on the step")
+    }
+
+    // MARK: Questions
+
+    func testAnAnswerIsRecordedWithItsTime() {
+        let r = CRig()
+        r.start([R.ask("q", ["Profile light (G3)", "Light bar", "Nothing lit"]), R.ask("q2", ["Yes"])])
+        r.send(.controllerActive(false))
+        XCTAssertEqual(r.core.state, .step(index: 0, phase: .ask), "a question needs no controller, and no ready gate")
+        r.send(.pause)
+        XCTAssertEqual(r.core.state, .step(index: 0, phase: .ask))
+        XCTAssertTrue(r.core.isDialogueStep)
+        r.advance(1500)
+        r.send(.answer("Light bar"))
+        XCTAssertEqual(r.attempt(0)?.answer, "Light bar")
+        XCTAssertEqual(try XCTUnwrap(r.attempt(0)?.answeredMs), 1500, accuracy: 60)
+        XCTAssertEqual(r.attempt(0)?.timedOut, nil)
+        XCTAssertEqual(r.attempt(0)?.verdict, .recorded("Answered: Light bar."))
+        XCTAssertTrue(r.attempt(0)?.metrics.detail.contains("Light bar") == true, "the table shows the answer")
+        XCTAssertEqual(r.core.state, .step(index: 1, phase: .ask))
+        // Skip leaves a question unanswered and goes on.
+        r.send(.skip)
+        XCTAssertEqual(r.verdict(1), .skipped("by user"))
+        XCTAssertEqual(r.core.state, .finished)
+        XCTAssertTrue(r.reports[0].complete)
+    }
+
+    func testAnAskHasNoCaptureWindowAndTheInstructionIsItsTitle() {
+        let r = CRig()
+        var q = R.ask("q", ["A"])
+        q.detail = "Look at the controller."
+        r.start([q])
+        var instruction: (String, String, UInt64?)?
+        for a in r.log { if case .setInstruction(let t, let d, let total, _) = a { instruction = (t, d, total) } }
+        XCTAssertEqual(instruction?.0, "Which one is lit?")
+        XCTAssertEqual(instruction?.1, "Look at the controller.")
+        XCTAssertNil(instruction?.2, "an untimed question has no ring")
+        XCTAssertNil(r.core.currentAsk?.seconds)
+    }
+
+    func testATimedQuestionRecordsTheClickOrTheTimeout() {
+        let clicked = CRig()
+        clicked.start([R.ask("q", ["Now"], seconds: 600)])
+        XCTAssertEqual(clicked.core.currentAsk?.seconds, 600)
+        clicked.advance(12_000, step: 500)
+        clicked.send(.answer("Now"))
+        XCTAssertEqual(try XCTUnwrap(clicked.attempt(0)?.answeredMs), 12_000, accuracy: 600)
+        XCTAssertNil(clicked.attempt(0)?.timedOut)
+
+        let ran = CRig()
+        ran.start([R.ask("q", ["Now"], seconds: 5), R.rest("after")])
+        var ring: UInt64?
+        for a in ran.log { if case .setInstruction(_, _, let total, _) = a { ring = total } }
+        XCTAssertEqual(ring, 5_000_000_000, "the ring counts the question down")
+        ran.advance(4_500, step: 500)
+        XCTAssertEqual(ran.core.state, .step(index: 0, phase: .ask))
+        ran.advance(1_000, step: 500)
+        XCTAssertEqual(ran.core.state, .step(index: 1, phase: .ready))
+        XCTAssertEqual(ran.attempt(0)?.timedOut, true)
+        XCTAssertNil(ran.attempt(0)?.answer)
+        XCTAssertEqual(ran.verdict(0), .recorded("No change in 5 s."))
+        XCTAssertEqual(ran.attempt(0)?.metrics.detail, "no change in 5 s")
+        // An answer after the time is up is ignored (the question is gone).
+        ran.send(.answer("Now"))
+        XCTAssertEqual(ran.core.state, .step(index: 1, phase: .ready))
+    }
+
+    func testPlaceholdersInAnAskAreFilledFromTheStartSlot() {
+        var q = R.ask("q", ["Yes", "No"])
+        q.title = "Is the light back to {profileStart}?"
+        let r = CRig()
+        r.start([q], profileNames: ["Blue", "Red", "Green"], profileStart: 2)
+        var title = ""
+        for a in r.log { if case .setInstruction(let t, _, _, _) = a { title = t } }
+        XCTAssertEqual(title, "Is the light back to Green?")
+        let none = CRig()
+        none.start([q], profileNames: ["Blue", "Red", "Green"], profileStart: nil)
+        for a in none.log { if case .setInstruction(let t, _, _, _) = a { title = t } }
+        XCTAssertEqual(title, "Is the light back to the colour it had when the run began?")
+    }
+
+    // MARK: Power step
+
+    func testThePowerStepEndsWhenTheControllerWentOffAndCameBack() {
+        let r = CRig()
+        r.start([R.consent(), R.power(), R.ask("q", ["A"])])
+        r.goOn()
+        XCTAssertEqual(r.core.state, .step(index: 1, phase: .power))
+        XCTAssertEqual(r.suspends, [true], "the guard is told at the start of the step")
+        XCTAssertTrue(r.core.isDialogueStep)
+        // Coming on again without having been off is not it.
+        r.send(.controllerActive(true))
+        XCTAssertEqual(r.core.state, .step(index: 1, phase: .power))
+        r.advance(1000)
+        r.send(.controllerActive(false))
+        XCTAssertEqual(r.core.state, .step(index: 1, phase: .power), "exempt from the controller-off pause")
+        r.advance(4000)
+        XCTAssertEqual(r.core.state, .step(index: 1, phase: .power), "a power step has no ready gate and waits")
+        XCTAssertEqual(r.suspends, [true])
+        r.send(.controllerActive(true))
+        XCTAssertEqual(r.core.state, .step(index: 2, phase: .ask))
+        XCTAssertEqual(r.suspends, [true, false])
+        guard case .recorded(let text)? = r.verdict(1) else { return XCTFail("\(String(describing: r.verdict(1)))") }
+        XCTAssertTrue(text.contains("went off and came back after 4.0 s"), text)
+    }
+
+    func testThePowerStepGivesUpAfter120SecondsAsInconclusive() {
+        let r = CRig()
+        r.start([R.consent(), R.power(), R.ask("q", ["A"])])
+        r.goOn()
+        r.advance(119_000, step: 1000)
+        XCTAssertEqual(r.core.state, .step(index: 1, phase: .power))
+        r.advance(2_000, step: 1000)
+        XCTAssertEqual(r.core.state, .step(index: 2, phase: .ask))
+        XCTAssertEqual(r.verdict(1), .inconclusive("the controller was not switched off and on"))
+        XCTAssertEqual(r.suspends, [true, false])
+        // A shorter limit in the template is honoured.
+        let short = CRig()
+        short.start([R.power(seconds: 3)])
+        short.advance(3_500, step: 500)
+        XCTAssertEqual(short.core.state, .finished)
+        XCTAssertEqual(short.verdict(0), .inconclusive("the controller was not switched off and on"))
+    }
+
+    func testTheGuardIsToldWhenAPowerStepEndsInAnyWay() {
+        // Skip.
+        let skip = CRig()
+        skip.start([R.power(), R.ask("q", ["A"])])
+        skip.send(.skip)
+        XCTAssertEqual(skip.suspends, [true, false])
+        // Stop (the report is written, and the suspension is over before it).
+        let stop = CRig()
+        stop.start([R.power()])
+        stop.send(.stop)
+        XCTAssertEqual(stop.suspends, [true, false])
+        // Restored early.
+        let early = CRig()
+        early.start([R.consent(), R.power()])
+        early.goOn()
+        early.send(.restoredEarly(reason: "the Mac went to sleep", CRig.restoredOK))
+        XCTAssertEqual(early.suspends, [true, false])
+        // Already off when the step begins: coming back is enough.
+        let off = CRig()
+        off.start([R.power()], profileNames: [])
+        XCTAssertEqual(off.core.state, .step(index: 0, phase: .power))
+    }
+
+    // MARK: Recordings
+
+    func testSoftwareEventsAndConsumerReportsAreKeptOnStepsThatRecordTheReceiver() {
+        let r = CRig()
+        r.start([R.consent(), R.ask("q", ["A"])], recordReceiver: true)
+        r.goOn()
+        r.advance(100)
+        let base = r.now
+        r.send(.softwareEvent(hex: "03 01 02", tNs: base + 5_000_000))
+        r.send(.consumerReport(DevConsumerReport(tNs: base + 7_000_000, bytes: [0x11, 0x04])))
+        r.send(.softwareEvent(hex: "03 00", tNs: base + 9_000_000))
+        r.send(.answer("A"))
+        let a = r.attempt(1)
+        XCTAssertEqual(a?.softwareEvents?.map(\.hex), ["03 01 02", "03 00"])
+        XCTAssertEqual(a?.consumer?.map(\.hex), ["11 04"])
+        // Milliseconds from the step's start (an ask has no window), like the receiver frames.
+        let startNs = a?.startedNs ?? 0
+        XCTAssertEqual(try XCTUnwrap(a?.softwareEvents?.first).t, Double(base + 5_000_000 - startNs) / 1e6, accuracy: 0.001)
+        XCTAssertNotNil(a?.receiver, "alongside today's receiver key")
+        XCTAssertNil(a?.softwareEventsDropped)
+        // The first step recorded none: the keys are absent, not empty.
+        XCTAssertNil(r.attempt(0)?.softwareEvents)
+        XCTAssertNil(r.attempt(0)?.consumer)
+    }
+
+    func testAStepThatDoesNotRecordKeepsNothing() {
+        let r = CRig()
+        r.start([R.ask("q", ["A"])])
+        r.send(.softwareEvent(hex: "03 01", tNs: r.now))
+        r.send(.consumerReport(DevConsumerReport(tNs: r.now, bytes: [0x11, 0x01])))
+        r.send(.answer("A"))
+        XCTAssertNil(r.attempt(0)?.softwareEvents)
+        XCTAssertNil(r.attempt(0)?.consumer)
+        XCTAssertNil(r.attempt(0)?.receiver)
+    }
+
+    func testTheRecordingsAreCappedLikeTheReceiversWithADroppedCount() {
+        let r = CRig()
+        r.start([R.ask("q", ["A"])], recordReceiver: true)
+        for i in 0..<(DevRecorder.maxFramesPerStep + 7) {
+            r.send(.softwareEvent(hex: "03 \(String(format: "%02x", i % 256))", tNs: r.now))
+        }
+        for _ in 0..<(DevRecorder.maxFramesPerStep + 2) { r.send(.consumerReport(DevConsumerReport(tNs: r.now, bytes: [0x11, 0x01]))) }
+        r.send(.answer("A"))
+        XCTAssertEqual(r.attempt(0)?.softwareEvents?.count, DevRecorder.maxFramesPerStep)
+        XCTAssertEqual(r.attempt(0)?.softwareEventsDropped, 7)
+        XCTAssertEqual(r.attempt(0)?.consumer?.count, DevRecorder.maxFramesPerStep)
+        XCTAssertEqual(r.attempt(0)?.consumerDropped, 2)
+    }
+
+    func testTheWholeReportRoundTripsThroughTheFile() throws {
+        var refusal = CRig.lightsAll
+        refusal.expectRefusal = true
+        let r = CRig()
+        r.start([R.consent(), R.ask("q", ["Yes"], ops: [refusal])], recordReceiver: true)
+        r.goOn()
+        r.answerOps(step: 1, statuses: [9])
+        r.send(.softwareEvent(hex: "03 01", tNs: r.now))
+        r.send(.answer("Yes"))
+        XCTAssertEqual(r.core.state, .restoring)
+        r.send(.restoreResult(CRig.restoredOK))
+        let report = try XCTUnwrap(r.reports.last)
+        XCTAssertTrue(report.complete)
+        let back = try XCTUnwrap(DevRunReport.decode(try report.encoded()))
+        XCTAssertEqual(back, report)
+        XCTAssertEqual(back.steps[1].attempts.last?.controller?.first?.status, 9)
+        XCTAssertEqual(back.steps[1].attempts.last?.answer, "Yes")
+    }
+}

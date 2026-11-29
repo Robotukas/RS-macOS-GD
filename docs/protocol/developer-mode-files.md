@@ -16,6 +16,7 @@ compare tool (exit 2).
 | Local templates | `~/Library/Application Support/GDHub/dev-scripts/<id>.json`. Shown as "local"; one with a built-in's id overrides it ("local override"). "Reload" re-reads the folder. |
 | Run reports | `~/Library/Application Support/GDHub/dev-runs/<yyyy-MM-ddTHH-mm-ss>_<path>_<templateId>.json`. `<path>` is the effective path (the requested one if none was observed), characters other than letters, digits and `-` become `-`. Written atomically (temp file, then rename). |
 | In-flight marker | `dev-runs/.inflight`: `{pid, processStart, snapshot, writtenValue, startedAt}`. Exists only while a run has changed the input path; on the next launch it lets the app put the path back after a crash. Not a report; ignore it. |
+| Controller in-flight file | `dev-runs/.controller-inflight`: `{pid, processStart, keyTableCopy, keyTableCopyRead, keyTableWritten, softwareMode, opened}`. Exists only while a run has changed the controller itself (software mode, the lights, the key table); the next launch gives the controller back its settings after a crash. Not a report; ignore it. See "Controller ops". |
 
 `GDHUB_SUPPORT_DIR` moves the whole support directory (tests use it).
 
@@ -41,15 +42,17 @@ compare tool (exit 2).
 | Field | Type | Default | Meaning |
 |---|---|---|---|
 | `id` | string | required | Unique in the template. Reports pair steps by this id, so keep it stable. |
-| `kind` | string | required | `rest`, `stick`, `trigger`, `digital`, `held` (an item that must stay held for the whole window; see "held steps" below) or `record` (no verdict; see "Recording the receiver" below). A build that does not know a kind refuses the template visibly ("unknown kind"). |
+| `kind` | string | required | `rest`, `stick`, `trigger`, `digital`, `held` (an item that must stay held for the whole window; see "held steps" below), `record` (no verdict; see "Recording the receiver" below), `ask` (a question for the owner) or `power` ("switch the controller off, then on"); the last two are described under "Controller ops, questions and the power step". A build that does not know a kind refuses the template visibly ("unknown kind"). |
 | `controls` | [string] | [] | Ids from the control layout (`layout.controlsByOrder`). At least one, except for `rest`, which takes none. The control's layout kind must fit: `stick` needs a stick, `trigger` a trigger, `digital` a button (D-pad, paddles, SAX, G keys, Profile and Start count as buttons), `held` and `record` a button or a trigger. |
 | `title` | string | "" | The instruction headline. |
 | `detail` | string | "" | The line under it. |
-| `seconds` | number | by kind | Length of the capture window. Range 1...120; outside is clamped with a warning. Defaults: rest 3, stick 5, trigger 3, digital 3, held 5, record 20. The ring shows it; a step may end earlier when its goal is reached. |
+| `seconds` | number | by kind | Length of the capture window. Range 1...120; outside is clamped with a warning. Defaults: rest 3, stick 5, trigger 3, digital 3, held 5, record 20. The ring shows it; a step may end earlier when its goal is reached. An **ask** step has its own limit, 1...600, and no default: without `seconds` the question waits for the owner; a `power` step waits 120 s unless `seconds` says less. |
 | `readySeconds` | number | 2 | Minimum "hands off" time before Go. Range 0...30. The hands-still gate can extend it. |
 | `releaseSeconds` | number | 0.5 for stick, trigger and held, else 0 | Tail after the window where the owner lets go. Range 0...10. |
 | `expect` | object? | by kind | Overrides of the judge. Flat; only keys that fit the step's kind apply, the rest are ignored. |
 | `requires` | object? | absent | `{ "mapping": { "<control>": "<output>" } }`. If the control does not currently send that output (see "requires" below), the step is recorded as `skipped` with the reason, not failed. |
+| `controller` | [op]? | absent | Named operations on the controller's own channel, done in order at the step's start, before its ready phase. See "Controller ops, questions and the power step". Left out of the file when absent, so a template without it keeps its bytes. |
+| `consent` | bool? | absent | Ask steps only: `true` makes this the **consent ask**. Left out when absent. |
 | `actions` | [object]? | absent | Held steps only. The one action is `{ "toggleInputPath": { "values": ["driver","engine"], "intervalMs": 3000, "count": 12 } }`; see "held steps" below. Without the background engine (in-app mode) the step is recorded `skipped` ("needs the background engine"). |
 
 `expect` keys: stick `minReports` (100), `extent` (0.40), `deadZone` (0.12), `otherStickStill` (true),
@@ -61,7 +64,7 @@ or a hat direction `N`…`NW`; absent = derived from the control), `minLevel` (0
 held) and `releases` (absent; a list of the step's own controls that must be let go while the item stays held, see "Held
 steps" below); record `rises` (absent; how many presses in all the step asks for, see "Recording the receiver" below);
 digital `builtInEcho` and digital, trigger and held `background` (see "Paddles, SAX keys and the hiding check" below);
-digital `profileBack` (absent; see "The Profile step and the light colour" below).
+digital `profileBack` (absent; see "The Profile step and the light colour" below); ask `choices` (a list of answers, or the word `"lights"`; see "Controller ops, questions and the power step").
 `items` may also carry `lt` and `rt` (`true` = the pad's trigger that the step pulls all the way, the other one staying
 still; left out of the file when false).
 
@@ -200,7 +203,17 @@ style `<id>.json step <n>: ...`:
 - `step n: expect profileBack only applies to digital steps`
 - `step n: expect releases only applies to held steps` / `expect releases names X, which is not one of the step's controls`
 - `step n: toggleInputPath value "X" is not engine, shadow or driver` / `toggleInputPath needs values, a count of 1 or more and an intervalMs of 1 or more`
-- warnings: `seconds S is outside 1...120, using U`, `readySeconds ...`, `releaseSeconds ...`
+- controller ops, asks and the power step (see "Controller ops, questions and the power step"): `step n: controller op k: unknown op "X"` /
+  `lights led L must be 0…N` / `colour "X" is not #rrggbb` / `lights needs either all, or led with color` / `lights takes either all, or led with color (and others)` /
+  `keysToApp names X, which is not in the controller's key table` / `keysToApp needs controls` / `heartbeat needs on (true or false)` /
+  `lights comes before any softwareMode op (add expectRefusal if the refusal is the point)` /
+  `softwareMode changes the controller, so an ask step with consent: true must come in an earlier step` /
+  `this device has no lights channel (no key table) in its hardware description`
+- `step n: an ask step takes no controls` / `a power step takes no controls` / `an ask step needs expect choices (a list of answers, or "lights")` /
+  `expect choices "X" must be a list of answers or "lights"` / `expect choices needs at least one answer, none of them empty` /
+  `the consent ask has its own answers (Go on, Stop); leave expect choices out` / `consent only applies to ask steps` / `expect choices only applies to ask steps`
+- `<id>.json: a template with controller ops runs once, on the chosen target (leave paths out)`
+- warnings: `seconds S is outside 1...120, using U` (1...600 for an ask step), `readySeconds ...`, `releaseSeconds ...`
 
 ### Example
 
@@ -282,6 +295,88 @@ gap. At most **4000** are kept per step; `receiverDropped` counts the ones left 
 (the ready phase included), so an echo that comes a report before its bit is still in the file. `scripts/tools/echo-survey.py`
 reads these files.
 
+### Controller ops, questions and the power step (`controller`, kinds `ask` and `power`)
+
+Added for the controller tests (`docs/plans/controller-tests-plan.md`, K2). A template can ask the controller's own channel for
+named things (software mode, its lights, which keys go to the app), ask the owner a question, and ask the owner to switch the
+controller off and on. The hardware numbers (targets, the mode property, the number of LEDs, the key table) come from the
+device's hardware description (`Resources/envision-pro-hardware.json`) and its lights description; **a template never carries
+bytes**, and another device brings its own files.
+
+**The `controller` field** is a list of ops, done in order at the step's start, before its ready phase, through the takeover
+guard (`ControllerTakeover`). Each is `{"op": …}` with the keys of that op; any op may carry `"expectRefusal": true`.
+
+| `op` | Keys | What it does |
+|---|---|---|
+| `softwareMode` | | Puts the controller in software mode (it hands its lights and keys to the app) and starts the keep-alive. |
+| `lights` | `led`, `color`, `others?` **or** `all` | `led` (0…leds-1) in `color` (`#rrggbb`), every other LED in `others` (dark when left out); or every LED in `all`. A channel below the description's `minValue` is raised to it. Needs `softwareMode` before it. |
+| `keysToApp` | `controls` | Hands these keys (layout control ids from the description's key table) to the app. Needs `softwareMode` before it and reads the key table first. |
+| `heartbeat` | `on` | Turns the keep-alive off or on (it runs only in software mode). |
+| `quiet` | `on` | Pauses (or resumes) the app's own periodic battery and profile reads. |
+| `readKeyTable`, `readMode`, `readProfile` | | Reads. The first `readKeyTable` of a run sets the run's copy of the table; later ones are recorded, never adopted. |
+| `restore` | | The converging restore, as an op (the run goes on afterwards). |
+
+`lights`, `keysToApp` and `softwareMode` **change the controller**. An op that had to be accepted (every op except the three
+reads) and was refused or not answered **fails the step** (`the controller did not accept: lights (status 9)`) and the run
+restores and ends (incomplete); the ops after it are not tried. With `expectRefusal` the status is recorded and the step goes
+on. A read that is refused is recorded as the finding it is; it never fails a step. `lights` or `keysToApp` before a
+`softwareMode` op earlier in the template is a validation error unless the op itself has `expectRefusal` (asking for a light
+in hardware mode, to see the refusal). A template with controller ops has no `paths`.
+
+**The consent rule.** Before the first op that changes the controller, an earlier step must be an `ask` with `"consent": true`
+(validation refuses the template otherwise, built-in or local). Its answers are always **Go on** and **Stop**; it takes no
+`expect.choices`. Only "Go on" lets the run change the controller: the run core never hands such an op out before it, and the
+lease refuses it too. Stop, Esc, Skip (→) on that question, its time running out, or the run ending there end the run with
+nothing written. A template with controller ops cannot start while any of its steps has an unmet `requires.mapping` (the bar
+names the control), and it has **no Back (←), no per-chip re-run and no "Re-run failed"** (the bar and the table do not show
+them). Pause is not offered while ops are in flight, on a question or on the power step.
+
+**The restore.** When the run ends (complete, Stop, an error) and an op was handed to the controller, the run gives the
+controller back its own settings (read the mode, write the key table back if this run wrote it, close what this run opened,
+hardware mode, read back), and **the report is written after the restore result** (or after 10 s, with `restore.ok` false). A
+run that ends because the guard gave the controller back for another reason (the controller was switched off and on outside a
+power step, the Mac slept, Controller > Give the controller back its own settings, Cmd-Q) ends there, incomplete, with the
+reason in `notes`; it is never resumed. Cmd-Q writes the report synchronously with the restore result it has.
+
+**`ask` steps.** `title` is the question (the placeholders `{profileStart}` and `{profileCycle}` are filled as in a
+`profileBack` step; without a start slot they read "the colour it had when the run began"). `expect.choices` is a list of
+words, one button each, or the word `"lights"`: the names of the lights the controller really has (`onDevice` in the lights
+description, so not the Mute light), then "Nothing lit", "More than one", "Somewhere else". There is no capture window, no
+ready gate and no hands-still check; the controller going off does not pause it. Optional `seconds` (1…600) makes it a **timed
+question**: the ring counts down, and the step records the click time or, when the time runs out, `timedOut: true`
+("no change in N s"). Verdict `recorded`. The attempt stores `answer`, `answeredMs` (from the question to the click) and, for a
+timed question that ran out, `timedOut: true` and no `answer`. A step may have both `controller` ops and be an ask: the ops
+run first.
+
+**`power` steps.** "Switch the controller off, then on": no controls, no ready gate, exempt from the controller-off pause. It
+ends when the run has seen the controller inactive and then active again (verdict `recorded`, "the controller went off and
+came back after N s"), after 120 s at most (or `seconds`, if less): then `inconclusive`, "the controller was not switched off
+and on". While it runs the guard does not restore on the power cycle, and nothing is left queued when it ends.
+
+**What an attempt stores:** `controller` = `[{op, hex, status, tMs, value?, raw?, accepted?, note?}]` for a step with ops:
+`hex` the frames sent (` | ` between frames), `status` the controller's (0 accepted, a positive one a refusal, -1 no answer, -2
+nothing sent, -3 no consent, -4 the run no longer held the controller, -5 not doable as asked), `tMs` ms since the run took
+hold of the controller, `value` a property read (`readMode`: 1 hardware, 2 software; `readProfile`: the slot), `raw` the raw
+replies worth keeping (the key table's probe and read), `accepted` whether a key-table reading passed the acceptance rule
+(32 bytes, byte 0 is 1, every byte 0 or 1), `note` words. Also `answer`, `answeredMs`, `timedOut` (asks).
+
+**What the header gains** (only in a run with controller ops; both keys are absent from every other report):
+`controllerChanged` (true when a change was made and the restore was not confirmed: the controller may still be changed) and
+`restore` = `{ok, readBack, note}` (`readBack` says what the read-back saw, "mode: the controller's own", "key table: as it
+was"; a run that sent nothing says "nothing was sent to the controller"). The schema stays 1; `scripts/tools/controller-tests.py`
+prints both and the ops, answers and recordings per step.
+
+### Software events and consumer reports on steps that record the receiver
+
+A step that records the receiver (a `record` step, or any step of a template with `recordReceiver`) also stores, per attempt,
+`softwareEvents` = `[{t, hex}]` (the input reports **0x03** of the control interface that are not answers to a request, for
+example the press of a key handed to the app) and `consumer` = `[{t, hex}]` (the reports **0x11** of the Consumer interface:
+the volume keys, which are now read for these templates and not only for steps with `expect.volume`). `t` is milliseconds from
+the step's window start (from the step's start when it had no window, negative before the window), like `receiver`; `hex`
+is the report with its ID byte. At most 4000 of each are kept per step; `softwareEventsDropped` and `consumerDropped` count
+the rest. The keys are absent when none arrived (the step's `receiver` key says it recorded). Both are only observed; the
+app asks nothing for them.
+
 ### Paddles, SAX keys and the hiding check (remap step 2)
 
 A remapped paddle or SAX key sends only its pick; the button the controller adds for it (its **echo**) is hidden by
@@ -333,7 +428,7 @@ meant to show: a step on D-pad right does not open on a hidden paddle's D-pad ri
 
 Each press of Profile steps the controller's onboard profile (and its light) through blue, red, green. `expect.profileBack:
 true` (digital steps only) makes a step "press Profile until the light is the colour it had when the run began". The app
-never asks the controller for it during a run: it listens to the profile slot the app already reads (on activation, every
+does not ask the controller for it itself: it listens to the profile slot the app already reads (on activation, every
 60 s, and about 0.25 s and 1 s after a Profile release) and hands every reading, also a repeat of the same value, to the
 run with the time it arrived.
 
@@ -447,7 +542,8 @@ JSON), `templateId`, `templateVersion`, `templateSha256` (SHA-256 of the templat
 does not matter, any step change does), `decodeTable` (report layouts and placements the raw bytes were read with, so a
 report stays interpretable after the tables change), and, only when the app had a reading, `profileAtStart` (the
 controller's onboard profile slot, 0, 1, 2 …, as the app last knew it before the run began) and `profileName` (that slot's
-name from the lights description, `Green`). Both are absent in a report from before they existed; readers ignore keys they
+name from the lights description, `Green`). Both are absent in a report from before they existed. A run with controller ops adds
+`controllerChanged` and `restore` (see "Controller ops, questions and the power step"); readers ignore keys they
 do not know, and the schema stays 1.
 
 ### Steps, attempts, metrics
@@ -461,7 +557,9 @@ An attempt: `startedNs`, `readyNs`, `windowStartNs`, `windowEndNs`, `superseded`
 a path confirmation timed out), `verdict`, `metrics`, `entryState` (pad state the judge started from; absent = no report
 seen yet), `entryRaw` (last report of each ID before the step, hex), `effectivePath` (`{atReady, atStart, atEnd}`), `raw`,
 and, only for a step with `expect.volume`, `volume`, and, only for a step that records the receiver, `receiver` and
-`receiverDropped` (see "Recording the receiver"), and, only where they apply, `hiding` (`{conclusive, line, presses}`) and
+`receiverDropped` (see "Recording the receiver") and `softwareEvents`, `consumer` and their dropped counts (see "Software events
+and consumer reports"), and, only for a step with controller ops or an ask step, `controller`, `answer`, `answeredMs`, `timedOut`
+(see "Controller ops, questions and the power step"), and, only where they apply, `hiding` (`{conclusive, line, presses}`) and
 `echoItem` (see "Paddles, SAX keys and the hiding check"), and `profile` (`{atStart?, atEnd?}`: the profile slot as the app
 knew it at the step's Go and at its end, from the readings it was fed; a key is absent when unknown, the whole object when
 both are; never an extra read). The **change note**: a step whose expectation does not involve Profile (its controls do not

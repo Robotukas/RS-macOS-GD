@@ -162,7 +162,12 @@ struct DeveloperBar: View {
     // MARK: Start / Stop
 
     @ViewBuilder private var startStop: some View {
-        if session.isRunning {
+        if session.isRestoring {
+            // The controller is being given back: neither Start nor Stop until the report is written.
+            Label("Putting the controller back…", systemImage: "arrow.uturn.backward")
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier("dev.restoring")
+        } else if session.isRunning {
             Button { session.stop() } label: { Label("Stop", systemImage: "stop.fill") }
                 .tint(.red)
                 .buttonStyle(.borderedProminent)

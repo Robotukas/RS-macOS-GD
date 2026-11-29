@@ -23,6 +23,11 @@ final class EnvisionProDevice: ObservableObject, DeviceModule {
 
     static let gamepadUsagePage = 0xFF58
     static let consumerUsagePage = 0x0C
+    /// The vendor page of the control channel (interface 4, which also carries the Consumer page). Its input reports other
+    /// than the answers to a request (report 0x03) are the controller's software events.
+    static let controlUsagePage = 0xFF42
+    /// The report ID of a software event on the control channel.
+    static let softwareEventReportID: UInt32 = 3
     private let asleepAfter: TimeInterval = 2
     private let maxLogEntries = 500
 
@@ -165,8 +170,12 @@ final class EnvisionProDevice: ObservableObject, DeviceModule {
     /// `11 01` up, `11 02` down, `11 04` mute, `11 00` release) as read, with the time it reached the app (ns on
     /// `LatencyMeter.nowNs()`), on the main actor. It rides on the reader the app already has (`HIDMonitor`, a plain
     /// non-exclusive open, never a seize), so it only observes; the report is still logged as before. Set only while a
-    /// run with a volume step is going.
+    /// run with a volume step, or one that records the receiver, is going.
     var consumerTap: (([UInt8], UInt64) -> Void)?
+    /// Developer mode, recordings: every input report 0x03 of the control interface that is not the answer to a request (a key
+    /// the app was handed, a status the controller volunteers) as read, with the time it reached the app (ns on
+    /// `LatencyMeter.nowNs()`), on the main actor. Only observes; set only while a run that records the receiver is going.
+    var softwareEventTap: (([UInt8], UInt64) -> Void)?
     /// The release of the lights description's profile button (the learned binding going from active to inactive between two
     /// reports), on the main actor: the app wires it to `EnvisionProControl.refreshProfileSoon()`. It costs nothing while it
     /// is nil or the description has no profile button, and only looks at reports that differ from the one before.
@@ -176,7 +185,8 @@ final class EnvisionProDevice: ObservableObject, DeviceModule {
     /// gave the same value). Not published: the screen reads the slot from the control.
     private(set) var lastProfileSlot: Int?
     /// Developer mode: every slot reading with the time it reached the app (ns on `LatencyMeter.nowNs()`), on the main actor.
-    /// Set only while a run is going. It only passes on what the app already read; Developer mode never asks the controller.
+    /// Set only while a run is going. It only passes on what the app already read; reading the slot is not asked for by the
+    /// run (a run asks the controller for anything only through `takeoverForDeveloper`, after the owner's yes).
     var profileSlotTap: ((Int?, UInt64) -> Void)?
     /// Developer mode needs the driver manager (input path, engine pid, tap status); the app sets it at launch.
     var driverForDeveloper: DriverManager?
@@ -294,6 +304,11 @@ final class EnvisionProDevice: ObservableObject, DeviceModule {
     func handle(reportID: UInt32, bytes: [UInt8], usagePage: Int) {
         if reportID == UInt32(DevConsumerReport.reportID), usagePage == Self.consumerUsagePage {
             consumerTap?(bytes, LatencyMeter.nowNs())
+        }
+        // Interface 4 reports its primary page (Consumer) and carries the control collections (0xFF42); a software event is
+        // report 0x03 there. The gamepad interface never matches.
+        if reportID == Self.softwareEventReportID, usagePage == Self.consumerUsagePage || usagePage == Self.controlUsagePage {
+            softwareEventTap?(bytes, LatencyMeter.nowNs())
         }
         guard usagePage == Self.gamepadUsagePage, reportID == 6 else {
             logRaw(reportID: reportID, bytes: bytes, usagePage: usagePage)

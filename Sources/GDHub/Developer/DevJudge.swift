@@ -217,6 +217,8 @@ enum DevJudge {
             if let want = step.expect?.volumeExpectation { outcome = applyVolume(want, to: outcome, input: input) }
         case .held: outcome = tl.judgeHeld(input, rules: rules, metrics: &metrics)
         case .record: return done(.recorded("nothing was judged"), "Recorded; nothing was judged.")
+        // Questions and the power step are never judged on the pad (the run core does not hand them to the judge).
+        case .ask, .power: return done(.recorded("nothing was judged"), "Nothing on the pad is judged for this kind of step.")
         }
 
         // What a pass proves about hiding the controller's own button for a remapped key (never changes the verdict).
@@ -277,7 +279,7 @@ enum DevJudge {
     private static func latencyWatch(_ input: Input, kind: DevKind, timeline tl: Timeline, rules: Rules) -> DevLatency.Watch? {
         let step = input.step
         switch kind {
-        case .rest, .record:
+        case .rest, .record, .ask, .power:
             return nil
         case .stick:
             switch step.controls.first {

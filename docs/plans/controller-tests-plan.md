@@ -14,7 +14,7 @@ controller changed. U7 (setting the profile slot 0x6E) and writing onboard profi
 |---|---|---|---|---|
 | 1 | K0 | Plan, independent review folded in | Review findings folded in; owner's OK on the plan | ✅ done 2026-11-29 (v2: 21 review findings folded in; owner: "Approve, build K1") |
 | 2 | K1 | Channel: hardware description, handle commands, the takeover guard | Tests green with a fake channel: every op's bytes, the converging restore from every state, Cmd-Q, launch, power cycle, other copies | ✅ done 2026-11-29 (1534 Swift + 132 Python tests; 92 new; not installed, nothing sent to the controller; see "K1 result") |
-| 3 | K2 | Developer mode: controller ops, the consent rule, ask and power steps, new recordings | Tests green; `developer-mode-files.md` updated; Python readers green | planned |
+| 3 | K2 | Developer mode: controller ops, the consent rule, ask and power steps, new recordings | Tests green; `developer-mode-files.md` updated; Python readers green | ✅ done 2026-11-29 (1597 Swift + 141 Python tests; 63 + 9 new; not installed, nothing sent to the controller; see "K2 result") |
 | 4 | K3 | Templates H1–H6, reader script, install; owner runs H1 (read only) | Installed app-only; H1 report read; layout and mapping equal to their copies | planned |
 | 5 | K4 | Owner runs H2 and H3 (lights, software mode) | U1, U2, U3 answered in "Results" | planned |
 | 6 | K5 | Owner runs H4, H5, H6 (keys) | U4, U5, U6 answered; the controller's own settings back (read-back equal) | planned |
@@ -226,6 +226,34 @@ Built and unit-tested only (fake channel); not installed, nothing sent to the co
   a crashed copy's (pid reuse), not this copy's.
 - For K2: the app treats 2 s without gamepad reports as "asleep" (inactive). If software mode ever stopped the report
   stream, the guard would see a power cycle and the run would end; H3 must read that as a result, not an error.
+
+### K2 result (2026-11-29)
+
+Built and unit-tested only (scripted core events, a fake controller under the session); not installed, nothing sent to the
+controller. Format and rules: `docs/protocol/developer-mode-files.md`, "Controller ops, questions and the power step".
+
+- `DevControllerOps.swift`: the op vocabulary, records, validation. `DevModel`: kinds `ask` and `power`, step fields
+  `controller` and `consent` (a step field, not under `expect`), `expect.choices` (a list or `"lights"`: the `onDevice`
+  lights plus "Nothing lit", "More than one", "Somewhere else"), ask `seconds` up to 600 (120 for the other kinds),
+  attempt keys `controller`, `answer`, `answeredMs`, `timedOut`, `softwareEvents`, `consumer` (absent when empty, so old
+  recording templates keep their report bytes), header `controllerChanged` and `restore`.
+- `DevRunCore`: phases `.controller`, `.ask`, `.power`, state `.restoring`; the consent flag (set only by "Go on", which
+  also emits `grantConsent` for the lease); Stop, Esc, Skip or a time-out on the consent ask end the run with nothing
+  written; Back, re-run and "Re-run failed" refused for op templates; every op except the three reads must be accepted
+  (unless `expectRefusal`), and the shell stops at the first failure; Stop during ops waits for their result; the report
+  after the restore result (10 s deadline); `restoredEarly` ends the run; the power step (off then on, 120 s, suspension on
+  and off); a run that sent nothing gets `restore = nothing was sent`; a template with ops has no `paths`.
+- `DevSession`: lease at Start (refused with the guard's reason), ops one by one, the restore, the taps (0x03 software
+  events on the control interface, 0x11 for every template that records the receiver), Cmd-Q (the guard's restore ends
+  the run and writes the report before `willTerminate`; otherwise `finishForTermination` writes it as not confirmed).
+  Added in review: once the restore begins, a step's op list still being worked through sends nothing more.
+- UI: answer buttons `dev.ask.<i>` (no shortcuts), Back / re-run / "Re-run failed" hidden for op templates, Pause hidden on
+  questions, ops and the power step, "Putting the controller back…" in place of Start and Stop during the restore.
+- `scripts/tools/controller-tests.py` (generic per-step dump) with its tests.
+- For K3: put a question's ops on the ask step itself (ops first, then the question); the consent ask has none; a timed
+  ask needs at least one button ("Now"); after a `restore` op a later `lights` still validates, so H3 repeats
+  `softwareMode`; whether 0x03 events arrive (and on which page) is first seen in H4; the reader's per-question lines key
+  off `stepId`, `answer`, `controller[].value` and the counts.
 
 ## Review (v2)
 

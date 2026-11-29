@@ -45,20 +45,21 @@ enum DevTemplates {
 
     /// Built-ins from the bundle, then the folder's files, each validated against `layout`. A local file with a
     /// built-in's id replaces it. Nothing is copied anywhere, so a fix shipped in the app reaches every Mac.
-    static func load(bundle: Bundle = .module, folder: URL? = nil, layout: ControlLayout) -> [DevTemplateEntry] {
+    static func load(bundle: Bundle = .module, folder: URL? = nil, layout: ControlLayout,
+                     hardware: HardwareDescription = .bundled, lights: LightsDescription = .bundled) -> [DevTemplateEntry] {
         var entries: [DevTemplateEntry] = []
 
         let bundled = (bundle.urls(forResourcesWithExtension: "json", subdirectory: nil) ?? [])
             .filter { $0.lastPathComponent.hasPrefix(filePrefix) }
             .sorted { $0.lastPathComponent < $1.lastPathComponent }
-        for url in bundled { entries.append(entry(from: url, source: .builtIn, layout: layout)) }
+        for url in bundled { entries.append(entry(from: url, source: .builtIn, layout: layout, hardware: hardware, lights: lights)) }
 
         let dir = folder ?? folderURL
         let local = ((try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? [])
             .filter { $0.pathExtension == "json" && !$0.lastPathComponent.hasPrefix(".") }
             .sorted { $0.lastPathComponent < $1.lastPathComponent }
         for url in local {
-            var e = entry(from: url, source: .local, layout: layout)
+            var e = entry(from: url, source: .local, layout: layout, hardware: hardware, lights: lights)
             if let t = e.template {
                 if let at = entries.firstIndex(where: { $0.template?.id == t.id && $0.source == .builtIn }) {
                     e.source = .localOverride
@@ -80,7 +81,8 @@ enum DevTemplates {
     }
 
     /// Reads and validates one file.
-    static func entry(from url: URL, source: DevTemplateSource, layout: ControlLayout) -> DevTemplateEntry {
+    static func entry(from url: URL, source: DevTemplateSource, layout: ControlLayout,
+                      hardware: HardwareDescription = .bundled, lights: LightsDescription = .bundled) -> DevTemplateEntry {
         let fallbackID = url.deletingPathExtension().lastPathComponent
         var e = DevTemplateEntry(id: fallbackID, template: nil, source: source, url: url)
         let data: Data
@@ -92,7 +94,7 @@ enum DevTemplates {
             let t = try DevTemplate.decode(data)
             e.template = t
             if !t.id.isEmpty { e.id = t.id }
-            let v = t.validation(layout: layout)
+            let v = t.validation(layout: layout, hardware: hardware, lights: lights)
             e.errors = v.errors
             e.warnings = v.warnings
         } catch {
