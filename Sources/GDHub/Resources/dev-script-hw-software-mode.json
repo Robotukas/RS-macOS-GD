@@ -1,6 +1,6 @@
 {
   "id" : "hw-software-mode",
-  "notes" : "Leaves the controller in software mode with magenta lights, no keep-alive and the app's own reads paused, to see when it falls back to its own mode by itself (U3); then the same with the keep-alive. A and Paddle outer right are recorded before and during software mode, to see whether software mode changes what they send. Up to about 14 minutes. Nothing is changed before Go on; everything is put back at the end. Plan: docs/plans/controller-tests-plan.md (H3).",
+  "notes" : "Leaves the controller in software mode with magenta lights, no keep-alive and the app's own reads paused, to see when it falls back to its own mode by itself (U3); then the same with the keep-alive. A and Paddle outer right are recorded before and during software mode, to see whether software mode changes what they send. Up to about 14 minutes. Nothing is changed before Go on; everything is put back at the end. After the controller is given back it shows its own moving rainbow until Profile is pressed once round, so the test ends with that. Plan: docs/plans/controller-tests-plan.md (H3).",
   "recordReceiver" : true,
   "schema" : 1,
   "steps" : [
@@ -160,6 +160,7 @@
       "expect" : {
         "choices" : [
           "Yes",
+          "No, a moving rainbow",
           "No, still magenta",
           "No, the lights are off",
           "No, another colour"
@@ -168,8 +169,21 @@
       "id" : "given-back",
       "kind" : "ask",
       "title" : "Is the light back to {profileStart}?"
+    },
+    {
+      "controls" : [
+        "profile"
+      ],
+      "detail" : "Press Profile; the light steps {profileCycle}. Stop when it is {profileStart} again.",
+      "expect" : {
+        "profileBack" : true
+      },
+      "id" : "profile-back",
+      "kind" : "digital",
+      "seconds" : 10,
+      "title" : "Press Profile until the light is {profileStart} again"
     }
   ],
   "title" : "Controller software mode: how long it lasts (H3)",
-  "version" : 2
+  "version" : 3
 }

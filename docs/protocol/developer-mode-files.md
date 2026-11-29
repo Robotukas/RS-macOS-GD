@@ -362,7 +362,9 @@ controller back its own settings (read the mode, write the key table back if thi
 hardware mode, read back), and **the report is written after the restore result** (or after 10 s, with `restore.ok` false). A
 run that ends because the guard gave the controller back for another reason (the controller was switched off and on outside a
 power step, the Mac slept, Controller > Give the controller back its own settings, Cmd-Q) ends there, incomplete, with the
-reason in `notes`; it is never resumed. Cmd-Q writes the report synchronously with the restore result it has.
+reason in `notes`; it is never resumed. Cmd-Q writes the report synchronously with the restore result it has. When the run had
+opened the lighting handle, the restore's note adds that the controller shows its own rainbow until Profile is pressed once
+round (3 presses); a restore without lights keeps its note as it is.
 
 **`ask` steps.** `title` is the question (the placeholders `{profileStart}` and `{profileCycle}` are filled as in a
 `profileBack` step; without a start slot they read "the colour it had when the run began"). `expect.choices` is a list of
@@ -501,14 +503,14 @@ with the answers to the question (U1-U6) the template exists for.
   "Which light is lit?", nine answers, "all lights off" first: "All lights off", "Light bar", "G2 label", "G3 label", "G4
   label", "Battery bolt", "Profile button", "More than one", "Somewhere else"; the owner's run showed that LED 1 lights the
   whole bar, so the bar's parts are gone); `all-magenta` ("Yes, all of them", "Some of them", "No, the lights are off", "No,
-  another colour"); `given-back` (`restore`; "Is the light back to {profileStart}?"). Answers U1 (which LED is which light) and U2 (does a colour need software mode, does the
-  profile colour come back). The reader prints the LED map "LED 1 ... LED 9 -> answer".
+  another colour"); `given-back` (`restore`; "Is the light back to {profileStart}?"; "Yes", "No, a moving rainbow", "No, still magenta", "No, another colour", "It is dark": after the restore the controller plays its own moving rainbow until Profile is pressed once round); `profile-back` (the Full check's Profile step, no ops: press Profile until the light is the start colour again). Version 3. Answers U1 (which LED is which light) and U2 (does a colour need software mode, does the
+  profile colour come back). The reader prints the LED map "LED 1 ... LED 9 -> answer" and the `profile-back` verdict and detail (H3 too).
 - **`hw-software-mode`** ("Controller software mode: how long it lasts (H3)", row 15, up to about 14 minutes): consent;
   `before-a` and `before-paddle` (record twice each, own mode); `alone` (`softwareMode`, magenta, `heartbeat` off, `quiet` on;
   a timed ask of 600 s with the one button "Now"); `after-alone` (`readMode`, `quiet` off; are the lights magenta: "Yes, magenta", "No, back to its own colour", "No, the lights are
   off");
   `with-keepalive` (software mode again, `heartbeat` on, 180 s); `during-a` and `during-paddle` (record twice each, software
-  mode); `given-back` (`restore`; "Yes", "No, still magenta", "No, the lights are off", "No, another colour"). Answers U3 (when software mode ends by itself, with and without the keep-alive) and whether
+  mode); `given-back` (`restore`; "Yes", "No, a moving rainbow", "No, still magenta", "No, the lights are off", "No, another colour"); `profile-back` (the Full check's Profile step, no ops: the controller shows its own rainbow after the restore until Profile is pressed once round). Version 3. Answers U3 (when software mode ends by itself, with and without the keep-alive) and whether
   software mode changes what A and Paddle outer right send: the reader prints, per recording step, the receiver report count
   and the distinct non-stick bytes (report bytes 9 to 15) so the before and during steps can be compared.
 - **`hw-profile-to-app`** ("Controller keys: Profile handed to the app (H4)", row 16): consent; `own-mode-press`

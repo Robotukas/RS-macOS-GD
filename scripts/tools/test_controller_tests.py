@@ -252,7 +252,8 @@ class SummaryTests(unittest.TestCase):
             step(1, "software-mode", "ask", ask("They went dark", ops=[{"op": "softwareMode", "status": 0}, {"op": "readMode", "status": 0, "value": 2}])),
         ] + [step(2 + i, "led-%d" % i, "ask", ask({0: "All lights off", 3: "Light bar", 8: "Profile button"}.get(i, "G2 label"), ops=[{"op": "lights", "status": 0}])) for i in range(9)] + [
             step(11, "all-magenta", "ask", ask("No, the lights are off")),
-            step(12, "given-back", "ask", ask("Yes")),
+            step(12, "given-back", "ask", ask("No, a moving rainbow")),
+            step(13, "profile-back", "record", attempt("passed", "The light is green again after 3 presses.")),
         ]
         lines = self.summary("hw-lights", steps)
         self.assertIn("U2 A colour in the controller's own mode: lights op refused (status 5); asked \"Did any light change?\": Nothing changed.", lines)
@@ -262,7 +263,12 @@ class SummaryTests(unittest.TestCase):
         self.assertIn("U1 LED 4 -> Light bar", lines)
         self.assertIn("U1 LED 9 -> Profile button", lines)
         self.assertIn("U2 All LEDs magenta: No, the lights are off.", lines)
-        self.assertIn("U2 Is the profile colour back after the restore: Yes.", lines)
+        self.assertIn("U2 Is the profile colour back after the restore: No, a moving rainbow.", lines)
+        self.assertIn("U2 The Profile step at the end (profile-back): passed: The light is green again after 3 presses.", lines)
+
+    def test_h2_a_missing_profile_back_is_said(self):
+        lines = self.summary("hw-lights", [])
+        self.assertIn("U2 The Profile step at the end (profile-back): step not in the file.", lines)
 
     def test_h2_a_missing_led_step_is_said(self):
         lines = self.summary("hw-lights", [])
@@ -277,8 +283,12 @@ class SummaryTests(unittest.TestCase):
             step(4, "with-keepalive", "ask", ask(timed_out=True)),
             step(5, "during-a", "record", attempt("recorded", receiver=rec((0, 0, 0, 0, 0, 0, 0), (0, 0, 0, 0, 0x10, 0x02, 0)))),
             step(6, "during-paddle", "record", attempt("recorded")),
+            step(7, "given-back", "ask", ask("No, a moving rainbow")),
+            step(8, "profile-back", "record", attempt("passed", "The light is green again after 3 presses.")),
         ]
         lines = self.summary("hw-software-mode", steps)
+        self.assertIn("U3 Is the profile colour back after the restore: No, a moving rainbow.", lines)
+        self.assertIn("U3 The Profile step at the end (profile-back): passed: The light is green again after 3 presses.", lines)
         self.assertIn("U3 No keep-alive: answered Now after 312.4 s (a timeout means the lights stayed magenta for the whole wait).", lines)
         self.assertIn("U3 After that: mode read 1 (1 = own, 2 = software); lights still magenta? No, back to its own colour.", lines)
         self.assertIn("U3 With the keep-alive every 10 s: timed out: nobody pressed Now.", lines)

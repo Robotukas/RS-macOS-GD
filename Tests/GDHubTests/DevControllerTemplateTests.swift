@@ -19,7 +19,7 @@ final class DevControllerTemplateTests: XCTestCase {
             let v = t.validation(layout: layout)
             XCTAssertEqual(v.errors, [], id)
             XCTAssertEqual(v.warnings, [], id)
-            XCTAssertEqual(t.version, ["hw-lights", "hw-software-mode", "hw-gkeys-to-app"].contains(id) ? 2 : 1, id)
+            XCTAssertEqual(t.version, ["hw-lights", "hw-software-mode"].contains(id) ? 3 : (id == "hw-gkeys-to-app" ? 2 : 1), id)
             XCTAssertEqual(t.recordReceiver, true)
             XCTAssertNil(t.paths)
             XCTAssertFalse(t.notes.isEmpty)
@@ -30,9 +30,9 @@ final class DevControllerTemplateTests: XCTestCase {
         func t(_ id: String) throws -> DevTemplate { try XCTUnwrap(DevBuiltins.generate(layout: layout).first { $0.id == id }) }
         XCTAssertEqual(try t("hw-read").steps.map(\.id), ["read"])
         XCTAssertEqual(try t("hw-lights").steps.map(\.id),
-                       ["consent", "own-mode-led", "software-mode"] + (0..<9).map { "led-\($0)" } + ["all-magenta", "given-back"])
+                       ["consent", "own-mode-led", "software-mode"] + (0..<9).map { "led-\($0)" } + ["all-magenta", "given-back", "profile-back"])
         XCTAssertEqual(try t("hw-software-mode").steps.map(\.id),
-                       ["consent", "before-a", "before-paddle", "alone", "after-alone", "with-keepalive", "during-a", "during-paddle", "given-back"])
+                       ["consent", "before-a", "before-paddle", "alone", "after-alone", "with-keepalive", "during-a", "during-paddle", "given-back", "profile-back"])
         XCTAssertEqual(try t("hw-software-mode").steps[3].seconds, 600)
         XCTAssertEqual(try t("hw-profile-to-app").steps.map(\.id),
                        ["consent", "own-mode-press", "software-press", "handed-press", "colour", "profile"])
@@ -59,11 +59,13 @@ final class DevControllerTemplateTests: XCTestCase {
                                                             "Profile button", "More than one", "Somewhere else"])
         }
         XCTAssertEqual(try choices(lights, "all-magenta"), ["Yes, all of them", "Some of them", "No, the lights are off", "No, another colour"])
-        XCTAssertEqual(try choices(lights, "given-back"), ["Yes", "No, still magenta", "No, another colour", "It is dark"], "left as it was")
+        XCTAssertEqual(try choices(lights, "given-back"), ["Yes", "No, a moving rainbow", "No, still magenta", "No, another colour", "It is dark"])
+        XCTAssertEqual(lights.steps.last?.id, "profile-back")
+        XCTAssertNil(lights.steps.last?.controller)
         // H3.
         let software = try t("hw-software-mode")
         XCTAssertEqual(try choices(software, "after-alone"), ["Yes, magenta", "No, back to its own colour", "No, the lights are off"])
-        XCTAssertEqual(try choices(software, "given-back"), ["Yes", "No, still magenta", "No, the lights are off", "No, another colour"])
+        XCTAssertEqual(try choices(software, "given-back"), ["Yes", "No, a moving rainbow", "No, still magenta", "No, the lights are off", "No, another colour"])
         // H5: the other way round, on the keys that are already 0 here.
         let g = try t("hw-gkeys-to-app")
         XCTAssertEqual(g.title, "Controller keys: G2, G3, G4 set the other way (H5)")

@@ -314,9 +314,10 @@ start and end: slot 2, Green.
 - **U2, after the restore: the light did not come back to Green** ("No, another colour"), although the controller is in its
   own mode again and still reports slot 2. **The owner: "It was like raimbow runing from left to right"**: back in its own
   mode the controller plays a moving rainbow along the bar (so the bar has several segments the firmware can drive, though
-  the app reached them only as one, index 0), not the profile's green. Open: what brings the profile colour back (a Profile
-  press, switching off and on). Until that is known the restore cannot be called complete for the lights, and the question
-  "Is the light back to …?" needs a "rainbow / moving colours" answer.
+  the app reached them only as one, index 0), not the profile's green. **Pressing Profile once round (3 presses) brought
+  Green back** (the owner, 14:45). So after any lights test the controller is fully back only after a Profile round: rows 14
+  and 15 end with the Full check's Profile step (as rows 16 and 18 already do), the question "Is the light back to …?" gets a
+  "moving rainbow" answer, and a restore that closed the lights says so in its note.
 
 ### K3 fixes after the owner's first runs (2026-11-29)
 
