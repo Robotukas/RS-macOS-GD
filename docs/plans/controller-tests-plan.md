@@ -312,8 +312,11 @@ start and end: slot 2, Green.
   software mode alone changes nothing visible ("No change"; one earlier run said "They went dark"); in software mode every
   colour asked for is shown.
 - **U2, after the restore: the light did not come back to Green** ("No, another colour"), although the controller is in its
-  own mode again and still reports slot 2. Open: which colour it shows, and what brings the profile colour back (a Profile
-  press, switching off and on). Until that is known the restore cannot be called complete for the lights.
+  own mode again and still reports slot 2. **The owner: "It was like raimbow runing from left to right"**: back in its own
+  mode the controller plays a moving rainbow along the bar (so the bar has several segments the firmware can drive, though
+  the app reached them only as one, index 0), not the profile's green. Open: what brings the profile colour back (a Profile
+  press, switching off and on). Until that is known the restore cannot be called complete for the lights, and the question
+  "Is the light back to …?" needs a "rainbow / moving colours" answer.
 
 ### K3 fixes after the owner's first runs (2026-11-29)
 
