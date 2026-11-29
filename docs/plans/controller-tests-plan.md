@@ -17,7 +17,7 @@ controller changed. U7 (setting the profile slot 0x6E) and writing onboard profi
 | 3 | K2 | Developer mode: controller ops, the consent rule, ask and power steps, new recordings | Tests green; `developer-mode-files.md` updated; Python readers green | ✅ done 2026-11-29 (1597 Swift + 141 Python tests; 63 + 9 new; not installed, nothing sent to the controller; see "K2 result") |
 | 4 | K3 | Templates H1–H6, reader script, install; owner runs H1 (read only) | Installed app-only; H1 report read; layout and mapping equal to their copies | ✅ done 2026-11-29 (installed 13:53 on driver 24; H1 run 13:58, see "H1 result"; fixes after the first runs in "K3 fixes") |
 | 5 | K4 | Owner runs H2 and H3 (lights, software mode) | U1, U2, U3 answered in "Results" | ✅ done 2026-11-29 16:09 ("H2 result", "H3 result"; open: how often a colour must be rewritten in software mode) |
-| 6 | K5 | Owner runs H4, H5, H6 (keys) | U4, U5, U6 answered; the controller's own settings back (read-back equal) | ▶ current: H4 ✅ (row 16 version 2); H5 (row 17) next |
+| 6 | K5 | Owner runs H4, H5, H6 (keys) | U4, U5, U6 answered; the controller's own settings back (read-back equal) | ▶ current: H4 ✅ (row 16 version 2); H5 ✅ (row 17); H6 (row 18) next |
 | 7 | K6 | Results and direction | Research doc updated; the owner chooses the next feature; HANDOFF | planned |
 
 App-only installs (`scripts/build-xcode.sh --no-open --release --same-build`); driver build 24, `Dext/`, `Shared/` and
@@ -432,6 +432,48 @@ in-flight file afterwards. `17-45-38` is complete; `17-44-02` was stopped at the
 - **The leftover-profile note** worked (`17-44-02`: "The controller is on Green now; it began on Red…"), but that run had
   begun on Red only because of the earlier drift, so the note pointed away from the owner's own Green. The owner kept Green.
   The note names the run's start, which is right only when the run began on the owner's colour.
+
+### H5 result (2026-11-29 21:28–21:30, row 17 version 2, run `2026-11-29T21-28-48_engine_hw-gkeys-to-app.json`)
+
+Complete, the controller put back (`controllerChanged: false`, the controller's own mode, the key table read back "as it
+was"); no in-flight file afterwards. The works-again step passed: G4 muted and unmuted the Mac (2 mute changes, 81 % before
+and after). The owner answered "Yes" to "Did the Mac's sound change on the last three steps?".
+
+**The owner went through the run once, then went Back to the start and ran it again.** The second time the controller
+was still in software mode with G2–G4 set to 1, so that pass's "own mode" and "software mode alone" steps were not what their
+names say (the report notes each Back; the reader's "what the run found out" lines use the last attempts and are misleading
+here: "G4, own mode: software events 6" is the changed controller). The table below is the first pass (`superseded`
+attempts, 12.6–33.6 s).
+
+| Step (first pass) | G-key byte | Mode (report 0x06 byte 15) | G key in report 0x06 (byte 13) | Mac media key, report 0x11 | Software event |
+|---|---|---|---|---|---|
+| G4, the controller's own mode | 0 (as on the owner's controller) | 0x00 | 0x40, twice | `11 04` / `11 00` twice: mute, unmute | none |
+| G4, software mode alone | 0 | 0x02 | **none** | **none** | bit 29, twice |
+| G2 set to 1 | 1 | 0x02 | 0x10, twice | `11 02` twice: volume down | bit 27, twice |
+| G3 set to 1 | 1 | 0x02 | 0x20, twice | `11 01` twice: volume up | bit 28, twice |
+| G4 set to 1 | 1 | 0x02 | 0x40, twice | `11 04` twice: mute | bit 29, twice |
+
+The second pass (every step in software mode with the byte at 1) gave the "set to 1" row for every G4 step, and one Profile
+press there (byte 1, software mode) showed in report 0x06 (byte 14 0x01) and as software event bit 31 and left the slot on
+Green, as in H4.
+
+- **U5, answered.** The key-table byte counts only in software mode; in the controller's own mode G4 mutes although its byte
+  is 0.
+  - **0, the app's:** the press reaches only the app, as a software event. The controller sends no volume or mute key and
+    no button in the gamepad report: the same as Profile handed over in H4.
+  - **1, the controller's:** the key does its own function (G2 volume down, G3 volume up, G4 mute), shows in the gamepad
+    report, and the app gets a software event as well.
+- **So in software mode the app sees every G-key press either way and decides per key whether the controller's function
+  also runs.** A G2–G4 remapped in the app can stop changing the Mac's volume at the controller (byte 0), with no
+  interception of the media key (`docs/protocol/envision-pro-receiver.md`, "G2–G4"), as long as software mode is held. The
+  app then has to deliver the press itself, since it is no longer in the gamepad report.
+- **Software mode held for the whole run** (byte 15 0x02 from 18.3 s to the restore at 85 s; it was set again at 59.7 s on
+  the second pass, so this run does not test H3's 60 s time-out).
+- **Open: Back to an earlier step does not put the controller as that step first had it.** Back redoes the ops of the step it
+  lands on and of later steps (K3 fixes, rule 3), but `own-mode-g4` has only `readKeyTable`: nothing sets the controller's
+  own mode or the table back. The same gap as row 16's "Back over `keysToApp`". Fix to plan: on a Back past a step that
+  changed the controller, restore first, then redo the ops of every step up to the one landed on; the reader marks an
+  attempt that ran after such a Back.
 
 ### K3 fixes after the owner's first runs (2026-11-29)
 
