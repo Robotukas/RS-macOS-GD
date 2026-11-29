@@ -74,16 +74,87 @@ enum BragiPacket {
         let fromController: Bool
         let echo: UInt8
         let status: UInt8
+        /// The first four bytes after the status, little endian (what a property GET answers with).
         let value: UInt32
+        /// Everything after the status byte, up to the end of the report (the data of a handle read).
+        var payload: [UInt8] = []
         var isOK: Bool { status == BragiPacket.statusOK }
+        /// The whole report as it came: `01 <source> <echo> <status> <payload>`.
+        var raw: [UInt8] { [BragiPacket.inputReportID, fromController ? 1 : 0, echo, status] + payload }
+    }
+
+    // Handle commands (a resource opened as a handle, then written or read; the numbers of the handles and resources are the
+    // device description's).
+    static let cmdClose: UInt8 = 0x05
+    static let cmdWrite: UInt8 = 0x06
+    static let cmdRead: UInt8 = 0x08
+    static let cmdProbe: UInt8 = 0x09
+    static let cmdOpen: UInt8 = 0x0D
+    /// The commands that work on a handle: their replies can be slow (a flash write), so they have their own wait.
+    static let handleCommands: Set<UInt8> = [0x0D, 0x05, 0x06, 0x07, 0x08, 0x09]
+    static func isHandleCommand(_ command: UInt8) -> Bool { handleCommands.contains(command) }
+
+    /// The most data one write frame holds: the report ID, the target and `06 <handle> <length LE32>` come first.
+    static let maxWriteData = reportLength - 2 - 6
+
+    /// The command bytes (after the target) of each handle command; the frames below wrap them like every other request.
+
+    /// `0D <handle> <resource>`.
+    static func openCommand(handle: UInt8, resource: UInt8) -> [UInt8] { [cmdOpen, handle, resource] }
+
+    /// `05 01 <handle>`.
+    static func closeCommand(handle: UInt8) -> [UInt8] { [cmdClose, 0x01, handle] }
+
+    /// `06 <handle> <length LE32> <data>`; nil when the data does not fit one frame.
+    static func writeCommand(handle: UInt8, data: [UInt8]) -> [UInt8]? {
+        guard data.count <= maxWriteData else { return nil }
+        return [cmdWrite, handle] + le32(UInt32(data.count)) + data
+    }
+
+    /// `09 <handle>`.
+    static func probeCommand(handle: UInt8) -> [UInt8] { [cmdProbe, handle] }
+
+    /// `08 <handle>`.
+    static func readCommand(handle: UInt8) -> [UInt8] { [cmdRead, handle] }
+
+    /// `01 <property> 00 <value LE32>`.
+    static func setCommand(property: UInt8, value: UInt32) -> [UInt8] { [cmdSet, property, 0x00] + le32(value) }
+
+    /// `02 <property>`.
+    static func getCommand(property: UInt8) -> [UInt8] { [cmdGet, property] }
+
+    static func open(target: UInt8, handle: UInt8, resource: UInt8) -> [UInt8] {
+        frame(target: target, command: openCommand(handle: handle, resource: resource))
+    }
+
+    static func close(target: UInt8, handle: UInt8) -> [UInt8] {
+        frame(target: target, command: closeCommand(handle: handle))
+    }
+
+    /// Nil when the data does not fit one frame.
+    static func write(target: UInt8, handle: UInt8, data: [UInt8]) -> [UInt8]? {
+        writeCommand(handle: handle, data: data).map { frame(target: target, command: $0) }
+    }
+
+    static func probe(target: UInt8, handle: UInt8) -> [UInt8] {
+        frame(target: target, command: probeCommand(handle: handle))
+    }
+
+    static func read(target: UInt8, handle: UInt8) -> [UInt8] {
+        frame(target: target, command: readCommand(handle: handle))
+    }
+
+    /// The keep-alive: the one command byte of the device description, to one target.
+    static func heartbeat(target: UInt8, command: UInt8) -> [UInt8] {
+        frame(target: target, command: [command])
     }
 
     static func get(target: UInt8, property: UInt8) -> [UInt8] {
-        frame(target: target, command: [cmdGet, property])
+        frame(target: target, command: getCommand(property: property))
     }
 
     static func set(target: UInt8, property: UInt8, value: UInt32) -> [UInt8] {
-        frame(target: target, command: [cmdSet, property, 0x00] + le32(value))
+        frame(target: target, command: setCommand(property: property, value: value))
     }
 
     /// `02 <target> <command…>` zero-padded to 64 bytes (report ID included).
@@ -104,7 +175,8 @@ enum BragiPacket {
         guard bytes.count >= 4, bytes[0] == inputReportID, bytes[1] <= 1 else { return nil }
         var value: UInt32 = 0
         for i in 0..<4 where 4 + i < bytes.count { value |= UInt32(bytes[4 + i]) << UInt32(8 * i) }
-        return Reply(fromController: bytes[1] == 1, echo: bytes[2], status: bytes[3], value: value)
+        return Reply(fromController: bytes[1] == 1, echo: bytes[2], status: bytes[3], value: value,
+                     payload: Array(bytes.dropFirst(4)))
     }
 
     /// Does `reply` answer a request sent to `target` with command byte `command`?
@@ -137,6 +209,9 @@ final class EnvisionProControl: ObservableObject {
     @Published private(set) var profileSlot: Int?
     @Published private(set) var isBusy = false
     @Published private(set) var lastError: String?
+    /// True while the controller is changed (by this copy's takeover, or by another running copy): the sleep setting is hidden
+    /// everywhere and never applied. Set by `ControllerTakeover`.
+    @Published private(set) var sleepControlHidden = false
 
     /// Sends a 64-byte output report (ID first). Returns false if there is no control interface or the send failed.
     var send: (([UInt8]) -> Bool)?
@@ -145,6 +220,10 @@ final class EnvisionProControl: ObservableObject {
     /// After a request times out the next one waits this long, and replies that arrive meanwhile are dropped: a Bragi reply
     /// carries no property id, so a late answer would be credited to the next request.
     var strayDrain: TimeInterval = 0.3
+    /// Handle commands (open, write, read, close, probe) wait this long for their answer and, after a timeout, drop replies
+    /// for `handleDrain`: a flash write answers slowly, and its late reply must not be credited to the next request.
+    var handleTimeout: TimeInterval = 2
+    var handleDrain: TimeInterval = 1
     /// How long after a Profile release the slot is read (several releases inside the window give one read).
     var profilePressDelay: TimeInterval = 0.25
     /// When the slot has not moved after that read, one more read this long after it.
@@ -152,6 +231,17 @@ final class EnvisionProControl: ObservableObject {
     /// What the device's lights are (read target and property of the profile slot, the slots themselves).
     let lights: LightsDescription
     private let scheduler: ControlScheduler
+
+    /// Whether background reads (battery, profile slot, the first read after the controller turns on) may go out now. The
+    /// takeover says no while a Developer run asked for quiet and while another copy of the app has changed the controller.
+    var readGate: @MainActor () -> Bool = { true }
+    /// Whether the sleep setting may be applied now (no while the controller is changed).
+    var applyGate: @MainActor () -> Bool = { true }
+    /// Whether the control interface that answers is the linked controller's (the app wires this to the HID monitor; true
+    /// where there is only one). Nothing from the takeover is sent while it is false.
+    var channelGate: @MainActor () -> Bool = { true }
+    /// Called after the controller became active or inactive (the takeover watches for a power cycle).
+    var onActiveChange: (@MainActor (Bool) -> Void)?
 
     private static let log = Logger(subsystem: "com.interlinked.gdhub", category: "control")
 
@@ -167,7 +257,7 @@ final class EnvisionProControl: ObservableObject {
     private var nextId = 0
     private var chain: Task<Void, Never>?
     private var queuedOps = 0
-    private var isActive = false
+    private(set) var isActive = false
     private var refreshTimer: Timer?
     /// True from a request's timeout until `strayDrain` has passed: replies are dropped and the next request waits.
     private var draining = false
@@ -189,7 +279,10 @@ final class EnvisionProControl: ObservableObject {
         isActive = active
         if active {
             Self.log.info("controller active: reading sleep, battery and profile")
-            enqueue { await $0.readAll() }
+            enqueue { control in
+                guard control.readsAllowed else { return }
+                await control.readAll()
+            }
             let t = Timer(timeInterval: batteryRefreshInterval, repeats: true) { [weak self] _ in
                 DispatchQueue.main.async { MainActor.assumeIsolated { self?.refreshPeriodic() } }
             }
@@ -206,6 +299,7 @@ final class EnvisionProControl: ObservableObject {
             lastError = nil
             Self.log.info("controller not active: cleared values")
         }
+        onActiveChange?(active)
     }
 
     /// Routes an input report; returns true if it answered the request in flight.
@@ -221,9 +315,17 @@ final class EnvisionProControl: ObservableObject {
 
     // MARK: Public operations
 
+    /// The read gate, with a log line when it says no.
+    private var readsAllowed: Bool {
+        if readGate() { return true }
+        Self.log.info("background read skipped: the controller is held by the takeover or another copy")
+        return false
+    }
+
     func refreshBattery() {
         guard isActive else { return }
         enqueue { control in
+            guard control.readsAllowed else { return }
             if let v = await control.getValue(BragiProperty.battery) { control.setBattery(v) }
         }
     }
@@ -232,6 +334,7 @@ final class EnvisionProControl: ObservableObject {
     func refreshPeriodic() {
         guard isActive else { return }
         enqueue { control in
+            guard control.readsAllowed else { return }
             if let v = await control.getValue(BragiProperty.battery) { control.setBattery(v) }
             await control.readProfile()
         }
@@ -249,7 +352,7 @@ final class EnvisionProControl: ObservableObject {
             self.cancelProfileDebounce = nil
             guard self.isActive else { return }
             self.enqueue { control in
-                guard control.isActive else { return }
+                guard control.isActive, control.readsAllowed else { return }
                 let before = control.profileSlot
                 await control.readProfile()
                 if control.isActive, control.profileSlot == before { control.scheduleProfileFollowUp() }
@@ -263,56 +366,122 @@ final class EnvisionProControl: ObservableObject {
             guard let self else { return }
             self.cancelProfileFollowUp = nil
             guard self.isActive else { return }
-            self.enqueue { await $0.readProfile() }
+            self.enqueue { control in
+                guard control.readsAllowed else { return }
+                await control.readProfile()
+            }
         }
     }
 
     func apply(_ setting: SleepSetting) {
-        guard isActive else { return }
+        guard isActive, applyGate() else { return }
         enqueue { await $0.runApply(setting) }
     }
 
     // MARK: Serialisation
 
-    private func enqueue(_ op: @escaping (EnvisionProControl) async -> Void) {
-        queuedOps += 1
-        isBusy = true
+    /// `busy: false` keeps the item out of `isBusy` (the keep-alive must not make a spinner flicker every few seconds).
+    private func enqueue(busy: Bool = true, _ op: @escaping (EnvisionProControl) async -> Void) {
+        if busy {
+            queuedOps += 1
+            isBusy = true
+        }
         let previous = chain
         chain = Task { [weak self] in
             await previous?.value
             guard let self else { return }
             await op(self)
-            self.queuedOps -= 1
-            if self.queuedOps == 0 { self.isBusy = false }
+            if busy {
+                self.queuedOps -= 1
+                if self.queuedOps == 0 { self.isBusy = false }
+            }
         }
     }
 
     private func request(target: UInt8, command: [UInt8]) async -> BragiPacket.Reply? {
+        await requestDetailed(target: target, command: command).reply
+    }
+
+    /// One request; `sent` is false when the frame could not be handed to the interface (nothing can come back then).
+    /// Handle commands wait `handleTimeout` and drain for `handleDrain`; everything else uses `timeout` and `strayDrain`.
+    private func requestDetailed(target: UInt8, command: [UInt8]) async -> (reply: BragiPacket.Reply?, sent: Bool) {
         // After a timeout the last request's answer may still be on its way: let it come and be dropped first.
         if draining { await withCheckedContinuation { drainWaiters.append($0) } }
         let packet = BragiPacket.frame(target: target, command: command)
-        return await withCheckedContinuation { cont in
+        let handleOp = BragiPacket.isHandleCommand(command[0])
+        let wait = handleOp ? handleTimeout : timeout
+        let drain = handleOp ? handleDrain : strayDrain
+        var wasSent = true
+        let reply: BragiPacket.Reply? = await withCheckedContinuation { cont in
             nextId += 1
             let id = nextId
-            let cancel = scheduler.after(timeout) { [weak self] in
+            let cancel = scheduler.after(wait) { [weak self] in
                 guard let self, let p = self.pending, p.id == id else { return }
                 self.pending = nil
-                self.beginDrain()
+                self.beginDrain(drain)
                 p.continuation.resume(returning: nil)
             }
             pending = Pending(id: id, target: target, command: command[0], continuation: cont, cancelTimeout: cancel)
             guard send?(packet) == true else {
                 // Not sent: nothing can come back, so no drain either.
+                wasSent = false
                 if let p = pending, p.id == id { pending = nil; cancel(); cont.resume(returning: nil) }
                 return
             }
         }
+        return (reply, wasSent)
     }
 
-    private func beginDrain() {
+    // MARK: The takeover's way in
+
+    /// One answered (or unanswered) frame of the takeover: what went out (`target` then the command bytes, no report ID and
+    /// no padding), what came back, and the status the caller judges by.
+    struct Exchange: Equatable {
+        var sent: [UInt8]
+        var reply: BragiPacket.Reply?
+        /// The reply's status; `noReply` when nothing came back; `notSent` when nothing went out.
+        var status: Int
+        static let noReply = -1
+        static let notSent = -2
+        var isOK: Bool { status == 0 }
+    }
+
+    /// Sends one frame for the takeover and waits for its answer. Only inside `runExclusive` (the queue's turn). Nothing is
+    /// sent while the controller is not active, or when the answering interface is not the linked controller's.
+    func exchange(target: UInt8, command: [UInt8]) async -> Exchange {
+        let sentBytes = [target] + command
+        guard isActive, channelGate() else { return Exchange(sent: sentBytes, reply: nil, status: Exchange.notSent) }
+        let r = await requestDetailed(target: target, command: command)
+        guard r.sent else { return Exchange(sent: sentBytes, reply: nil, status: Exchange.notSent) }
+        guard let reply = r.reply else {
+            Self.log.error("takeover frame \(sentBytes.map { String($0, radix: 16) }.joined(separator: " "), privacy: .public): no reply")
+            return Exchange(sent: sentBytes, reply: nil, status: Exchange.noReply)
+        }
+        return Exchange(sent: sentBytes, reply: reply, status: Int(reply.status))
+    }
+
+    /// Runs `body` as one item of the serial queue, between the other requests, and returns what it returns. A multi-frame
+    /// sequence (close, open, write) is one body, so nothing else is sent in between.
+    func runExclusive<T>(busy: Bool = true, _ body: @escaping @MainActor (EnvisionProControl) async -> T) async -> T {
+        await withCheckedContinuation { cont in
+            enqueue(busy: busy) { control in cont.resume(returning: await body(control)) }
+        }
+    }
+
+    /// A profile-slot reading taken by the takeover (a Developer run's `readProfile`): published like the periodic one.
+    func noteProfileReading(_ raw: UInt32) { setProfileSlot(raw) }
+
+    /// The description's profile read (target and property), nil when it has none.
+    var profileReadTarget: (target: UInt8, property: UInt8)? { profileRead }
+
+    func setSleepControlHidden(_ hidden: Bool) {
+        if sleepControlHidden != hidden { sleepControlHidden = hidden }
+    }
+
+    private func beginDrain(_ duration: TimeInterval) {
         draining = true
         cancelDrain?()
-        cancelDrain = scheduler.after(strayDrain) { [weak self] in
+        cancelDrain = scheduler.after(duration) { [weak self] in
             guard let self else { return }
             self.cancelDrain = nil
             self.draining = false
@@ -403,6 +572,11 @@ final class EnvisionProControl: ObservableObject {
 
     private func runApply(_ setting: SleepSetting) async {
         guard isActive else { return }
+        // Also covers an apply queued before the takeover began.
+        guard applyGate() else {
+            Self.log.notice("sleep setting not applied: the controller is changed (a Developer run or another copy of the app holds it)")
+            return
+        }
         Self.log.info("applying sleep setting \(setting.displayText, privacy: .public)")
         var failure: String?
         if await setValue(BragiProperty.mode, 2) {

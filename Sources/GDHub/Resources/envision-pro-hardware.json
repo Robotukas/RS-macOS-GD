@@ -1,0 +1,15 @@
+{
+  "targets": { "controller": 9, "receiver": 8 },
+  "mode": { "property": 3, "hardware": 1, "software": 2 },
+  "heartbeat": { "command": 18, "targets": [8, 9], "intervalSeconds": 10 },
+  "lighting": { "resource": 1, "handle": 0, "leds": 9, "format": "planarRGB", "minValue": 1 },
+  "keyTable": {
+    "resource": 2, "handle": 1, "length": 32, "keep": 1, "toApp": 0, "fixed": { "0": 1 },
+    "keys": {
+      "dpad_up": 1, "dpad_down": 2, "dpad_left": 3, "dpad_right": 4,
+      "a": 5, "x": 6, "y": 7, "b": 8,
+      "lb": 9, "rb": 10, "lt": 11, "rt": 12, "l3": 13, "r3": 14,
+      "g1": 26, "g2": 27, "g3": 28, "g4": 29, "g5": 30, "profile": 31
+    }
+  }
+}

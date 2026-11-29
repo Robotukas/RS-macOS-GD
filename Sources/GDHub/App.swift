@@ -16,6 +16,9 @@ final class AppModel: ObservableObject {
     let guiMode: GUIMode
     /// Corsair "Bragi" control channel: battery readout and sleep timer.
     let control = EnvisionProControl()
+    /// The guard for everything that changes the controller (Developer mode's controller operations): one owner, consent, the
+    /// in-flight file and the restore.
+    let takeover: ControllerTakeover
     /// Whether the Mac's output is muted (own CoreAudio observer; the Developer session has its own).
     let hostAudio = HostAudioState()
     private var controlStatusSub: AnyCancellable?
@@ -37,6 +40,7 @@ final class AppModel: ObservableObject {
         envision.startMappingWatch()
         modules = [envision]
         monitor = HIDMonitor(matchList: modules.flatMap { $0.matchList })
+        takeover = ControllerTakeover(control: control)
 
         monitor.onDeviceMatched = { [weak self] device, page in
             guard let self, let info = self.monitor.info(for: device),
@@ -62,9 +66,14 @@ final class AppModel: ObservableObject {
                self.control.handleInputReport(bytes) { return }
             route.module.handle(reportID: reportID, bytes: bytes, usagePage: route.usagePage)
         }
+        // The linked controller's control interface first: the idle receiver identity has the control page too, and nothing that
+        // changes the controller may go there (the takeover also checks `channelGate` before every frame).
         control.send = { [weak self] packet in
-            guard let self, let dev = self.monitor.controlDevice() else { return false }
+            guard let self, let dev = self.monitor.controlDevice(productId: EnvisionProDevice.linkedProductId) else { return false }
             return self.monitor.sendOutputReport(device: dev, reportID: BragiPacket.outputReportID, bytes: packet) == kIOReturnSuccess
+        }
+        control.channelGate = { [weak self] in
+            self?.monitor.controlDevice(productId: EnvisionProDevice.linkedProductId, only: true) != nil
         }
         // A Profile press just ended: read the slot soon (the controller changes it a moment after the press).
         let control = control
@@ -79,6 +88,18 @@ final class AppModel: ObservableObject {
         monitor.start()
         envision.recoverInterruptedEditIfNeeded()
         envision.driverForDeveloper = driver
+        envision.takeoverForDeveloper = takeover
+        GDHubAppDelegate.terminationGate = ControllerTerminationGate(takeover: takeover)
+        // The Mac going to sleep or waking: give the controller back its settings (the pad's own sleep hook is separate).
+        let takeover = takeover
+        lifecycleObservers.append(NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { takeover.macWillSleep() }
+        })
+        lifecycleObservers.append(NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { takeover.macDidWake() }
+        })
         // A Developer run that never finished (crash, kill) left the input path switched: put it back.
         if let note = DevInputPathControl().restoreOnLaunchIfNeeded(mode: mode) {
             Logger(subsystem: "com.interlinked.gdhub", category: "devmode").notice("\(note, privacy: .public)")
@@ -131,6 +152,8 @@ final class AppModel: ObservableObject {
 }
 
 struct GDHubApp: App {
+    /// Only for Cmd-Q: the app waits for the controller to be given back its settings (`ControllerTerminationGate`).
+    @NSApplicationDelegateAdaptor(GDHubAppDelegate.self) private var appDelegate
     @StateObject private var model = AppModel()
 
     init() {
@@ -151,7 +174,7 @@ struct GDHubApp: App {
             // The app has no editable text field, so ⌘Z is free to undo layout edits (enabled only while editing).
             CommandGroup(replacing: .undoRedo) { UndoCommand(device: model.envision, editor: model.envision.editor) }
             CommandMenu("Layout") { LayoutCommands(device: model.envision, editor: model.envision.editor) }
-            CommandMenu("Controller") { ControllerCommands(control: model.control) }
+            CommandMenu("Controller") { ControllerCommands(control: model.control, takeover: model.takeover) }
             CommandMenu("Driver") { DriverCommands(driver: model.driver, device: model.envision) }
         }
     }
@@ -295,6 +318,7 @@ struct UndoCommand: View {
 /// Controller menu: battery readout and the sleep-timer presets (checkmark on the current one).
 struct ControllerCommands: View {
     @ObservedObject var control: EnvisionProControl
+    @ObservedObject var takeover: ControllerTakeover
 
     var body: some View {
         Text(control.batteryPercent.map { "Battery: \(Int($0.rounded()))%" } ?? "Battery: unknown")
@@ -302,14 +326,22 @@ struct ControllerCommands: View {
         if let profile = LightColors.profileDisplay(description: control.lights, slot: control.profileSlot) {
             Text(profile.menuText)
         }
-        Divider()
-        Text("Sleep after").font(.caption)
-        ForEach(SleepSetting.presets, id: \.self) { preset in
-            Toggle(preset.presetLabel, isOn: SwiftUI.Binding(
-                get: { control.sleepSetting == preset },
-                set: { _ in control.apply(preset) }))
-                .disabled(control.sleepSetting == nil || control.isBusy)
+        // While the controller is changed (a Developer run, or another copy of the app) the sleep setting is hidden, not greyed.
+        if !control.sleepControlHidden {
+            Divider()
+            Text("Sleep after").font(.caption)
+            ForEach(SleepSetting.presets, id: \.self) { preset in
+                Toggle(preset.presetLabel, isOn: SwiftUI.Binding(
+                    get: { control.sleepSetting == preset },
+                    set: { _ in control.apply(preset) }))
+                    .disabled(control.sleepSetting == nil || control.isBusy)
+            }
+            if let s = control.sleepSetting, !s.isPreset { Text(s.displayText) }
         }
-        if let s = control.sleepSetting, !s.isPreset { Text(s.displayText) }
+        if takeover.showsGiveBack {
+            Divider()
+            Button("Give the controller back its own settings") { takeover.giveBack() }
+                .accessibilityIdentifier("controller.giveBack")
+        }
     }
 }

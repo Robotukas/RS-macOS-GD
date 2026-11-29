@@ -109,6 +109,14 @@ final class HIDMonitor {
         return nil
     }
 
+    /// The control interface of one product identity (a receiver shows a different product id with and without a linked
+    /// controller, and the idle one has the control page too). That identity is tried first; `only: true` gives nil when it
+    /// has none, otherwise any other control interface is the fallback.
+    func controlDevice(productId: Int, only: Bool = false) -> IOHIDDevice? {
+        for (_, ctx) in contexts where ctx.info.hasControlChannel && ctx.info.productId == productId { return ctx.device }
+        return only ? nil : controlDevice()
+    }
+
     /// Sends an output report. `bytes` includes the report ID as byte 0 (the on-wire form).
     @discardableResult
     func sendOutputReport(device: IOHIDDevice, reportID: UInt8, bytes: [UInt8]) -> IOReturn {

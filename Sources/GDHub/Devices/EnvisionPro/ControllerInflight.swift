@@ -1,0 +1,71 @@
+import Foundation
+
+/// What the app has changed on the controller and has to give back: software mode, handles it opened, the key table it wrote,
+/// and the copy of the key table to put back.
+struct ControllerChangeState: Codable, Equatable {
+    /// The key table as it was when the run began (or the all-keep table when it could not be read): what the restore writes
+    /// back. Set once per lease.
+    var keyTableCopy: [UInt8]?
+    /// True when `keyTableCopy` is what the controller held; false when it is the all-keep fallback; nil while there is no copy.
+    var keyTableCopyRead: Bool?
+    /// This lease wrote the key table.
+    var keyTableWritten = false
+    var softwareMode = false
+    /// Handles this lease opened and has not closed (the lighting handle, the key table's while it is open).
+    var opened: [UInt8] = []
+
+    /// The controller is not as its owner left it.
+    var isChanged: Bool { softwareMode || keyTableWritten || !opened.isEmpty }
+}
+
+/// `dev-runs/.controller-inflight`: written when the controller first becomes changed, updated as the state changes, deleted
+/// after a good read-back. A crash leaves it behind and the next launch gives the controller back its settings. The
+/// pid and process start tell a file of a running copy from one of a dead process (`DevInputPathControl.processIsAlive`).
+struct ControllerInflightFile: Codable, Equatable {
+    var pid: Int32
+    /// Seconds since 1970 at which that process started: tells a reused pid from the process that wrote the file.
+    var processStart: Double?
+    var keyTableCopy: [UInt8]?
+    /// Not part of the plan's list; says whether the copy is what the controller held (nil = unknown, older file).
+    var keyTableCopyRead: Bool?
+    var keyTableWritten: Bool
+    var softwareMode: Bool
+    var opened: [UInt8]
+
+    init(pid: Int32, processStart: Double?, state: ControllerChangeState) {
+        self.pid = pid; self.processStart = processStart
+        keyTableCopy = state.keyTableCopy; keyTableCopyRead = state.keyTableCopyRead
+        keyTableWritten = state.keyTableWritten; softwareMode = state.softwareMode; opened = state.opened
+    }
+
+    var state: ControllerChangeState {
+        ControllerChangeState(keyTableCopy: keyTableCopy, keyTableCopyRead: keyTableCopyRead,
+                              keyTableWritten: keyTableWritten, softwareMode: softwareMode, opened: opened)
+    }
+}
+
+/// Reads and writes the file; the folder is the support folder (`GDHUB_SUPPORT_DIR`, a throw-away folder under the unit tests).
+struct ControllerInflightStore {
+    let url: URL
+
+    static var defaultURL: URL { MappingStore.defaultURL(fileName: "dev-runs/.controller-inflight") }
+
+    init(url: URL = ControllerInflightStore.defaultURL) { self.url = url }
+
+    var exists: Bool { FileManager.default.fileExists(atPath: url.path) }
+
+    func write(_ file: ControllerInflightFile) throws {
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let e = JSONEncoder()
+        e.outputFormatting = [.prettyPrinted, .sortedKeys]
+        try e.encode(file).write(to: url, options: .atomic)
+    }
+
+    /// nil when there is no file or it cannot be read.
+    func read() -> ControllerInflightFile? {
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        return try? JSONDecoder().decode(ControllerInflightFile.self, from: data)
+    }
+
+    func remove() { try? FileManager.default.removeItem(at: url) }
+}

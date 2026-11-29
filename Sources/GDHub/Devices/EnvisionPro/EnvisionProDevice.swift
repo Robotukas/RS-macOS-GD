@@ -180,6 +180,9 @@ final class EnvisionProDevice: ObservableObject, DeviceModule {
     var profileSlotTap: ((Int?, UInt64) -> Void)?
     /// Developer mode needs the driver manager (input path, engine pid, tap status); the app sets it at launch.
     var driverForDeveloper: DriverManager?
+    /// Developer mode asks the controller's own channel only through this guard (one owner, consent, one restore); the app sets
+    /// it at launch.
+    var takeoverForDeveloper: ControllerTakeover?
     /// Developer mode: non-nil while the mode is on. Exclusive with the layout editor and the guided learn.
     @Published private(set) var dev: DevSession?
 

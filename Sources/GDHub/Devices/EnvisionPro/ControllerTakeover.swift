@@ -1,0 +1,829 @@
+import Foundation
+import Combine
+import os
+
+// The takeover guard (docs/plans/controller-tests-plan.md, "K1: channel" and the safety rules). A Developer run can ask for
+// named operations on the controller's own channel (software mode, the lights, the key-assignment table); everything the
+// controller is changed by is recorded, in memory and in an in-flight file, and one converging restore puts it all back from
+// any state. The bytes come from the device's hardware description (`HardwareDescription`), never from the caller.
+
+/// A named operation a lease can ask for. Nothing else can be sent through a lease.
+enum ControllerOp: Equatable {
+    /// Software mode (the controller hands lights and keys over to the app). Starts the keep-alive.
+    case softwareMode
+    /// Turns the keep-alive on or off. It runs only while software mode is held.
+    case heartbeat(on: Bool)
+    /// One colour per LED (the description's `leds`).
+    case lights([LEDColor])
+    /// Hands these keys (layout control ids from the description's key table) to the app.
+    case keysToApp([String])
+    case readKeyTable
+    case readMode
+    case readProfile
+    /// Pauses (or resumes) the app's own periodic battery and profile reads.
+    case quiet(on: Bool)
+    /// The converging restore, as an operation.
+    case restore
+
+    var name: String {
+        switch self {
+        case .softwareMode: return "softwareMode"
+        case .heartbeat: return "heartbeat"
+        case .lights: return "lights"
+        case .keysToApp: return "keysToApp"
+        case .readKeyTable: return "readKeyTable"
+        case .readMode: return "readMode"
+        case .readProfile: return "readProfile"
+        case .quiet: return "quiet"
+        case .restore: return "restore"
+        }
+    }
+
+    /// Operations that change the controller: refused unless the owner said yes (`ControllerLease.grantConsent`).
+    var changesController: Bool {
+        switch self {
+        case .softwareMode, .lights, .keysToApp: return true
+        default: return false
+        }
+    }
+}
+
+/// The status of an operation; the controller's own statuses are non-negative (0 = accepted, anything else a refusal).
+enum ControllerOpStatus {
+    static let ok = 0
+    /// Nothing came back.
+    static let noReply = EnvisionProControl.Exchange.noReply
+    /// Nothing was sent: the controller is not active, or the answering interface is not the linked controller's.
+    static let notSent = EnvisionProControl.Exchange.notSent
+    /// A write was asked for before the owner said yes.
+    static let noConsent = -3
+    /// The lease is over (restored early, or ended).
+    static let leaseEnded = -4
+    /// The operation cannot be done as asked (an unknown control, no key table copy yet, nothing in the description).
+    static let invalid = -5
+}
+
+/// One frame of an operation: what went out, what came back.
+struct ControllerFrame: Equatable {
+    /// What the frame was for ("open", "write", "close"...).
+    var step: String
+    /// The target and the command bytes (no report ID, no padding).
+    var sent: [UInt8]
+    var status: Int
+    var reply: BragiPacket.Reply?
+
+    var sentHex: String { ControllerTakeover.hex(sent) }
+}
+
+struct ControllerOpResult: Equatable {
+    var op: String
+    /// The frames sent, as hex, one after the other (" | " between frames).
+    var sent: String
+    /// 0 = accepted; any other value is a refusal (a controller status, or one of `ControllerOpStatus`).
+    var status: Int
+    /// Milliseconds since the lease began, when the operation started.
+    var tMs: Int
+    /// A property reading (`readMode`, `readProfile`).
+    var value: UInt32?
+    /// The raw replies worth keeping, as hex (`readKeyTable`: the probe's and the read's).
+    var raw: [String] = []
+    /// `readKeyTable`: the 32 bytes when they were accepted.
+    var table: [UInt8]?
+    /// `readKeyTable`: whether the reading passed the acceptance rule.
+    var accepted: Bool?
+    var note: String?
+    var frames: [ControllerFrame] = []
+
+    var isOK: Bool { status == ControllerOpStatus.ok }
+}
+
+enum ControllerRestoreReason: String, Equatable {
+    /// The owner asked (a `restore` operation).
+    case requested
+    /// The owner is finishing (end of a run).
+    case runEnd
+    /// The controller went off and on while changed.
+    case powerCycle
+    case macSleep
+    case macWake
+    /// The next launch found a file of a dead process.
+    case launch
+    /// The Controller menu item.
+    case menu
+    case quit
+    /// An earlier restore could not be confirmed: tried again when the controller was next active.
+    case retry
+
+    /// The owner asked for it, so the lease goes on; every other reason ends the lease ("restored early").
+    var isOwnerInitiated: Bool { self == .requested || self == .runEnd }
+}
+
+struct ControllerRestoreResult: Equatable {
+    var ok: Bool
+    /// What the read-back saw, in plain words.
+    var readBack: String
+    var note: String
+    var reason: ControllerRestoreReason
+    var wroteKeyTable = false
+    var frames: [ControllerFrame] = []
+}
+
+/// The one owner of the controller's changes. Created next to the control channel; reached from the Developer session through
+/// `EnvisionProDevice.takeoverForDeveloper`. Every request goes through `EnvisionProControl`'s serial queue.
+@MainActor
+final class ControllerTakeover: ObservableObject {
+    /// This copy of the app changed the controller and has not given it back yet.
+    @Published private(set) var isChanged = false
+    /// Another running copy of the app holds the controller changed (its in-flight file names a live process).
+    @Published private(set) var externallyChanged = false
+    /// The Controller menu shows "Give the controller back its own settings".
+    @Published private(set) var showsGiveBack = false
+
+    let control: EnvisionProControl
+    let hardware: HardwareDescription
+    private(set) var lease: ControllerLease?
+    private(set) var state = ControllerChangeState()
+    /// Keep-alive frames sent in all, and those a target did not answer.
+    private(set) var heartbeatsSent = 0
+    private(set) var heartbeatsUnanswered = 0
+
+    private let store: ControllerInflightStore
+    private let scheduler: ControlScheduler
+    private let now: @MainActor () -> TimeInterval
+    private let pid: Int32
+    private let processStart: Double?
+    private let isProcessAlive: (Int32, Double?) -> Bool
+    private var weWroteFile = false
+    private var wasInactiveWhileChanged = false
+    private var restoreTask: Task<ControllerRestoreResult, Never>?
+    private var cancelHeartbeat: (() -> Void)?
+    private var heartbeatInFlight = false
+
+    private static let log = Logger(subsystem: GDHubID.subsystem, category: "takeover")
+
+    init(control: EnvisionProControl,
+         hardware: HardwareDescription = .bundled,
+         store: ControllerInflightStore = ControllerInflightStore(),
+         scheduler: ControlScheduler = .real,
+         now: @escaping @MainActor () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
+         pid: Int32 = getpid(),
+         processStart: Double? = DevInputPathControl.processStartTime(),
+         isProcessAlive: @escaping (Int32, Double?) -> Bool = { DevInputPathControl.processIsAlive(pid: $0, processStart: $1) }) {
+        self.control = control
+        self.hardware = hardware
+        self.store = store
+        self.scheduler = scheduler
+        self.now = now
+        self.pid = pid
+        self.processStart = processStart
+        self.isProcessAlive = isProcessAlive
+        control.readGate = { [weak self] in self?.backgroundReadsAllowed() ?? true }
+        control.applyGate = { [weak self] in self?.sleepApplyAllowed() ?? true }
+        control.onActiveChange = { [weak self] active in self?.controlActiveChanged(active) }
+        refreshFile()
+        if control.isActive { restoreIfOwed(reason: .launch) }
+    }
+
+    // MARK: Hex
+
+    /// `09 0D 00 01`: uppercase pairs with spaces.
+    nonisolated static func hex(_ bytes: [UInt8]) -> String { bytes.map { String(format: "%02X", $0) }.joined(separator: " ") }
+
+    // MARK: Owner
+
+    /// Why `begin` would say no right now, or nil when it would say yes.
+    var beginRefusal: String? {
+        refreshFile()
+        if lease != nil { return "Another run already holds the controller" }
+        if externallyChanged { return "Another copy of GDHub has changed the controller" }
+        if state.isChanged { return "The controller is not back to its own settings yet; use Controller > Give the controller back its own settings" }
+        return nil
+    }
+
+    /// Starts a lease; nil when there is one already, when another copy holds the controller, or when the controller is still
+    /// changed from before.
+    func begin(owner: String) -> ControllerLease? {
+        guard beginRefusal == nil else { return nil }
+        let l = ControllerLease(owner: owner, takeover: self, startedAt: now())
+        lease = l
+        // The copy belongs to the lease: a new lease reads its own.
+        state.keyTableCopy = nil
+        state.keyTableCopyRead = nil
+        Self.log.notice("takeover: lease begun for \(owner, privacy: .public)")
+        return l
+    }
+
+    fileprivate func end(_ l: ControllerLease) {
+        guard lease === l else { return }
+        l.markEnded()
+        lease = nil
+        cancelHeartbeatTimer()
+        if state.isChanged {
+            // The owner left without giving the controller back: do it now.
+            Task { _ = await self.restore(reason: .runEnd) }
+        } else {
+            state.keyTableCopy = nil
+            state.keyTableCopyRead = nil
+            updateHold()
+        }
+    }
+
+    // MARK: Gates the control asks
+
+    private func backgroundReadsAllowed() -> Bool {
+        refreshFile()
+        if externallyChanged { return false }
+        if lease?.quiet == true { return false }
+        return true
+    }
+
+    private func sleepApplyAllowed() -> Bool {
+        refreshFile()
+        return !externallyChanged && !state.isChanged
+    }
+
+    // MARK: The file
+
+    /// Looks at the in-flight file (a stat and a process check). A file of this process is ours; of another live process:
+    /// that copy owns the controller; of a dead process: this copy takes over its state and restores once the controller is
+    /// active. A file that cannot be read is removed.
+    func refreshFile() {
+        defer { updateHold() }
+        guard store.exists else { externallyChanged = false; return }
+        guard let f = store.read() else {
+            store.remove()
+            externallyChanged = false
+            Self.log.notice("takeover: removed an unreadable in-flight file")
+            return
+        }
+        // Ours only when the start time matches too: a new process can be given the pid of the one that crashed.
+        if f.pid == pid, Self.sameStart(f.processStart, processStart) { return }
+        if isProcessAlive(f.pid, f.processStart) {
+            if !externallyChanged { Self.log.notice("takeover: another copy (pid \(f.pid)) holds the controller; this copy leaves it alone") }
+            externallyChanged = true
+            return
+        }
+        externallyChanged = false
+        guard !state.isChanged, lease == nil else { return }
+        Self.log.notice("takeover: found the in-flight file of a process that is gone; this copy gives the controller back")
+        state = f.state
+        weWroteFile = false
+        writeFile()          // ours from here on, so no other copy takes it
+    }
+
+    /// Two process start times name the same process (within 2 s, as `DevInputPathControl` judges); an unknown one counts as the same.
+    nonisolated static func sameStart(_ a: Double?, _ b: Double?) -> Bool {
+        guard let a, let b else { return true }
+        return abs(a - b) <= 2
+    }
+
+    private func writeFile() {
+        do {
+            try store.write(ControllerInflightFile(pid: pid, processStart: processStart, state: state))
+            weWroteFile = true
+        } catch {
+            Self.log.error("takeover: could not write the in-flight file: \(String(describing: error), privacy: .public)")
+        }
+    }
+
+    /// Called after every change of `state`: the file follows it (written while changed, removed when not).
+    private func persist() {
+        if state.isChanged {
+            writeFile()
+        } else if weWroteFile {
+            store.remove()
+            weWroteFile = false
+        }
+        updateHold()
+    }
+
+    private func updateHold() {
+        let changed = state.isChanged
+        if isChanged != changed { isChanged = changed }
+        let fileOfDeadOther = store.exists && !externallyChanged
+        let give = changed || fileOfDeadOther
+        if showsGiveBack != give { showsGiveBack = give }
+        control.setSleepControlHidden(changed || externallyChanged || fileOfDeadOther)
+    }
+
+    // MARK: Operations
+
+    fileprivate func perform(_ op: ControllerOp, for l: ControllerLease) async -> ControllerOpResult {
+        let started = Int((now() - l.startedAt) * 1000)
+        func result(_ status: Int, _ note: String? = nil) -> ControllerOpResult {
+            ControllerOpResult(op: op.name, sent: "", status: status, tMs: started, note: note)
+        }
+        guard lease === l, !l.isEnded else { return result(ControllerOpStatus.leaseEnded, "the run no longer holds the controller") }
+        if op.changesController, !l.hasConsent {
+            Self.log.error("takeover: \(op.name, privacy: .public) refused, no consent")
+            return result(ControllerOpStatus.noConsent, "the owner has not said yes to changing the controller")
+        }
+        switch op {
+        case .quiet(let on):
+            l.quiet = on
+            return result(ControllerOpStatus.ok)
+        case .heartbeat(let on):
+            l.heartbeatOn = on
+            updateHeartbeat()
+            return result(ControllerOpStatus.ok)
+        case .restore:
+            let r = await restore(reason: .requested)
+            var out = result(r.ok ? ControllerOpStatus.ok : 1, r.note)
+            out.frames = r.frames
+            out.sent = out.frames.map(\.sentHex).joined(separator: " | ")
+            out.raw = [r.readBack]
+            return out
+        default:
+            return await control.runExclusive { [weak self] _ in
+                guard let self else { return result(ControllerOpStatus.leaseEnded) }
+                // The lease may have ended while this waited its turn (a restore ahead of it).
+                guard self.lease === l, !l.isEnded else {
+                    return result(ControllerOpStatus.leaseEnded, "the run no longer holds the controller")
+                }
+                return await self.execute(op, started: started, lease: l)
+            }
+        }
+    }
+
+    private func execute(_ op: ControllerOp, started: Int, lease l: ControllerLease) async -> ControllerOpResult {
+        var frames: [ControllerFrame] = []
+        var out = ControllerOpResult(op: op.name, sent: "", status: ControllerOpStatus.ok, tMs: started)
+        func invalid(_ why: String) -> ControllerOpResult {
+            out.status = ControllerOpStatus.invalid; out.note = why; return out
+        }
+        guard let targets = hardware.targets else { return invalid("the device description has no targets") }
+
+        switch op {
+        case .softwareMode:
+            guard let mode = hardware.mode else { return invalid("the device description has no mode") }
+            let before = state.softwareMode
+            state.softwareMode = true
+            persist()               // before the send: a crash in between must still give the controller back
+            let ex = await send("set mode", target: targets.controller,
+                                command: BragiPacket.setCommand(property: mode.property, value: mode.software), frames: &frames)
+            if ex.status != ControllerOpStatus.noReply, !ex.isOK {
+                state.softwareMode = before          // refused or never sent: nothing changed
+                persist()
+            }
+            out.status = ex.status
+            updateHeartbeat()
+
+        case .readMode:
+            guard let mode = hardware.mode else { return invalid("the device description has no mode") }
+            let ex = await send("get mode", target: targets.controller,
+                                command: BragiPacket.getCommand(property: mode.property), frames: &frames)
+            out.status = ex.status
+            if ex.isOK { out.value = ex.reply?.value }
+
+        case .readProfile:
+            guard let read = control.profileReadTarget else { return invalid("the lights description has no profile read") }
+            let ex = await send("get profile", target: read.target,
+                                command: BragiPacket.getCommand(property: read.property), frames: &frames)
+            out.status = ex.status
+            if ex.isOK, let v = ex.reply?.value {
+                out.value = v
+                control.noteProfileReading(v)
+            }
+
+        case .lights(let colors):
+            guard let lighting = hardware.lighting else { return invalid("the device description has no lighting") }
+            guard colors.count == lighting.leds else { return invalid("lights needs \(lighting.leds) colours, got \(colors.count)") }
+            let handle = lighting.handle
+            if !state.opened.contains(handle) {
+                state.opened.append(handle)
+                persist()
+                let open = await closeThenOpen(handle: handle, resource: lighting.resource, target: targets.controller, frames: &frames)
+                if !open.isOK {
+                    if open.status != ControllerOpStatus.noReply { forget(handle: handle) }
+                    out.status = open.status
+                    break
+                }
+            }
+            let data = Self.planar(colors, minValue: lighting.minValue)
+            guard let command = BragiPacket.writeCommand(handle: handle, data: data) else { return invalid("the colours do not fit one frame") }
+            let ex = await send("write", target: targets.controller, command: command, frames: &frames)
+            out.status = ex.status
+
+        case .keysToApp(let ids):
+            guard let kt = hardware.keyTable else { return invalid("the device description has no key table") }
+            guard let copy = state.keyTableCopy, copy.count == kt.length else {
+                return invalid("read the key table first: there is no copy to put back")
+            }
+            let unknown = ids.filter { kt.keys[$0] == nil }
+            guard unknown.isEmpty, !ids.isEmpty else {
+                return invalid(ids.isEmpty ? "no keys named" : "not in the key table: \(unknown.joined(separator: ", "))")
+            }
+            l.handedOver.formUnion(ids)
+            var table = copy
+            for id in l.handedOver { if let byte = kt.keys[id] { table[byte] = kt.toApp } }
+            for (i, v) in kt.fixed { table[i] = v }
+            out.status = await writeKeyTable(table, keyTable: kt, target: targets.controller, frames: &frames)
+
+        case .readKeyTable:
+            guard let kt = hardware.keyTable else { return invalid("the device description has no key table") }
+            let r = await readKeyTable(keyTable: kt, target: targets.controller, frames: &frames)
+            out.status = r.status
+            out.raw = r.raw
+            out.table = r.table
+            out.accepted = r.status == ControllerOpStatus.notSent ? nil : r.table != nil
+            out.note = r.note
+            if r.status != ControllerOpStatus.notSent, state.keyTableCopy == nil {
+                // The first read of a lease sets the copy: what was read, or the table in which every key keeps its job.
+                state.keyTableCopy = r.table ?? kt.allKeep
+                state.keyTableCopyRead = r.table != nil
+                if state.isChanged { persist() }
+            }
+
+        case .heartbeat, .quiet, .restore:
+            break                       // handled before the queue
+        }
+        out.frames = frames
+        out.sent = frames.map(\.sentHex).joined(separator: " | ")
+        return out
+    }
+
+    /// Red of every LED, then green, then blue; a value below `minValue` is raised to it.
+    static func planar(_ colors: [LEDColor], minValue: UInt8) -> [UInt8] {
+        colors.map { max($0.r, minValue) } + colors.map { max($0.g, minValue) } + colors.map { max($0.b, minValue) }
+    }
+
+    /// A key-table reading is accepted only when it is the table's length, the fixed bytes are right and every byte is the
+    /// description's `keep` or `toApp`. Returns the table, or nil with the reason.
+    static func acceptKeyTable(_ payload: [UInt8], keyTable kt: HardwareDescription.KeyTable) -> (table: [UInt8]?, why: String?) {
+        guard payload.count >= kt.length else { return (nil, "the reply holds \(payload.count) bytes, the table has \(kt.length)") }
+        let table = Array(payload.prefix(kt.length))
+        for (i, v) in kt.fixed where table[i] != v { return (nil, "byte \(i) is \(table[i]), it must be \(v)") }
+        if let bad = table.firstIndex(where: { $0 != kt.keep && $0 != kt.toApp }) {
+            return (nil, "byte \(bad) is \(table[bad]), not \(kt.keep) or \(kt.toApp)")
+        }
+        return (table, nil)
+    }
+
+    // MARK: Frame helpers (inside the queue's turn)
+
+    private func send(_ step: String, target: UInt8, command: [UInt8], frames: inout [ControllerFrame]) async -> EnvisionProControl.Exchange {
+        let ex = await control.exchange(target: target, command: command)
+        frames.append(ControllerFrame(step: step, sent: ex.sent, status: ex.status, reply: ex.reply))
+        return ex
+    }
+
+    /// Close first (a handle left open by a crashed run would refuse the open; its reply is noted, never judged), then open.
+    /// Returns the open's answer.
+    private func closeThenOpen(handle: UInt8, resource: UInt8, target: UInt8, frames: inout [ControllerFrame]) async -> EnvisionProControl.Exchange {
+        _ = await send("close", target: target, command: BragiPacket.closeCommand(handle: handle), frames: &frames)
+        return await send("open", target: target, command: BragiPacket.openCommand(handle: handle, resource: resource), frames: &frames)
+    }
+
+    private func forget(handle: UInt8) {
+        guard state.opened.contains(handle) else { return }
+        state.opened.removeAll { $0 == handle }
+        persist()
+    }
+
+    /// Writes the whole key table: close-then-open, write, close. The state says "written" and "open" before the first frame.
+    private func writeKeyTable(_ table: [UInt8], keyTable kt: HardwareDescription.KeyTable, target: UInt8,
+                               frames: inout [ControllerFrame]) async -> Int {
+        guard let command = BragiPacket.writeCommand(handle: kt.handle, data: table) else { return ControllerOpStatus.invalid }
+        let wroteBefore = state.keyTableWritten
+        state.keyTableWritten = true
+        if !state.opened.contains(kt.handle) { state.opened.append(kt.handle) }
+        persist()
+        let open = await closeThenOpen(handle: kt.handle, resource: kt.resource, target: target, frames: &frames)
+        guard open.isOK else {
+            // Nothing was written: the table is as it was (unless the open got no answer, then it is not known).
+            if open.status != ControllerOpStatus.noReply {
+                state.keyTableWritten = wroteBefore
+                forget(handle: kt.handle)
+            }
+            return open.status
+        }
+        let write = await send("write", target: target, command: command, frames: &frames)
+        let close = await send("close", target: target, command: BragiPacket.closeCommand(handle: kt.handle), frames: &frames)
+        if close.isOK { forget(handle: kt.handle) } else { persist() }
+        return write.status
+    }
+
+    private struct TableRead {
+        var status: Int
+        var table: [UInt8]?
+        var raw: [String]
+        var note: String?
+    }
+
+    /// Close-then-open, probe, read, close. The raw replies of the probe and the read are kept; acceptance is
+    /// `acceptKeyTable`. `status` is the first frame that failed, else the read's.
+    private func readKeyTable(keyTable kt: HardwareDescription.KeyTable, target: UInt8, frames: inout [ControllerFrame]) async -> TableRead {
+        let open = await closeThenOpen(handle: kt.handle, resource: kt.resource, target: target, frames: &frames)
+        guard open.isOK else {
+            return TableRead(status: open.status, table: nil, raw: [], note: "the controller did not open the key table")
+        }
+        let probe = await send("probe", target: target, command: BragiPacket.probeCommand(handle: kt.handle), frames: &frames)
+        let read = await send("read", target: target, command: BragiPacket.readCommand(handle: kt.handle), frames: &frames)
+        _ = await send("close", target: target, command: BragiPacket.closeCommand(handle: kt.handle), frames: &frames)
+        let raw = [probe.reply, read.reply].compactMap { $0.map { Self.hex($0.raw) } }
+        guard read.isOK, let reply = read.reply else {
+            return TableRead(status: read.status, table: nil, raw: raw, note: "the controller did not answer the read")
+        }
+        let accepted = Self.acceptKeyTable(reply.payload, keyTable: kt)
+        return TableRead(status: read.status, table: accepted.table, raw: raw,
+                         note: accepted.why.map { "the reading was not accepted: \($0)" })
+    }
+
+    // MARK: Keep-alive
+
+    private func updateHeartbeat() {
+        cancelHeartbeatTimer()
+        guard let hb = hardware.heartbeat, !hb.targets.isEmpty, let l = lease, !l.isEnded, l.heartbeatOn, state.softwareMode else { return }
+        cancelHeartbeat = scheduler.after(hb.intervalSeconds) { [weak self] in
+            guard let self else { return }
+            self.cancelHeartbeat = nil
+            self.heartbeatTick()
+        }
+    }
+
+    private func cancelHeartbeatTimer() {
+        cancelHeartbeat?()
+        cancelHeartbeat = nil
+    }
+
+    private func heartbeatTick() {
+        guard let hb = hardware.heartbeat, let l = lease, !l.isEnded, l.heartbeatOn, state.softwareMode else { return }
+        if !heartbeatInFlight, control.isActive {
+            heartbeatInFlight = true
+            let channel = control
+            Task { [weak self] in
+                await channel.runExclusive(busy: false) { control in
+                    guard let self else { return }
+                    for target in hb.targets {
+                        let ex = await control.exchange(target: target, command: [hb.command])
+                        if ex.status == ControllerOpStatus.notSent { continue }
+                        self.heartbeatsSent += 1
+                        if ex.reply == nil {
+                            self.heartbeatsUnanswered += 1
+                            Self.log.info("takeover: keep-alive to target \(target) not answered (not an error)")
+                        }
+                    }
+                    self.heartbeatInFlight = false
+                }
+            }
+        }
+        updateHeartbeat()
+    }
+
+    // MARK: Restore
+
+    /// The converging restore (plan rule 5). Runs once at a time: a second caller gets the running one's result.
+    @discardableResult
+    func restore(reason: ControllerRestoreReason) async -> ControllerRestoreResult {
+        if let running = restoreTask { return await running.value }
+        cancelHeartbeatTimer()
+        let task = Task { await self.runRestore(reason: reason) }
+        restoreTask = task
+        let result = await task.value
+        restoreTask = nil
+        finishRestore(result)
+        return result
+    }
+
+    private func runRestore(reason: ControllerRestoreReason) async -> ControllerRestoreResult {
+        guard control.isActive, control.channelGate() else {
+            return ControllerRestoreResult(
+                ok: false, readBack: "not read back",
+                note: "The controller is off or not linked, so nothing was sent. It is put back as soon as the controller is on again.",
+                reason: reason)
+        }
+        return await control.runExclusive { [weak self] _ in
+            guard let self else { return ControllerRestoreResult(ok: false, readBack: "", note: "", reason: reason) }
+            return await self.restoreSequence(reason: reason)
+        }
+    }
+
+    private func finishRestore(_ r: ControllerRestoreResult) {
+        if r.ok {
+            state.softwareMode = false
+            state.keyTableWritten = false
+            state.opened = []
+            lease?.afterRestore()
+            persist()
+        } else {
+            Self.log.error("takeover: restore (\(r.reason.rawValue, privacy: .public)) not confirmed: \(r.note, privacy: .public)")
+            updateHold()
+        }
+        if !r.reason.isOwnerInitiated, let l = lease {
+            lease = nil
+            l.markEnded()
+            l.onRestoredEarly?(r.reason, r)
+        }
+        if r.ok, lease == nil {
+            state.keyTableCopy = nil
+            state.keyTableCopyRead = nil
+        }
+    }
+
+    /// Read the mode and, if this lease wrote the table, the table; enter software mode only when a write is needed; write
+    /// the copy back only when the table was written here and the reading differs; close the handles this lease opened (a
+    /// refusal is noted, not fatal); hardware mode; read back.
+    private func restoreSequence(reason: ControllerRestoreReason) async -> ControllerRestoreResult {
+        var frames: [ControllerFrame] = []
+        var notes: [String] = []
+        var result = ControllerRestoreResult(ok: false, readBack: "", note: "", reason: reason)
+        guard let targets = hardware.targets, let mode = hardware.mode else {
+            result.note = "The device description has no targets or mode, so nothing could be put back."
+            return result
+        }
+        let controller = targets.controller
+        let kt = hardware.keyTable
+        let wroteTable = state.keyTableWritten
+
+        // 1. what the controller is in now, and the table if it was changed
+        let mode0 = await getMode(mode, controller, &frames)
+        var tableNow: TableRead?
+        if wroteTable, let kt { tableNow = await readKeyTable(keyTable: kt, target: controller, frames: &frames) }
+
+        // 2. software mode and the copy back, only if the table needs it
+        if wroteTable, let kt {
+            if let copy = state.keyTableCopy, copy.count == kt.length {
+                let same = tableNow?.table == copy
+                if !same {
+                    if mode0 != mode.software {
+                        state.softwareMode = true
+                        persist()
+                        let ex = await send("set mode (to write)", target: controller,
+                                            command: BragiPacket.setCommand(property: mode.property, value: mode.software), frames: &frames)
+                        if !ex.isOK { notes.append("software mode was not accepted before the key table write (status \(ex.status))") }
+                    }
+                    let status = await writeKeyTable(copy, keyTable: kt, target: controller, frames: &frames)
+                    result.wroteKeyTable = true
+                    if status != 0 { notes.append("the key table write was not accepted (status \(status))") }
+                    if tableNow?.table == nil { notes.append("the table could not be read first, so the saved copy was written") }
+                }
+            } else {
+                notes.append("there is no saved copy of the key table to put back")
+            }
+        }
+
+        // 3. close what this lease opened
+        for h in state.opened.sorted() {
+            let ex = await send("close", target: controller, command: BragiPacket.closeCommand(handle: h), frames: &frames)
+            if !ex.isOK { notes.append("closing handle \(h) was answered with \(ex.status == ControllerOpStatus.noReply ? "nothing" : "status \(ex.status)")") }
+        }
+
+        // 4. hardware mode, once more if it is refused (not at all when nothing was changed and it is the controller's own)
+        if state.isChanged || mode0 != mode.hardware {
+            var setBack = await send("set mode", target: controller,
+                                     command: BragiPacket.setCommand(property: mode.property, value: mode.hardware), frames: &frames)
+            if !setBack.isOK {
+                setBack = await send("set mode (again)", target: controller,
+                                     command: BragiPacket.setCommand(property: mode.property, value: mode.hardware), frames: &frames)
+            }
+            if !setBack.isOK { notes.append("hardware mode was not accepted (status \(setBack.status))") }
+        }
+
+        // 5. read back
+        let mode1 = await getMode(mode, controller, &frames)
+        var readBack: [String] = []
+        let modeOK = mode1 == mode.hardware
+        readBack.append(modeOK ? "mode: the controller's own" : "mode: \(mode1.map { "\($0)" } ?? "no answer"), expected \(mode.hardware)")
+        var tableOK = true
+        if wroteTable, let kt {
+            let after = await readKeyTable(keyTable: kt, target: controller, frames: &frames)
+            if let t = after.table, let copy = state.keyTableCopy {
+                tableOK = t == copy
+                readBack.append(tableOK ? "key table: as it was" : "key table: differs from the saved copy")
+            } else {
+                readBack.append("key table: could not be read back")
+            }
+        }
+        result.ok = modeOK && tableOK
+        result.readBack = readBack.joined(separator: "; ")
+        if state.keyTableCopyRead == false, wroteTable {
+            notes.append("the table had not been read at the start, so it was put back as 'every key keeps its own job'")
+        }
+        if !result.ok {
+            notes.append("The controller could not be confirmed back. Switch it off and on to reset the lights; the key table needs iCUE if it stays changed. GDHub tries again when the controller is next on.")
+        }
+        result.note = notes.joined(separator: "; ")
+        result.frames = frames
+        return result
+    }
+
+    private func getMode(_ mode: HardwareDescription.Mode, _ target: UInt8, _ frames: inout [ControllerFrame]) async -> UInt32? {
+        let ex = await send("get mode", target: target, command: BragiPacket.getCommand(property: mode.property), frames: &frames)
+        return ex.isOK ? ex.reply?.value : nil
+    }
+
+    // MARK: Triggers
+
+    /// The controller became active or inactive. Going off and on while changed is a power cycle: restore, unless the owner
+    /// suspended that (its own power step). A failed restore is tried again at the next active controller.
+    private func controlActiveChanged(_ active: Bool) {
+        if !active {
+            if state.isChanged { wasInactiveWhileChanged = true }
+            return
+        }
+        refreshFile()
+        let cycled = wasInactiveWhileChanged
+        wasInactiveWhileChanged = false
+        guard state.isChanged else { return }
+        if lease?.powerCycleSuspended == true {
+            Self.log.notice("takeover: the controller came back during the owner's power step; not restoring")
+            return
+        }
+        restoreIfOwed(reason: cycled ? .powerCycle : (lease == nil ? .launch : .retry))
+    }
+
+    /// Starts a restore (without waiting) when something is owed and the controller is active.
+    private func restoreIfOwed(reason: ControllerRestoreReason) {
+        refreshFile()
+        guard state.isChanged, !externallyChanged, control.isActive else { return }
+        Task { _ = await self.restore(reason: reason) }
+    }
+
+    /// The Mac is about to sleep: a best-effort restore.
+    func macWillSleep() {
+        restoreIfOwed(reason: .macSleep)
+    }
+
+    /// The Mac woke: restore when something is still owed and the controller is active (otherwise the next active controller
+    /// does it).
+    func macDidWake() {
+        restoreIfOwed(reason: .macWake)
+    }
+
+    /// The Controller menu item: gives the controller back its own settings, from this copy's state or from the file's copy.
+    func giveBack() {
+        refreshFile()
+        guard !externallyChanged else { return }
+        Task { _ = await self.restore(reason: .menu) }
+    }
+
+    /// Cmd-Q: true when a restore must run before the app ends (changed, and the controller can be reached).
+    var needsRestoreBeforeQuit: Bool {
+        refreshFile()
+        return state.isChanged && !externallyChanged && control.isActive && control.channelGate()
+    }
+
+    fileprivate func setPowerCycleSuspended(_ on: Bool, for l: ControllerLease) {
+        guard lease === l else { return }
+        l.powerCycleSuspended = on
+        if on { wasInactiveWhileChanged = false }
+    }
+}
+
+/// One owner's hold on the controller: consent, the key-table copy, quiet and the keep-alive are per lease.
+@MainActor
+final class ControllerLease {
+    let owner: String
+    fileprivate let startedAt: TimeInterval
+    private weak var takeover: ControllerTakeover?
+    private(set) var hasConsent = false
+    private(set) var isEnded = false
+    fileprivate var quiet = false
+    fileprivate var heartbeatOn = true
+    fileprivate var powerCycleSuspended = false
+    fileprivate var handedOver: Set<String> = []
+    /// Called when the controller was given back for a reason other than the owner's own request (a power cycle, the Mac's
+    /// sleep, the menu item, Cmd-Q): the run ends itself. The lease is over by then.
+    var onRestoredEarly: ((ControllerRestoreReason, ControllerRestoreResult) -> Void)?
+
+    fileprivate init(owner: String, takeover: ControllerTakeover, startedAt: TimeInterval) {
+        self.owner = owner; self.takeover = takeover; self.startedAt = startedAt
+    }
+
+    /// The owner said yes in the app: writes are allowed from now on (never before).
+    func grantConsent() { hasConsent = true }
+
+    /// The key table as the first read of this lease saw it, or the all-keep table when that read failed; nil before a read.
+    var keyTableCopy: [UInt8]? { takeover?.state.keyTableCopy }
+    /// True when the copy is what the controller held; false when it is the all-keep fallback; nil before a read.
+    var keyTableCopyWasRead: Bool? { takeover?.state.keyTableCopyRead }
+    /// What the controller has changed, as the guard knows it.
+    var isChanged: Bool { takeover?.state.isChanged ?? false }
+
+    func perform(_ op: ControllerOp) async -> ControllerOpResult {
+        guard let takeover else {
+            return ControllerOpResult(op: op.name, sent: "", status: ControllerOpStatus.leaseEnded, tMs: 0)
+        }
+        return await takeover.perform(op, for: self)
+    }
+
+    /// The converging restore, at the owner's request. The lease goes on afterwards.
+    func restore(reason: ControllerRestoreReason = .requested) async -> ControllerRestoreResult {
+        guard let takeover else {
+            return ControllerRestoreResult(ok: false, readBack: "", note: "the run no longer holds the controller", reason: reason)
+        }
+        return await takeover.restore(reason: reason)
+    }
+
+    /// While on, the controller going off and on is not a reason to restore (the owner's own power step). Turning it off
+    /// leaves nothing queued.
+    func suspendPowerCycleRestore(_ on: Bool) { takeover?.setPowerCycleSuspended(on, for: self) }
+
+    /// Gives the lease up. A controller that is still changed is restored.
+    func end() { takeover?.end(self) }
+
+    fileprivate func markEnded() { isEnded = true; powerCycleSuspended = false }
+
+    /// After a good restore: the keep-alive and the handed-over keys start from nothing again.
+    fileprivate func afterRestore() { heartbeatOn = true; handedOver = [] }
+}

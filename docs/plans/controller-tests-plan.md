@@ -1,6 +1,6 @@
 # Controller tests: can the app drive the lights and take keys from the controller?
 
-Status: plan v2 (2026-11-29). v1 had an independent read-only review against the code: 21 findings (2 blockers, 10
+Status: plan v2 (2026-11-29), approved by the owner ("Approve, build K1"). v1 had an independent read-only review against the code: 21 findings (2 blockers, 10
 major, 9 minor), all checked against the code and folded in below; "Review (v2)" at the end says where each went. The owner
 asked for it: "Yes, plan the tests". Background, sources and the questions U1–U7:
 `docs/research/controller-hardware-vs-app.md`.
@@ -12,8 +12,8 @@ controller changed. U7 (setting the profile slot 0x6E) and writing onboard profi
 
 | # | Phase | Title | Exit | Status |
 |---|---|---|---|---|
-| 1 | K0 | Plan, independent review folded in | Review findings folded in; owner's OK on the plan | ▶ current: v2 written, waiting for the owner's OK |
-| 2 | K1 | Channel: hardware description, handle commands, the takeover guard | Tests green with a fake channel: every op's bytes, the converging restore from every state, Cmd-Q, launch, power cycle, other copies | planned |
+| 1 | K0 | Plan, independent review folded in | Review findings folded in; owner's OK on the plan | ✅ done 2026-11-29 (v2: 21 review findings folded in; owner: "Approve, build K1") |
+| 2 | K1 | Channel: hardware description, handle commands, the takeover guard | Tests green with a fake channel: every op's bytes, the converging restore from every state, Cmd-Q, launch, power cycle, other copies | ✅ done 2026-11-29 (1534 Swift + 132 Python tests; 92 new; not installed, nothing sent to the controller; see "K1 result") |
 | 3 | K2 | Developer mode: controller ops, the consent rule, ask and power steps, new recordings | Tests green; `developer-mode-files.md` updated; Python readers green | planned |
 | 4 | K3 | Templates H1–H6, reader script, install; owner runs H1 (read only) | Installed app-only; H1 report read; layout and mapping equal to their copies | planned |
 | 5 | K4 | Owner runs H2 and H3 (lights, software mode) | U1, U2, U3 answered in "Results" | planned |
@@ -203,7 +203,29 @@ answer in ask steps (the owner says it in chat).
 
 ## Results
 
-(none yet)
+### K1 result (2026-11-29)
+
+Built and unit-tested only (fake channel); not installed, nothing sent to the controller.
+
+- `Resources/envision-pro-hardware.json` and `HardwareDescription` (tolerant; a bad section is left out and named, and
+  every op that needs it is refused). The lights description has `onDevice` (false on the Mute light).
+- `BragiPacket` handle frames (open, close, write, probe, read, heartbeat), pinned byte for byte; `Reply.payload` keeps
+  everything after the status. Handle commands wait 2 s and drain 1 s; GET and SET keep 0.6 s and 0.3 s.
+- `ControllerTakeover` / `ControllerLease` (one owner, consent for `softwareMode`, `lights`, `keysToApp`; reads and the
+  restore need none), the converging restore, the in-flight file `dev-runs/.controller-inflight` (one extra optional key,
+  `keyTableCopyRead`), restore on power cycle (suspendable for the power step, nothing left queued), Mac sleep and wake,
+  launch (a dead process's file is taken over; a live one's leaves this copy quiet: no periodic reads, no sleep apply, the
+  sleep controls hidden), Cmd-Q (`GDHubAppDelegate` + `ControllerTerminationGate`, 3 s; HID callbacks run in the common
+  run-loop modes, so replies arrive while the quit waits), and the Controller-menu item `controller.giveBack`.
+- The takeover's frames go only to the linked identity's control interface (`HIDMonitor.controlDevice(productId:only:)`;
+  `control.send` prefers it); `runApply` refuses while the controller is changed.
+- Choices made in the build: the menu item stays hidden while another live copy holds the controller (restoring from its
+  file would fight it); a read-only run (H1) never sets the mode (the restore skips it when nothing changed and the
+  controller is in hardware mode); a key table that was written but cannot be read at restore time is written back from the
+  copy; the heartbeat uses the GET/SET waits. Added in review: a file with this copy's pid but another process start time is
+  a crashed copy's (pid reuse), not this copy's.
+- For K2: the app treats 2 s without gamepad reports as "asleep" (inactive). If software mode ever stopped the report
+  stream, the guard would see a power cycle and the run would end; H3 must read that as a result, not an error.
 
 ## Review (v2)
 
