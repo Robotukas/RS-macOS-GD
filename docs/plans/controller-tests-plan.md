@@ -17,8 +17,8 @@ controller changed. U7 (setting the profile slot 0x6E) and writing onboard profi
 | 3 | K2 | Developer mode: controller ops, the consent rule, ask and power steps, new recordings | Tests green; `developer-mode-files.md` updated; Python readers green | ✅ done 2026-11-29 (1597 Swift + 141 Python tests; 63 + 9 new; not installed, nothing sent to the controller; see "K2 result") |
 | 4 | K3 | Templates H1–H6, reader script, install; owner runs H1 (read only) | Installed app-only; H1 report read; layout and mapping equal to their copies | ✅ done 2026-11-29 (installed 13:53 on driver 24; H1 run 13:58, see "H1 result"; fixes after the first runs in "K3 fixes") |
 | 5 | K4 | Owner runs H2 and H3 (lights, software mode) | U1, U2, U3 answered in "Results" | ✅ done 2026-11-29 16:09 ("H2 result", "H3 result"; open: how often a colour must be rewritten in software mode) |
-| 6 | K5 | Owner runs H4, H5, H6 (keys) | U4, U5, U6 answered; the controller's own settings back (read-back equal) | ▶ current: H4 ✅ (row 16 version 2); H5 ✅ (row 17); H6 (row 18): first run stopped by the guard at the power step (fixed), run again |
-| 7 | K6 | Results and direction | Research doc updated; the owner chooses the next feature; HANDOFF | planned |
+| 6 | K5 | Owner runs H4, H5, H6 (keys) | U4, U5, U6 answered; the controller's own settings back (read-back equal) | ✅ done 2026-11-29 22:05 ("H4 result, version 2", "H5 result", "H6 result"; the guard's power-step fix in "H6 first run") |
+| 7 | K6 | Results and direction | Research doc updated; the owner chooses the next feature; HANDOFF | ▶ current: research doc and HANDOFF updated; the owner's choice next |
 
 App-only installs (`scripts/build-xcode.sh --no-open --release --same-build`); driver build 24, `Dext/`, `Shared/` and
 project.yml's driver block untouched. Before every install: copy the layout and mapping files to `~/GDHub-rollback/`,
@@ -494,6 +494,30 @@ and on"). **U6 is not answered:** the restore ran before anything was read after
   `pre-h6fix-1129-2148`. Not run on the controller yet.
 - **Seen in passing:** holding the power button shows in report 0x06 (byte 12, 0x40) and as software event bit 16
   (key-table index 16, not named in the hardware description, byte 1 on the owner's controller).
+
+### H6 result (2026-11-29 22:05, row 18 version 2, run `2026-11-29T22-05-05_engine_hw-after-power-off.json`)
+
+Complete, on the fixed build: the power step held (the controller off for 5.5 s, no restore until the end). The controller put
+back (`controllerChanged: false`, the controller's own mode, the key table read back "as it was"); no in-flight file afterwards;
+the closing Profile step passed (Blue → Red → Green, two presses, each one stepped).
+
+- **U6, answered: switching the controller off and on undoes everything the app changed.**
+  - **Software mode is gone:** the first report after it came back has byte 15 at 0x00, and the mode read 1, 6 s later.
+  - **The key table is the owner's again:** read after switching on, all 32 bytes equal the reading taken before the change
+    (Profile byte 1, not the 0 written).
+  - **Profile is the controller's again:** the press after switching on came in report 0x06 (byte 14 0x01) with no software
+    event, and it stepped the slot (Green → Blue; the owner: "Changed colour").
+
+  Both readings were taken before the run's restore (17.7 s and 33.8 s; the restore at 40.4 s), so the controller reset itself.
+- **What it means:** nothing the app writes is kept by the controller. Without the app, or after an app crash, switching it off
+  and on gives the owner the controller's own settings back (with H3: so does a minute without host traffic). The app has to
+  set software mode, the key table and the lights again every time the controller comes on.
+- **The first Profile press after switching on did not step the slot** (it stayed Green; the owner went Back and pressed
+  again, and that press stepped it). With H4, that is the fourth time a first press after the controller returned to its own
+  mode did nothing visible. This run's own restore was followed by two presses that both stepped, so the pattern is not simply
+  "after a give-back". Still not explained.
+- The owner went Back once (from the colour question to the press); the report notes it. Back here crossed no controller
+  change (the power cycle had undone it), so both attempts ran as the first did.
 
 ### K3 fixes after the owner's first runs (2026-11-29)
 
