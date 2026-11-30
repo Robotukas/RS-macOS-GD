@@ -72,8 +72,10 @@ struct HoldParameters: Equatable, Sendable {
     /// 2 and 10 minutes under it.
     var lightRewriteEvery: Double = 30
     /// The keys the hold's key table sets to `keep` (1); every other byte is as read. G1-G5 only. **Row 20** (`hw-every-control`:
-    /// "Controller keys: every control in software mode") settles whether bytes 0, 15, 24 and 25 (which are not keys, and which the
-    /// op vocabulary cannot name) must be 1 too, and whether G5 stays at 0 (an eco toggle).
+    /// "Controller keys: every control in software mode", 2026-11-30 17:48) settled it: with G1-G5 at 1 every control shows in
+    /// report 0x06 in software mode (the paddles and SAX by their own bit only, no echo) and sends its software event; byte 24 is
+    /// Start, which shows although it is 0; bytes 0, 15 and 25 belong to no control. G5 pressed twice in software mode did nothing
+    /// the owner could see, so it stays at 1.
     var tableKeys: [String] = ["g1", "g2", "g3", "g4", "g5"]
     /// The give-back closes the lighting handle (false). **Row 19** settled it: with the handle left open the controller still showed
     /// its moving rainbow (and closing it then left the light off), so keeping it open saves nothing; the owner's colour comes back
