@@ -2,7 +2,7 @@ import Foundation
 
 /// Entry of the headless engine (`GDHub --engine`). Never creates an application object.
 enum EngineMain {
-    static let label = "com.interlinked.gdhub.engine"
+    static let label = GDHubID.engineLabel
     private static var service: EngineService?          // strong reference for the process lifetime
 
     /// True when launchd started this process as the engine job. launchd sets XPC_SERVICE_NAME to the job label; a

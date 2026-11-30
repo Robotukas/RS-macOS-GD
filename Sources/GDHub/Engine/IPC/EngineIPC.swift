@@ -1,0 +1,119 @@
+import Foundation
+
+/// The wire of the engine link (controller-in-engine-plan, C2, built on engine-agent-plan §5): `NSXPCConnection` to the Mach
+/// service the plist declares, two `@objc` methods that carry JSON, so a new command needs no new selector. Everything here
+/// is Foundation only: the engine and the app both compile it, and the tests round-trip it without a live service.
+enum EngineIPC {
+    /// Bumped only for a change an older end cannot read. New commands and new fields are additive.
+    static let version = 1
+    static var machService: String { GDHubID.engineMachService }
+    /// A read gets its answer within this long, else the asker is told "timeout" (a controller write may wait up to 60 s, so
+    /// it is not a read: see `EngineCommand.Kind.operation`).
+    static let readDeadline: TimeInterval = 3
+    /// No operation may ask for a longer deadline than this (the longest run deadline today is 60 s).
+    static let maxOperationDeadline: TimeInterval = 120
+
+    static func encode<T: Encodable>(_ value: T) throws -> Data {
+        let e = JSONEncoder()
+        e.outputFormatting = [.sortedKeys]
+        return try e.encode(value)
+    }
+
+    static func decode<T: Decodable>(_ type: T.Type, from data: Data) throws -> T {
+        try JSONDecoder().decode(type, from: data)
+    }
+}
+
+/// Exported by the engine on every connection.
+@objc protocol EngineXPC {
+    /// `payload` is an `EngineCommand`, the reply an `EngineReply`.
+    func request(_ payload: Data, reply: @escaping (Data) -> Void)
+}
+
+/// Exported by the app on the same connection.
+@objc protocol EngineClientXPC {
+    /// `payload` is an `EngineEvent`.
+    func event(_ payload: Data)
+}
+
+/// An engine process, told apart from the next one that takes its place: its pid and the time it started (a pid is reused;
+/// the pair is not, within the 2 s `ProcessLiveness` allows). `hello` carries it, and a client that sees another one after a
+/// reconnect knows the engine restarted.
+struct EngineInstanceID: Codable, Equatable, Hashable, Sendable, CustomStringConvertible {
+    var pid: Int32
+    var startedAtMs: Int64
+
+    static func current() -> EngineInstanceID {
+        let pid = getpid()
+        let start = ProcessLiveness.startTime(pid: pid) ?? 0
+        return EngineInstanceID(pid: pid, startedAtMs: Int64((start * 1000).rounded()))
+    }
+
+    var description: String { "\(pid)-\(startedAtMs)" }
+}
+
+/// The engine's answer to `hello`.
+struct EngineHello: Codable, Equatable, Sendable {
+    var ipcVersion: Int
+    var instance: EngineInstanceID
+    /// Whether this peer may send commands that change the controller (decided by `EnginePeerPolicy`).
+    var mayChangeController: Bool
+}
+
+enum EngineCommand: Codable, Equatable, Sendable {
+    /// First message of a connection (and again after an interruption). A version that differs is answered `ok:false`.
+    case hello(ipcVersion: Int)
+    /// A read: the engine's controller status, as the status file has it.
+    case readStatus
+    /// A command that changes the controller. The engine answers "accepted" at once and reports the result later as
+    /// `EngineEvent.operationFinished`, within `deadlineSeconds`. C2 has the pattern and no operations: C3 replaces `name`
+    /// with typed operations (Developer mode's lease and its steps, the sleep setting, the give-back).
+    case controllerOp(opID: String, name: String, deadlineSeconds: Double)
+
+    enum Kind: Equatable { case hello, read, operation }
+
+    var kind: Kind {
+        switch self {
+        case .hello: return .hello
+        case .readStatus: return .read
+        case .controllerOp: return .operation
+        }
+    }
+}
+
+struct EngineReply: Codable, Equatable, Sendable {
+    var ok: Bool
+    var error: String?
+    /// An operation was taken: its result comes as an event carrying `opID`.
+    var accepted = false
+    var opID: String?
+    var hello: EngineHello?
+    var status: EngineControllerStatus?
+
+    init(ok: Bool, error: String? = nil, accepted: Bool = false, opID: String? = nil, hello: EngineHello? = nil,
+         status: EngineControllerStatus? = nil) {
+        self.ok = ok
+        self.error = error
+        self.accepted = accepted
+        self.opID = opID
+        self.hello = hello
+        self.status = status
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        ok = try c.decode(Bool.self, forKey: .ok)
+        error = try c.decodeIfPresent(String.self, forKey: .error)
+        accepted = try c.decodeIfPresent(Bool.self, forKey: .accepted) ?? false
+        opID = try c.decodeIfPresent(String.self, forKey: .opID)
+        hello = try c.decodeIfPresent(EngineHello.self, forKey: .hello)
+        status = try c.decodeIfPresent(EngineControllerStatus.self, forKey: .status)
+    }
+
+    static func failure(_ message: String) -> EngineReply { EngineReply(ok: false, error: message) }
+}
+
+enum EngineEvent: Codable, Equatable, Sendable {
+    /// The result of an accepted operation: `ok:false` with `detail` "deadline" when it did not finish in time.
+    case operationFinished(opID: String, ok: Bool, detail: String?)
+}

@@ -90,6 +90,7 @@ struct DriverCommands: View {
     @ViewBuilder private var engineBody: some View {
         Text(driver.engineStatus.menuText)
         Text(driver.inputPathStatusText)
+        Text(driver.controllerLinkText)
         if let device {
             DevRunWatcher(device: device) { inputPathMenu(devRunActive: $0) }
         } else {

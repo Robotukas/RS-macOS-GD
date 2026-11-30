@@ -12,6 +12,8 @@ final class EngineService: @unchecked Sendable {
     let vhidQueue = DispatchQueue(label: "com.interlinked.gdhub.vhid", qos: .userInteractive)
     private let controlQueue = DispatchQueue(label: "com.interlinked.gdhub.control", qos: .userInitiated)
     private let meterQueue = DispatchQueue(label: "com.interlinked.gdhub.enginemeter", qos: .utility)
+    /// C2: the controller status file's writer (its own queue; never `vhidQueue`).
+    private let controllerStatusQueue = DispatchQueue(label: "com.interlinked.gdhub.ctlstatus", qos: .utility)
 
     private let dext: DextClient
     private let sink: VirtualPadSink
@@ -23,6 +25,12 @@ final class EngineService: @unchecked Sendable {
     private let statusPublisher: TapStatusPublisher
     private let stat = CallbackStat()
     private let throttle: ThrottleCheck
+    /// C2: the receiver's interface 4, open for input only (it sends nothing); the link the app talks to; the status file.
+    private let interfaceFour: InterfaceFourReader
+    private let linkHost: EngineLinkHost
+    private let linkUp = Locked(false)
+    private let controllerStatus: EngineControllerStatusPublisher
+    private var linkListener: EngineXPCListener?
     private let store = MappingStore.envisionPro
     private var watcher: MappingWatcher?
     /// Switches off the volume function of a remapped G2-G4. Its own queue; the engine is its one writer in engine mode.
@@ -68,6 +76,31 @@ final class EngineService: @unchecked Sendable {
         tapSupervisor.statusSink = { report in publisher.update(report) }
         poller = DextStatusPoller(queue: vhidQueue, dext: client, sink: padSink, latencyLogEvery: logEverySeconds)
         throttle = ThrottleCheck(queue: vhidQueue)
+        // C2 (controller-in-engine-plan): what the status file says is pulled from these, so a change anywhere only has to say "changed".
+        let instance = EngineInstanceID.current()
+        let if4 = InterfaceFourReader()
+        let up = linkUp
+        let connections = Locked(0)
+        let statusNow: () -> EngineControllerStatus = {
+            var r = EngineControllerStatus()
+            r.pid = instance.pid
+            r.instanceID = instance.description
+            r.linkUp = up.get()
+            r.connections = connections.get()
+            r.holdsControlChannel = false                      // C3: the engine takes the control channel
+            r.interfaceFour = if4.snapshot()
+            return r
+        }
+        let ctlPublisher = EngineControllerStatusPublisher(queue: controllerStatusQueue, build: statusNow)
+        if4.onChange = { ctlPublisher.changed() }
+        let host = EngineLinkHost(instance: instance, handler: EngineControllerHandler(status: statusNow))
+        host.onConnectionsChanged = { [weak host] in
+            connections.update { $0 = host?.connectionCount ?? 0 }
+            ctlPublisher.changed()
+        }
+        interfaceFour = if4
+        controllerStatus = ctlPublisher
+        linkHost = host
         Self.log.notice("virtual pad rate cap \(Int(config.maxRateHz)) Hz")
     }
 
@@ -124,6 +157,18 @@ final class EngineService: @unchecked Sendable {
             statusPublisher.start()                        // rewrites the report file every 30 s on controlQueue
             throttle.start()
             startMeterTimer()
+            interfaceFour.start()                          // after the pad path: opens the receiver's interface 4 for input, on its own queue
+        }
+        controllerStatus.start()                           // the file exists from here; rewritten on change and every 30 s
+        // The link: a Mach service only exists under launchd (a `--engine-foreground` shell copy has none).
+        if !options.foreground {
+            let l = EngineXPCListener(host: linkHost)
+            l.start()
+            linkListener = l
+            linkUp.update { $0 = true }
+            controllerStatus.changed()
+        } else {
+            Self.log.notice("link: not listening (--engine-foreground has no Mach service)")
         }
 
         let w = MappingWatcher(store: store, initial: core.mapping, queue: controlQueue) { [weak self] m in
@@ -182,6 +227,10 @@ final class EngineService: @unchecked Sendable {
             s.setEventHandler { [weak self] in
                 guard let self else { exit(0) }
                 Self.log.notice("signal \(sig): shutting down")
+                self.interfaceFour.stop()                  // closes interface 4 (it sent nothing); its own queue
+                self.linkListener?.stop()
+                self.linkUp.update { $0 = false }
+                self.controllerStatus.stop()               // one last file: link down, interface 4 stopped
                 self.volumeKeys.stop()                     // clears UserKeyMapping (waits at most 1 s); not on vhidQueue
                 self.vhidQueue.sync {
                     self.reader.stop()
