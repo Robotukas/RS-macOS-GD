@@ -235,6 +235,7 @@ The engine has everything locally: the edge reader, report 0x06, `ConsumerKeyMut
 
 **Templates built (P1):** row 19 `hw-light-rewrite`, built, version 1 (with the guard's `lightRewrite` op and the `restore` option
 `keepLights`); row 20 `hw-every-control`, built, version 1. Both are read by `scripts/tools/controller-tests.py` (lines labelled P1).
+**Row 21** `hold-check` ("GDHub holds the controller (P3)"), built, version 1: `underHold`, no controller ops, no lease, the picker refuses it until the hold is on and held (the template-level `requires.hold`, read from the app's mirror of the engine status), 19 steps (the bar 2 min, the six paddle and SAX keys on the echo rule, G2 to G4 on the volume rule, the power cycle, Mac sleep, 10 minutes in full screen, the setting turned off, each with its question), each attempt records the hold's state, lapses and set-ups at the step's start and end (`HoldReadout` gained `lapsesTotal` and `setUpsTotal`), and the reader prints the row-21 summary (lines labelled P3).
 
 - **Test profiles never touch the owner's files for good.** Rows 22–24 ask the engine, over the link, to hold a test
   set for the run. The engine copies the profiles state first and leaves a marker. It puts the state back at the run's end,

@@ -332,6 +332,26 @@ final class ControllerHoldTests: XCTestCase {
         XCTAssertEqual(hold.state, .held)
     }
 
+    func testTheStatusCountsLapsesAndSetUpsSinceTheEngineStarted() async {
+        await held()
+        XCTAssertEqual(hold.setUpsTotal, 1)
+        XCTAssertEqual(hold.lapsesTotal, 0)
+        await bit(true); device.mode = 1; await bit(false)
+        XCTAssertEqual(hold.lapsesTotal, 1)
+        await clock.advance(11)
+        XCTAssertEqual(hold.setUpsTotal, 2, "the set-up after the lapse is counted")
+        await clock.advance(70)
+        XCTAssertEqual(hold.lapsesTotal, 1, "the minute's count ages out, the total does not")
+        XCTAssertEqual(hold.setUpsTotal, 2)
+        // They cross the link and an older status without them reads as zero.
+        let decoded = status().encoded().flatMap { EngineControllerStatus.decode($0) }
+        XCTAssertEqual(decoded?.controller.hold.lapsesTotal, 1)
+        XCTAssertEqual(decoded?.controller.hold.setUpsTotal, 2)
+        let old = try? JSONDecoder().decode(HoldReadout.self, from: Data(#"{"setting":true,"state":"held","lapses":1}"#.utf8))
+        XCTAssertEqual(old?.lapsesTotal, 0)
+        XCTAssertEqual(old?.setUpsTotal, 0)
+    }
+
     func testThreeLapsesInAMinuteStopTheHoldWithANote() async {
         await held()
         for round in 1...3 {

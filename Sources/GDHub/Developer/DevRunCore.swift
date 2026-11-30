@@ -294,6 +294,8 @@ struct DevRunSetup {
     /// The key table's index of each control (`keyTable.keys` of the hardware description): bit n of a software event's mask is
     /// the key with index n. Empty for a device without a key table (then software events open no record window).
     var keyTableIndexes: [String: Int]
+    /// The engine's hold status when the run began (the app's mirror); only read for a template with `underHold`.
+    var holdAtStart: DevHoldStatus?
 
     init(target: DevTarget, template: DevTemplate, steps: [DevResolvedStep], mapping: ControlMapping,
          allControlIDs: [String] = [], header: DevRunHeader = DevRunHeader(), startedAt: Date = Date(),
@@ -361,6 +363,8 @@ struct DevRunCore {
         /// A reading of the controller's profile slot (nil = cleared or unknown) with the time it reached the app (ns on the
         /// frames' clock). Every reading counts, also one that repeats the last value. Never asked for by a run.
         case profileSlot(Int?, tNs: UInt64)
+        /// The engine's hold status as the app's mirror has it, whenever it changes (kept for a template with `underHold`).
+        case hold(DevHoldStatus)
         case pause, resume, back, skip, stop, terminate
         /// What the controller answered to the ops of the step at `step`: one record per op, in order (fewer when the shell
         /// stopped after an op that was refused).
@@ -470,6 +474,8 @@ struct DevRunCore {
     /// run's `profileBack` steps want to see again (nil when the run began without a reading: those steps fall back).
     private var profileNow: Int?
     private var profileStart: Int?
+    /// The hold's status as the last event said (seeded from the setup's `holdAtStart`).
+    private var holdNow: DevHoldStatus?
     /// The keys a software event last said were down (bit n = key-table index n), over the run: a rising bit is a press.
     private var softwareMask: UInt32 = 0
     /// The run-long filter: the rule that hides a remapped paddle or SAX key's own button (`EchoFilter`), stepped on every
@@ -596,6 +602,8 @@ struct DevRunCore {
         var pressedNowActive = false
         var lastWantedActiveNs: UInt64?
         var wantedRises = 0
+        /// The engine's hold status when the step began (a template with `underHold` only).
+        var holdAtStart: DevHoldStatus?
         /// The profile slot when Go was said; when the last press of the step came down; and the time of the first reading of
         /// the run's start slot after that press (a `profileBack` step ends on it; nil until then).
         var profileAtGo: Int?
@@ -755,6 +763,7 @@ struct DevRunCore {
         case .volumeEvent(let e): onVolumeEvent(e)
         case .consumerReport(let r): onConsumerReport(r)
         case .profileSlot(let slot, let t): onProfileSlot(slot, tNs: t)
+        case .hold(let status): holdNow = status
         case .pause: pause(reason: nil, a: &a)
         case .resume: resume(a: &a)
         case .back: back(a: &a)
@@ -794,6 +803,7 @@ struct DevRunCore {
         // The profile steps' words, from the slot the run begins on.
         softwareMask = 0
         profileNow = s.header.profileAtStart
+        holdNow = s.holdAtStart
         profileStart = DevProfileText.validStart(s.header.profileAtStart, names: s.profileSlotNames)
         if let st = profileStart, s.header.profileName == nil { s.header.profileName = s.profileSlotNames[st] }
         for i in s.steps.indices where s.steps[i].step.expect?.profileBack == true {
@@ -1050,6 +1060,7 @@ struct DevRunCore {
             pos = p
             var c = Cur(idx: idx, startedNs: clock, entry: lastSeen, entryRaw: lastRaw)
             c.rewound = rewind && p == start
+            c.holdAtStart = holdNow
             c.pathAtReady = observedPathName()
             c.parityBefore = parity()
             c.echoBefore = (echoCounters, echoState.flags & EchoState.valid != 0)
@@ -1411,6 +1422,9 @@ struct DevRunCore {
         att.pathUnconfirmed = pathUnconfirmed
         // The slot as the app knew it at Go and now (the step's end), from the readings it was fed.
         if c.profileAtGo != nil || profileNow != nil { att.profile = DevAttemptProfile(atStart: c.profileAtGo, atEnd: profileNow) }
+        if setup?.template.underHold == true, c.holdAtStart != nil || holdNow != nil {
+            att.hold = DevAttemptHold(atStart: c.holdAtStart, atEnd: holdNow)
+        }
         att.entryState = c.entry
         att.entryRaw = c.entryRaw.keys.sorted().map { DevRawReport.hex(c.entryRaw[$0] ?? []) }
         att.effectivePath = DevEffectivePath(atReady: c.pathAtReady, atStart: c.pathAtStart, atEnd: c.pathAtEnd)

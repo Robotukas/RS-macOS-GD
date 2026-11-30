@@ -112,4 +112,52 @@ final class DevRequirementCheckTests: XCTestCase {
         XCTAssertTrue(block.contains("Paddle inner right on Controller's profile") == false, "Paddle inner right is already on Controller's profile")
         XCTAssertNotNil(DevRequirementCheck.startBlock(template: try builtIn("remap-triggers"), mapping: .default, layout: layout))
     }
+
+    // MARK: The hold requirement (row 21)
+
+    private func held(_ state: HoldReadout.State, setting: Bool = true) -> HoldReadout {
+        var r = HoldReadout()
+        r.setting = setting
+        r.state = state
+        if state.isOnState { r.colour = "#39C16C"; r.colourName = "Green" }
+        return r
+    }
+
+    func testATemplateWithoutTheRequirementIsNeverBlockedByTheHold() throws {
+        let t = try builtIn("full")
+        XCTAssertNil(t.requires)
+        for state in [HoldReadout.State.off, .settingUp, .held, .paused, .stopped] {
+            XCTAssertNil(DevRequirementCheck.holdBlock(template: t, hold: held(state), mode: .engine))
+            XCTAssertNil(DevRequirementCheck.holdBlock(template: t, hold: held(state), mode: .inApp))
+        }
+    }
+
+    func testRow21IsRefusedWithAPlainReasonUnlessTheHoldIsOnAndHeld() throws {
+        let t = try builtIn("hold-check")
+        XCTAssertEqual(t.requires?.hold, true)
+        XCTAssertNil(DevRequirementCheck.holdBlock(template: t, hold: held(.held), mode: .engine))
+        XCTAssertEqual(DevRequirementCheck.holdBlock(template: t, hold: held(.off, setting: false), mode: .engine),
+                       "Turn on Controller → Let GDHub run the controller first: this test checks that GDHub holds the controller.")
+        XCTAssertEqual(DevRequirementCheck.holdBlock(template: t, hold: held(.settingUp), mode: .engine),
+                       "GDHub is still setting up the hold: wait until the bar is Green, then press Start.")
+        XCTAssertEqual(DevRequirementCheck.holdBlock(template: t, hold: held(.off), mode: .engine),
+                       "GDHub is not holding the controller yet (it waits for the controller to be on and awake): wait until the bar is Green, then press Start.")
+        var paused = held(.paused)
+        paused.note = "it set up more than 5 times in 2 minutes"
+        XCTAssertEqual(DevRequirementCheck.holdBlock(template: t, hold: paused, mode: .engine),
+                       "GDHub paused holding the controller: it set up more than 5 times in 2 minutes. Turn Let GDHub run the controller off and on again, then press Start.")
+        XCTAssertTrue(DevRequirementCheck.holdBlock(template: t, hold: held(.stopped), mode: .engine)?.hasPrefix("GDHub stopped holding the controller") == true)
+    }
+
+    func testWithoutTheEngineTheReasonSaysOnlyTheInstalledAppCanHoldTheController() throws {
+        let t = try builtIn("hold-check")
+        for mode in [GUIMode.inApp, .displayOnly] {
+            XCTAssertEqual(DevRequirementCheck.holdBlock(template: t, hold: held(.held), mode: mode),
+                           "This test needs GDHub to hold the controller, which only the installed app with its background engine does.")
+        }
+    }
+}
+
+private extension HoldReadout.State {
+    var isOnState: Bool { self == .settingUp || self == .held }
 }

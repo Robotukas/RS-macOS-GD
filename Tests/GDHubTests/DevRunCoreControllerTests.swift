@@ -60,24 +60,27 @@ private final class CRig {
     static let keyTable = ["a": 5, "profile": 31]
 
     func setup(_ steps: [DevStep], recordReceiver: Bool? = nil, profileNames: [String] = [], profileStart: Int? = nil,
-               mapping: ControlMapping = .default, keyTable: [String: Int] = [:]) -> DevRunSetup {
-        let t = DevTemplate(id: "ctl", title: "Controller", recordReceiver: recordReceiver, steps: steps)
+               mapping: ControlMapping = .default, keyTable: [String: Int] = [:], underHold: Bool? = nil,
+               holdAtStart: DevHoldStatus? = nil) -> DevRunSetup {
+        let t = DevTemplate(id: "ctl", title: "Controller", recordReceiver: recordReceiver, underHold: underHold, steps: steps)
         var header = DevRunHeader()
         header.profileAtStart = profileStart
-        return DevRunSetup(target: .inApp, template: t,
+        var setup = DevRunSetup(target: .inApp, template: t,
                            steps: DevResolvedStep.resolve(template: t, mapping: mapping, layout: Self.layout),
                            mapping: mapping, allControlIDs: Self.layout.controlsByOrder.map(\.id), header: header,
                            startedAt: Date(timeIntervalSince1970: 1_700_000_000), nowNs: now, padSeed: .neutral,
                            profileSlotNames: profileNames, keyTableIndexes: keyTable)
+        setup.holdAtStart = holdAtStart
+        return setup
     }
 
     func start(_ steps: [DevStep], recordReceiver: Bool? = nil, profileNames: [String] = [], profileStart: Int? = nil,
-               keyTable: [String: Int] = [:]) {
+               keyTable: [String: Int] = [:], underHold: Bool? = nil, holdAtStart: DevHoldStatus? = nil) {
         send(.controllerActive(true))
         send(.readerMatched(1))
         advance(400)
         send(.start(setup(steps, recordReceiver: recordReceiver, profileNames: profileNames, profileStart: profileStart,
-                          keyTable: keyTable)))
+                          keyTable: keyTable, underHold: underHold, holdAtStart: holdAtStart)))
     }
 
     // MARK: Press steps
@@ -1075,6 +1078,52 @@ final class DevRunCoreControllerTests: XCTestCase {
         XCTAssertEqual(r.suspends, [true, false])
         guard case .recorded(let text)? = r.verdict(1) else { return XCTFail("\(String(describing: r.verdict(1)))") }
         XCTAssertTrue(text.contains("went off and came back after 4.0 s"), text)
+    }
+
+    /// Row 21: a run under the hold has no lease. The power step is the owner's own, nothing is restored, the run goes on, and every
+    /// step's attempt carries the hold's status at its start and its end.
+    func testARunUnderTheHoldSurvivesThePowerCycleAndRecordsTheHoldAtEveryStepsStartAndEnd() {
+        func status(_ state: String, lapses: Int = 0, total: Int = 0, setUps: Int) -> DevHoldStatus {
+            var s = DevHoldStatus(); s.state = state; s.lapses = lapses; s.lapsesTotal = total; s.setUps = setUps; return s
+        }
+        let r = CRig()
+        r.start([R.ask("q", ["Yes"]), R.power(), R.ask("after", ["Yes"])], underHold: true, holdAtStart: status("held", setUps: 1))
+        XCTAssertEqual(r.core.currentAsk?.choices, ["Yes"])
+        r.advance(500)
+        r.send(.hold(status("held", lapses: 1, total: 1, setUps: 1)))
+        r.send(.answer("Yes"))
+        XCTAssertEqual(r.core.state, .step(index: 1, phase: .power))
+        r.advance(500)
+        r.send(.controllerActive(false))
+        XCTAssertEqual(r.core.state, .step(index: 1, phase: .power), "the power cycle does not pause or end the run")
+        r.send(.hold(status("off", total: 1, setUps: 1)))
+        r.advance(3000)
+        r.send(.hold(status("settingUp", total: 1, setUps: 2)))
+        r.send(.controllerActive(true))
+        XCTAssertEqual(r.core.state, .step(index: 2, phase: .ask), "the controller coming back ends the step, as always")
+        r.advance(500)
+        r.send(.hold(status("held", total: 1, setUps: 2)))
+        r.send(.answer("Yes"))
+        XCTAssertEqual(r.core.state, .finished)
+        XCTAssertEqual(r.restores, 0, "no lease, so nothing is given back")
+        XCTAssertEqual(r.consents, 0)
+        XCTAssertTrue(r.opBatches.isEmpty, "nothing was asked of the controller")
+        let q = r.attempt(0)?.hold, power = r.attempt(1)?.hold, after = r.attempt(2)?.hold
+        XCTAssertEqual(q?.atStart, status("held", setUps: 1))
+        XCTAssertEqual(q?.atEnd, status("held", lapses: 1, total: 1, setUps: 1))
+        XCTAssertEqual(power?.atStart, status("held", lapses: 1, total: 1, setUps: 1))
+        XCTAssertEqual(power?.atEnd, status("settingUp", total: 1, setUps: 2))
+        XCTAssertEqual(after?.atStart, status("settingUp", total: 1, setUps: 2))
+        XCTAssertEqual(after?.atEnd, status("held", total: 1, setUps: 2))
+    }
+
+    func testARunThatIsNotUnderTheHoldKeepsNoHoldRecord() {
+        let r = CRig()
+        r.start([R.ask("q", ["Yes"])], holdAtStart: DevHoldStatus())
+        r.send(.hold(DevHoldStatus()))
+        r.send(.answer("Yes"))
+        XCTAssertEqual(r.core.state, .finished)
+        XCTAssertNil(r.attempt(0)?.hold, "other reports keep their bytes")
     }
 
     func testThePowerStepGivesUpAfter120SecondsAsInconclusive() {

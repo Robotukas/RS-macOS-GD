@@ -285,6 +285,15 @@ struct DevRequires: Codable, Equatable {
     init() {}
 }
 
+/// What a whole template needs before Start is worth pressing (a step's own needs are `DevRequires`). Left out of the file when nil.
+struct DevTemplateRequires: Codable, Equatable {
+    /// true = the engine's controller-hold ("Let GDHub run the controller") is on and holding: the picker refuses the template with a
+    /// plain reason until it is (app-profiles plan, row 21). Read from the app's mirror of the engine status.
+    var hold: Bool?
+    init() {}
+    init(hold: Bool?) { self.hold = hold }
+}
+
 struct DevStep: Codable, Equatable {
     var id = ""
     /// Decoded as text and checked by `DevTemplate.validate`, so a template with a kind from a newer build is still
@@ -437,10 +446,12 @@ struct DevTemplate: Codable, Equatable {
     /// their bytes. Every other template that takes a controller lease makes the hold give the controller back first and waits for it;
     /// the hold sets up again when the run ends.
     var underHold: Bool?
+    /// What the template needs before Start (`requires.hold`: the hold is on and holding). Left out of the file when nil.
+    var requires: DevTemplateRequires?
     var steps: [DevStep] = []
 
     init(id: String, version: Int = 1, title: String, notes: String = "", paths: [String]? = nil,
-         recordReceiver: Bool? = nil, underHold: Bool? = nil, steps: [DevStep]) {
+         recordReceiver: Bool? = nil, underHold: Bool? = nil, requires: DevTemplateRequires? = nil, steps: [DevStep]) {
         self.id = id
         self.version = version
         self.title = title
@@ -448,6 +459,7 @@ struct DevTemplate: Codable, Equatable {
         self.paths = paths
         self.recordReceiver = recordReceiver
         self.underHold = underHold
+        self.requires = requires
         self.steps = steps
     }
 
@@ -462,6 +474,7 @@ struct DevTemplate: Codable, Equatable {
         paths = try c.decodeIfPresent([String].self, forKey: .paths)
         recordReceiver = try c.decodeIfPresent(Bool.self, forKey: .recordReceiver)
         underHold = try c.decodeIfPresent(Bool.self, forKey: .underHold)
+        requires = try? c.decodeIfPresent(DevTemplateRequires.self, forKey: .requires)
         steps = try c.value(.steps, [])
     }
 
@@ -667,6 +680,9 @@ struct DevTemplate: Codable, Equatable {
         if underHold == true, hasControllerOps {
             v.errors.append("\(file): a template that runs under the hold (underHold) asks the controller for nothing: a run with controller ops gives the hold back first")
         }
+        if requires?.hold == true, hasControllerOps {
+            v.errors.append("\(file): a template that needs the hold (requires.hold) asks the controller for nothing: a run with controller ops gives the hold back first")
+        }
         if hasControllerOps, paths != nil {
             v.errors.append("\(file): a template with controller ops runs once, on the chosen target (leave paths out)")
         }
@@ -856,6 +872,46 @@ struct DevAttemptProfile: Codable, Equatable {
     }
 }
 
+/// The engine's controller-hold as the app saw it (its mirror of the engine status) at one moment of a run: the state word, the lapses
+/// in the last minute, and the lapses and set-ups since the engine started.
+struct DevHoldStatus: Codable, Equatable {
+    var state = ""
+    var lapses = 0
+    var lapsesTotal = 0
+    var setUps = 0
+
+    init() {}
+
+    init(_ r: HoldReadout) {
+        state = r.state.rawValue
+        lapses = r.lapses
+        lapsesTotal = r.lapsesTotal
+        setUps = r.setUpsTotal
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        state = try c.value(.state, "")
+        lapses = try c.value(.lapses, 0)
+        lapsesTotal = try c.value(.lapsesTotal, 0)
+        setUps = try c.value(.setUps, 0)
+    }
+}
+
+/// The hold's status at a step's start and at its end, for a template that runs `underHold`. Absent for every other run.
+struct DevAttemptHold: Codable, Equatable {
+    var atStart: DevHoldStatus?
+    var atEnd: DevHoldStatus?
+
+    init(atStart: DevHoldStatus? = nil, atEnd: DevHoldStatus? = nil) { self.atStart = atStart; self.atEnd = atEnd }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        atStart = try? c.decodeIfPresent(DevHoldStatus.self, forKey: .atStart)
+        atEnd = try? c.decodeIfPresent(DevHoldStatus.self, forKey: .atEnd)
+    }
+}
+
 struct DevAttempt: Codable, Equatable {
     var startedNs: UInt64 = 0
     var readyNs: UInt64 = 0
@@ -887,6 +943,9 @@ struct DevAttempt: Codable, Equatable {
     var echoItem: String?
     /// The profile slot at the step's Go and at its end; absent when the app had no reading at either time.
     var profile: DevAttemptProfile?
+    /// A run of a template with `underHold`: the engine's hold status at the step's start and at its end, as the app's mirror had it;
+    /// absent for every other run (their report bytes do not change).
+    var hold: DevAttemptHold?
     /// A step that records the receiver: the software events (input reports 0x03 of the control interface) and the consumer
     /// reports (0x11, the volume keys) that arrived during the step, as `{t, hex}` with `t` in ms like `receiver`. Absent when
     /// none arrived (the step's `receiver` key says it recorded). At most `DevRecorder.maxFramesPerStep` each; the dropped
@@ -934,6 +993,7 @@ struct DevAttempt: Codable, Equatable {
         hiding = try c.decodeIfPresent(DevHiding.self, forKey: .hiding)
         echoItem = try c.decodeIfPresent(String.self, forKey: .echoItem)
         profile = try? c.decodeIfPresent(DevAttemptProfile.self, forKey: .profile)
+        hold = try? c.decodeIfPresent(DevAttemptHold.self, forKey: .hold)
         softwareEvents = try? c.decodeIfPresent([DevTimedHex].self, forKey: .softwareEvents)
         softwareEventsDropped = try? c.decodeIfPresent(Int.self, forKey: .softwareEventsDropped)
         consumer = try? c.decodeIfPresent([DevTimedHex].self, forKey: .consumer)

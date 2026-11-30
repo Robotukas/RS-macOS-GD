@@ -42,6 +42,27 @@ enum DevRequirementCheck {
         return "Needs \(needs.joined(separator: "; ")): set it in Mapping first (leave Developer mode, press Mapping, pick, Done)"
     }
 
+    /// The Start block of a template with `requires.hold` (row 21): the engine's controller-hold has to be on and holding, as the app's mirror of
+    /// the engine status says; nil when it is, or when the template does not ask. The reason is in the owner's words and names what to do.
+    static func holdBlock(template: DevTemplate, hold: HoldReadout, mode: GUIMode) -> String? {
+        guard template.requires?.hold == true else { return nil }
+        guard mode == .engine else {
+            return "This test needs GDHub to hold the controller, which only the installed app with its background engine does."
+        }
+        guard hold.setting else {
+            return "Turn on Controller → Let GDHub run the controller first: this test checks that GDHub holds the controller."
+        }
+        let colour = hold.colourName ?? HoldParameters().barColourName
+        switch hold.state {
+        case .held: return nil
+        case .settingUp: return "GDHub is still setting up the hold: wait until the bar is \(colour), then press Start."
+        case .paused, .stopped:
+            return (hold.menuLine ?? "GDHub is not holding the controller") + ". Turn Let GDHub run the controller off and on again, then press Start."
+        case .off:
+            return "GDHub is not holding the controller yet (it waits for the controller to be on and awake): wait until the bar is \(colour), then press Start."
+        }
+    }
+
     private static func describe(_ miss: DevResolvedStep.RequirementMiss, layout: ControlLayout) -> String {
         let who = DevResolvedStep.label(miss.control, layout)
         guard let output = miss.output else { return "\(who) → \"\(miss.value)\"" }

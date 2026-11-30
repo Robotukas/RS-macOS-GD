@@ -1,0 +1,338 @@
+{
+  "id" : "hold-check",
+  "notes" : "Run it with Controller → Let GDHub run the controller turned on and the bar Green (Start says so when it is not). It checks, in this order: the bar stays lit for 2 minutes; each paddle and SAX key reaches the pad as one button; G2, G3 and G4 change the Mac's volume and send nothing to the pad; the hold sets up again after the controller is switched off and on, and after the Mac sleeps and wakes; after 10 minutes with another app in full screen the bar is still lit; turning the setting off gives the controller back. Before you start: the Mac's sound about half and not muted, G2, G3 and G4 at their built-in functions in Mapping. The run takes no hold of the controller and changes nothing on it; at the end it asks you to turn the setting off, so turn it on again afterwards if you want the hold. The report keeps the hold's state, lapses and set-ups at the start and end of every step: read it with scripts/tools/controller-tests.py. About 20 minutes. Plan: docs/plans/app-profiles-plan.md (P3, row 21).",
+  "requires" : {
+    "hold" : true
+  },
+  "schema" : 1,
+  "steps" : [
+    {
+      "controls" : [
+
+      ],
+      "detail" : "GDHub holds the controller with its bar Green. Leave the controller on and wait; press Now at the first moment the bar goes off, blinks or changes. If it does not, wait.",
+      "expect" : {
+        "choices" : [
+          "Now",
+          "It is not Green now"
+        ]
+      },
+      "id" : "bar-lit",
+      "kind" : "ask",
+      "seconds" : 120,
+      "title" : "Press Now if the bar stops being Green in the next 2 minutes"
+    },
+    {
+      "controls" : [
+        "paddle_outer_left"
+      ],
+      "detail" : "GDHub holds the controller: the key still has to reach the pad, as the one button the controller's own profile gives it.",
+      "expect" : {
+        "builtInEcho" : true,
+        "times" : 1
+      },
+      "id" : "echo-paddle_outer_left",
+      "kind" : "digital",
+      "seconds" : 6,
+      "title" : "Press Paddle outer left once"
+    },
+    {
+      "controls" : [
+        "paddle_inner_left"
+      ],
+      "detail" : "GDHub holds the controller: the key still has to reach the pad, as the one button the controller's own profile gives it.",
+      "expect" : {
+        "builtInEcho" : true,
+        "times" : 1
+      },
+      "id" : "echo-paddle_inner_left",
+      "kind" : "digital",
+      "seconds" : 6,
+      "title" : "Press Paddle inner left once"
+    },
+    {
+      "controls" : [
+        "paddle_inner_right"
+      ],
+      "detail" : "GDHub holds the controller: the key still has to reach the pad, as the one button the controller's own profile gives it.",
+      "expect" : {
+        "builtInEcho" : true,
+        "times" : 1
+      },
+      "id" : "echo-paddle_inner_right",
+      "kind" : "digital",
+      "seconds" : 6,
+      "title" : "Press Paddle inner right once"
+    },
+    {
+      "controls" : [
+        "paddle_outer_right"
+      ],
+      "detail" : "GDHub holds the controller: the key still has to reach the pad, as the one button the controller's own profile gives it.",
+      "expect" : {
+        "builtInEcho" : true,
+        "times" : 1
+      },
+      "id" : "echo-paddle_outer_right",
+      "kind" : "digital",
+      "seconds" : 6,
+      "title" : "Press Paddle outer right once"
+    },
+    {
+      "controls" : [
+        "sax_left"
+      ],
+      "detail" : "GDHub holds the controller: the key still has to reach the pad, as the one button the controller's own profile gives it.",
+      "expect" : {
+        "builtInEcho" : true,
+        "times" : 1
+      },
+      "id" : "echo-sax_left",
+      "kind" : "digital",
+      "seconds" : 6,
+      "title" : "Press SAX left once"
+    },
+    {
+      "controls" : [
+        "sax_right"
+      ],
+      "detail" : "GDHub holds the controller: the key still has to reach the pad, as the one button the controller's own profile gives it.",
+      "expect" : {
+        "builtInEcho" : true,
+        "times" : 1
+      },
+      "id" : "echo-sax_right",
+      "kind" : "digital",
+      "seconds" : 6,
+      "title" : "Press SAX right once"
+    },
+    {
+      "controls" : [
+        "g2"
+      ],
+      "detail" : "The Mac's sound goes down. Set it to about half and not muted before the run.",
+      "expect" : {
+        "items" : {
+          "buttons" : [
+
+          ],
+          "guide" : false
+        },
+        "times" : 1,
+        "volume" : "changes"
+      },
+      "id" : "volume-g2",
+      "kind" : "digital",
+      "releaseSeconds" : 1,
+      "requires" : {
+        "mapping" : {
+          "g2" : "built_in",
+          "g3" : "built_in",
+          "g4" : "built_in"
+        }
+      },
+      "seconds" : 6,
+      "title" : "Press G2 once"
+    },
+    {
+      "controls" : [
+        "g3"
+      ],
+      "detail" : "The Mac's sound goes up.",
+      "expect" : {
+        "items" : {
+          "buttons" : [
+
+          ],
+          "guide" : false
+        },
+        "times" : 1,
+        "volume" : "changes"
+      },
+      "id" : "volume-g3",
+      "kind" : "digital",
+      "releaseSeconds" : 1,
+      "requires" : {
+        "mapping" : {
+          "g2" : "built_in",
+          "g3" : "built_in",
+          "g4" : "built_in"
+        }
+      },
+      "seconds" : 6,
+      "title" : "Press G3 once"
+    },
+    {
+      "controls" : [
+        "g4"
+      ],
+      "detail" : "The Mac's sound mutes, then unmutes.",
+      "expect" : {
+        "items" : {
+          "buttons" : [
+
+          ],
+          "guide" : false
+        },
+        "times" : 2,
+        "volume" : "changes"
+      },
+      "id" : "volume-g4",
+      "kind" : "digital",
+      "releaseSeconds" : 1,
+      "requires" : {
+        "mapping" : {
+          "g2" : "built_in",
+          "g3" : "built_in",
+          "g4" : "built_in"
+        }
+      },
+      "seconds" : 6,
+      "title" : "Press G4 twice"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Hold its power button until it turns off, then turn it on again. GDHub sets up again by itself; give it about 15 seconds before you answer.",
+      "id" : "power",
+      "kind" : "power",
+      "title" : "Switch the controller off, then on"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "After switching the controller off and on.",
+      "expect" : {
+        "choices" : [
+          "Yes",
+          "No, it is off",
+          "No, a moving rainbow",
+          "No, another colour",
+          "Not sure"
+        ]
+      },
+      "id" : "power-green",
+      "kind" : "ask",
+      "title" : "Is the bar Green again?"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "GDHub gives the controller back when the Mac sleeps and sets up again after the wake. Give it about 15 seconds after the wake before you answer the next question.",
+      "expect" : {
+        "choices" : [
+          "Done",
+          "I could not"
+        ]
+      },
+      "id" : "sleep",
+      "kind" : "ask",
+      "title" : "Put the Mac to sleep (Apple menu → Sleep), wake it, then press Done"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "After the Mac slept and woke.",
+      "expect" : {
+        "choices" : [
+          "Yes",
+          "No, it is off",
+          "No, a moving rainbow",
+          "No, another colour",
+          "Not sure"
+        ]
+      },
+      "id" : "sleep-green",
+      "kind" : "ask",
+      "title" : "Is the bar Green again?"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Come back and press Now if the bar went off or changed while you were away, or wait: this question ends by itself after 10 minutes.",
+      "expect" : {
+        "choices" : [
+          "Now",
+          "It went off",
+          "It changed colour"
+        ]
+      },
+      "id" : "fullscreen",
+      "kind" : "ask",
+      "seconds" : 600,
+      "title" : "Open a game or any app in full screen for 10 minutes"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "After ten minutes with another app in front.",
+      "expect" : {
+        "choices" : [
+          "Yes",
+          "No, it is off",
+          "No, a moving rainbow",
+          "No, another colour",
+          "Not sure"
+        ]
+      },
+      "id" : "fullscreen-green",
+      "kind" : "ask",
+      "title" : "Is the bar still Green?"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "GDHub gives the controller back its own settings.",
+      "expect" : {
+        "choices" : [
+          "Done",
+          "I could not find it"
+        ]
+      },
+      "id" : "setting-off",
+      "kind" : "ask",
+      "title" : "Turn off Controller → Let GDHub run the controller, then press Done"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "The setting is off.",
+      "expect" : {
+        "choices" : [
+          "Nothing, it is off",
+          "A moving rainbow",
+          "Green, my colour",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "setting-off-bar",
+      "kind" : "ask",
+      "title" : "What does the bar show now?"
+    },
+    {
+      "controls" : [
+        "profile"
+      ],
+      "detail" : "Press Profile; the light steps {profileCycle}. Stop when it is {profileStart} again. If it is already {profileStart}, press nothing: this step moves on by itself after 10 s.",
+      "expect" : {
+        "profileBack" : true
+      },
+      "id" : "profile-back",
+      "kind" : "digital",
+      "seconds" : 10,
+      "title" : "Press Profile until the light is {profileStart} again"
+    }
+  ],
+  "title" : "GDHub holds the controller (P3)",
+  "underHold" : true,
+  "version" : 1
+}

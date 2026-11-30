@@ -32,6 +32,13 @@ software-event bits seen (`03 01 02 <u32>`, bit n = key-table position n), or "n
 is gone in software mode; the software-event bit per control checked against the hardware description's key table
 (`Sources/GDHub/Resources/envision-pro-hardware.json`, or `--hardware PATH`); and the two answers about G5.
 
+Row 21 (hold-check, P3 of the app-profiles plan: a run with the engine's controller-hold on, no controller ops) prints, per check, the
+owner's answer or the step's verdict (the bar staying lit for 2 minutes; each paddle and SAX key's pad item; G2, G3 and G4 and what
+the Mac's volume did; the answers after the controller was switched off and on, after the Mac slept and after ten minutes in full
+screen; the setting turned off), and the hold's status as the app saw it: at the start of the run, and every change between steps or
+during one (state, lapses in the last minute and in all, set-ups since the engine started), and the totals over the run. The status
+is the attempt's `hold` (absent from every other run).
+
 Exit 0: the file was read. 2: a file cannot be used (unreadable, not a report, or a schema newer than 1). Standard library
 only."""
 import argparse
@@ -127,6 +134,17 @@ def count(attempt, key):
     return len(v) if isinstance(v, list) else 0
 
 
+def hold_status(h):
+    """One hold status of an attempt (`{state, lapses, lapsesTotal, setUps}`) as a dict with every number an int, or None."""
+    if not isinstance(h, dict):
+        return None
+
+    def num(key):
+        v = h.get(key)
+        return v if isinstance(v, int) and not isinstance(v, bool) else 0
+    return {"state": str(h.get("state") or DASH), "lapses": num("lapses"), "lapsesTotal": num("lapsesTotal"), "setUps": num("setUps")}
+
+
 def step_data(step):
     """What the tool shows of one step."""
     a = final_attempt(step)
@@ -148,6 +166,10 @@ def step_data(step):
         out["timedOut"] = bool(a.get("timedOut"))
     if a.get("pressSource"):
         out["pressSource"] = a.get("pressSource")
+    if isinstance(a.get("echoItem"), str):
+        out["echoItem"] = a["echoItem"]
+    if isinstance(a.get("hold"), dict):
+        out["hold"] = {k: hold_status(a["hold"].get(k)) for k in ("atStart", "atEnd")}
     # Only a real true counts: the key is absent from older reports and from every attempt that did not follow such a Back.
     out["afterBack"] = a.get("afterBackRestore") is True
     if isinstance(a.get("receiver"), list):
@@ -653,6 +675,103 @@ def summary_p1_every_control(by, steps, hardware):
     return lines
 
 
+# ---- Row 21, hold-check (P3) -------------------------------------------------------------------------------------------
+
+HOLD_KEYS = ("paddle_outer_left", "paddle_inner_left", "paddle_inner_right", "paddle_outer_right", "sax_left", "sax_right")
+HOLD_KEY_NAMES = {"paddle_outer_left": "Paddle outer left", "paddle_inner_left": "Paddle inner left",
+                  "paddle_inner_right": "Paddle inner right", "paddle_outer_right": "Paddle outer right",
+                  "sax_left": "SAX left", "sax_right": "SAX right"}
+
+
+def hold_text(h):
+    if h is None:
+        return "not recorded"
+    return "%s (lapses %d in the last minute, %d in all; set-ups %d)" % (h["state"], h["lapses"], h["lapsesTotal"], h["setUps"])
+
+
+def hold_diff(a, b):
+    """What changed from status a to status b, in words ('state held to settingUp, set-ups 1 to 2'), or '' when nothing did."""
+    if a is None or b is None:
+        return ""
+    parts = []
+    if a["state"] != b["state"]:
+        parts.append("state %s to %s" % (a["state"], b["state"]))
+    if a["lapsesTotal"] != b["lapsesTotal"]:
+        parts.append("lapses in all %d to %d" % (a["lapsesTotal"], b["lapsesTotal"]))
+    if a["setUps"] != b["setUps"]:
+        parts.append("set-ups %d to %d" % (a["setUps"], b["setUps"]))
+    return ", ".join(parts)
+
+
+def hold_lines(steps):
+    """The hold's status over the run, from the attempts that carry one: the first start, every change (between two steps, or
+    during one) and the totals."""
+    recorded = [s for s in steps if s.get("hold")]
+    if not recorded:
+        return ["P3 Hold status: no step kept one (the run was not under the hold, or it was made by an older build)."]
+    first = recorded[0]["hold"]["atStart"]
+    lines = ["P3 Hold at the start of the run (step %s): %s." % (recorded[0]["stepId"], hold_text(first))]
+    last = first
+    changes = 0
+    for s in recorded:
+        h = s["hold"]
+        between = hold_diff(last, h["atStart"])
+        if between:
+            changes += 1
+            lines.append("P3 Hold changed before step %s: %s." % (s["stepId"], between))
+        during = hold_diff(h["atStart"], h["atEnd"])
+        if during:
+            changes += 1
+            lines.append("P3 Hold changed during step %s: %s." % (s["stepId"], during))
+        last = h["atEnd"] or h["atStart"] or last
+    if not changes:
+        lines.append("P3 Hold: no change between steps or during one.")
+    lines.append("P3 Hold at the end of the run: %s." % hold_text(last))
+    if first is not None and last is not None:
+        lines.append("P3 Over the run: %d set-up(s), %d lapse(s)." % (last["setUps"] - first["setUps"], last["lapsesTotal"] - first["lapsesTotal"]))
+    return lines
+
+
+def timed_hold_line(step, what, stayed):
+    if step is None:
+        return "P3 %s: step not in the file." % what
+    if step.get("timedOut"):
+        return "P3 %s: nobody pressed Now before the time ran out (%s)." % (what, stayed)
+    if "answer" not in step:
+        return "P3 %s: not asked." % what
+    if step.get("answer") != "Now":
+        return "P3 %s: answered \"%s\"." % (what, step.get("answer"))
+    ms = step.get("answeredMs")
+    if not isinstance(ms, (int, float)) or isinstance(ms, bool):
+        return "P3 %s: pressed Now (no time kept)." % what
+    return "P3 %s: pressed Now %s after the step began." % (what, seconds_text(ms))
+
+
+def summary_p3_hold(by, steps):
+    lines = [timed_hold_line(by.get("bar-lit"), "Bar stays lit, 2 minutes (bar-lit)", "the bar stayed Green for the whole wait")]
+    for cid in HOLD_KEYS:
+        s = by.get("echo-%s" % cid)
+        if s is None:
+            lines.append("P3 %s: step not in the file." % HOLD_KEY_NAMES[cid])
+            continue
+        item = " (pad item: %s)" % s["echoItem"] if s.get("echoItem") else ""
+        lines.append("P3 %s reaches the pad: %s%s." % (HOLD_KEY_NAMES[cid], verdict_text(s).rstrip("."), item))
+    for cid, what in (("g2", "G2, once (volume down)"), ("g3", "G3, once (volume up)"), ("g4", "G4, twice (mute, unmute)")):
+        lines.append("P3 %s: %s." % (what, verdict_text(by.get("volume-%s" % cid)).rstrip(".")))
+    lines.append("P3 Controller switched off and on: %s." % verdict_text(by.get("power")).rstrip("."))
+    lines.append("P3 Bar Green again after the power cycle, asked: %s." % answer_text(by.get("power-green")))
+    lines.append("P3 Mac put to sleep and woken: %s." % answer_text(by.get("sleep")))
+    lines.append("P3 Bar Green again after the Mac woke, asked: %s." % answer_text(by.get("sleep-green")))
+    lines.append(timed_hold_line(by.get("fullscreen"), "Ten minutes with another app in full screen (fullscreen)",
+                                 "the bar stayed as it was for the whole ten minutes"))
+    lines.append("P3 Bar still Green after the ten minutes, asked: %s." % answer_text(by.get("fullscreen-green")))
+    lines.append("P3 Setting Let GDHub run the controller turned off: %s." % answer_text(by.get("setting-off")))
+    lines.append("P3 What the bar showed with the setting off, asked: %s." % answer_text(by.get("setting-off-bar")))
+    lines.append(profile_back_line(by, "P3"))
+    lines += hold_lines(steps)
+    return lines
+
+
 def summary_lines(template_id, steps, version=1, hardware=None):
     by = {}
     for s in steps:
@@ -673,6 +792,8 @@ def summary_lines(template_id, steps, version=1, hardware=None):
         return summary_p1_rewrite(by, steps)
     if template_id == "hw-every-control":
         return summary_p1_every_control(by, steps, hardware)
+    if template_id == "hold-check":
+        return summary_p3_hold(by, steps)
     return []
 
 
@@ -770,6 +891,8 @@ def render(data, path):
             else:
                 ms = s["answeredMs"]
                 lines.append("  answer: %s%s" % (s["answer"], " (after %.1f s)" % (ms / 1000.0) if isinstance(ms, (int, float)) and not isinstance(ms, bool) else ""))
+        if s.get("hold"):
+            lines.append("  hold: %s, then %s" % (hold_text(s["hold"]["atStart"]), hold_text(s["hold"]["atEnd"])))
         if "recorded" in s:
             r = s["recorded"]
             line = "  recorded: receiver %d, softwareEvents %d, consumer %d" % (r["receiver"], r["softwareEvents"], r["consumer"])

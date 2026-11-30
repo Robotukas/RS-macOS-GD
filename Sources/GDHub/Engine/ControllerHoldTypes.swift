@@ -26,6 +26,10 @@ struct HoldReadout: Codable, Equatable, Sendable {
     var note: String?
     /// Lapses (software mode lost without the owner or the Mac asking) in the last minute.
     var lapses = 0
+    /// Lapses and set-ups since the engine started, for the Developer run that checks the hold (row 21 of the plan), which records
+    /// them at each step's start and end: the minute's `lapses` above ages out during a ten-minute step, these do not.
+    var lapsesTotal = 0
+    var setUpsTotal = 0
     /// The colour the bar shows while the hold is on (`#rrggbb`) and its name; nil otherwise.
     var colour: String?
     var colourName: String?
@@ -38,6 +42,8 @@ struct HoldReadout: Codable, Equatable, Sendable {
         state = (try? c.decodeIfPresent(State.self, forKey: .state)) ?? .off
         note = try c.decodeIfPresent(String.self, forKey: .note)
         lapses = try c.decodeIfPresent(Int.self, forKey: .lapses) ?? 0
+        lapsesTotal = try c.decodeIfPresent(Int.self, forKey: .lapsesTotal) ?? 0
+        setUpsTotal = try c.decodeIfPresent(Int.self, forKey: .setUpsTotal) ?? 0
         colour = try c.decodeIfPresent(String.self, forKey: .colour)
         colourName = try c.decodeIfPresent(String.self, forKey: .colourName)
     }
