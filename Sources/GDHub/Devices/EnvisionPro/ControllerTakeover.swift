@@ -27,6 +27,11 @@ enum ControllerOp: Equatable {
     case quiet(on: Bool)
     /// The converging restore, as an operation.
     case restore
+    /// The restore, except that the lighting handle is left open (the guard forgets it, so the controller does not count as changed
+    /// because of it; a later restore closes it). Op spec `restore` with `keepLights: true`.
+    case restoreKeepingLights
+    /// While software mode is held, sends the lease's last lights again every N seconds (1...60); nil or 0 turns it off.
+    case lightRewrite(every: Double?)
 
     var name: String {
         switch self {
@@ -39,14 +44,15 @@ enum ControllerOp: Equatable {
         case .readMode: return "readMode"
         case .readProfile: return "readProfile"
         case .quiet: return "quiet"
-        case .restore: return "restore"
+        case .restore, .restoreKeepingLights: return "restore"
+        case .lightRewrite: return "lightRewrite"
         }
     }
 
     /// Operations that change the controller: refused unless the owner said yes (`ControllerLease.grantConsent`).
     var changesController: Bool {
         switch self {
-        case .softwareMode, .lights, .keysToApp, .keysToController: return true
+        case .softwareMode, .lights, .keysToApp, .keysToController, .lightRewrite: return true
         default: return false
         }
     }
@@ -129,6 +135,8 @@ struct ControllerRestoreResult: Equatable {
     var note: String
     var reason: ControllerRestoreReason
     var wroteKeyTable = false
+    /// `keepLights`: the lighting handle was not closed.
+    var lightsHandleLeftOpen = false
     var frames: [ControllerFrame] = []
 }
 
@@ -162,6 +170,11 @@ final class ControllerTakeover: ObservableObject {
     private var restoreTask: Task<ControllerRestoreResult, Never>?
     private var cancelHeartbeat: (() -> Void)?
     private var heartbeatInFlight = false
+    private var cancelLightRewrite: (() -> Void)?
+    private var lightRewriteInFlight = false
+    /// The lighting handle a `keepLights` restore left open on the controller: not part of `state` (the controller does not count as
+    /// changed because of it), closed by the next restore, forgotten when the controller is switched off.
+    private var lightsLeftOpen: UInt8?
 
     private static let log = Logger(subsystem: GDHubID.subsystem, category: "takeover")
 
@@ -222,6 +235,7 @@ final class ControllerTakeover: ObservableObject {
         l.markEnded()
         lease = nil
         cancelHeartbeatTimer()
+        cancelLightRewriteTimer()
         if state.isChanged {
             // The owner left without giving the controller back: do it now.
             Task { _ = await self.restore(reason: .runEnd) }
@@ -313,6 +327,28 @@ final class ControllerTakeover: ObservableObject {
     // MARK: Operations
 
     fileprivate func perform(_ op: ControllerOp, for l: ControllerLease) async -> ControllerOpResult {
+        let rewriteWasOn = l.lightRewriteEvery != nil
+        var out = await performOp(op, for: l)
+        if out.status != ControllerOpStatus.noConsent, out.status != ControllerOpStatus.leaseEnded {
+            attachRewriteCounts(&out, op: op, lease: l, wasOn: rewriteWasOn)
+        }
+        return out
+    }
+
+    /// The next op after some light rewrites (and `lightRewrite` off) says how many there were since the last report.
+    private func attachRewriteCounts(_ out: inout ControllerOpResult, op: ControllerOp, lease l: ControllerLease, wasOn: Bool) {
+        let sent = l.lightRewritesSent - l.reportedRewritesSent
+        let refused = l.lightRewritesRefused - l.reportedRewritesRefused
+        var isOff = false
+        if case .lightRewrite(let every) = op, (every ?? 0) == 0 { isOff = true }
+        guard sent + refused > 0 || (isOff && wasOn) else { return }
+        l.reportedRewritesSent = l.lightRewritesSent
+        l.reportedRewritesRefused = l.lightRewritesRefused
+        let words = "\(sent) rewrite\(sent == 1 ? "" : "s"), \(refused) refused"
+        out.note = [out.note, words].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "; ")
+    }
+
+    private func performOp(_ op: ControllerOp, for l: ControllerLease) async -> ControllerOpResult {
         let started = Int((now() - l.startedAt) * 1000)
         func result(_ status: Int, _ note: String? = nil) -> ControllerOpResult {
             ControllerOpResult(op: op.name, sent: "", status: status, tMs: started, note: note)
@@ -330,8 +366,18 @@ final class ControllerTakeover: ObservableObject {
             l.heartbeatOn = on
             updateHeartbeat()
             return result(ControllerOpStatus.ok)
-        case .restore:
-            let r = await restore(reason: .requested)
+        case .lightRewrite(let every):
+            if let every, every != 0 {
+                guard (1...60).contains(every) else { return result(ControllerOpStatus.invalid, "lightRewrite needs 0 (off) or 1...60 seconds") }
+                l.lightRewriteEvery = every
+            } else {
+                l.lightRewriteEvery = nil
+            }
+            updateLightRewrite()
+            return result(ControllerOpStatus.ok, l.lightRewriteEvery.map { "every \(Self.secondsWords($0)) s" } ?? "off")
+        case .restore, .restoreKeepingLights:
+            let keep = op == .restoreKeepingLights
+            let r = await restore(reason: .requested, keepLights: keep)
             var out = result(r.ok ? ControllerOpStatus.ok : 1, r.note)
             out.frames = r.frames
             out.sent = out.frames.map(\.sentHex).joined(separator: " | ")
@@ -371,6 +417,7 @@ final class ControllerTakeover: ObservableObject {
             }
             out.status = ex.status
             updateHeartbeat()
+            updateLightRewrite()
 
         case .readMode:
             guard let mode = hardware.mode else { return invalid("the device description has no mode") }
@@ -407,6 +454,7 @@ final class ControllerTakeover: ObservableObject {
             guard let command = BragiPacket.writeCommand(handle: handle, data: data) else { return invalid("the colours do not fit one frame") }
             let ex = await send("write", target: targets.controller, command: command, frames: &frames)
             out.status = ex.status
+            if ex.isOK { l.lastLights = colors }
 
         case .keysToApp(let ids), .keysToController(let ids):
             guard let kt = hardware.keyTable else { return invalid("the device description has no key table") }
@@ -443,7 +491,7 @@ final class ControllerTakeover: ObservableObject {
                 if state.isChanged { persist() }
             }
 
-        case .heartbeat, .quiet, .restore:
+        case .heartbeat, .quiet, .restore, .restoreKeepingLights, .lightRewrite:
             break                       // handled before the queue
         }
         out.frames = frames
@@ -579,14 +627,63 @@ final class ControllerTakeover: ObservableObject {
         updateHeartbeat()
     }
 
+    // MARK: Light rewrite
+
+    nonisolated static func secondsWords(_ s: Double) -> String { s == s.rounded() ? "\(Int(s))" : "\(s)" }
+
+    /// The timer runs while the lease asked for rewrites and software mode is held; a tick with no colours written yet sends nothing.
+    private func updateLightRewrite() {
+        cancelLightRewriteTimer()
+        guard let l = lease, !l.isEnded, let every = l.lightRewriteEvery, state.softwareMode else { return }
+        cancelLightRewrite = scheduler.after(every) { [weak self] in
+            guard let self else { return }
+            self.cancelLightRewrite = nil
+            self.lightRewriteTick()
+        }
+    }
+
+    private func cancelLightRewriteTimer() {
+        cancelLightRewrite?()
+        cancelLightRewrite = nil
+    }
+
+    private func lightRewriteTick() {
+        guard let l = lease, !l.isEnded, l.lightRewriteEvery != nil, state.softwareMode else { return }
+        if !lightRewriteInFlight, control.isActive, l.lastLights != nil {
+            lightRewriteInFlight = true
+            let channel = control
+            Task { [weak self] in
+                await channel.runExclusive(busy: false) { control in
+                    guard let self else { return }
+                    defer { self.lightRewriteInFlight = false }
+                    // Whatever happened while this waited its turn (a restore, a new colour, the rewrite turned off) decides now.
+                    guard self.lease === l, !l.isEnded, l.lightRewriteEvery != nil, self.state.softwareMode,
+                          let colors = l.lastLights, let lighting = self.hardware.lighting, let targets = self.hardware.targets,
+                          self.state.opened.contains(lighting.handle),
+                          let command = BragiPacket.writeCommand(handle: lighting.handle,
+                                                                 data: Self.planar(colors, minValue: lighting.minValue)) else { return }
+                    let ex = await control.exchange(target: targets.controller, command: command)
+                    if ex.status == ControllerOpStatus.notSent { return }
+                    if ex.isOK { l.lightRewritesSent += 1 } else {
+                        l.lightRewritesRefused += 1
+                        Self.log.info("takeover: light rewrite not accepted (status \(ex.status))")
+                    }
+                }
+            }
+        }
+        updateLightRewrite()
+    }
+
     // MARK: Restore
 
-    /// The converging restore (plan rule 5). Runs once at a time: a second caller gets the running one's result.
+    /// The converging restore (plan rule 5). Runs once at a time: a second caller gets the running one's result. `keepLights`
+    /// does everything but close the lighting handle.
     @discardableResult
-    func restore(reason: ControllerRestoreReason) async -> ControllerRestoreResult {
+    func restore(reason: ControllerRestoreReason, keepLights: Bool = false) async -> ControllerRestoreResult {
         if let running = restoreTask { return await running.value }
         cancelHeartbeatTimer()
-        let task = Task { await self.runRestore(reason: reason) }
+        cancelLightRewriteTimer()
+        let task = Task { await self.runRestore(reason: reason, keepLights: keepLights) }
         restoreTask = task
         let result = await task.value
         restoreTask = nil
@@ -594,7 +691,7 @@ final class ControllerTakeover: ObservableObject {
         return result
     }
 
-    private func runRestore(reason: ControllerRestoreReason) async -> ControllerRestoreResult {
+    private func runRestore(reason: ControllerRestoreReason, keepLights: Bool) async -> ControllerRestoreResult {
         guard control.isActive, control.channelGate() else {
             return ControllerRestoreResult(
                 ok: false, readBack: "not read back",
@@ -603,7 +700,7 @@ final class ControllerTakeover: ObservableObject {
         }
         return await control.runExclusive { [weak self] _ in
             guard let self else { return ControllerRestoreResult(ok: false, readBack: "", note: "", reason: reason) }
-            return await self.restoreSequence(reason: reason)
+            return await self.restoreSequence(reason: reason, keepLights: keepLights)
         }
     }
 
@@ -612,6 +709,7 @@ final class ControllerTakeover: ObservableObject {
             state.softwareMode = false
             state.keyTableWritten = false
             state.opened = []
+            lightsLeftOpen = r.lightsHandleLeftOpen ? hardware.lighting?.handle : nil
             lease?.afterRestore()
             persist()
         } else {
@@ -632,7 +730,7 @@ final class ControllerTakeover: ObservableObject {
     /// Read the mode and, if this lease wrote the table, the table; enter software mode only when a write is needed; write
     /// the copy back only when the table was written here and the reading differs; close the handles this lease opened (a
     /// refusal is noted, not fatal); hardware mode; read back.
-    private func restoreSequence(reason: ControllerRestoreReason) async -> ControllerRestoreResult {
+    private func restoreSequence(reason: ControllerRestoreReason, keepLights: Bool) async -> ControllerRestoreResult {
         var frames: [ControllerFrame] = []
         var notes: [String] = []
         var result = ControllerRestoreResult(ok: false, readBack: "", note: "", reason: reason)
@@ -672,8 +770,19 @@ final class ControllerTakeover: ObservableObject {
         }
 
         // 3. close what this lease opened
-        let lightsChanged = hardware.lighting.map { state.opened.contains($0.handle) } ?? false
-        for h in state.opened.sorted() {
+        // A handle an earlier `keepLights` restore left open is closed by the next restore that does not keep it.
+        let lightsHandle = hardware.lighting?.handle
+        let openedLights = lightsHandle.map { state.opened.contains($0) } ?? false
+        let leftOver = lightsHandle != nil && lightsLeftOpen == lightsHandle
+        let lightsChanged = openedLights || leftOver
+        var toClose = state.opened
+        if keepLights {
+            toClose.removeAll { $0 == lightsHandle }
+            result.lightsHandleLeftOpen = openedLights || leftOver
+        } else if leftOver, let lightsHandle, !toClose.contains(lightsHandle) {
+            toClose.append(lightsHandle)
+        }
+        for h in toClose.sorted() {
             let ex = await send("close", target: controller, command: BragiPacket.closeCommand(handle: h), frames: &frames)
             if !ex.isOK { notes.append("closing handle \(h) was answered with \(ex.status == ControllerOpStatus.noReply ? "nothing" : "status \(ex.status)")") }
         }
@@ -704,12 +813,17 @@ final class ControllerTakeover: ObservableObject {
                 readBack.append("key table: could not be read back")
             }
         }
+        if keepLights {
+            readBack.append(result.lightsHandleLeftOpen ? "lights handle left open" : "no lights handle was open")
+        } else if leftOver {
+            readBack.append("lights handle closed (left open before)")
+        }
         result.ok = modeOK && tableOK
         result.readBack = readBack.joined(separator: "; ")
         if !result.ok {
             notes.append("The controller could not be confirmed back. Switch it off and on to reset the lights; the key table needs iCUE if it stays changed. GDHub tries again when the controller is next on.")
         }
-        if lightsChanged { notes.append("The lights show the controller's own rainbow until Profile is pressed once round (3 presses).") }
+        if lightsChanged, !keepLights { notes.append("The lights show the controller's own rainbow until Profile is pressed once round (3 presses).") }
         result.note = notes.joined(separator: "; ")
         result.frames = frames
         return result
@@ -727,6 +841,7 @@ final class ControllerTakeover: ObservableObject {
     private func controlActiveChanged(_ active: Bool) {
         if !active {
             if state.isChanged { wasInactiveWhileChanged = true }
+            lightsLeftOpen = nil            // a switched-off controller forgets its handles
             return
         }
         refreshFile()
@@ -799,6 +914,14 @@ final class ControllerLease {
     fileprivate var powerStepEndedWhileOff = false
     /// The byte each changed key has been given so far (`toApp` or `keep`); the table written is the read copy with these bytes.
     fileprivate var keyBytes: [String: UInt8] = [:]
+    /// `lightRewrite`: how often the last colours are sent again (seconds), nil = off; the colours the last accepted `lights` wrote;
+    /// the sends and the refusals so far (and how many of them an op result has already told).
+    fileprivate var lightRewriteEvery: Double?
+    fileprivate var lastLights: [LEDColor]?
+    fileprivate(set) var lightRewritesSent = 0
+    fileprivate(set) var lightRewritesRefused = 0
+    fileprivate var reportedRewritesSent = 0
+    fileprivate var reportedRewritesRefused = 0
     /// Called when the controller was given back for a reason other than the owner's own request (a power cycle, the Mac's
     /// sleep, the menu item, Cmd-Q): the run ends itself. The lease is over by then.
     var onRestoredEarly: ((ControllerRestoreReason, ControllerRestoreResult) -> Void)?
@@ -826,11 +949,11 @@ final class ControllerLease {
     }
 
     /// The converging restore, at the owner's request. The lease goes on afterwards.
-    func restore(reason: ControllerRestoreReason = .requested) async -> ControllerRestoreResult {
+    func restore(reason: ControllerRestoreReason = .requested, keepLights: Bool = false) async -> ControllerRestoreResult {
         guard let takeover else {
             return ControllerRestoreResult(ok: false, readBack: "", note: "the run no longer holds the controller", reason: reason)
         }
-        return await takeover.restore(reason: reason)
+        return await takeover.restore(reason: reason, keepLights: keepLights)
     }
 
     /// While on, the controller going off and on is not a reason to restore (the owner's own power step). Turning it off
@@ -843,5 +966,5 @@ final class ControllerLease {
     fileprivate func markEnded() { isEnded = true; powerCycleSuspended = false; powerStepEndedWhileOff = false }
 
     /// After a good restore: the keep-alive and the changed keys start from nothing again.
-    fileprivate func afterRestore() { heartbeatOn = true; keyBytes = [:] }
+    fileprivate func afterRestore() { heartbeatOn = true; keyBytes = [:]; lightRewriteEvery = nil; lastLights = nil }
 }

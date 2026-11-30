@@ -1,0 +1,210 @@
+{
+  "id" : "hw-light-rewrite",
+  "notes" : "In software mode with the keep-alive the light goes dark by itself about 16 s after the mode begins (U2). This test finds out whether a colour sent once stays (90 s), and whether sending it again every 12, 8 and 4 s keeps it on for 60 s each; you press Now when the light goes off or blinks. It ends with two give-backs: the first leaves the lights open, the second closes them, and each time you say what the light shows (the rainbow, or the profile colour). About 6 minutes. Nothing is changed before Go on; everything is put back at the end. After the controller is given back it shows its own moving rainbow until Profile is pressed once round, so the test ends with that. Plan: docs/plans/app-profiles-plan.md (P1, row 19).",
+  "recordReceiver" : true,
+  "schema" : 1,
+  "steps" : [
+    {
+      "consent" : true,
+      "controls" : [
+
+      ],
+      "detail" : "Everything is put back at the end. Go on?",
+      "id" : "consent",
+      "kind" : "ask",
+      "title" : "This test puts the controller in software mode for about 6 minutes and lights its bar in four colours"
+    },
+    {
+      "controller" : [
+        {
+          "op" : "softwareMode"
+        },
+        {
+          "on" : true,
+          "op" : "heartbeat"
+        }
+      ],
+      "controls" : [
+
+      ],
+      "detail" : "Software mode with the keep-alive, no colour sent yet. It may go off by itself; if it does not, wait.",
+      "expect" : {
+        "choices" : [
+          "Now",
+          "It stayed on"
+        ]
+      },
+      "id" : "wait-dark",
+      "kind" : "ask",
+      "seconds" : 40,
+      "title" : "Press Now when the light goes off"
+    },
+    {
+      "controller" : [
+        {
+          "all" : "#00e5ff",
+          "op" : "lights"
+        }
+      ],
+      "controls" : [
+
+      ],
+      "detail" : "One colour sent, then nothing for 90 s.",
+      "expect" : {
+        "choices" : [
+          "Now",
+          "It never came on"
+        ]
+      },
+      "id" : "one-write",
+      "kind" : "ask",
+      "seconds" : 90,
+      "title" : "Press Now when the cyan goes off"
+    },
+    {
+      "controller" : [
+        {
+          "all" : "#ffb000",
+          "op" : "lights"
+        },
+        {
+          "op" : "lightRewrite",
+          "seconds" : 12
+        }
+      ],
+      "controls" : [
+
+      ],
+      "detail" : "The colour is sent again every 12 s, for 60 s. Press Now at the first time it goes off or blinks; if it does not, wait.",
+      "expect" : {
+        "choices" : [
+          "Now",
+          "It never came on"
+        ]
+      },
+      "id" : "every-12",
+      "kind" : "ask",
+      "seconds" : 60,
+      "title" : "Press Now if the amber goes off or blinks"
+    },
+    {
+      "controller" : [
+        {
+          "all" : "#0050ff",
+          "op" : "lights"
+        },
+        {
+          "op" : "lightRewrite",
+          "seconds" : 8
+        }
+      ],
+      "controls" : [
+
+      ],
+      "detail" : "The colour is sent again every 8 s, for 60 s. Press Now at the first time it goes off or blinks; if it does not, wait.",
+      "expect" : {
+        "choices" : [
+          "Now",
+          "It never came on"
+        ]
+      },
+      "id" : "every-8",
+      "kind" : "ask",
+      "seconds" : 60,
+      "title" : "Press Now if the blue goes off or blinks"
+    },
+    {
+      "controller" : [
+        {
+          "all" : "#ffffff",
+          "op" : "lights"
+        },
+        {
+          "op" : "lightRewrite",
+          "seconds" : 4
+        }
+      ],
+      "controls" : [
+
+      ],
+      "detail" : "The colour is sent again every 4 s, for 60 s. Press Now at the first time it goes off or blinks; if it does not, wait.",
+      "expect" : {
+        "choices" : [
+          "Now",
+          "It never came on"
+        ]
+      },
+      "id" : "every-4",
+      "kind" : "ask",
+      "seconds" : 60,
+      "title" : "Press Now if the white goes off or blinks"
+    },
+    {
+      "controller" : [
+        {
+          "op" : "lightRewrite"
+        },
+        {
+          "keepLights" : true,
+          "op" : "restore"
+        }
+      ],
+      "controls" : [
+
+      ],
+      "detail" : "The app gave the controller back its own settings but left the lights open.",
+      "expect" : {
+        "choices" : [
+          "Nothing, it is off",
+          "A moving rainbow",
+          "{profileStart}, my colour",
+          "The last test colour",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "given-back-open",
+      "kind" : "ask",
+      "title" : "What does the light show now?"
+    },
+    {
+      "controller" : [
+        {
+          "op" : "restore"
+        }
+      ],
+      "controls" : [
+
+      ],
+      "detail" : "The lights were closed as well.",
+      "expect" : {
+        "choices" : [
+          "Nothing, it is off",
+          "A moving rainbow",
+          "{profileStart}, my colour",
+          "The last test colour",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "given-back",
+      "kind" : "ask",
+      "title" : "And now?"
+    },
+    {
+      "controls" : [
+        "profile"
+      ],
+      "detail" : "Press Profile; the light steps {profileCycle}. Stop when it is {profileStart} again. If it is already {profileStart}, press nothing: this step moves on by itself after 10 s.",
+      "expect" : {
+        "profileBack" : true
+      },
+      "id" : "profile-back",
+      "kind" : "digital",
+      "seconds" : 10,
+      "title" : "Press Profile until the light is {profileStart} again"
+    }
+  ],
+  "title" : "Controller lights: how long a colour stays (P1)",
+  "version" : 1
+}

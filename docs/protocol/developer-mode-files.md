@@ -334,9 +334,10 @@ guard (`ControllerTakeover`). Each is `{"op": …}` with the keys of that op; an
 | `heartbeat` | `on` | Turns the keep-alive off or on (it runs only in software mode). |
 | `quiet` | `on` | Pauses (or resumes) the app's own periodic battery and profile reads. |
 | `readKeyTable`, `readMode`, `readProfile` | | Reads. The first `readKeyTable` of a run sets the run's copy of the table (when the reading is accepted); later ones are recorded, never adopted. |
-| `restore` | | The converging restore, as an op (the run goes on afterwards). |
+| `restore` | `keepLights?` | The converging restore, as an op (the run goes on afterwards). With `"keepLights": true` it does everything the plain restore does (the mode back to the controller's own, the key table back exactly as read, every other handle closed) **except closing the lighting handle**: the guard forgets that handle, so the controller no longer counts as changed (`controllerChanged` false, the in-flight file goes), and the read-back says "lights handle left open" (or "no lights handle was open"). The handle stays open on the controller until the next `restore` without `keepLights` closes it ("lights handle closed (left open before)"; a power cycle makes the controller forget it). Without the key the op is exactly the old one. |
+| `lightRewrite` | `seconds` | While software mode is held, sends the lease's last `lights` colours again every `seconds` (1…60; 0 or absent turns it off) on a timer like the keep-alive's (it does not make the controller busy). It stops when software mode ends, on a `restore` and when the lease ends. A new `lights` op changes what is sent again; `lightRewrite` before any `lights` is accepted and sends nothing until one comes. The op's record says "every 12 s" (or "off"); the lease counts rewrites and refusals (a refusal is a status other than 0, or no answer), and **the next op's record, or the `lightRewrite` off op's, carries them in its `note`**: "12 rewrites, 0 refused" (since the last time they were told; joined with the op's own note by "; "). |
 
-`lights`, `keysToApp`, `keysToController` and `softwareMode` **change the controller**. An op that had to be accepted (every op except the three
+`lights`, `keysToApp`, `keysToController`, `lightRewrite` and `softwareMode` **change the controller**. An op that had to be accepted (every op except the three
 reads) and was refused or not answered **fails the step** (`the controller did not accept: lights (status 9)`) and the run
 restores and ends (incomplete); the ops after it are not tried. With `expectRefusal` the status is recorded and the step goes
 on. A read that is refused is recorded as the finding it is; it never fails a step. `lights`, `keysToApp` or `keysToController`
@@ -517,7 +518,8 @@ run with the time it arrived.
 `full` (version 2: its Profile step is the `profileBack` step above, 10 s), `sticks`, `gkeys` (generated from the layout), `paddles-sax-echo`, `remap-g1-as-y`, `remap-swap-a-b`,
 `gkeys-volume`, `t7-rt-hold-toggle`, `t8-latency`, `echo-survey` (picker row 10), `remap-paddles` (row 11) and
 `remap-triggers` (row 12), then the controller tests `hw-read` (row 13), `hw-lights` (14), `hw-software-mode` (15),
-`hw-profile-to-app` (16), `hw-gkeys-to-app` (17) and `hw-after-power-off` (18), appended so rows 1 to 12 keep their numbers. The bundled files are the generator's output (`DevBuiltins.generate`); a unit test fails when they drift, and
+`hw-profile-to-app` (16), `hw-gkeys-to-app` (17), `hw-after-power-off` (18), `hw-light-rewrite` (19) and `hw-every-control` (20),
+appended so rows 1 to 12 keep their numbers. The bundled files are the generator's output (`DevBuiltins.generate`); a unit test fails when they drift, and
 `GDHUB_WRITE_DEV_TEMPLATES=1 swift test --filter DevTemplateTests/testWriteBundledTemplates` rewrites them.
 
 **Controller tests, rows 13 to 18** (plan: `docs/plans/controller-tests-plan.md`, K3). All six started as version 1 (H2, H3 and H5 are version 2 after the owner's first runs), have
@@ -572,6 +574,36 @@ with the answers to the question (U1-U6) the template exists for.
   light change colour on that press?"); `profile-back` (the Profile step with `restore`). Version 2. Answers U6 (does the key table change survive switching off): the reader prints the power verdict, the mode and
   the key table read after switching on with the Profile byte (index 31; 0 = handed to the app), the colour answer and the
   Profile step's verdict.
+
+**Rows 19 and 20** (plan: `docs/plans/app-profiles-plan.md`, P1; version 1 each, `recordReceiver: true`, no `paths`). Both open with
+a consent ask, give the controller back at the end and end with the `profile-back` step, whose detail adds "If it is already
+{profileStart}, press nothing: this step moves on by itself after 10 s" (the step cannot tell the colour from the rainbow, so with
+no press at all its verdict stays `inconclusive`, "the light did not come back to Green (last reading: Green) after 0 presses"). The `{profileStart}` placeholder is filled in an
+ask's answers too.
+
+- **`hw-light-rewrite`** ("Controller lights: how long a colour stays (P1)", row 19, about 6 minutes): consent; `wait-dark` (ops
+  `softwareMode`, `heartbeat` on; a timed ask of 40 s: "Press Now when the light goes off"; "Now", "It stayed on"); `one-write`
+  (`lights` all #00e5ff; 90 s; "Press Now when the cyan goes off"; "Now", "It never came on"); `every-12`, `every-8`, `every-4`
+  (`lights` all amber #ffb000 / blue #0050ff / white #ffffff, then `lightRewrite` with `seconds` 12 / 8 / 4; 60 s each; "Press Now
+  if the amber goes off or blinks"; "Now", "It never came on"); `given-back-open` (`lightRewrite` off, `restore` with
+  `keepLights`; "What does the light show now?": "Nothing, it is off", "A moving rainbow", "{profileStart}, my colour", "The last
+  test colour", "Something else", "Not sure"); `given-back` (`restore`: the earlier give-back left the lights handle open, so this
+  one closes it; "And now?", the same six answers); `profile-back` (no ops). The reader prints, per timed question, when the owner pressed Now (seconds after
+  the step began, and after software mode began from the ops' `tMs`), the timeout or the other answer; the rewrite and refusal counts
+  each period told, with the op that told them; the two give-back answers; the `profile-back` verdict.
+- **`hw-every-control`** ("Controller keys: every control in software mode (P1)", row 20): consent; every control once in the
+  controller's own mode (`own-<id>`; the first step's op is `readKeyTable`), then once in software mode (`sw-<id>`; the first step's
+  ops are `softwareMode` and `keysToController` for G1 to G5, which makes them the controller's own, as the hold would), in the
+  order D-pad up, down, left, right; A, B, X, Y; LB, RB; LT, RT; L3, R3; View, Menu; Start; the four paddles (outer left, inner
+  left, inner right, outer right); SAX left, SAX right; G1 to G5. Each is a `record` step with `rises` 1 (G4 and G5: 2) and
+  `noPressSeconds` 10; `own-g5-answer` and `sw-g5-answer` ask "Did the light or anything else change when you pressed G5?"
+  ("Nothing happened", "The light changed", "The light went off", "Something else", "Not sure"); `sw-profile` (Profile once, in
+  software mode only, where it does not step the onboard profile); `profile-back` carries the `restore`. The notes say that an
+  eco toggle on G5, if there is one, may outlast the restore. The reader prints one line per control (the report 0x06 bytes
+  and bits that changed during the press against the step's first stored report, the report ID counted as byte 0, and the
+  software-event bits seen, in each mode, or "nothing"), the controls whose report change is gone in software mode, each control's
+  software-event bit checked against the hardware description's key table (`FLAG` where the control is not in the table, or its bit
+  is not the table's byte; `--hardware PATH` names another description), and the two G5 answers.
 
 **`echo-survey`** ("Paddles and SAX: what the controller adds (survey)", no `paths`, `recordReceiver: true`, no `requires`)
 has `record` steps only, apart from a closing `rest` step (a rest step is judged against the pad's state, which is known

@@ -39,7 +39,8 @@ enum DevTemplates {
     /// The picker order of the built-ins; anything else follows in id order, local files last.
     static let builtInOrder = ["full", "sticks", "gkeys", "paddles-sax-echo", "remap-g1-as-y", "remap-swap-a-b",
                                "gkeys-volume", "t7-rt-hold-toggle", "t8-latency", "echo-survey", "remap-paddles", "remap-triggers",
-                               "hw-read", "hw-lights", "hw-software-mode", "hw-profile-to-app", "hw-gkeys-to-app", "hw-after-power-off"]
+                               "hw-read", "hw-lights", "hw-software-mode", "hw-profile-to-app", "hw-gkeys-to-app", "hw-after-power-off",
+                               "hw-light-rewrite", "hw-every-control"]
 
     /// `~/Library/Application Support/GDHub/dev-scripts/` (or under `GDHUB_SUPPORT_DIR`).
     static var folderURL: URL { MappingStore.defaultURL(fileName: "dev-scripts") }

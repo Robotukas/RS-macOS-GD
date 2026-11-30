@@ -485,5 +485,227 @@ class SummaryTests(unittest.TestCase):
         self.assertIn("U6 After switching on: key table reading not run; Profile byte (index 31): - (1 = the controller's, 0 = handed to the app).", lines)
 
 
+# ---- Rows 19 and 20 (P1) ------------------------------------------------------------------------------------------------
+
+HARDWARE = {"keyTable": {"keys": {"dpad_up": 1, "a": 5, "x": 6, "g1": 26, "g5": 30, "profile": 31}}}
+
+
+def frame(n, **bytes_):
+    """A 16-byte report 0x06 (the ID is byte 0, sticks 0); bytes_ names bytes 9-15 as b9 ... b15."""
+    b = [0x06] + [0] * 15
+    for k, v in bytes_.items():
+        b[int(k[1:])] = v
+    return {"n": n, "t": n, "hex": " ".join("%02x" % x for x in b)}
+
+
+def event(mask, t=1):
+    return {"t": t, "hex": "03 01 02 " + " ".join("%02x" % (mask >> (8 * i) & 0xFF) for i in range(4))}
+
+
+def press(sid, frames=None, events=None, **more):
+    a = attempt("recorded", receiver=frames if frames is not None else [frame(1)], **more)
+    if events is not None:
+        a["softwareEvents"] = events
+    return step(0, sid, "record", a)
+
+
+class RewriteSummaryTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Temp()
+        self.addCleanup(self.tmp.dir.cleanup)
+
+    def summary(self, steps, template="hw-light-rewrite"):
+        code, out, err = run("--json", "--hardware", self.tmp.write("hw.json", HARDWARE), self.tmp.write("r.json", of(template, steps)))
+        self.assertEqual(code, 0, err)
+        return json.loads(out)["summary"]
+
+    def steps(self):
+        return [
+            step(0, "consent", "ask", ask("Go on")),
+            step(1, "wait-dark", "ask", ask("Now", ms=15200.0, ops=[
+                {"op": "softwareMode", "status": 0, "tMs": 1000}, {"op": "heartbeat", "status": 0, "tMs": 1100}])),
+            step(2, "one-write", "ask", ask(timed_out=True, ops=[{"op": "lights", "status": 0, "tMs": 17000}])),
+            step(3, "every-12", "ask", ask("It never came on", ops=[
+                {"op": "lights", "status": 0, "tMs": 108000, "note": "0 rewrites, 0 refused"},
+                {"op": "lightRewrite", "status": 0, "tMs": 108100, "note": "every 12 s"}])),
+            step(4, "every-8", "ask", ask("Now", ms=33300.0, ops=[
+                {"op": "lights", "status": 0, "tMs": 169000, "note": "5 rewrites, 0 refused"},
+                {"op": "lightRewrite", "status": 0, "tMs": 169100, "note": "every 8 s"}])),
+            step(5, "every-4", "ask", ask(timed_out=True, ops=[
+                {"op": "lights", "status": 0, "tMs": 230000, "note": "7 rewrites, 1 refused"},
+                {"op": "lightRewrite", "status": 0, "tMs": 230100, "note": "every 4 s"}])),
+            step(6, "given-back-open", "ask", ask("Nothing, it is off", ops=[
+                {"op": "lightRewrite", "status": 0, "tMs": 291000, "note": "off; 14 rewrites, 0 refused"},
+                {"op": "restore", "status": 0, "tMs": 291100, "raw": ["mode: the controller's own; lights handle left open"]}])),
+            step(7, "given-back", "ask", ask("A moving rainbow", ops=[{"op": "restore", "status": 0, "tMs": 300000}])),
+            step(8, "profile-back", "digital", attempt("pass", "The light is green again after 3 presses.")),
+        ]
+
+    def test_when_the_owner_pressed_and_how_long_after_software_mode_began(self):
+        lines = self.summary(self.steps())
+        self.assertIn("P1 Software mode and the keep-alive, no colour sent: pressed Now 15.2 s after the step began, "
+                      "about 15.3 s after software mode began.", lines)
+        # question at 169.1 s of the lease, software mode at 1.0 s: 33.3 + 168.1
+        self.assertIn("P1 Blue, sent again every 8 s: pressed Now 33.3 s after the step began, about 201.4 s after software mode began.", lines)
+
+    def test_a_timeout_and_the_other_answer(self):
+        lines = self.summary(self.steps())
+        self.assertIn("P1 One cyan write, then nothing: nobody pressed Now before the time ran out (the cyan stayed on for the whole wait).", lines)
+        self.assertIn("P1 Amber, sent again every 12 s: answered \"It never came on\".", lines)
+        self.assertIn("P1 White, sent again every 4 s: nobody pressed Now before the time ran out "
+                      "(the white stayed on without blinking for the whole wait).", lines)
+
+    def test_the_counts_each_period_told_and_which_op_told_them(self):
+        lines = self.summary(self.steps())
+        self.assertIn("P1 Rewrites, every 12 s: 5 sent, 0 refused (told by lights in step every-8).", lines)
+        self.assertIn("P1 Rewrites, every 8 s: 7 sent, 1 refused (told by lights in step every-4).", lines)
+        self.assertIn("P1 Rewrites, every 4 s: 14 sent, 0 refused (told by lightRewrite in step given-back-open).", lines)
+        # a zero count before the first period is not a period
+        self.assertIn("P1 Rewrites, no rewrite running: 0 sent, 0 refused (told by lights in step every-12).", lines)
+
+    def test_the_two_give_backs_and_the_profile_step(self):
+        lines = self.summary(self.steps())
+        self.assertIn("P1 Lights handle left open at the give-back, asked what the light shows: Nothing, it is off.", lines)
+        self.assertIn("P1 Lights closed as well, asked what the light shows: A moving rainbow.", lines)
+        self.assertIn("P1 The Profile step at the end (profile-back): pass: The light is green again after 3 presses.", lines)
+
+    def test_a_restore_ends_the_period_and_a_run_that_stopped_early_is_read(self):
+        steps = [
+            step(0, "every-12", "ask", ask(timed_out=True, ops=[{"op": "lightRewrite", "status": 0, "tMs": 5, "note": "every 12 s"}])),
+            step(1, "given-back", "ask", ask("Not sure", ops=[{"op": "restore", "status": 0, "tMs": 99, "note": "3 rewrites, 0 refused"}])),
+        ]
+        lines = self.summary(steps)
+        self.assertIn("P1 Rewrites, every 12 s: 3 sent, 0 refused (told by restore in step given-back).", lines)
+        self.assertIn("P1 One cyan write, then nothing: step not in the file.", lines)
+        self.assertIn("P1 Lights handle left open at the give-back, asked what the light shows: step not in the file.", lines)
+
+    def test_a_report_with_no_ops_has_no_counts_and_no_crash(self):
+        lines = self.summary([step(0, "wait-dark", "ask", ask("Now", ms=1000.0))])
+        self.assertIn("P1 Software mode and the keep-alive, no colour sent: pressed Now 1.0 s after the step began.", lines)
+        self.assertIn("P1 Light rewrites: no op reported a count (no rewrite was sent, or the run did not get that far).", lines)
+
+
+class EveryControlSummaryTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Temp()
+        self.addCleanup(self.tmp.dir.cleanup)
+
+    def summary(self, steps, hardware=HARDWARE):
+        code, out, err = run("--json", "--hardware", self.tmp.write("hw.json", hardware), self.tmp.write("r.json", of("hw-every-control", steps)))
+        self.assertEqual(code, 0, err)
+        return json.loads(out)["summary"]
+
+    def test_the_bytes_and_bits_that_changed_and_the_software_event_bits(self):
+        steps = [
+            press("own-dpad_up", [frame(1), frame(2, b12=0x01), frame(3)]),
+            press("sw-dpad_up", [frame(1, b15=0x02), frame(2, b12=0x01, b15=0x02), frame(3, b15=0x02)], [event(1 << 1), event(0)]),
+            press("own-a", [frame(1), frame(2, b13=0x10, b9=0xFF), frame(3)]),
+            press("sw-a", [frame(1, b15=0x02)], [event(1 << 5)]),
+        ]
+        lines = self.summary(steps)
+        self.assertIn("P1 dpad_up: own mode: report 0x06 byte 12 bit 0 on | software mode: report 0x06 byte 12 bit 0 on; software event bit 1", lines)
+        self.assertIn("P1 a: own mode: report 0x06 byte 9 bit 0 on, bit 1 on, bit 2 on, bit 3 on, bit 4 on, bit 5 on, bit 6 on, bit 7 on; byte 13 bit 4 on "
+                      "| software mode: software event bit 5", lines)
+
+    def test_a_bit_that_went_off_is_a_change_too(self):
+        lines = self.summary([press("own-a", [frame(1, b14=0x04), frame(2, b14=0x00)]), press("sw-a", [frame(1)], [])])
+        self.assertIn("P1 a: own mode: report 0x06 byte 14 bit 2 off | software mode: nothing", lines)
+
+    def test_nothing_and_a_press_that_never_reached_the_app(self):
+        steps = [
+            press("own-g1", [frame(1)]),
+            step(1, "sw-g1", "record", attempt("recorded", "No press reached the app in 10 s.", timedOut=True, receiver=[frame(1)])),
+            step(2, "own-g5", "record", attempt("recorded")),
+        ]
+        lines = self.summary(steps)
+        self.assertIn("P1 g1: own mode: nothing | software mode: nothing (no press reached the app)", lines)
+        self.assertIn("P1 g5: own mode: nothing recorded | software mode: step not in the file", lines)
+
+    def test_controls_whose_report_change_is_gone_in_software_mode(self):
+        steps = [
+            press("own-g1", [frame(1), frame(2, b14=0x08)]),
+            press("sw-g1", [frame(1, b15=0x02)], [event(1 << 26)]),
+            press("own-b", [frame(1), frame(2, b13=0x20, b14=0x01)]),
+            press("sw-b", [frame(1), frame(2, b13=0x20)]),
+            press("own-x", [frame(1), frame(2, b13=0x40)]),
+            press("sw-x", [frame(1), frame(2, b13=0x40)]),
+        ]
+        lines = self.summary(steps)
+        gone = [l for l in lines if l.startswith("P1 Controls whose report 0x06 change is gone")][0]
+        self.assertEqual(gone, "P1 Controls whose report 0x06 change is gone in software mode: g1 (all of: byte 14 bit 3 on); "
+                               "b (some: byte 14 bit 0 on).")
+        none = self.summary([press("own-x", [frame(1), frame(2, b13=0x40)]), press("sw-x", [frame(1), frame(2, b13=0x40)])])
+        self.assertIn("P1 Controls whose report 0x06 change is gone in software mode: none.", none)
+
+    def test_the_event_bit_is_checked_against_the_key_table(self):
+        steps = [
+            press("sw-a", [frame(1)], [event(1 << 5)]),                         # as described
+            press("sw-x", [frame(1)], [event(1 << 9)]),                         # the table says 6
+            press("sw-view", [frame(1)], [event(1 << 16)]),                     # not in the table at all
+            press("sw-menu", [frame(1)], [event(1 << 26)]),                     # not listed, and the bit is G1's byte
+            press("sw-g1", [frame(1)], [event(1 << 26 | 1 << 3)]),              # the table's byte is among two bits
+            press("sw-profile", [frame(1)], [event(1 << 31)]),
+            press("sw-dpad_up", [frame(1)], []),                                # no event: no line
+        ]
+        lines = self.summary(steps)
+        self.assertIn("P1 Software-event bit, a: bit 5 = key table byte 5, as described", lines)
+        self.assertIn("P1 Software-event bit, FLAG x: bit 9, but the table says byte 6", lines)
+        self.assertIn("P1 Software-event bit, FLAG view: view is not in the hardware description's key table; bit 16 (no key of the table has 16)", lines)
+        self.assertIn("P1 Software-event bit, FLAG menu: menu is not in the hardware description's key table; bit 26 (26 is the table's g1)", lines)
+        self.assertIn("P1 Software-event bit, g1: bits 3, 26; the table's byte 26 is among them", lines)
+        self.assertIn("P1 Software-event bit, profile: bit 31 = key table byte 31, as described", lines)
+        self.assertFalse([l for l in lines if "dpad_up" in l and "Software-event bit" in l])
+
+    def test_without_the_hardware_description_the_bits_are_listed_unchecked(self):
+        steps = [press("sw-a", [frame(1)], [event(1 << 5)])]
+        code, out, err = run("--json", "--hardware", os.path.join(self.tmp.dir.name, "missing.json"), self.tmp.write("r.json", of("hw-every-control", steps)))
+        self.assertEqual(code, 0, err)
+        lines = json.loads(out)["summary"]
+        self.assertIn("P1 Software-event bit per control: the hardware description was not found, so nothing is checked against its key table.", lines)
+        self.assertIn("P1 Software-event bit, a: bit 5", lines)
+
+    def test_the_real_hardware_description_names_a_as_byte_5(self):
+        steps = [press("sw-a", [frame(1)], [event(1 << 5)]), press("sw-paddle_outer_left", [frame(1)], [event(1 << 16)])]
+        code, out, err = run("--json", self.tmp.write("r.json", of("hw-every-control", steps)))
+        self.assertEqual(code, 0, err)
+        lines = json.loads(out)["summary"]
+        self.assertIn("P1 Software-event bit, a: bit 5 = key table byte 5, as described", lines)
+        self.assertTrue([l for l in lines if l.startswith("P1 Software-event bit, FLAG paddle_outer_left")], lines)
+
+    def test_the_two_g5_answers_and_an_ask_step_is_never_a_control(self):
+        steps = [
+            press("own-g5", [frame(1)]),
+            step(1, "own-g5-answer", "ask", ask("Nothing happened")),
+            press("sw-g5", [frame(1)]),
+            step(3, "sw-g5-answer", "ask", ask("The light went off")),
+        ]
+        lines = self.summary(steps)
+        self.assertIn("P1 G5 pressed twice, the controller's own mode, asked whether the light or anything else changed: Nothing happened.", lines)
+        self.assertIn("P1 G5 pressed twice, software mode, asked whether the light or anything else changed: The light went off.", lines)
+        self.assertEqual([l for l in lines if l.startswith("P1 g5-answer")], [])
+        self.assertEqual(len([l for l in lines if l.startswith("P1 g5:")]), 1)
+
+    def test_an_empty_report_and_the_older_templates_are_untouched(self):
+        lines = self.summary([])
+        self.assertIn("P1 Controls: no step own-<id> or sw-<id> in the file.", lines)
+        self.assertIn("P1 G5 pressed twice, software mode, asked whether the light or anything else changed: step not in the file.", lines)
+        # An older template's summary does not change with the new options.
+        code, out, err = run("--json", self.tmp.write("old.json", of("hw-read", [step(0, "read", "ask", ask("OK", ops=[{"op": "readMode", "status": 0, "value": 1}]))])))
+        self.assertEqual(code, 0, err)
+        self.assertEqual(json.loads(out)["summary"][0], "H1 Can the key table be read? Mode read: 1 (1 = controller's own, 2 = software).")
+
+    def test_the_reports_changes_helper_ignores_other_reports_and_short_ones(self):
+        base = frame(1)
+        frames = [base, {"n": 2, "t": 2, "hex": "02 00 00"}, {"n": 3, "t": 3, "hex": "11 01"}, frame(4, b10=0x01)]
+        self.assertEqual(tool.report_changes(frames), [{"byte": 10, "bit": 0, "dir": "on"}])
+        self.assertEqual(tool.report_changes(None), [])
+        self.assertEqual(tool.report_changes([{"hex": 5}]), [])
+        self.assertIsNone(tool.event_mask("03 01 02 00"))
+        self.assertIsNone(tool.event_mask("11 01 02 00 00 00 00"))
+        self.assertEqual(tool.event_mask("03 01 02 00 00 00 80"), 1 << 31)
+        self.assertEqual(tool.event_bits([event(1 << 5 | 1 << 16), event(0), {"hex": "garbage"}]), [5, 16])
+
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -233,6 +233,9 @@ The engine has everything locally: the edge reader, report 0x06, `ConsumerKeyMut
 | 23 | `profiles-front-app` | Profiles: the app in front | P7 | The test set bound to Finder: the owner switches to Finder and back; the bar and the pad follow |
 | 24 | `profiles-combo-fast` | Profiles: Profile + G2 as fast as you can | P7 | Ten fast Profile + G2 combos: the volume does not move, and the pad gets nothing from G2 |
 
+**Templates built (P1):** row 19 `hw-light-rewrite`, built, version 1 (with the guard's `lightRewrite` op and the `restore` option
+`keepLights`); row 20 `hw-every-control`, built, version 1. Both are read by `scripts/tools/controller-tests.py` (lines labelled P1).
+
 - **Test profiles never touch the owner's files for good.** Rows 22–24 ask the engine, over the link, to hold a test
   set for the run. The engine copies the profiles state first and leaves a marker. It puts the state back at the run's end,
   when the run's connection ends, and after a crash at its next start.

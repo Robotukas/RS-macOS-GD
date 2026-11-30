@@ -2,19 +2,22 @@ import Foundation
 
 // Picker rows 13-18: the controller's own tests H1-H6 (docs/plans/controller-tests-plan.md, "K3"). Each is a Developer-mode
 // template with `controller` ops, so the run takes the controller with the owner's yes, records, and gives it back.
+// Rows 19 and 20: the two tests of P1 of docs/plans/app-profiles-plan.md (how long a colour stays; every control in software mode).
 
 extension DevBuiltins {
     static func controllerTests(layout: ControlLayout, lights: LightsDescription) -> [DevTemplate] {
         let profile = (lights.profile?.button).flatMap { layout.control(id: $0) } ?? layout.control(id: "profile")
-        return [hwRead(), hwLights(profile: profile), hwSoftwareMode(profile: profile), hwProfileToApp(profile: profile), hwGKeysToApp(), hwAfterPowerOff(profile: profile)]
+        return [hwRead(), hwLights(profile: profile), hwSoftwareMode(profile: profile), hwProfileToApp(profile: profile), hwGKeysToApp(), hwAfterPowerOff(profile: profile),
+                hwLightRewrite(profile: profile), hwEveryControl(layout: layout, profile: profile)]
     }
 
     // MARK: Step helpers
 
     private static func op(_ name: String, led: Int? = nil, color: String? = nil, others: String? = nil, all: String? = nil,
-                           controls: [String]? = nil, on: Bool? = nil, expectRefusal: Bool? = nil) -> DevControllerOpSpec {
+                           controls: [String]? = nil, on: Bool? = nil, expectRefusal: Bool? = nil, seconds: Double? = nil,
+                           keepLights: Bool? = nil) -> DevControllerOpSpec {
         DevControllerOpSpec(op: name, led: led, color: color, others: others, all: all, controls: controls, on: on,
-                            expectRefusal: expectRefusal)
+                            expectRefusal: expectRefusal, seconds: seconds, keepLights: keepLights)
     }
 
     private static func consent(_ title: String, _ detail: String) -> DevStep {
@@ -44,11 +47,17 @@ extension DevBuiltins {
         return s
     }
 
-    private static func profileBack(_ profile: ControlLayout.Control?, id: String = "profile-back", restore: Bool = true) -> [DevStep] {
+    private static func profileBack(_ profile: ControlLayout.Control?, id: String = "profile-back", restore: Bool = true,
+                                    maybeAlready: Bool = false) -> [DevStep] {
         guard let profile else { return [] }
         var s = profileStep(for: profile)
         s.id = id
         s.controller = restore ? [op("restore")] : nil
+        // Rows 19 and 20: the light may well be the start colour already. The step has no way to tell a colour from the rainbow, so
+        // the owner is told what to do and that the step ends by itself (the verdict then says no press was made).
+        if maybeAlready {
+            s.detail += " If it is already \(DevProfileText.startPlaceholder), press nothing: this step moves on by itself after 10 s."
+        }
         return [s]
     }
 
@@ -63,6 +72,7 @@ extension DevBuiltins {
     private static let lightAnswers = ["Changed colour", "Nothing happened", "Went off", "A moving rainbow", "Something else", "Not sure"]
 
     private static let planNote = "Plan: docs/plans/controller-tests-plan.md"
+    private static let profilesPlanNote = "Plan: docs/plans/app-profiles-plan.md"
 
     // MARK: H1
 
@@ -237,5 +247,111 @@ extension DevBuiltins {
                 ask("colour", "What did the light do on that press?", "The press after switching on.", choices: lightAnswers,
                     ops: [op("readProfile")]),
             ] + profileBack(profile))
+    }
+
+    // MARK: Row 19 (P1)
+
+    static func hwLightRewrite(profile: ControlLayout.Control?) -> DevTemplate {
+        let cyan = "#00e5ff", amber = "#ffb000", blue = "#0050ff", white = "#ffffff"
+        let nothingOrColour = ["Nothing, it is off", "A moving rainbow", "\(DevProfileText.startPlaceholder), my colour",
+                               "The last test colour", "Something else", "Not sure"]
+        func timed(_ id: String, _ title: String, _ detail: String, seconds: Double, other: String, ops: [DevControllerOpSpec]) -> DevStep {
+            ask(id, title, detail, choices: ["Now", other], ops: ops, seconds: seconds)
+        }
+        func rewriting(_ id: String, colour: String, name: String, every: Double) -> DevStep {
+            timed(id, "Press Now if the \(name) goes off or blinks",
+                  "The colour is sent again every \(Int(every)) s, for 60 s. Press Now at the first time it goes off or blinks; if it does not, wait.",
+                  seconds: 60, other: "It never came on", ops: [op("lights", all: colour), op("lightRewrite", seconds: every)])
+        }
+        var steps = [
+            consent("This test puts the controller in software mode for about 6 minutes and lights its bar in four colours",
+                    "Everything is put back at the end. Go on?"),
+            timed("wait-dark", "Press Now when the light goes off",
+                  "Software mode with the keep-alive, no colour sent yet. It may go off by itself; if it does not, wait.",
+                  seconds: 40, other: "It stayed on", ops: [op("softwareMode"), op("heartbeat", on: true)]),
+            timed("one-write", "Press Now when the cyan goes off", "One colour sent, then nothing for 90 s.",
+                  seconds: 90, other: "It never came on", ops: [op("lights", all: cyan)]),
+            rewriting("every-12", colour: amber, name: "amber", every: 12),
+            rewriting("every-8", colour: blue, name: "blue", every: 8),
+            rewriting("every-4", colour: white, name: "white", every: 4),
+            ask("given-back-open", "What does the light show now?",
+                "The app gave the controller back its own settings but left the lights open.", choices: nothingOrColour,
+                ops: [op("lightRewrite"), op("restore", keepLights: true)]),
+            ask("given-back", "And now?", "The lights were closed as well.", choices: nothingOrColour, ops: [op("restore")]),
+        ]
+        steps += profileBack(profile, restore: false, maybeAlready: true)
+        return DevTemplate(
+            id: "hw-light-rewrite", version: 1, title: "Controller lights: how long a colour stays (P1)",
+            notes: "In software mode with the keep-alive the light goes dark by itself about 16 s after the mode begins (U2). This test finds out "
+                + "whether a colour sent once stays (90 s), and whether sending it again every 12, 8 and 4 s keeps it on for 60 s each; you press "
+                + "Now when the light goes off or blinks. It ends with two give-backs: the first leaves the lights open, the second closes them, "
+                + "and each time you say what the light shows (the rainbow, or the profile colour). About 6 minutes. Nothing is changed before "
+                + "Go on; everything is put back at the end. \(rainbowNote) \(profilesPlanNote) (P1, row 19).",
+            recordReceiver: true, steps: steps)
+    }
+
+    // MARK: Row 20 (P1)
+
+    /// The order of the presses of row 20: the layout's ids, one control after the other.
+    static let everyControlOrder = ["dpad_up", "dpad_down", "dpad_left", "dpad_right", "a", "b", "x", "y", "lb", "rb", "lt", "rt", "l3", "r3",
+                                    "view", "menu", "start", "paddle_outer_left", "paddle_inner_left", "paddle_inner_right",
+                                    "paddle_outer_right", "sax_left", "sax_right", "g1", "g2", "g3", "g4", "g5"]
+
+    static func hwEveryControl(layout: ControlLayout, profile: ControlLayout.Control?) -> DevTemplate {
+        func label(_ id: String) -> String { layout.control(id: id)?.label ?? id }
+        func press(_ prefix: String, _ id: String, mode: String, ops: [DevControllerOpSpec]) -> DevStep {
+            let times = ["g4", "g5"].contains(id) ? 2 : 1
+            let once = times == 1 ? "once" : "twice"
+            var title = "Press \(label(id)) \(once)"
+            var detail = mode
+            switch id {
+            case "lt", "rt": title = "Pull \(label(id)) fully once"
+            case "l3", "r3": title = "Press \(label(id)) in once"; detail += " Push the stick straight down like a button; do not move it."
+            case "start": detail += " A short press; do not hold it."
+            case "g2": detail += " In the controller's own mode it turns the Mac's volume down."
+            case "g3": detail += " In the controller's own mode it turns the Mac's volume up."
+            case "g4": detail += " In the controller's own mode it mutes the Mac, then unmutes it."
+            case "g5": detail += " Twice, so that a possible eco toggle is undone."
+            default: break
+            }
+            return recording("\(prefix)-\(id)", id, times: times, title, "\(detail) \(noPressText)", ops: ops, noPressSeconds: 10)
+        }
+        func g5Question(_ id: String) -> DevStep {
+            ask(id, "Did the light or anything else change when you pressed G5?", "The two presses just made.",
+                choices: ["Nothing happened", "The light changed", "The light went off", "Something else", "Not sure"])
+        }
+        let own = "The controller is in its own mode."
+        let software = "Software mode, with G1 to G5 set to 1 (the controller's own)."
+        var steps = [consent("This test presses every control twice over, once in the controller's own mode and once in software mode",
+                             "It reads the controller's key table, then puts the controller in software mode and sets G1 to G5 to 1. Set the Mac's sound to about half and not muted first. Everything is put back at the end. Go on?")]
+        for (n, id) in everyControlOrder.enumerated() {
+            steps.append(press("own", id, mode: own, ops: n == 0 ? [op("readKeyTable")] : []))
+            if id == "g5" { steps.append(g5Question("own-g5-answer")) }
+        }
+        for (n, id) in everyControlOrder.enumerated() {
+            steps.append(press("sw", id, mode: software,
+                               ops: n == 0 ? [op("softwareMode"), op("keysToController", controls: ["g1", "g2", "g3", "g4", "g5"])] : []))
+            if id == "g5" { steps.append(g5Question("sw-g5-answer")) }
+        }
+        if layout.control(id: "profile") != nil {
+            steps.append(recording("sw-profile", "profile", times: 1, "Press Profile once",
+                                   "\(software) It is not pressed in the controller's own mode, where it would step the profile. \(noPressText)",
+                                   noPressSeconds: 10))
+        }
+        steps += profileBack(profile, maybeAlready: true)
+        return DevTemplate(
+            id: "hw-every-control", version: 1, title: "Controller keys: every control in software mode (P1)",
+            notes: "Each control is pressed once in the controller's own mode and once in software mode with the table the hold would use "
+                + "(G1 to G5 set to 1, the controller's own); the receiver's reports and the software events are kept, and "
+                + "scripts/tools/controller-tests.py tells which controls still show in the controller's reports in software mode and which "
+                + "software-event bit each one has. "
+                + "G4 and G5 are pressed twice (G4 mutes, then unmutes the Mac; G5 twice so that a possible eco toggle is undone), and "
+                + "you say whether the light or anything else changed on G5 each time. In the controller's own mode G2 and G3 change the Mac's "
+                + "volume: set the sound to about half and not muted first. Profile is pressed only in software mode, where it does not step the "
+                + "profile. A press that shows nowhere but the software events is fine: the step moves on by itself after 10 s. "
+                + "An eco toggle on G5, if there is one, may outlast the restore (the restore puts back the mode and the key table, not an "
+                + "eco setting): if the light or the controller is not as before at the end, switch it off and on. Nothing is changed before "
+                + "Go on; everything else is put back at the end. \(rainbowNote) \(profilesPlanNote) (P1, row 20).",
+            recordReceiver: true, steps: steps)
     }
 }

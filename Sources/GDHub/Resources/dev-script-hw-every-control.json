@@ -1,0 +1,835 @@
+{
+  "id" : "hw-every-control",
+  "notes" : "Each control is pressed once in the controller's own mode and once in software mode with the table the hold would use (G1 to G5 set to 1, the controller's own); the receiver's reports and the software events are kept, and scripts/tools/controller-tests.py tells which controls still show in the controller's reports in software mode and which software-event bit each one has. G4 and G5 are pressed twice (G4 mutes, then unmutes the Mac; G5 twice so that a possible eco toggle is undone), and you say whether the light or anything else changed on G5 each time. In the controller's own mode G2 and G3 change the Mac's volume: set the sound to about half and not muted first. Profile is pressed only in software mode, where it does not step the profile. A press that shows nowhere but the software events is fine: the step moves on by itself after 10 s. An eco toggle on G5, if there is one, may outlast the restore (the restore puts back the mode and the key table, not an eco setting): if the light or the controller is not as before at the end, switch it off and on. Nothing is changed before Go on; everything else is put back at the end. After the controller is given back it shows its own moving rainbow until Profile is pressed once round, so the test ends with that. Plan: docs/plans/app-profiles-plan.md (P1, row 20).",
+  "recordReceiver" : true,
+  "schema" : 1,
+  "steps" : [
+    {
+      "consent" : true,
+      "controls" : [
+
+      ],
+      "detail" : "It reads the controller's key table, then puts the controller in software mode and sets G1 to G5 to 1. Set the Mac's sound to about half and not muted first. Everything is put back at the end. Go on?",
+      "id" : "consent",
+      "kind" : "ask",
+      "title" : "This test presses every control twice over, once in the controller's own mode and once in software mode"
+    },
+    {
+      "controller" : [
+        {
+          "op" : "readKeyTable"
+        }
+      ],
+      "controls" : [
+        "dpad_up"
+      ],
+      "detail" : "The controller is in its own mode. If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10,
+        "rises" : 1
+      },
+      "id" : "own-dpad_up",
+      "kind" : "record",
+      "title" : "Press D-pad up once"
+    },
+    {
+      "controls" : [
+        "dpad_down"
+      ],
+      "detail" : "The controller is in its own mode. If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10,
+        "rises" : 1
+      },
+      "id" : "own-dpad_down",
+      "kind" : "record",
+      "title" : "Press D-pad down once"
+    },
+    {
+      "controls" : [
+        "dpad_left"
+      ],
+      "detail" : "The controller is in its own mode. If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10,
+        "rises" : 1
+      },
+      "id" : "own-dpad_left",
+      "kind" : "record",
+      "title" : "Press D-pad left once"
+    },
+    {
+      "controls" : [
+        "dpad_right"
+      ],
+      "detail" : "The controller is in its own mode. If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10,
+        "rises" : 1
+      },
+      "id" : "own-dpad_right",
+      "kind" : "record",
+      "title" : "Press D-pad right once"
+    },
+    {
+      "controls" : [
+        "a"
+      ],
+      "detail" : "The controller is in its own mode. If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10,
+        "rises" : 1
+      },
+      "id" : "own-a",
+      "kind" : "record",
+      "title" : "Press A once"
+    },
+    {
+      "controls" : [
+        "b"
+      ],
+      "detail" : "The controller is in its own mode. If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10,
+        "rises" : 1
+      },
+      "id" : "own-b",
+      "kind" : "record",
+      "title" : "Press B once"
+    },
+    {
+      "controls" : [
+        "x"
+      ],
+      "detail" : "The controller is in its own mode. If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10,
+        "rises" : 1
+      },
+      "id" : "own-x",
+      "kind" : "record",
+      "title" : "Press X once"
+    },
+    {
+      "controls" : [
+        "y"
+      ],
+      "detail" : "The controller is in its own mode. If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10,
+        "rises" : 1
+      },
+      "id" : "own-y",
+      "kind" : "record",
+      "title" : "Press Y once"
+    },
+    {
+      "controls" : [
+        "lb"
+      ],
+      "detail" : "The controller is in its own mode. If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10,
+        "rises" : 1
+      },
+      "id" : "own-lb",
+      "kind" : "record",
+      "title" : "Press LB once"
+    },
+    {
+      "controls" : [
+        "rb"
+      ],
+      "detail" : "The controller is in its own mode. If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10,
+        "rises" : 1
+      },
+      "id" : "own-rb",
+      "kind" : "record",
+      "title" : "Press RB once"
+    },
+    {
+      "controls" : [
+        "lt"
+      ],
+      "detail" : "The controller is in its own mode. If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10,
+        "rises" : 1
+      },
+      "id" : "own-lt",
+      "kind" : "record",
+      "title" : "Pull LT fully once"
+    },
+    {
+      "controls" : [
+        "rt"
+      ],
+      "detail" : "The controller is in its own mode. If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10,
+        "rises" : 1
+      },
+      "id" : "own-rt",
+      "kind" : "record",
+      "title" : "Pull RT fully once"
+    },
+    {
+      "controls" : [
+        "l3"
+      ],
+      "detail" : "The controller is in its own mode. Push the stick straight down like a button; do not move it. If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10,
+        "rises" : 1
+      },
+      "id" : "own-l3",
+      "kind" : "record",
+      "title" : "Press L3 in once"
+    },
+    {
+      "controls" : [
+        "r3"
+      ],
+      "detail" : "The controller is in its own mode. Push the stick straight down like a button; do not move it. If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10,
+        "rises" : 1
+      },
+      "id" : "own-r3",
+      "kind" : "record",
+      "title" : "Press R3 in once"
+    },
+    {
+      "controls" : [
+        "view"
+      ],
+      "detail" : "The controller is in its own mode. If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10,
+        "rises" : 1
+      },
+      "id" : "own-view",
+      "kind" : "record",
+      "title" : "Press View once"
+    },
+    {
+      "controls" : [
+        "menu"
+      ],
+      "detail" : "The controller is in its own mode. If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10,
+        "rises" : 1
+      },
+      "id" : "own-menu",
+      "kind" : "record",
+      "title" : "Press Menu once"
+    },
+    {
+      "controls" : [
+        "start"
+      ],
+      "detail" : "The controller is in its own mode. A short press; do not hold it. If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10,
+        "rises" : 1
+      },
+      "id" : "own-start",
+      "kind" : "record",
+      "title" : "Press Start once"
+    },
+    {
+      "controls" : [
+        "paddle_outer_left"
+      ],
+      "detail" : "The controller is in its own mode. If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10,
+        "rises" : 1
+      },
+      "id" : "own-paddle_outer_left",
+      "kind" : "record",
+      "title" : "Press Paddle outer left once"
+    },
+    {
+      "controls" : [
+        "paddle_inner_left"
+      ],
+      "detail" : "The controller is in its own mode. If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10,
+        "rises" : 1
+      },
+      "id" : "own-paddle_inner_left",
+      "kind" : "record",
+      "title" : "Press Paddle inner left once"
+    },
+    {
+      "controls" : [
+        "paddle_inner_right"
+      ],
+      "detail" : "The controller is in its own mode. If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10,
+        "rises" : 1
+      },
+      "id" : "own-paddle_inner_right",
+      "kind" : "record",
+      "title" : "Press Paddle inner right once"
+    },
+    {
+      "controls" : [
+        "paddle_outer_right"
+      ],
+      "detail" : "The controller is in its own mode. If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10,
+        "rises" : 1
+      },
+      "id" : "own-paddle_outer_right",
+      "kind" : "record",
+      "title" : "Press Paddle outer right once"
+    },
+    {
+      "controls" : [
+        "sax_left"
+      ],
+      "detail" : "The controller is in its own mode. If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10,
+        "rises" : 1
+      },
+      "id" : "own-sax_left",
+      "kind" : "record",
+      "title" : "Press SAX left once"
+    },
+    {
+      "controls" : [
+        "sax_right"
+      ],
+      "detail" : "The controller is in its own mode. If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10,
+        "rises" : 1
+      },
+      "id" : "own-sax_right",
+      "kind" : "record",
+      "title" : "Press SAX right once"
+    },
+    {
+      "controls" : [
+        "g1"
+      ],
+      "detail" : "The controller is in its own mode. If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10,
+        "rises" : 1
+      },
+      "id" : "own-g1",
+      "kind" : "record",
+      "title" : "Press G1 once"
+    },
+    {
+      "controls" : [
+        "g2"
+      ],
+      "detail" : "The controller is in its own mode. In the controller's own mode it turns the Mac's volume down. If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10,
+        "rises" : 1
+      },
+      "id" : "own-g2",
+      "kind" : "record",
+      "title" : "Press G2 once"
+    },
+    {
+      "controls" : [
+        "g3"
+      ],
+      "detail" : "The controller is in its own mode. In the controller's own mode it turns the Mac's volume up. If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10,
+        "rises" : 1
+      },
+      "id" : "own-g3",
+      "kind" : "record",
+      "title" : "Press G3 once"
+    },
+    {
+      "controls" : [
+        "g4"
+      ],
+      "detail" : "The controller is in its own mode. In the controller's own mode it mutes the Mac, then unmutes it. If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10,
+        "rises" : 2
+      },
+      "id" : "own-g4",
+      "kind" : "record",
+      "title" : "Press G4 twice"
+    },
+    {
+      "controls" : [
+        "g5"
+      ],
+      "detail" : "The controller is in its own mode. Twice, so that a possible eco toggle is undone. If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10,
+        "rises" : 2
+      },
+      "id" : "own-g5",
+      "kind" : "record",
+      "title" : "Press G5 twice"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "The two presses just made.",
+      "expect" : {
+        "choices" : [
+          "Nothing happened",
+          "The light changed",
+          "The light went off",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "own-g5-answer",
+      "kind" : "ask",
+      "title" : "Did the light or anything else change when you pressed G5?"
+    },
+    {
+      "controller" : [
+        {
+          "op" : "softwareMode"
+        },
+        {
+          "controls" : [
+            "g1",
+            "g2",
+            "g3",
+            "g4",
+            "g5"
+          ],
+          "op" : "keysToController"
+        }
+      ],
+      "controls" : [
+        "dpad_up"
+      ],
+      "detail" : "Software mode, with G1 to G5 set to 1 (the controller's own). If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10,
+        "rises" : 1
+      },
+      "id" : "sw-dpad_up",
+      "kind" : "record",
+      "title" : "Press D-pad up once"
+    },
+    {
+      "controls" : [
+        "dpad_down"
+      ],
+      "detail" : "Software mode, with G1 to G5 set to 1 (the controller's own). If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10,
+        "rises" : 1
+      },
+      "id" : "sw-dpad_down",
+      "kind" : "record",
+      "title" : "Press D-pad down once"
+    },
+    {
+      "controls" : [
+        "dpad_left"
+      ],
+      "detail" : "Software mode, with G1 to G5 set to 1 (the controller's own). If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10,
+        "rises" : 1
+      },
+      "id" : "sw-dpad_left",
+      "kind" : "record",
+      "title" : "Press D-pad left once"
+    },
+    {
+      "controls" : [
+        "dpad_right"
+      ],
+      "detail" : "Software mode, with G1 to G5 set to 1 (the controller's own). If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10,
+        "rises" : 1
+      },
+      "id" : "sw-dpad_right",
+      "kind" : "record",
+      "title" : "Press D-pad right once"
+    },
+    {
+      "controls" : [
+        "a"
+      ],
+      "detail" : "Software mode, with G1 to G5 set to 1 (the controller's own). If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10,
+        "rises" : 1
+      },
+      "id" : "sw-a",
+      "kind" : "record",
+      "title" : "Press A once"
+    },
+    {
+      "controls" : [
+        "b"
+      ],
+      "detail" : "Software mode, with G1 to G5 set to 1 (the controller's own). If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10,
+        "rises" : 1
+      },
+      "id" : "sw-b",
+      "kind" : "record",
+      "title" : "Press B once"
+    },
+    {
+      "controls" : [
+        "x"
+      ],
+      "detail" : "Software mode, with G1 to G5 set to 1 (the controller's own). If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10,
+        "rises" : 1
+      },
+      "id" : "sw-x",
+      "kind" : "record",
+      "title" : "Press X once"
+    },
+    {
+      "controls" : [
+        "y"
+      ],
+      "detail" : "Software mode, with G1 to G5 set to 1 (the controller's own). If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10,
+        "rises" : 1
+      },
+      "id" : "sw-y",
+      "kind" : "record",
+      "title" : "Press Y once"
+    },
+    {
+      "controls" : [
+        "lb"
+      ],
+      "detail" : "Software mode, with G1 to G5 set to 1 (the controller's own). If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10,
+        "rises" : 1
+      },
+      "id" : "sw-lb",
+      "kind" : "record",
+      "title" : "Press LB once"
+    },
+    {
+      "controls" : [
+        "rb"
+      ],
+      "detail" : "Software mode, with G1 to G5 set to 1 (the controller's own). If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10,
+        "rises" : 1
+      },
+      "id" : "sw-rb",
+      "kind" : "record",
+      "title" : "Press RB once"
+    },
+    {
+      "controls" : [
+        "lt"
+      ],
+      "detail" : "Software mode, with G1 to G5 set to 1 (the controller's own). If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10,
+        "rises" : 1
+      },
+      "id" : "sw-lt",
+      "kind" : "record",
+      "title" : "Pull LT fully once"
+    },
+    {
+      "controls" : [
+        "rt"
+      ],
+      "detail" : "Software mode, with G1 to G5 set to 1 (the controller's own). If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10,
+        "rises" : 1
+      },
+      "id" : "sw-rt",
+      "kind" : "record",
+      "title" : "Pull RT fully once"
+    },
+    {
+      "controls" : [
+        "l3"
+      ],
+      "detail" : "Software mode, with G1 to G5 set to 1 (the controller's own). Push the stick straight down like a button; do not move it. If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10,
+        "rises" : 1
+      },
+      "id" : "sw-l3",
+      "kind" : "record",
+      "title" : "Press L3 in once"
+    },
+    {
+      "controls" : [
+        "r3"
+      ],
+      "detail" : "Software mode, with G1 to G5 set to 1 (the controller's own). Push the stick straight down like a button; do not move it. If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10,
+        "rises" : 1
+      },
+      "id" : "sw-r3",
+      "kind" : "record",
+      "title" : "Press R3 in once"
+    },
+    {
+      "controls" : [
+        "view"
+      ],
+      "detail" : "Software mode, with G1 to G5 set to 1 (the controller's own). If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10,
+        "rises" : 1
+      },
+      "id" : "sw-view",
+      "kind" : "record",
+      "title" : "Press View once"
+    },
+    {
+      "controls" : [
+        "menu"
+      ],
+      "detail" : "Software mode, with G1 to G5 set to 1 (the controller's own). If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10,
+        "rises" : 1
+      },
+      "id" : "sw-menu",
+      "kind" : "record",
+      "title" : "Press Menu once"
+    },
+    {
+      "controls" : [
+        "start"
+      ],
+      "detail" : "Software mode, with G1 to G5 set to 1 (the controller's own). A short press; do not hold it. If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10,
+        "rises" : 1
+      },
+      "id" : "sw-start",
+      "kind" : "record",
+      "title" : "Press Start once"
+    },
+    {
+      "controls" : [
+        "paddle_outer_left"
+      ],
+      "detail" : "Software mode, with G1 to G5 set to 1 (the controller's own). If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10,
+        "rises" : 1
+      },
+      "id" : "sw-paddle_outer_left",
+      "kind" : "record",
+      "title" : "Press Paddle outer left once"
+    },
+    {
+      "controls" : [
+        "paddle_inner_left"
+      ],
+      "detail" : "Software mode, with G1 to G5 set to 1 (the controller's own). If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10,
+        "rises" : 1
+      },
+      "id" : "sw-paddle_inner_left",
+      "kind" : "record",
+      "title" : "Press Paddle inner left once"
+    },
+    {
+      "controls" : [
+        "paddle_inner_right"
+      ],
+      "detail" : "Software mode, with G1 to G5 set to 1 (the controller's own). If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10,
+        "rises" : 1
+      },
+      "id" : "sw-paddle_inner_right",
+      "kind" : "record",
+      "title" : "Press Paddle inner right once"
+    },
+    {
+      "controls" : [
+        "paddle_outer_right"
+      ],
+      "detail" : "Software mode, with G1 to G5 set to 1 (the controller's own). If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10,
+        "rises" : 1
+      },
+      "id" : "sw-paddle_outer_right",
+      "kind" : "record",
+      "title" : "Press Paddle outer right once"
+    },
+    {
+      "controls" : [
+        "sax_left"
+      ],
+      "detail" : "Software mode, with G1 to G5 set to 1 (the controller's own). If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10,
+        "rises" : 1
+      },
+      "id" : "sw-sax_left",
+      "kind" : "record",
+      "title" : "Press SAX left once"
+    },
+    {
+      "controls" : [
+        "sax_right"
+      ],
+      "detail" : "Software mode, with G1 to G5 set to 1 (the controller's own). If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10,
+        "rises" : 1
+      },
+      "id" : "sw-sax_right",
+      "kind" : "record",
+      "title" : "Press SAX right once"
+    },
+    {
+      "controls" : [
+        "g1"
+      ],
+      "detail" : "Software mode, with G1 to G5 set to 1 (the controller's own). If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10,
+        "rises" : 1
+      },
+      "id" : "sw-g1",
+      "kind" : "record",
+      "title" : "Press G1 once"
+    },
+    {
+      "controls" : [
+        "g2"
+      ],
+      "detail" : "Software mode, with G1 to G5 set to 1 (the controller's own). In the controller's own mode it turns the Mac's volume down. If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10,
+        "rises" : 1
+      },
+      "id" : "sw-g2",
+      "kind" : "record",
+      "title" : "Press G2 once"
+    },
+    {
+      "controls" : [
+        "g3"
+      ],
+      "detail" : "Software mode, with G1 to G5 set to 1 (the controller's own). In the controller's own mode it turns the Mac's volume up. If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10,
+        "rises" : 1
+      },
+      "id" : "sw-g3",
+      "kind" : "record",
+      "title" : "Press G3 once"
+    },
+    {
+      "controls" : [
+        "g4"
+      ],
+      "detail" : "Software mode, with G1 to G5 set to 1 (the controller's own). In the controller's own mode it mutes the Mac, then unmutes it. If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10,
+        "rises" : 2
+      },
+      "id" : "sw-g4",
+      "kind" : "record",
+      "title" : "Press G4 twice"
+    },
+    {
+      "controls" : [
+        "g5"
+      ],
+      "detail" : "Software mode, with G1 to G5 set to 1 (the controller's own). Twice, so that a possible eco toggle is undone. If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10,
+        "rises" : 2
+      },
+      "id" : "sw-g5",
+      "kind" : "record",
+      "title" : "Press G5 twice"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "The two presses just made.",
+      "expect" : {
+        "choices" : [
+          "Nothing happened",
+          "The light changed",
+          "The light went off",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "sw-g5-answer",
+      "kind" : "ask",
+      "title" : "Did the light or anything else change when you pressed G5?"
+    },
+    {
+      "controls" : [
+        "profile"
+      ],
+      "detail" : "Software mode, with G1 to G5 set to 1 (the controller's own). It is not pressed in the controller's own mode, where it would step the profile. If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10,
+        "rises" : 1
+      },
+      "id" : "sw-profile",
+      "kind" : "record",
+      "title" : "Press Profile once"
+    },
+    {
+      "controller" : [
+        {
+          "op" : "restore"
+        }
+      ],
+      "controls" : [
+        "profile"
+      ],
+      "detail" : "Press Profile; the light steps {profileCycle}. Stop when it is {profileStart} again. If it is already {profileStart}, press nothing: this step moves on by itself after 10 s.",
+      "expect" : {
+        "profileBack" : true
+      },
+      "id" : "profile-back",
+      "kind" : "digital",
+      "seconds" : 10,
+      "title" : "Press Profile until the light is {profileStart} again"
+    }
+  ],
+  "title" : "Controller keys: every control in software mode (P1)",
+  "version" : 1
+}

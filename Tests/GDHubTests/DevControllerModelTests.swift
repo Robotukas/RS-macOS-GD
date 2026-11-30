@@ -50,8 +50,8 @@ final class DevControllerModelTests: XCTestCase {
             let t = try XCTUnwrap(entry.template)
             let data = try t.encoded()
             XCTAssertEqual(try DevTemplate.decode(data), t, entry.id)
-            // rows 13-18 are the controller tests: they carry ops on purpose
-            if !DevTemplates.builtInOrder.suffix(6).contains(entry.id) {
+            // rows 13-20 are the controller tests: they carry ops on purpose
+            if !DevTemplates.builtInOrder.suffix(8).contains(entry.id) {
                 XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("\"controller\""), entry.id)
             }
         }
@@ -189,7 +189,7 @@ final class DevControllerModelTests: XCTestCase {
 
     func testEveryWriteOpNeedsAnEarlierConsentAsk() {
         let want = "changes the controller, so an ask step with consent: true must come in an earlier step"
-        for name in ["softwareMode", "lights", "keysToApp", "keysToController"] {
+        for name in ["softwareMode", "lights", "keysToApp", "keysToController", "lightRewrite"] {
             var spec = op(name)
             if name == "lights" { spec.all = "#ffffff"; spec.expectRefusal = true }
             if name == "keysToApp" || name == "keysToController" { spec.controls = ["g2"]; spec.expectRefusal = true }
@@ -278,6 +278,14 @@ final class DevControllerModelTests: XCTestCase {
         let unknown = DevProfileText.filledAsk(q, names: names, start: nil)
         XCTAssertEqual(unknown.title, "Is the light back to the colour it had when the run began?")
         XCTAssertFalse(unknown.detail.contains("{"))
+        // The answers are filled too ("{profileStart}, my colour" is a button of row 19).
+        var withChoices = ask(choices: .list(["Nothing", "{profileStart}, my colour"]))
+        withChoices.title = "Now?"
+        XCTAssertEqual(DevProfileText.filledAsk(withChoices, names: names, start: 2).expect?.choices, .list(["Nothing", "Green, my colour"]))
+        XCTAssertEqual(DevProfileText.filledAsk(withChoices, names: names, start: nil).expect?.choices,
+                       .list(["Nothing", "the colour it had when the run began, my colour"]))
+        XCTAssertEqual(DevProfileText.filledAsk(ask(choices: .lights), names: names, start: 2).expect?.choices, .lights)
+        XCTAssertNil(DevProfileText.filledAsk(consent(), names: names, start: 2).expect)
     }
 
     // MARK: Report keys
@@ -335,6 +343,48 @@ final class DevControllerModelTests: XCTestCase {
         XCTAssertNil(make(DevControllerOpSpec(op: "lights", led: 9, color: "#ffffff")))
         XCTAssertNil(make(DevControllerOpSpec(op: "zap")))
         XCTAssertNil(DevControllerOps.operation(for: op("lights"), hardware: .empty).op)
+    }
+
+    func testTheTwoNewOpFields() throws {
+        func make(_ spec: DevControllerOpSpec) -> ControllerOp? { DevControllerOps.operation(for: spec, hardware: hardware).op }
+        XCTAssertEqual(make(DevControllerOpSpec(op: "lightRewrite", seconds: 12)), .lightRewrite(every: 12))
+        XCTAssertEqual(make(DevControllerOpSpec(op: "lightRewrite")), .lightRewrite(every: nil), "no seconds is off")
+        XCTAssertEqual(make(DevControllerOpSpec(op: "lightRewrite", seconds: 0)), .lightRewrite(every: nil))
+        XCTAssertNil(make(DevControllerOpSpec(op: "lightRewrite", seconds: 61)))
+        XCTAssertNil(make(DevControllerOpSpec(op: "lightRewrite", seconds: 0.5)))
+        XCTAssertEqual(make(op("restore")), .restore, "every existing caller keeps the plain restore")
+        XCTAssertEqual(make(DevControllerOpSpec(op: "restore", keepLights: false)), .restore)
+        XCTAssertEqual(make(DevControllerOpSpec(op: "restore", keepLights: true)), .restoreKeepingLights)
+        XCTAssertTrue(DevControllerOpSpec(op: "lightRewrite", seconds: 4).changesController)
+        XCTAssertFalse(DevControllerOpSpec(op: "restore", keepLights: true).changesController)
+        // The JSON: only the key the op uses.
+        let t = DevTemplate(id: "t", title: "t", steps: [consent(), rest(ops: [op("softwareMode"), DevControllerOpSpec(op: "lightRewrite", seconds: 8),
+                                                                              DevControllerOpSpec(op: "lightRewrite"),
+                                                                              DevControllerOpSpec(op: "restore", keepLights: true)])])
+        let data = try t.encoded()
+        XCTAssertEqual(try DevTemplate.decode(data), t)
+        let text = String(decoding: data, as: UTF8.self)
+        XCTAssertTrue(text.contains("\"seconds\" : 8"))
+        XCTAssertTrue(text.contains("\"keepLights\" : true"))
+        XCTAssertEqual(text.components(separatedBy: "\"seconds\"").count, 2)
+        XCTAssertEqual(text.components(separatedBy: "\"keepLights\"").count, 2)
+        XCTAssertEqual(errors(t.steps), [])
+    }
+
+    func testValidationOfTheTwoNewOpFields() {
+        func bad(_ spec: DevControllerOpSpec) -> [String] { errors([consent(), rest(ops: [op("softwareMode"), spec])]) }
+        XCTAssertEqual(bad(DevControllerOpSpec(op: "lightRewrite", seconds: 1)), [])
+        XCTAssertEqual(bad(DevControllerOpSpec(op: "lightRewrite", seconds: 60)), [])
+        XCTAssertEqual(bad(DevControllerOpSpec(op: "lightRewrite", seconds: 0)), [])
+        XCTAssertEqual(bad(DevControllerOpSpec(op: "lightRewrite", seconds: 61)),
+                       ["t.json step 2: controller op 2: lightRewrite seconds must be 0 (off) or 1…60"])
+        XCTAssertEqual(bad(DevControllerOpSpec(op: "lightRewrite", seconds: -2)),
+                       ["t.json step 2: controller op 2: lightRewrite seconds must be 0 (off) or 1…60"])
+        XCTAssertEqual(bad(DevControllerOpSpec(op: "restore", seconds: 5)), ["t.json step 2: controller op 2: seconds only applies to lightRewrite"])
+        XCTAssertEqual(bad(DevControllerOpSpec(op: "softwareMode", keepLights: true)),
+                       ["t.json step 2: controller op 2: keepLights only applies to restore"])
+        XCTAssertEqual(errors([rest(ops: [DevControllerOpSpec(op: "lightRewrite", seconds: 5)])]),
+                       ["t.json step 1: controller op 1: lightRewrite changes the controller, so an ask step with consent: true must come in an earlier step"])
     }
 
     func testFailureIsAnOpThatHadToBeAcceptedAndWasNot() {

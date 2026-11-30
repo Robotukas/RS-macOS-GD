@@ -1091,4 +1091,283 @@ final class ControllerTakeoverTests: ControllerTakeoverTestCase {
         }
         XCTAssertEqual(device.frames, [])
     }
+
+    // MARK: light rewrite (row 19 of docs/plans/app-profiles-plan.md)
+
+    private var amber: [LEDColor] { [LEDColor](repeating: LEDColor(r: 255, g: 176, b: 0), count: 9) }
+
+    /// A lease in software mode, no keep-alive (its frames would only be noise here), the amber written.
+    private func leaseWithAmber() async throws -> ControllerLease {
+        await activate()
+        let lease = try beginLease()
+        _ = await lease.perform(.softwareMode)
+        _ = await lease.perform(.heartbeat(on: false))
+        let r = await lease.perform(.lights(amber))
+        XCTAssertEqual(r.status, 0)
+        device.clearLog()
+        return lease
+    }
+
+    func testLightRewriteSendsTheLastColoursAgainEveryNSeconds() async throws {
+        let lease = try await leaseWithAmber()
+        var busy: [Bool] = []
+        let sub = control.$isBusy.sink { busy.append($0) }
+        defer { sub.cancel() }
+        let on = await lease.perform(.lightRewrite(every: 12))
+        XCTAssertEqual(on.status, 0)
+        XCTAssertEqual(on.op, "lightRewrite")
+        XCTAssertEqual(on.note, "every 12 s")
+        XCTAssertEqual(device.trace, [], "nothing is sent by the op itself")
+        await clock.advance(11.5)
+        XCTAssertEqual(device.trace, [])
+        await clock.advance(1)
+        XCTAssertEqual(device.trace, ["write 0"])
+        XCTAssertEqual(device.frames.first.map { Array($0.prefix(4)) }, [9, 6, 0, 0x1B])
+        XCTAssertEqual(Array(device.lighting[0..<9]), [UInt8](repeating: 255, count: 9))
+        XCTAssertEqual(Array(device.lighting[9..<18]), [UInt8](repeating: 176, count: 9))
+        await clock.advance(12)
+        XCTAssertEqual(device.trace, ["write 0", "write 0"])
+        XCTAssertEqual(lease.lightRewritesSent, 2)
+        XCTAssertEqual(lease.lightRewritesRefused, 0)
+        XCTAssertFalse(busy.contains(true), "a rewrite does not make the busy spinner flicker")
+        let next = await lease.perform(.readMode)
+        XCTAssertEqual(next.note, "2 rewrites, 0 refused", "the next op tells the count")
+        let again = await lease.perform(.readMode)
+        XCTAssertNil(again.note, "and only once")
+    }
+
+    func testLightRewriteFollowsANewColour() async throws {
+        let lease = try await leaseWithAmber()
+        _ = await lease.perform(.lightRewrite(every: 8))
+        await clock.advance(8.5)
+        XCTAssertEqual(device.lighting[9], 176)
+        _ = await lease.perform(.lights(allColours))
+        XCTAssertEqual(device.lighting[0], 255)
+        XCTAssertEqual(device.lighting[9], 1, "magenta has no green")
+        device.clearLog()
+        await clock.advance(8)
+        XCTAssertEqual(device.trace, ["write 0"])
+        XCTAssertEqual(device.lighting[9], 1, "the new colour is what is sent again")
+        XCTAssertEqual(device.lighting[18], 255)
+    }
+
+    func testLightRewriteOffStopsItAndSaysHowManyThereWere() async throws {
+        let lease = try await leaseWithAmber()
+        _ = await lease.perform(.lightRewrite(every: 4))
+        await clock.advance(13)
+        XCTAssertEqual(lease.lightRewritesSent, 3)
+        device.clearLog()
+        let off = await lease.perform(.lightRewrite(every: nil))
+        XCTAssertEqual(off.status, 0)
+        XCTAssertEqual(off.note, "off; 3 rewrites, 0 refused")
+        await clock.advance(40)
+        XCTAssertEqual(device.trace, [])
+        // 0 is off as well, and "off" with nothing running reports nothing.
+        let zero = await lease.perform(.lightRewrite(every: 0))
+        XCTAssertEqual(zero.note, "off")
+    }
+
+    func testLightRewriteStopsOnRestoreAndTheRestoreReportsTheCount() async throws {
+        let lease = try await leaseWithAmber()
+        _ = await lease.perform(.lightRewrite(every: 5))
+        await clock.advance(10.5)
+        XCTAssertEqual(lease.lightRewritesSent, 2)
+        let r = await lease.perform(.restore)
+        XCTAssertEqual(r.status, 0)
+        XCTAssertTrue(r.note?.hasSuffix("2 rewrites, 0 refused") == true, r.note ?? "nil")
+        device.clearLog()
+        await clock.advance(30)
+        XCTAssertEqual(device.trace, [], "nothing after the restore")
+        // A new software mode and colour do not bring the old rewrite back.
+        _ = await lease.perform(.softwareMode)
+        _ = await lease.perform(.heartbeat(on: false))
+        _ = await lease.perform(.lights(amber))
+        device.clearLog()
+        await clock.advance(30)
+        XCTAssertEqual(device.trace, [])
+    }
+
+    func testLightRewriteStopsWhenTheLeaseEnds() async throws {
+        let lease = try await leaseWithAmber()
+        _ = await lease.perform(.lightRewrite(every: 5))
+        await clock.advance(5.5)
+        XCTAssertEqual(lease.lightRewritesSent, 1)
+        lease.end()
+        await settle(1)
+        device.clearLog()
+        await clock.advance(30)
+        XCTAssertEqual(device.trace, [])
+        XCTAssertEqual(clock.pendingCount, 0, "no timer is left")
+    }
+
+    func testLightRewriteNeedsConsent() async throws {
+        await activate()
+        let lease = try beginLease(consent: false)
+        XCTAssertTrue(ControllerOp.lightRewrite(every: 5).changesController)
+        XCTAssertEqual(ControllerOp.lightRewrite(every: 5).name, "lightRewrite")
+        for every in [5.0, nil, 0.0] {
+            let r = await lease.perform(.lightRewrite(every: every))
+            XCTAssertEqual(r.status, ControllerOpStatus.noConsent)
+        }
+        XCTAssertEqual(device.frames, [])
+    }
+
+    func testLightRewriteBeforeAnyLightsDoesNothingUntilOneComes() async throws {
+        await activate()
+        let lease = try beginLease()
+        _ = await lease.perform(.softwareMode)
+        _ = await lease.perform(.heartbeat(on: false))
+        let on = await lease.perform(.lightRewrite(every: 6))
+        XCTAssertEqual(on.status, 0, "accepted")
+        device.clearLog()
+        await clock.advance(20)
+        XCTAssertEqual(device.trace, [], "no colour yet, nothing to send")
+        _ = await lease.perform(.lights(amber))
+        device.clearLog()
+        await clock.advance(6.5)
+        XCTAssertEqual(device.trace, ["write 0"])
+    }
+
+    func testLightRewriteSetBeforeSoftwareModeStartsWithIt() async throws {
+        await activate()
+        let lease = try beginLease()
+        _ = await lease.perform(.lightRewrite(every: 6))
+        await clock.advance(30)
+        XCTAssertEqual(device.frames, [], "no software mode, no timer")
+        _ = await lease.perform(.softwareMode)
+        _ = await lease.perform(.heartbeat(on: false))
+        _ = await lease.perform(.lights(amber))
+        device.clearLog()
+        await clock.advance(6.5)
+        XCTAssertEqual(device.trace, ["write 0"])
+    }
+
+    func testARefusedRewriteIsCountedNotFatal() async throws {
+        let lease = try await leaseWithAmber()
+        _ = await lease.perform(.lightRewrite(every: 5))
+        device.openHandles = [:]            // the controller lost the handle: its write is now refused with status 9
+        await clock.advance(10.5)
+        XCTAssertEqual(lease.lightRewritesSent, 0)
+        XCTAssertEqual(lease.lightRewritesRefused, 2)
+        XCTAssertFalse(lease.isEnded)
+        let r = await lease.perform(.lightRewrite(every: nil))
+        XCTAssertEqual(r.note, "off; 0 rewrites, 2 refused")
+    }
+
+    func testLightRewriteSecondsOutsideTheRangeAreRefused() async throws {
+        await activate()
+        let lease = try beginLease()
+        for every in [0.5, 61.0, -3.0] {
+            let r = await lease.perform(.lightRewrite(every: every))
+            XCTAssertEqual(r.status, ControllerOpStatus.invalid, "\(every)")
+        }
+        for every in [1.0, 60.0] {
+            let r = await lease.perform(.lightRewrite(every: every))
+            XCTAssertEqual(r.status, 0, "\(every)")
+        }
+        XCTAssertEqual(ControllerTakeover.secondsWords(2.5), "2.5")
+    }
+
+    // MARK: restore, lights handle left open
+
+    func testRestoreKeepingLightsLeavesTheLightingHandleOpenAndForgetsIt() async throws {
+        await activate()
+        let lease = try beginLease()
+        _ = await lease.perform(.readKeyTable)
+        _ = await lease.perform(.softwareMode)
+        _ = await lease.perform(.keysToController(["g1", "g2"]))
+        _ = await lease.perform(.lights(allColours))
+        XCTAssertEqual(device.openHandles[0], 1, "the lighting handle is open")
+        device.keyTable[26] = 1
+        device.clearLog()
+        let r = await lease.perform(.restoreKeepingLights)
+        XCTAssertEqual(r.op, "restore")
+        XCTAssertEqual(r.status, 0, r.note ?? "")
+        XCTAssertEqual(r.raw, ["mode: the controller's own; key table: as it was; lights handle left open"])
+        XCTAssertFalse(device.trace.contains("close 0"), "the lighting handle is not closed: \(device.trace)")
+        XCTAssertNotNil(device.openHandles[0], "and the controller still has it open")
+        XCTAssertEqual(device.mode, 1)
+        XCTAssertFalse(takeover.isChanged)
+        XCTAssertFalse(lease.isChanged)
+        XCTAssertFalse(store.exists, "the in-flight file is gone")
+        XCTAssertFalse(control.sleepControlHidden)
+        XCTAssertFalse(r.note?.contains("rainbow") ?? false, "nothing is claimed about the lights: \(r.note ?? "")")
+        XCTAssertFalse(lease.isEnded)
+    }
+
+    func testARestoreWithoutTheOptionStillClosesTheLightingHandle() async throws {
+        await activate()
+        let lease = try beginLease()
+        _ = await lease.perform(.softwareMode)
+        _ = await lease.perform(.lights(allColours))
+        device.clearLog()
+        let r = await lease.perform(.restore)
+        XCTAssertEqual(r.status, 0)
+        XCTAssertTrue(device.trace.contains("close 0"))
+        XCTAssertNil(device.openHandles[0])
+        XCTAssertFalse(r.raw.first?.contains("left open") ?? false)
+    }
+
+    func testTheNextRestoreClosesTheHandleAKeepLightsRestoreLeftOpen() async throws {
+        await activate()
+        let lease = try beginLease()
+        _ = await lease.perform(.softwareMode)
+        _ = await lease.perform(.lights(allColours))
+        _ = await lease.perform(.restoreKeepingLights)
+        XCTAssertNotNil(device.openHandles[0])
+        device.clearLog()
+        let r = await lease.perform(.restore)
+        XCTAssertEqual(r.status, 0, r.note ?? "")
+        XCTAssertTrue(device.trace.contains("close 0"), "the second give-back closes the lights as well: \(device.trace)")
+        XCTAssertNil(device.openHandles[0])
+        XCTAssertTrue(r.raw.first?.contains("lights handle closed (left open before)") == true, "\(r.raw)")
+        XCTAssertTrue(r.note?.contains("rainbow") == true, r.note ?? "")
+        device.clearLog()
+        _ = await lease.perform(.restore)
+        XCTAssertFalse(device.trace.contains("close 0"), "and only once")
+    }
+
+    func testANewLightsOpenAfterKeepLightsOpensCleanlyAndTheRestoreClosesIt() async throws {
+        await activate()
+        let lease = try beginLease()
+        _ = await lease.perform(.softwareMode)
+        _ = await lease.perform(.lights(allColours))
+        _ = await lease.perform(.restoreKeepingLights)
+        _ = await lease.perform(.softwareMode)
+        device.clearLog()
+        let l = await lease.perform(.lights(allColours))
+        XCTAssertEqual(l.status, 0)
+        XCTAssertEqual(device.trace, ["close 0", "open 0 1", "write 0"], "the still-open handle is closed first, as always")
+        XCTAssertTrue(takeover.isChanged)
+        let r = await lease.perform(.restore)
+        XCTAssertEqual(r.status, 0)
+        XCTAssertEqual(device.trace.filter { $0 == "close 0" }.count, 2, "closed once more, not twice")
+        XCTAssertNil(device.openHandles[0])
+    }
+
+    func testAPowerCycleMakesTheControllerForgetTheLeftOpenHandleSoNothingIsClosed() async throws {
+        await activate()
+        let lease = try beginLease()
+        _ = await lease.perform(.softwareMode)
+        _ = await lease.perform(.lights(allColours))
+        _ = await lease.perform(.restoreKeepingLights)
+        device.powerCycle(keyTableSurvives: true)
+        control.statusChanged(.disconnected)
+        control.statusChanged(.active)
+        await settle()
+        device.clearLog()
+        let r = await lease.perform(.restore)
+        XCTAssertFalse(device.trace.contains("close 0"), device.trace.joined(separator: ", "))
+        XCTAssertFalse(r.raw.first?.contains("closed") ?? false)
+    }
+
+    func testRestoreKeepingLightsWithNoLightsOpenSaysSo() async throws {
+        await activate()
+        let lease = try beginLease()
+        _ = await lease.perform(.softwareMode)
+        let r = await lease.perform(.restoreKeepingLights)
+        XCTAssertEqual(r.status, 0)
+        XCTAssertEqual(r.raw, ["mode: the controller's own; no lights handle was open"])
+        XCTAssertFalse(takeover.isChanged)
+    }
 }

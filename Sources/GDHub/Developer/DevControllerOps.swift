@@ -64,15 +64,20 @@ struct DevControllerOpSpec: Codable, Equatable {
     var on: Bool?
     /// The controller is expected to refuse this op (or not answer): the status is recorded and the step goes on.
     var expectRefusal: Bool?
+    /// `lightRewrite`: send the last colours again every this many seconds (1...60); 0 or absent turns it off.
+    var seconds: Double?
+    /// `restore`: give the controller back everything but the lighting handle, which is left open.
+    var keepLights: Bool?
 
-    static let writeOps: Set<String> = ["softwareMode", "lights", "keysToApp", "keysToController"]
+    static let writeOps: Set<String> = ["softwareMode", "lights", "keysToApp", "keysToController", "lightRewrite"]
     static let readOps: Set<String> = ["readKeyTable", "readMode", "readProfile"]
-    static let knownOps = ["softwareMode", "lights", "keysToApp", "keysToController", "heartbeat", "quiet", "readKeyTable", "readMode", "readProfile", "restore"]
+    static let knownOps = ["softwareMode", "lights", "keysToApp", "keysToController", "heartbeat", "quiet", "readKeyTable", "readMode", "readProfile", "restore", "lightRewrite"]
 
     init(op: String, led: Int? = nil, color: String? = nil, others: String? = nil, all: String? = nil,
-         controls: [String]? = nil, on: Bool? = nil, expectRefusal: Bool? = nil) {
+         controls: [String]? = nil, on: Bool? = nil, expectRefusal: Bool? = nil, seconds: Double? = nil, keepLights: Bool? = nil) {
         self.op = op; self.led = led; self.color = color; self.others = others; self.all = all
         self.controls = controls; self.on = on; self.expectRefusal = expectRefusal
+        self.seconds = seconds; self.keepLights = keepLights
     }
 
     init(from decoder: Decoder) throws {
@@ -85,6 +90,8 @@ struct DevControllerOpSpec: Codable, Equatable {
         controls = try c.decodeIfPresent([String].self, forKey: .controls)
         on = try c.decodeIfPresent(Bool.self, forKey: .on)
         expectRefusal = try c.decodeIfPresent(Bool.self, forKey: .expectRefusal)
+        seconds = try c.decodeIfPresent(Double.self, forKey: .seconds)
+        keepLights = try c.decodeIfPresent(Bool.self, forKey: .keepLights)
     }
 
     /// The op changes the controller (software mode, the lights, the key table): it needs the owner's yes first (rule 3).
@@ -198,7 +205,12 @@ enum DevControllerOps {
         case "readKeyTable": return (.readKeyTable, nil)
         case "readMode": return (.readMode, nil)
         case "readProfile": return (.readProfile, nil)
-        case "restore": return (.restore, nil)
+        case "restore": return (spec.keepLights == true ? .restoreKeepingLights : .restore, nil)
+        case "lightRewrite":
+            let seconds = spec.seconds ?? 0
+            if seconds == 0 { return (.lightRewrite(every: nil), nil) }
+            guard (1...60).contains(seconds) else { return (nil, "lightRewrite seconds must be 0 (off) or 1...60") }
+            return (.lightRewrite(every: seconds), nil)
         case "heartbeat":
             guard let on = spec.on else { return (nil, "heartbeat needs on") }
             return (.heartbeat(on: on), nil)
@@ -330,9 +342,15 @@ extension DevTemplate {
                 }
             case "heartbeat", "quiet":
                 if spec.on == nil { v.errors.append("\(op): \(spec.op) needs on (true or false)") }
+            case "lightRewrite":
+                if let s = spec.seconds, s != 0, !(1...60).contains(s) {
+                    v.errors.append("\(op): lightRewrite seconds must be 0 (off) or 1…60")
+                }
             default:
                 break
             }
+            if spec.seconds != nil, spec.op != "lightRewrite" { v.errors.append("\(op): seconds only applies to lightRewrite") }
+            if spec.keepLights != nil, spec.op != "restore" { v.errors.append("\(op): keepLights only applies to restore") }
             if ["lights", "keysToApp", "keysToController"].contains(spec.op), !state.softwareModeSeen, !spec.expectsRefusal {
                 v.errors.append("\(op): \(spec.op) comes before any softwareMode op (add expectRefusal if the refusal is the point)")
             }

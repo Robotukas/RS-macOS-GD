@@ -15,21 +15,35 @@ timed question ran out), and, for a step that records the receiver, how many rec
 consumer reports (0x11) it kept; a press step that ended because no press reached the app (version 2 of H4 and H6) says so, and
 one whose press showed only as a software event says that. Then, for the built-in templates H1-H6 (hw-read, hw-lights, hw-software-mode,
 hw-profile-to-app, hw-gkeys-to-app, hw-after-power-off, found by the header's templateId and the step ids), a block of
-summary lines, each labelled with the question it answers (U1-U6 of the plan). The summary only quotes what the file
+summary lines, each labelled with the question it answers (U1-U6 of the plan; P1 for the two tests of docs/plans/app-profiles-plan.md:
+hw-light-rewrite, row 19, and hw-every-control, row 20). The summary only quotes what the file
 holds (values, answers, counts, verdicts); it does not judge. H4 is read in both versions: version 1 (press steps carrying their
 own slot reading at the start, one colour question at the end) and version 2 (each press followed by a light step: the slot
 read and the owner's answer). Any other template gets the generic dump alone. A run that ended with the controller on another
 profile than it began on carries a note saying so ("The controller is on Green now; it began on Red ..."): it is printed on a
 line of its own near the top.
 
+Row 19 (hw-light-rewrite) prints, per timed question, when the owner pressed Now (seconds after the step began and, from the
+ops' times, after software mode began; or that it ran out of time, or the other answer), the number of light rewrites and refusals
+each `lightRewrite` period reported (the note of the op that followed it: "12 rewrites, 0 refused"), and the two give-back answers.
+Row 20 (hw-every-control) prints one line per control (steps `own-<id>` and `sw-<id>`): the report 0x06 bytes and bits that
+changed during the press (byte index counted with the report ID as byte 0, from the first stored report as baseline) and the
+software-event bits seen (`03 01 02 <u32>`, bit n = key-table position n), or "nothing"; the controls whose report 0x06 change
+is gone in software mode; the software-event bit per control checked against the hardware description's key table
+(`Sources/GDHub/Resources/envision-pro-hardware.json`, or `--hardware PATH`); and the two answers about G5.
+
 Exit 0: the file was read. 2: a file cannot be used (unreadable, not a report, or a schema newer than 1). Standard library
 only."""
 import argparse
 import json
+import os
+import re
 import sys
 
 SUPPORTED_SCHEMA = 1
 DASH = "-"
+HERE = os.path.dirname(os.path.abspath(__file__))
+DEFAULT_HARDWARE = os.path.join(os.path.dirname(os.path.dirname(HERE)), "Sources", "GDHub", "Resources", "envision-pro-hardware.json")
 
 STATUS_WORDS = {
     0: "accepted",
@@ -145,6 +159,8 @@ def step_data(step):
             "softwareEventsDropped": a.get("softwareEventsDropped") or 0,
             "consumerDropped": a.get("consumerDropped") or 0,
             "nonStick": distinct_non_stick(a.get("receiver")),
+            "reportChanges": report_changes(a.get("receiver")),
+            "eventBits": event_bits(a.get("softwareEvents")),
         }
     return out
 
@@ -164,6 +180,62 @@ def distinct_non_stick(receiver):
         if word not in seen:
             seen.append(word)
     return seen
+
+
+def report_changes(receiver):
+    """What changed in report 0x06's bytes 9-15 (triggers, hat, buttons, extra bits; the report ID is byte 0) against the first
+    stored report, as a sorted list of {"byte", "bit", "dir"} with dir "on" (a bit that was 0 at the baseline and was 1 later) or
+    "off" (1 at the baseline, 0 later). The first stored report of a step is the baseline."""
+    base = None
+    on = {}
+    off = {}
+    for r in receiver if isinstance(receiver, list) else []:
+        hexs = r.get("hex") if isinstance(r, dict) else None
+        if not isinstance(hexs, str):
+            continue
+        try:
+            b = [int(x, 16) for x in hexs.split()]
+        except ValueError:
+            continue
+        if len(b) < 16 or b[0] != 0x06:
+            continue
+        if base is None:
+            base = b
+            continue
+        for i in range(9, 16):
+            on[i] = on.get(i, 0) | (b[i] & ~base[i] & 0xFF)
+            off[i] = off.get(i, 0) | (base[i] & ~b[i] & 0xFF)
+    out = []
+    for i in range(9, 16):
+        for bit in range(8):
+            if on.get(i, 0) >> bit & 1:
+                out.append({"byte": i, "bit": bit, "dir": "on"})
+            if off.get(i, 0) >> bit & 1:
+                out.append({"byte": i, "bit": bit, "dir": "off"})
+    return out
+
+
+def event_mask(hexs):
+    """The mask of a software event `03 01 02 <u32 little-endian>`, or None for anything else."""
+    if not isinstance(hexs, str):
+        return None
+    try:
+        b = [int(x, 16) for x in hexs.split()]
+    except ValueError:
+        return None
+    if len(b) < 7 or b[0] != 0x03 or b[1] != 0x01 or b[2] != 0x02:
+        return None
+    return b[3] | b[4] << 8 | b[5] << 16 | b[6] << 24
+
+
+def event_bits(events):
+    """The bits (key-table positions) that were set in any software event of the step, sorted."""
+    mask = 0
+    for e in events if isinstance(events, list) else []:
+        m = event_mask(e.get("hex") if isinstance(e, dict) else None)
+        if m:
+            mask |= m
+    return [i for i in range(32) if mask >> i & 1]
 
 
 # ---- Per-template summaries (the questions of the plan, H1-H6) -----------------------------------------------------------
@@ -389,7 +461,199 @@ def summary_h6(by, version=1):
     return lines
 
 
-def summary_lines(template_id, steps, version=1):
+# ---- Row 19, hw-light-rewrite (P1) ------------------------------------------------------------------------------------
+
+REWRITE_COUNTS = re.compile(r"(\d+) rewrites?, (\d+) refused")
+REWRITE_EVERY = re.compile(r"every (\d+(?:\.\d+)?) s")
+TIMED_QUESTIONS = (
+    ("wait-dark", "Software mode and the keep-alive, no colour sent", "the light stayed on", "It stayed on"),
+    ("one-write", "One cyan write, then nothing", "the cyan stayed on for the whole wait", "It never came on"),
+    ("every-12", "Amber, sent again every 12 s", "the amber stayed on without blinking for the whole wait", "It never came on"),
+    ("every-8", "Blue, sent again every 8 s", "the blue stayed on without blinking for the whole wait", "It never came on"),
+    ("every-4", "White, sent again every 4 s", "the white stayed on without blinking for the whole wait", "It never came on"),
+)
+
+
+def walk_ops(steps):
+    """Goes through the steps in order and their ops in order. Marks each step with `swMs` (when software mode began, ms since
+    the run took the controller, None when it is not held at the end of the step's ops) and `questionMs` (the start of the step's
+    last op: the question is asked right after it), and returns the rewrite counts the ops told: (period in s or None before
+    the op, sent, refused, op name, step id)."""
+    sw = None
+    period = None
+    told = []
+    for s in steps:
+        last = None
+        for op in s.get("ops", []):
+            t = op.get("tMs")
+            if isinstance(t, (int, float)) and not isinstance(t, bool):
+                last = t if last is None else max(last, t)
+            m = REWRITE_COUNTS.search(op.get("note") or "")
+            if m:
+                told.append((period, int(m.group(1)), int(m.group(2)), op.get("op", DASH), s["stepId"]))
+            ok = op.get("status") == 0
+            if op.get("op") == "softwareMode" and ok and sw is None:
+                sw = t if isinstance(t, (int, float)) and not isinstance(t, bool) else None
+            elif op.get("op") == "restore" and ok:
+                sw = None
+                period = None
+            elif op.get("op") == "lightRewrite" and ok:
+                e = REWRITE_EVERY.search(op.get("note") or "")
+                period = float(e.group(1)) if e else None
+        s["swMs"] = sw
+        s["questionMs"] = last
+    return told
+
+
+def seconds_text(ms):
+    return "%.1f s" % (ms / 1000.0)
+
+
+def timed_line(step, what, meaning, other):
+    if step is None:
+        return "P1 %s: step not in the file." % what
+    if step.get("timedOut"):
+        return "P1 %s: nobody pressed Now before the time ran out (%s)." % (what, meaning)
+    if "answer" not in step:
+        return "P1 %s: not asked." % what
+    if step.get("answer") != "Now":
+        return "P1 %s: answered \"%s\"." % (what, step.get("answer"))
+    ms = step.get("answeredMs")
+    if not isinstance(ms, (int, float)) or isinstance(ms, bool):
+        return "P1 %s: pressed Now (no time kept)." % what
+    text = "P1 %s: pressed Now %s after the step began" % (what, seconds_text(ms))
+    q, sw = step.get("questionMs"), step.get("swMs")
+    if isinstance(q, (int, float)) and isinstance(sw, (int, float)) and q >= sw:
+        text += ", about %s after software mode began" % seconds_text(ms + (q - sw))
+    return text + "."
+
+
+def summary_p1_rewrite(by, steps):
+    told = walk_ops(steps)
+    lines = [timed_line(by.get(sid), what, meaning, other) for sid, what, meaning, other in TIMED_QUESTIONS]
+    if not told:
+        lines.append("P1 Light rewrites: no op reported a count (no rewrite was sent, or the run did not get that far).")
+    for period, sent, refused, op, sid in told:
+        every = "every %s s" % ("%d" % period if period == int(period) else "%s" % period) if period else "no rewrite running"
+        lines.append("P1 Rewrites, %s: %d sent, %d refused (told by %s in step %s)." % (every, sent, refused, op, sid))
+    lines.append("P1 Lights handle left open at the give-back, asked what the light shows: %s." % answer_text(by.get("given-back-open")))
+    lines.append("P1 Lights closed as well, asked what the light shows: %s." % answer_text(by.get("given-back")))
+    lines.append(profile_back_line(by, "P1"))
+    return lines
+
+
+# ---- Row 20, hw-every-control (P1) -------------------------------------------------------------------------------------
+
+def control_steps(steps):
+    """{mode: {control id: step}} for the press steps `own-<id>` and `sw-<id>` (an ask step is never one), and the controls in
+    the order they first appear."""
+    out = {"own": {}, "sw": {}}
+    order = []
+    for s in steps:
+        sid = s["stepId"]
+        for mode in ("own", "sw"):
+            if sid.startswith(mode + "-") and s.get("kind") != "ask":
+                cid = sid[len(mode) + 1:]
+                out[mode].setdefault(cid, s)
+                if cid not in order:
+                    order.append(cid)
+    return out, order
+
+
+def changes_text(changes):
+    by_byte = {}
+    for c in changes:
+        by_byte.setdefault(c["byte"], []).append(c)
+    parts = []
+    for byte in sorted(by_byte):
+        bits = ["bit %d %s" % (c["bit"], c["dir"]) for c in by_byte[byte]]
+        parts.append("byte %d %s" % (byte, ", ".join(bits)))
+    return "; ".join(parts)
+
+
+def mode_text(step):
+    if step is None:
+        return "step not in the file"
+    r = step.get("recorded")
+    if r is None:
+        return "nothing recorded"
+    parts = []
+    if r.get("reportChanges"):
+        parts.append("report 0x06 " + changes_text(r["reportChanges"]))
+    if r.get("eventBits"):
+        parts.append("software event bit%s %s" % ("s" if len(r["eventBits"]) > 1 else "", ", ".join(str(b) for b in r["eventBits"])))
+    if not parts:
+        return "nothing" + (" (no press reached the app)" if step.get("noPress") else "")
+    return "; ".join(parts)
+
+
+def key_check(cid, bits, keys):
+    """How a control's software-event bits compare with the hardware description's key table (`keys`: id -> byte)."""
+    if keys is None:
+        return None
+    by_byte = {v: k for k, v in keys.items()}
+    word = "bit%s %s" % ("s" if len(bits) > 1 else "", ", ".join(str(b) for b in bits))
+    if cid not in keys:
+        others = ["%d is the table's %s" % (b, by_byte[b]) for b in bits if b in by_byte]
+        listed = [b for b in bits if b not in by_byte]
+        extra = ""
+        if others:
+            extra += " (%s)" % "; ".join(others)
+        if listed:
+            extra += " (no key of the table has %s)" % ", ".join(str(b) for b in listed)
+        return "FLAG %s: %s is not in the hardware description's key table; %s%s" % (cid, cid, word, extra)
+    want = keys[cid]
+    if want in bits and len(bits) == 1:
+        return "%s: %s = key table byte %d, as described" % (cid, word, want)
+    if want in bits:
+        return "%s: %s; the table's byte %d is among them" % (cid, word, want)
+    return "FLAG %s: %s, but the table says byte %d" % (cid, word, want)
+
+
+def summary_p1_every_control(by, steps, hardware):
+    ctl, order = control_steps(steps)
+    keys = None
+    if isinstance(hardware, dict) and isinstance(hardware.get("keyTable"), dict) and isinstance(hardware["keyTable"].get("keys"), dict):
+        keys = {k: v for k, v in hardware["keyTable"]["keys"].items() if isinstance(v, int) and not isinstance(v, bool)}
+    lines = []
+    for cid in order:
+        lines.append("P1 %s: own mode: %s | software mode: %s" % (cid, mode_text(ctl["own"].get(cid)), mode_text(ctl["sw"].get(cid))))
+    if not order:
+        lines.append("P1 Controls: no step own-<id> or sw-<id> in the file.")
+    gone = []
+    for cid in order:
+        own, sw = ctl["own"].get(cid), ctl["sw"].get(cid)
+        if own is None or sw is None:
+            continue
+        o = {(c["byte"], c["bit"], c["dir"]) for c in (own.get("recorded") or {}).get("reportChanges") or []}
+        w = {(c["byte"], c["bit"], c["dir"]) for c in (sw.get("recorded") or {}).get("reportChanges") or []}
+        missing = sorted(o - w)
+        if not o or not missing:
+            continue
+        if not w:
+            gone.append("%s (all of: %s)" % (cid, changes_text([{"byte": b, "bit": i, "dir": d} for b, i, d in missing])))
+        else:
+            gone.append("%s (some: %s)" % (cid, changes_text([{"byte": b, "bit": i, "dir": d} for b, i, d in missing])))
+    lines.append("P1 Controls whose report 0x06 change is gone in software mode: %s." % ("; ".join(gone) if gone else "none"))
+    if keys is None:
+        lines.append("P1 Software-event bit per control: the hardware description was not found, so nothing is checked against its key table.")
+    seen = False
+    for cid in order:
+        sw = ctl["sw"].get(cid)
+        bits = ((sw or {}).get("recorded") or {}).get("eventBits") or []
+        if not bits:
+            continue
+        seen = True
+        text = key_check(cid, bits, keys)
+        lines.append("P1 Software-event bit, %s" % (text if text else "%s: bit%s %s" % (cid, "s" if len(bits) > 1 else "", ", ".join(str(b) for b in bits))))
+    if not seen:
+        lines.append("P1 Software-event bit per control: no software event in any software-mode step.")
+    for sid, when in (("own-g5-answer", "the controller's own mode"), ("sw-g5-answer", "software mode")):
+        lines.append("P1 G5 pressed twice, %s, asked whether the light or anything else changed: %s." % (when, answer_text(by.get(sid))))
+    return lines
+
+
+def summary_lines(template_id, steps, version=1, hardware=None):
     by = {}
     for s in steps:
         by.setdefault(s["stepId"], s)
@@ -405,13 +669,17 @@ def summary_lines(template_id, steps, version=1):
         return summary_h5(by)
     if template_id == "hw-after-power-off":
         return summary_h6(by, version)
+    if template_id == "hw-light-rewrite":
+        return summary_p1_rewrite(by, steps)
+    if template_id == "hw-every-control":
+        return summary_p1_every_control(by, steps, hardware)
     return []
 
 
-def summary_with_marks(template_id, steps, version=1):
+def summary_with_marks(template_id, steps, version=1, hardware=None):
     """The summary lines of a built-in template, and one more when some step they quote ran after a Back that put the controller
     back first: the values of that step are from that attempt."""
-    lines = summary_lines(template_id, steps, version)
+    lines = summary_lines(template_id, steps, version, hardware)
     if not lines:
         return lines
     marked = []
@@ -424,7 +692,17 @@ def summary_with_marks(template_id, steps, version=1):
     return lines
 
 
-def report_data(report):
+def load_hardware(path):
+    """The hardware description as a dict, or None when it cannot be read (the key-table check is then skipped, and said)."""
+    try:
+        with open(path, "rb") as f:
+            data = json.loads(f.read().decode("utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def report_data(report, hardware=None):
     header = report.get("header") if isinstance(report.get("header"), dict) else {}
     restore = header.get("restore") if isinstance(header.get("restore"), dict) else None
     steps = [step_data(s) for s in (report.get("steps") or []) if isinstance(s, dict)]
@@ -441,7 +719,7 @@ def report_data(report):
         "templateVersion": version,
         "leftoverProfile": leftover[-1] if leftover else None,
         "notes": [n for n in all_notes if n not in leftover],
-        "summary": summary_with_marks(template_id, steps, version),
+        "summary": summary_with_marks(template_id, steps, version, hardware),
         "steps": steps,
     }
 
@@ -509,13 +787,16 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description="Show what a Developer-mode run that used the controller's own channel found out.")
     ap.add_argument("run", metavar="RUN.json")
     ap.add_argument("--json", action="store_true", help="print the data as JSON")
+    ap.add_argument("--hardware", metavar="PATH", default=DEFAULT_HARDWARE,
+                    help="the hardware description whose key table the software-event bits of hw-every-control are checked against "
+                         "(default: the one in Sources/GDHub/Resources)")
     args = ap.parse_args(argv)
     try:
         report = load(args.run)
     except ReportError as e:
         print("error: %s" % e, file=sys.stderr)
         return 2
-    data = report_data(report)
+    data = report_data(report, load_hardware(args.hardware))
     if args.json:
         print(json.dumps(data, indent=2))
     else:
