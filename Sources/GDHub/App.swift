@@ -27,7 +27,6 @@ final class AppModel: ObservableObject {
     let hostAudio = HostAudioState()
     private var controlStatusSub: AnyCancellable?
     private var profileSlotSub: AnyCancellable?
-    private var sleepHiddenSub: AnyCancellable?
     /// The volume-key writer of in-app mode (also after a fall-back to in-app). nil while the engine, or another copy, is the owner.
     private var volumeKeys: ConsumerKeyMute?
     private var lifecycleObservers: [NSObjectProtocol] = []
@@ -46,7 +45,7 @@ final class AppModel: ObservableObject {
         modules = [envision]
         monitor = HIDMonitor(matchList: modules.flatMap { $0.matchList })
         takeover = ControllerTakeover(control: control)
-        controllerStatus = ControllerStatusModel(control: control)
+        controllerStatus = ControllerStatusModel(control: control, takeover: takeover)
 
         monitor.onDeviceMatched = { [weak self] device, page in
             guard let self, let info = self.monitor.info(for: device),
@@ -91,28 +90,31 @@ final class AppModel: ObservableObject {
         envision.onProfileButtonReleased = { status.refreshProfileSoon() }
         // Every slot reading (also a repeat of the same value) goes to the device, which hands it to a Developer run.
         profileSlotSub = status.$profileSlot.sink { [weak envision] slot in envision?.noteProfileSlot(slot) }
-        // Whether the sleep setting is hidden is the takeover's to say.
-        sleepHiddenSub = takeover.$sleepControlHidden.sink { [weak status] hidden in status?.setSleepControlHidden(hidden) }
         hostAudio.start()
         controlStatusSub = envision.$status.sink { status in
             // $status emits before the property changes; hop so the control sees settled state. The hop to the control's
             // actor keeps the order of the changes.
-            DispatchQueue.main.async { MainActor.assumeIsolated { ControlActor.post { control.statusChanged(status) } } }
+            let active = status == .active
+            DispatchQueue.main.async { MainActor.assumeIsolated { ControlActor.post { control.statusChanged(active: active) } } }
         }
         monitor.start()
         envision.recoverInterruptedEditIfNeeded()
         envision.driverForDeveloper = driver
         envision.takeoverForDeveloper = takeover
-        GDHubAppDelegate.terminationGate = ControllerTerminationGate(takeover: takeover)
-        // The Mac going to sleep or waking: give the controller back its settings (the pad's own sleep hook is separate).
         let takeover = takeover
+        // The takeover looks at its file and gives back what a dead copy left, once the wiring above is in place.
+        ControlActor.post { takeover.start() }
+        GDHubAppDelegate.terminationGate = ControllerTerminationGate(takeover: takeover)
+        // The Mac going to sleep or waking: give the controller back its settings (the pad's own sleep hook is separate). The
+        // handler only posts to the takeover's actor: the restore starts at once, in order with the status changes posted before
+        // it, and the notification does not wait for it (as before).
         lifecycleObservers.append(NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated { takeover.macWillSleep() }
+            ControlActor.post { takeover.macWillSleep() }
         })
         lifecycleObservers.append(NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated { takeover.macDidWake() }
+            ControlActor.post { takeover.macDidWake() }
         })
         // A Developer run that never finished (crash, kill) left the input path switched: put it back.
         if let note = DevInputPathControl().restoreOnLaunchIfNeeded(mode: mode) {
@@ -201,7 +203,7 @@ struct GDHubApp: App {
             // The app has no editable text field, so ⌘Z is free to undo layout edits (enabled only while editing).
             CommandGroup(replacing: .undoRedo) { UndoCommand(device: model.envision, editor: model.envision.editor) }
             CommandMenu("Layout") { LayoutCommands(device: model.envision, editor: model.envision.editor) }
-            CommandMenu("Controller") { ControllerCommands(control: model.controllerStatus, takeover: model.takeover) }
+            CommandMenu("Controller") { ControllerCommands(control: model.controllerStatus) }
             CommandMenu("Driver") { DriverCommands(driver: model.driver, device: model.envision) }
         }
     }
@@ -345,7 +347,6 @@ struct UndoCommand: View {
 /// Controller menu: battery readout and the sleep-timer presets (checkmark on the current one).
 struct ControllerCommands: View {
     @ObservedObject var control: ControllerStatusModel
-    @ObservedObject var takeover: ControllerTakeover
 
     var body: some View {
         Text(control.batteryPercent.map { "Battery: \(Int($0.rounded()))%" } ?? "Battery: unknown")
@@ -365,9 +366,9 @@ struct ControllerCommands: View {
             }
             if let s = control.sleepSetting, !s.isPreset { Text(s.displayText) }
         }
-        if takeover.showsGiveBack {
+        if control.showsGiveBack {
             Divider()
-            Button("Give the controller back its own settings") { takeover.giveBack() }
+            Button("Give the controller back its own settings") { control.giveBack() }
                 .accessibilityIdentifier("controller.giveBack")
         }
     }

@@ -1,16 +1,17 @@
 import XCTest
 @testable import GDHub
 
-/// Phase K1, plan rule 6: Cmd-Q waits for the restore, at most 3 s. The delegate itself is one `switch`; the logic behind it
-/// is `ControllerTerminationGate`, driven here with a fake clock and a fake controller.
-@MainActor
+/// Phase K1, plan rule 6: Cmd-Q waits for the restore, at most 3 s. The delegate itself is one `switch` that posts to the
+/// control's actor; the logic behind it is `ControllerTerminationGate` (on that actor), driven here with a fake clock and a fake
+/// controller.
+@ControlActor
 final class ControllerTerminationTests: ControllerTakeoverTestCase {
     private var gate: ControllerTerminationGate!
     private var replies: [Bool] = []
 
     override func setUp() async throws {
         try await super.setUp()
-        gate = ControllerTerminationGate(takeover: takeover, scheduler: clock.mainScheduler, deadline: 3)
+        gate = ControllerTerminationGate(takeover: takeover, scheduler: clock.scheduler, deadline: 3)
         replies = []
     }
 
@@ -63,7 +64,7 @@ final class ControllerTerminationTests: ControllerTakeoverTestCase {
         await activate()
         let lease = try beginLease()
         _ = await lease.perform(.softwareMode)
-        await control.statusChanged(.disconnected)
+        control.statusChanged(active: false)
         XCTAssertEqual(requestQuit(), .now, "waiting would not help; the file stays")
         XCTAssertTrue(store.exists)
     }
@@ -71,8 +72,8 @@ final class ControllerTerminationTests: ControllerTakeoverTestCase {
     func testDoesNotWaitOnAnotherCopysController() async throws {
         alivePids = [777]
         try writeFile(pid: 777, state: ControllerChangeState(softwareMode: true))
-        takeover = makeTakeover()
-        gate = ControllerTerminationGate(takeover: takeover, scheduler: clock.mainScheduler, deadline: 3)
+        takeover = await makeTakeover()
+        gate = ControllerTerminationGate(takeover: takeover, scheduler: clock.scheduler, deadline: 3)
         await activate()
         XCTAssertEqual(requestQuit(), .now)
     }

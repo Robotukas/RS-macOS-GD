@@ -149,7 +149,7 @@ final class InputPathSnapshotTests: XCTestCase {
 
     func testAProcessIsToldFromItsReusedPid() {
         let me = getpid()
-        let start = DevInputPathControl.processStartTime(pid: me)
+        let start = ProcessLiveness.startTime(pid: me)
         XCTAssertNotNil(start)
         XCTAssertTrue(DevInputPathControl.processIsAlive(DevInflightMarker(pid: me, processStart: start, snapshot: DevPathSnapshot(), writtenValue: "x", startedAt: "")))
         XCTAssertFalse(DevInputPathControl.processIsAlive(DevInflightMarker(pid: me, processStart: (start ?? 0) - 3600, snapshot: DevPathSnapshot(), writtenValue: "x", startedAt: "")),
