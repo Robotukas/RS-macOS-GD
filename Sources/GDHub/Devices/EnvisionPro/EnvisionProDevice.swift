@@ -193,6 +193,8 @@ final class EnvisionProDevice: ObservableObject, DeviceModule {
     /// Developer mode asks the controller's own channel only through this guard (one owner, consent, one restore); the app sets
     /// it at launch.
     var takeoverForDeveloper: ControllerTakeover?
+    /// Engine mode: Developer mode's lease comes from the engine over the link instead (the app has no takeover there).
+    var developerLeaseSource: DevLeaseSource?
     /// Developer mode: non-nil while the mode is on. Exclusive with the layout editor and the guided learn.
     @Published private(set) var dev: DevSession?
 
@@ -639,9 +641,15 @@ final class EnvisionProDevice: ObservableObject, DeviceModule {
     }
 
     /// A reading of the profile slot (or nil when it was cleared): remembered, and passed to a run that is going.
-    func noteProfileSlot(_ slot: Int?) {
+    func noteProfileSlot(_ slot: Int?, tNs: UInt64 = LatencyMeter.nowNs()) {
         lastProfileSlot = slot
-        profileSlotTap?(slot, LatencyMeter.nowNs())
+        profileSlotTap?(slot, tNs)
+    }
+
+    /// Engine mode: the status the engine reports keeps `lastProfileSlot` true; a Developer run is told each reading, with the engine's
+    /// own time, by `EngineEvent.profileSlot` (`noteProfileSlot(_:tNs:)`), so this does not pass it on.
+    func rememberProfileSlot(_ slot: Int?) {
+        lastProfileSlot = slot
     }
 
     /// Switches Developer mode off: stops a run (which writes its report and restores the input path), closes the pad

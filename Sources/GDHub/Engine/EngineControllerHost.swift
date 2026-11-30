@@ -57,10 +57,17 @@ enum EngineExitRestore: Equatable, Sendable {
 final class EngineControllerHost: ControllerCommanding, @unchecked Sendable {
     let control: EnvisionProControl
     let takeover: ControllerTakeover
+    /// Developer mode's lease, held for one link connection (C3b); the link's `ControllerLeasing` commands reach it.
+    let leases: EngineLeaseRunner
     private let readout = Locked(EngineControllerReadout())
     private let gate: ControllerOnGate
     /// Something the status shows changed (any thread). Set before `start()`.
     var onChange: (() -> Void)?
+    /// The control read the profile slot (every reading, also one that repeats the value; nil = cleared), with the time on
+    /// `CLOCK_UPTIME_RAW` ns, on the control's actor. Developer mode in the app gets each one as a link event. Set before `start()`.
+    var onProfileSlot: (@Sendable (Int?, UInt64) -> Void)?
+    private let profileReadings = Locked(0)
+    private let nowNs: @Sendable () -> UInt64
 
     /// - Parameters:
     ///   - send: the control's sender: one 64-byte output report on the actor. In the engine it is the interface-4 reader's.
@@ -69,12 +76,15 @@ final class EngineControllerHost: ControllerCommanding, @unchecked Sendable {
          hardware: HardwareDescription = .bundled, store: ControllerInflightStore = ControllerInflightStore(),
          scheduler: ControlScheduler = .real, now: @escaping @Sendable () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
          pid: Int32 = getpid(), processStart: Double? = ProcessLiveness.startTime(),
-         isProcessAlive: @escaping @Sendable (Int32, Double?) -> Bool = { ProcessLiveness.isAlive(pid: $0, processStart: $1) }) {
+         isProcessAlive: @escaping @Sendable (Int32, Double?) -> Bool = { ProcessLiveness.isAlive(pid: $0, processStart: $1) },
+         nowNs: @escaping @Sendable () -> UInt64 = { LatencyMeter.nowNs() }) {
         let control = EnvisionProControl(lights: lights, scheduler: scheduler)
         let takeover = ControllerTakeover(control: control, hardware: hardware, store: store, scheduler: scheduler, now: now,
-                                          pid: pid, processStart: processStart, isProcessAlive: isProcessAlive)
+                                          pid: pid, processStart: processStart, isProcessAlive: isProcessAlive, nowNs: nowNs)
         self.control = control
         self.takeover = takeover
+        self.nowNs = nowNs
+        self.leases = EngineLeaseRunner(takeover: takeover)
         // The one console check that cannot be missed: a request is not sent while another user is at the console, whatever else
         // says the controller is on.
         let gate = ControllerOnGate { on in ControlActor.post { control.statusChanged(active: on) } }
@@ -82,8 +92,16 @@ final class EngineControllerHost: ControllerCommanding, @unchecked Sendable {
         control.send = { packet in gate.consoleAllowed ? send(packet) : false }
         control.setChannelLinked(false)                          // until interface 4 is present
         control.statusSink = { [weak self] status in
-            self?.readout.update { $0.apply(status) }
-            self?.onChange?()
+            guard let self else { return }
+            self.readout.update { $0.apply(status) }
+            // Every reading counts, a repeat of the value too: the counter moves (`ControllerStatusModel.receive`), the app is told.
+            let moved = self.profileReadings.update { n -> Bool in
+                let changed = n != status.profileReadings
+                n = status.profileReadings
+                return changed
+            }
+            if moved { self.onProfileSlot?(status.profileSlot, self.nowNs()) }
+            self.onChange?()
         }
         takeover.statusSink = { [weak self] status in
             self?.readout.update { $0.apply(status) }

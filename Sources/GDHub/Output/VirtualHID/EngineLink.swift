@@ -200,3 +200,12 @@ final class EngineLink: @unchecked Sendable {
         }
     }
 }
+
+extension EngineLink {
+    /// `send` for an async caller: the engine's reply, or `ok:false` ("engine not reachable", "timeout", "connection lost") when there is none.
+    func request(_ command: EngineCommand) async -> EngineReply {
+        await withCheckedContinuation { (cont: CheckedContinuation<EngineReply, Never>) in
+            send(command) { cont.resume(returning: $0) }
+        }
+    }
+}

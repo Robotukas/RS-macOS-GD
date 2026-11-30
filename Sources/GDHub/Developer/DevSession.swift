@@ -170,8 +170,9 @@ final class DevSession: ObservableObject {
     private var closed = false
     private var volumeWatching = false
     private var tapsOn = false
-    /// The run's hold on the controller's own channel; only a template with controller ops has one.
-    private var lease: ControllerLease?
+    /// The run's hold on the controller's own channel; only a template with controller ops has one. The local lease in in-app mode, the
+    /// one the engine holds for this app's link connection in engine mode (C3b).
+    private var lease: DevControllerLeasing?
     /// Every call into the lease (and the start's `begin`) goes through one serial chain: consent, then the next step's ops, then
     /// the restore and the end reach the controller's actor in the order the run core emitted them. A plain `Task` per call
     /// would not keep that order.
@@ -288,16 +289,23 @@ final class DevSession: ObservableObject {
         startBlockReason = computeStartBlock()
     }
 
-    /// Why a template that asks the controller for something cannot run in this copy, or nil. In engine mode the background engine holds
-    /// the controller's own channel and the app has no takeover; Developer mode's lease calls only reach the engine over the link from
-    /// C3b of docs/plans/controller-in-engine-plan.md on, so until then the picker says so instead of starting.
-    static func controllerChannelBlock(mode: GUIMode, hasTakeover: Bool) -> String? {
-        guard !hasTakeover else { return nil }
-        if mode == .engine {
-            return "The background engine holds the controller's own channel; steps that ask the controller for something work again once they go through the engine."
+    /// Why a template that asks the controller for something cannot run in this copy, or nil. In-app mode needs the local takeover; engine
+    /// mode asks the engine over the link (the lease source says when the engine would refuse this copy: only the installed app may
+    /// change the controller); a display-only copy has no way.
+    static func controllerChannelBlock(mode: GUIMode, hasTakeover: Bool, leases: DevLeaseSource? = nil) -> String? {
+        switch mode {
+        case .inApp:
+            return hasTakeover ? nil : "This copy of GDHub has no way to reach the controller's own channel."
+        case .engine:
+            guard let leases else { return "This copy of GDHub has no link to the background engine, which holds the controller's own channel." }
+            return leases.startBlock
+        case .displayOnly:
+            return "This copy of GDHub has no way to reach the controller's own channel."
         }
-        return "This copy of GDHub has no way to reach the controller's own channel."
     }
+
+    /// Where a lease comes from: the link to the engine in engine mode, else the local takeover.
+    private var engineLeases: DevLeaseSource? { driver.mode == .engine ? device?.developerLeaseSource : nil }
 
     private func computeStartBlock() -> String? {
         switch driver.mode {
@@ -314,7 +322,8 @@ final class DevSession: ObservableObject {
         }
         guard let device, let layout = device.layout else { return "No controller layout loaded" }
         if template.hasControllerOps {
-            if let why = Self.controllerChannelBlock(mode: driver.mode, hasTakeover: device.takeoverForDeveloper != nil) { return why }
+            if let why = Self.controllerChannelBlock(mode: driver.mode, hasTakeover: device.takeoverForDeveloper != nil,
+                                                     leases: device.developerLeaseSource) { return why }
             // A step skipped for the mapping would leave its questions unasked: every `requires.mapping` has to be met.
             if let why = DevRequirementCheck.controllerStartBlock(template: template, mapping: device.mapping, layout: layout) { return why }
         }
@@ -339,27 +348,39 @@ final class DevSession: ObservableObject {
             launch(device: device, layout: layout, target: target, template: template, lease: nil)
             return
         }
-        guard let takeover = device.takeoverForDeveloper else {
+        let engineSource = engineLeases
+        let takeover = device.takeoverForDeveloper
+        guard engineSource != nil || takeover != nil else {
             hint = "This copy of GDHub has no way to reach the controller's own channel."
             return
         }
         isStarting = true
         hint = "Starting…"
         startTask = leaseJob { [weak self] in
-            if let why = await takeover.beginRefusal { self?.startRefused(why); return }
             let early: @Sendable (ControllerRestoreReason, ControllerRestoreResult) -> Void = { [weak self] reason, result in
-                // On the controller's actor. The main queue is FIFO: this lands before anything the same restore's caller does
-                // next on main (the Cmd-Q gate's reply), so the report is written before the app is let go.
+                // In-app: on the controller's actor; engine mode: on the link's queue. The main queue is FIFO: this lands before anything
+                // the same restore's caller does next on main (the Cmd-Q gate's reply), so the report is written before the app is let go.
                 let words = DevControllerOps.words(reason)
                 let record = DevControllerRestoreRecord(result)
                 DispatchQueue.main.async {
                     MainActor.assumeIsolated { self?.send(.restoredEarly(reason: words, record)) }
                 }
             }
-            guard let l = await takeover.begin(owner: "developer run", onRestoredEarly: early) else {
-                self?.startRefused(await takeover.beginRefusal ?? "The controller is not available for this run.")
-                return
-            }
+            let granted: DevControllerLeasing
+            if let engineSource {
+                switch await engineSource.begin(owner: "developer run", onRestoredEarly: early) {
+                case .refused(let why): self?.startRefused(why); return
+                case .granted(let l): granted = l
+                }
+            } else if let takeover {
+                if let why = await takeover.beginRefusal { self?.startRefused(why); return }
+                guard let l = await takeover.begin(owner: "developer run", onRestoredEarly: early) else {
+                    self?.startRefused(await takeover.beginRefusal ?? "The controller is not available for this run.")
+                    return
+                }
+                granted = l
+            } else { return }
+            let l = granted
             guard let self, !self.closed, !self.isRunning else { await l.end(); self?.isStarting = false; return }
             self.isStarting = false
             self.hint = nil
@@ -392,7 +413,7 @@ final class DevSession: ObservableObject {
     func waitForLeaseCalls() async { await leaseTail?.value }
 
     /// The rest of a start, once the lease (if the template needs one) is held.
-    private func launch(device: EnvisionProDevice, layout: ControlLayout, target: DevTarget, template: DevTemplate, lease newLease: ControllerLease?) {
+    private func launch(device: EnvisionProDevice, layout: ControlLayout, target: DevTarget, template: DevTemplate, lease newLease: DevControllerLeasing?) {
         error = nil
         hint = nil
         restoreNote = nil
@@ -420,6 +441,7 @@ final class DevSession: ObservableObject {
         }
         setup = s
         lease = newLease
+        newLease?.markRunStart(atNs: now)               // engine mode: an op's tMs counts from the run's t0
         opsCutOff = false
         feedCurrentInputs()
         send(.start(s))
@@ -669,7 +691,8 @@ final class DevSession: ObservableObject {
     /// Does the step's ops through the lease, one after the other, and sends all their records as one event. An op that had to
     /// be accepted and was not ends the list there (the rest would act on a controller that is not as the template expects).
     private func runControllerOps(step: Int, ops: [DevControllerOpSpec]) {
-        guard let lease, let hardware = device?.takeoverForDeveloper?.hardware else {
+        let hardware = device?.takeoverForDeveloper?.hardware ?? .bundled       // engine mode: the same bundled description
+        guard let lease else {
             let gone = ops.map { DevControllerOpRecord(op: $0.op, status: ControllerOpStatus.leaseEnded, note: "the run does not hold the controller") }
             send(.controllerOpResult(step: step, results: gone, tNs: LatencyMeter.nowNs()))
             return
@@ -701,7 +724,7 @@ final class DevSession: ObservableObject {
             return
         }
         leaseJob { [weak self] in
-            let result = await lease.restore(reason: .runEnd)
+            let result = await lease.restoreAtRunEnd()
             self?.send(.restoreResult(DevControllerRestoreRecord(result)))
         }
     }

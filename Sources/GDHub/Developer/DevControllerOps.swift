@@ -257,6 +257,7 @@ enum DevControllerOps {
         case .menu: return "Controller > Give the controller back its own settings was used"
         case .quit: return "the app was quit"
         case .retry: return "an earlier restore was tried again"
+        case .engineRestarted: return "the background engine was restarted"
         }
     }
 }

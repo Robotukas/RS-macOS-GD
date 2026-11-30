@@ -84,15 +84,32 @@ protocol ControllerCommanding: AnyObject, Sendable {
     func refreshProfileSoon()
 }
 
-/// The engine's handler: it answers the read of the controller status, runs the controller commands through `commands`, and
-/// refuses them when the engine holds no control channel (a `--engine-foreground` run).
+/// What the engine's controller side does for Developer mode's lease (controller-in-engine-plan, C3b). Like `ControllerCommanding`: each
+/// method returns at once, the work runs on `ControlActor` in the order of the calls (the router's order for one connection), and the
+/// completion follows from there. The lease belongs to the connection in `context` (`context.scope`): when that ends, the lease ends with
+/// a restore, and a command from another connection finds no lease.
+protocol ControllerLeasing: AnyObject, Sendable {
+    /// nil = granted; else the refusal in words.
+    func leaseBegin(owner: String, context: EngineCallContext, completion: @escaping @Sendable (String?) -> Void)
+    /// nil = done; else why not (this connection holds no lease).
+    func leaseConsent(context: EngineCallContext, completion: @escaping @Sendable (String?) -> Void)
+    func leaseOp(_ op: ControllerOp, context: EngineCallContext, completion: @escaping @Sendable (EngineLeaseResult) -> Void)
+    func leaseRestore(context: EngineCallContext, completion: @escaping @Sendable (EngineLeaseResult) -> Void)
+    func leasePowerStepSuspend(_ on: Bool, context: EngineCallContext, completion: @escaping @Sendable (String?) -> Void)
+    func leaseEnd(context: EngineCallContext, completion: @escaping @Sendable (String?) -> Void)
+}
+
+/// The engine's handler: it answers the read of the controller status, runs the controller commands through `commands` and the lease
+/// through `leases`, and refuses them when the engine holds no control channel (a `--engine-foreground` run).
 final class EngineControllerHandler: EngineCommandHandler {
     private let status: () -> EngineControllerStatus
     private let commands: ControllerCommanding?
+    private let leases: ControllerLeasing?
 
-    init(status: @escaping () -> EngineControllerStatus, commands: ControllerCommanding? = nil) {
+    init(status: @escaping () -> EngineControllerStatus, commands: ControllerCommanding? = nil, leases: ControllerLeasing? = nil) {
         self.status = status
         self.commands = commands
+        self.leases = leases
     }
 
     func read(_ command: EngineCommand, context: EngineCallContext, reply: @escaping (EngineReply) -> Void) {
@@ -103,13 +120,39 @@ final class EngineControllerHandler: EngineCommandHandler {
             guard let commands else { return reply(.failure("the engine does not hold the controller")) }
             commands.refreshProfileSoon()
             reply(EngineReply(ok: true))
+        case .leaseBegin(let owner):
+            guard let leases else { return reply(.failure("the engine does not hold the controller")) }
+            leases.leaseBegin(owner: owner, context: context) { refusal in reply(Self.answer(refusal)) }
+        case .leaseConsent:
+            guard let leases else { return reply(.failure("the engine does not hold the controller")) }
+            leases.leaseConsent(context: context) { why in reply(Self.answer(why)) }
+        case .leasePowerStepSuspend(let on):
+            guard let leases else { return reply(.failure("the engine does not hold the controller")) }
+            leases.leasePowerStepSuspend(on, context: context) { why in reply(Self.answer(why)) }
+        case .leaseEnd:
+            guard let leases else { return reply(.failure("the engine does not hold the controller")) }
+            leases.leaseEnd(context: context) { why in reply(Self.answer(why)) }
         default:
             reply(.failure("unsupported command"))
         }
     }
 
+    private static func answer(_ refusal: String?) -> EngineReply {
+        refusal.map { .failure($0) } ?? EngineReply(ok: true)
+    }
+
     func begin(_ operation: EngineOperation, context: EngineCallContext,
                finished: @escaping (EngineOperationOutcome) -> Void) -> EngineOperationStart {
+        if case .leaseOp(_, let op)? = operation.command {
+            guard let leases else { return .refused("the engine does not hold the controller") }
+            leases.leaseOp(op, context: context) { r in finished(EngineOperationOutcome(ok: true, detail: nil, result: r)) }
+            return .accepted
+        }
+        if case .leaseRestore? = operation.command {
+            guard let leases else { return .refused("the engine does not hold the controller") }
+            leases.leaseRestore(context: context) { r in finished(EngineOperationOutcome(ok: true, detail: nil, result: r)) }
+            return .accepted
+        }
         guard let commands else { return .refused("the engine does not hold the controller") }
         switch operation.command {
         case .applySleep(_, let setting):

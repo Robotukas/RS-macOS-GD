@@ -321,15 +321,18 @@ final class EngineModeAppTests: XCTestCase {
         XCTAssertTrue(tail.contains("stopEngineControllerFeed()"))
     }
 
-    /// Until C3b moves Developer mode's lease calls over the link, a controller template cannot start in engine mode: the picker shows
-    /// a reason (the existing "cannot run" line) instead of starting a run that has nothing to talk to.
-    func testControllerTemplatesSayWhyTheyCannotRunInEngineMode() {
+    /// C3b: Developer mode's lease goes over the link in engine mode, so a controller template starts there; the picker's reason is
+    /// the lease source's (the engine lets only the installed app change the controller), and a display-only copy still has no way.
+    func testControllerTemplatesRunInEngineModeThroughTheLeaseSource() {
+        let source = FakeLeaseSource()
         XCTAssertNil(DevSession.controllerChannelBlock(mode: .inApp, hasTakeover: true))
         XCTAssertEqual(DevSession.controllerChannelBlock(mode: .inApp, hasTakeover: false),
                        "This copy of GDHub has no way to reach the controller's own channel.")
-        let engine = DevSession.controllerChannelBlock(mode: .engine, hasTakeover: false)
-        XCTAssertTrue(engine?.hasPrefix("The background engine holds the controller's own channel") == true)
-        XCTAssertNotNil(DevSession.controllerChannelBlock(mode: .displayOnly, hasTakeover: false))
+        XCTAssertNil(DevSession.controllerChannelBlock(mode: .engine, hasTakeover: false, leases: source), "no takeover needed: the engine has it")
+        source.block = "not the installed app"
+        XCTAssertEqual(DevSession.controllerChannelBlock(mode: .engine, hasTakeover: false, leases: source), "not the installed app")
+        XCTAssertNotNil(DevSession.controllerChannelBlock(mode: .engine, hasTakeover: false, leases: nil), "no link at all")
+        XCTAssertNotNil(DevSession.controllerChannelBlock(mode: .displayOnly, hasTakeover: false, leases: source))
     }
 
     func testTheCmdQGateOnlyExistsInTheInAppBranch() throws {
@@ -439,5 +442,14 @@ final class EngineControllerWireTests: XCTestCase {
         XCTAssertTrue(t.contains("EngineControllerHost(send: { packet in if4.sendOutputReport(packet) })"), "the sender is the interface-4 reader's one call")
         let host = try String(contentsOf: repo.appendingPathComponent("Sources/GDHub/Engine/EngineControllerHost.swift"), encoding: .utf8)
         XCTAssertEqual(host.components(separatedBy: "control.send = ").count - 1, 1)
+    }
+}
+
+
+private final class FakeLeaseSource: DevLeaseSource, @unchecked Sendable {
+    var block: String?
+    var startBlock: String? { block }
+    func begin(owner: String, onRestoredEarly: @escaping @Sendable (ControllerRestoreReason, ControllerRestoreResult) -> Void) async -> DevLeaseGrant {
+        .refused("not in this test")
     }
 }

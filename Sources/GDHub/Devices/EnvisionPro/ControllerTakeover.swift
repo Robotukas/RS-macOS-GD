@@ -12,7 +12,7 @@ import os
 // menu, a Developer run) is posted to the actor in order.
 
 /// A named operation a lease can ask for. Nothing else can be sent through a lease.
-enum ControllerOp: Equatable {
+enum ControllerOp: Equatable, Codable, Sendable {
     /// Software mode (the controller hands lights and keys over to the app). Starts the keep-alive.
     case softwareMode
     /// Turns the keep-alive on or off. It runs only while software mode is held.
@@ -97,6 +97,9 @@ struct ControllerOpResult: Equatable {
     var status: Int
     /// Milliseconds since the lease began, when the operation started.
     var tMs: Int
+    /// When the operation started, in `CLOCK_UPTIME_RAW` ns (`LatencyMeter.nowNs`, the same clock in every process): what a
+    /// Developer run in another process (the app, with the lease in the engine) takes its own `tMs` from. 0 when not set.
+    var startedAtNs: UInt64 = 0
     /// A property reading (`readMode`, `readProfile`).
     var value: UInt32?
     /// The raw replies worth keeping, as hex (`readKeyTable`: the probe's and the read's).
@@ -127,6 +130,9 @@ enum ControllerRestoreReason: String, Equatable {
     case quit
     /// An earlier restore could not be confirmed: tried again when the controller was next active.
     case retry
+    /// The engine that held the lease is not the one that was asked (the app raises it itself when the link's hello shows a new
+    /// engine instance). Never produced by the guard.
+    case engineRestarted
 
     /// The owner asked for it, so the lease goes on; every other reason ends the lease ("restored early").
     var isOwnerInitiated: Bool { self == .requested || self == .runEnd }
@@ -185,6 +191,7 @@ final class ControllerTakeover {
     private let store: ControllerInflightStore
     private let scheduler: ControlScheduler
     private let now: @Sendable () -> TimeInterval
+    private let nowNs: @Sendable () -> UInt64
     private let pid: Int32
     private let processStart: Double?
     private let isProcessAlive: @Sendable (Int32, Double?) -> Bool
@@ -211,7 +218,9 @@ final class ControllerTakeover {
          now: @escaping @Sendable () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
          pid: Int32 = getpid(),
          processStart: Double? = ProcessLiveness.startTime(),
-         isProcessAlive: @escaping @Sendable (Int32, Double?) -> Bool = { ProcessLiveness.isAlive(pid: $0, processStart: $1) }) {
+         isProcessAlive: @escaping @Sendable (Int32, Double?) -> Bool = { ProcessLiveness.isAlive(pid: $0, processStart: $1) },
+         nowNs: @escaping @Sendable () -> UInt64 = { LatencyMeter.nowNs() }) {
+        self.nowNs = nowNs
         self.control = control
         self.hardware = hardware
         self.store = store
@@ -382,7 +391,9 @@ final class ControllerTakeover {
         activity.withLock { $0 += 1 }
         defer { activity.withLock { $0 -= 1 } }
         let rewriteWasOn = l.lightRewriteEvery != nil
+        let startedNs = nowNs()
         var out = await performOp(op, for: l)
+        out.startedAtNs = startedNs
         if out.status != ControllerOpStatus.noConsent, out.status != ControllerOpStatus.leaseEnded {
             attachRewriteCounts(&out, op: op, lease: l, wasOn: rewriteWasOn)
         }

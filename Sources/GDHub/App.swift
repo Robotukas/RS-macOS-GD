@@ -31,6 +31,8 @@ final class AppModel: ObservableObject {
     private var controllerFileWatcher: EngineControllerStatusWatcher?
     private var controllerFeedTask: Task<Void, Never>?
     private var engineRemote: EngineControllerRemote?
+    /// C3b: Developer mode's controller lease, held by the engine for this link (engine mode only).
+    private var engineLeases: EngineLeaseSource?
     private var controlStatusSub: AnyCancellable?
     private var profileSlotSub: AnyCancellable?
     /// The volume-key writer of in-app mode (also after a fall-back to in-app). nil while the engine, or another copy, is the owner.
@@ -57,6 +59,9 @@ final class AppModel: ObservableObject {
             let link = EngineLink(makeTransport: { XPCEngineTransport(requirement: requirement) })
             engineLink = link
             engineRemote = EngineControllerRemote(link: link)
+            let leases = EngineLeaseSource(link: link)
+            engineLeases = leases
+            envision.developerLeaseSource = leases
         }
         controllerStatus = ControllerStatusModel(lights: .bundled, remote: engineRemote)
         // The engine is the only sender in engine and display-only mode: its Bragi replies are none of this copy's business.
@@ -88,8 +93,11 @@ final class AppModel: ObservableObject {
         }
         // Every slot reading (also a repeat of the same value) goes to the device, which hands it to a Developer run. In engine mode
         // the engine reads the slot (it sees Profile in report 0x06 itself); in-app mode asks its own control (`startLocalController`).
+        // In engine mode the engine's own readings reach a run as `EngineEvent.profileSlot` with their time; this only keeps the last one.
         let status = controllerStatus
-        profileSlotSub = status.$profileSlot.sink { [weak envision] slot in envision?.noteProfileSlot(slot) }
+        profileSlotSub = status.$profileSlot.sink { [weak self, weak envision] slot in
+            if self?.localController != nil { envision?.noteProfileSlot(slot) } else { envision?.rememberProfileSlot(slot) }
+        }
         hostAudio.start()
         // In-app mode: this process holds the control channel and the guard (today's C1 wiring), built here at run time. The Cmd-Q
         // gate and the Mac's sleep and wake observers belong to it; in engine mode the engine has them.
@@ -123,6 +131,8 @@ final class AppModel: ObservableObject {
         if mode == .engine, let link = engineLink {
             let feed = controllerFeed
             let remote = engineRemote
+            let leases = engineLeases
+            let envision = envision
             let model = controllerStatus
             remote?.onFailure = { text in DispatchQueue.main.async { MainActor.assumeIsolated { model.noteCommandFailure(text) } } }
             link.onEvent = { event in
@@ -130,11 +140,18 @@ final class AppModel: ObservableObject {
                 case .controllerStatus(let report):
                     DispatchQueue.main.async { MainActor.assumeIsolated { feed?.receive(report) } }
                 case .operationFinished(let opID, let ok, let detail):
-                    remote?.noteOperationFinished(opID: opID, ok: ok, detail: detail)
+                    if opID.hasPrefix(EngineLeaseSource.opPrefix) { leases?.handle(event) }
+                    else { remote?.noteOperationFinished(opID: opID, ok: ok, detail: detail) }
+                case .operationResult, .restoredEarly:
+                    leases?.handle(event)
+                case .profileSlot(let slot, let tNs):
+                    // Developer mode: every reading, with the engine's own time (CLOCK_UPTIME_RAW, the same clock here).
+                    DispatchQueue.main.async { MainActor.assumeIsolated { envision.noteProfileSlot(slot, tNs: tNs) } }
                 }
             }
             // Events carry the changes; the read at connect brings what was missed while the link was down.
             link.onSignal = { [weak link] signal in
+                leases?.noteSignal(signal)
                 guard case .connected = signal else { return }
                 link?.send(.readStatus) { reply in
                     guard let report = reply.status else { return }

@@ -77,19 +77,39 @@ enum EngineCommand: Codable, Equatable, Sendable {
     /// A Profile press just ended: the engine reads the slot soon. A read (it changes nothing); answered at once.
     case refreshProfile
 
-    enum Kind: Equatable { case hello, read, operation }
+    // Developer mode's controller lease (C3b). The lease lives in the engine, on `ControlActor`, bound to the connection that began it;
+    // every command below changes (or may change) the controller, so only the installed app is let through (`EnginePeerPolicy`).
+    // They run in the order sent: the answer to one is the app's cue to send the next.
+    /// Asks for the lease. Answered `ok`, or `ok:false` with the refusal in words (`ControllerTakeover.beginRefusal`'s).
+    case leaseBegin(owner: String)
+    /// The owner said yes in the app: writes are allowed from now on.
+    case leaseConsent
+    /// One operation of the lease. Accepted at once; the record comes as `EngineEvent.operationResult` within 60 s.
+    case leaseOp(opID: String, op: ControllerOp)
+    /// The converging restore at the run's end (the lease goes on afterwards). Accepted at once; the record comes as an event within 10 s.
+    case leaseRestore(opID: String)
+    /// The owner's power step starts (`on`) or ends: the controller going off and on meanwhile is not a reason to restore.
+    case leasePowerStepSuspend(on: Bool)
+    /// Gives the lease up; a controller that is still changed is restored.
+    case leaseEnd
+
+    enum Kind: Equatable { case hello, read, operation, lease }
 
     var kind: Kind {
         switch self {
         case .hello: return .hello
         case .readStatus, .refreshProfile: return .read
-        case .controllerOp, .applySleep, .giveBack: return .operation
+        case .controllerOp, .applySleep, .giveBack, .leaseOp, .leaseRestore: return .operation
+        case .leaseBegin, .leaseConsent, .leasePowerStepSuspend, .leaseEnd: return .lease
         }
     }
 
     /// Seconds an operation may take before the result event says "deadline".
     static let applySleepDeadline: TimeInterval = 30
     static let giveBackDeadline: TimeInterval = 20
+    /// The run's own deadlines (`DevRunCore.Timing`): an op 60 s, the run's restore 10 s.
+    static let leaseOpDeadline: TimeInterval = 60
+    static let leaseRestoreDeadline: TimeInterval = 10
 }
 
 struct EngineReply: Codable, Equatable, Sendable {
@@ -130,4 +150,13 @@ enum EngineEvent: Codable, Equatable, Sendable {
     /// The engine's controller status changed in a way the screens show (the same report the status file holds): sent to every
     /// connection, so the app does not wait for the file. The file stays the source for a display-only copy.
     case controllerStatus(EngineControllerStatus)
+    /// The result of an accepted lease operation (`leaseOp`, `leaseRestore`). A deadline still comes as `operationFinished` with
+    /// `ok:false` and "deadline", since there is no result then.
+    case operationResult(opID: String, result: EngineLeaseResult)
+    /// The guard gave the controller back for a reason of its own (a power cycle, the Mac's sleep, the menu, SIGTERM): the lease is
+    /// over and the run ends. Sent to the connection that held the lease only. `reason` is `ControllerRestoreReason.rawValue`.
+    case restoredEarly(reason: String, record: EngineLeaseRestoreRecord)
+    /// The engine read the controller's profile slot (nil = cleared), with the time on `CLOCK_UPTIME_RAW` ns. Every reading, also one
+    /// that repeats the value: Developer mode is told each one. Sent to every connection.
+    case profileSlot(slot: Int?, tNs: UInt64)
 }
