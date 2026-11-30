@@ -35,9 +35,9 @@ Three parts, each ending in something the owner uses; the next starts only on th
 | # | Phase | Title | Exit | Status |
 |---|---|---|---|---|
 | 1 | P0 | Plans, reviews, mockup, the owner's OK | Both plans reviewed and folded in; the owner's answers quoted in "Answers"; mockup approved | ✅ done 2026-11-30 00:37 (the owner: "Apprall": both plans and mockup v1b approved; work through the phases, stop only where the owner's hands are needed, push after each phase) |
-| 2 | P1 | Hardware checks the hold leans on (rows 19, 20); Back fixed in Developer mode (app-only install, today's architecture) | Every control's report and event bit in software mode with the hold's table; the 0 bytes decided; the light's rewrite rule; the rainbow after a give-back; the hardware description corrected | ▶ current: built and unit-tested (1665 Swift + 180 Python tests); installed app-only 2026-11-30 01:07 on driver 24, layout and mapping equal to `pre-p1-1130-0106`; rows 19 and 20 wait for the owner |
+| 2 | P1 | Hardware checks the hold leans on (rows 19, 20); Back fixed in Developer mode (app-only install, today's architecture) | Every control's report and event bit in software mode with the hold's table; the 0 bytes decided; the light's rewrite rule; the rainbow after a give-back; the hardware description corrected | ✅ done 2026-11-30 17:48: built and unit-tested (1665 Swift + 180 Python tests); installed app-only 2026-11-30 01:07 on driver 24, layout and mapping equal to `pre-p1-1130-0106`. The first row 19 run (08:35, version 1) had too few answers and is not used; the answers fix (all rows 13–20) installed app-only 08:49 from branch `p1-answers` (3cc9335 = 9eff86a + the fix, none of C1/C2), layout and mapping equal to `answers-1130-0848`. **Row 19 done 09:19** ("Results": a colour written once stays; the hold writes it again every 30 s as insurance; the give-back closes the lights). The first row 20 run (09:47) stopped at Paddle outer left and is not used: LT was pulled while the step still waited for hands off, the 10 s with no press was not shown, and done steps were grey. Fixed (a655e82: done steps green, a press step that ran out amber, the 10 s as the ring, a press before Go counted) and installed app-only 10:04 from `p1-answers` (1050f71), layout and mapping equal to `run-fixes-1130-1003`. **Row 20 done 17:48** ("Results": every control's report and event bit; the hold's table stays G1–G5 at 1; nine key names added; G5 in own mode turns the bar off and on). |
 | — | — | **The move** (`controller-in-engine-plan.md`, C1–C4) | Its own ledger | planned |
-| 3 | P2 | The hold in the engine: the setting, set-up on every "on", the bar colour, the edge reader, the engine's software-mode rules (app-only install) | Tests green with the fake controller; installed; layout and mapping equal to their copies | ▶ built and unit-tested (1903 Swift + 180 Python tests; the controller, link and engine suites 5× in a row; `build-xcode.sh --check`); not installed. The engine's `ControllerHold` (a long-lived "profiles" lease of the takeover guard) with the setting "Let GDHub run the controller" (a file `state/controller-hold.json`, default off; the link command `holdSetting`, installed app only; a checkable item in the Controller menu in engine mode only), the set-up steps as listed in "Design", the edge reader (`ControllerFrameEdges` on `vhidQueue`), lapses (3 in a minute stop it), the set-up counter on disk (more than 5 in 2 minutes pause it), the sleep preset written inside the hold, the slot reads stopped while held (the status and the picture show the hold's colour), the paddles and SAX keys composed for the App path while it is engaged, the echo filter skipped while bit 0x02 is set, and the template flag `underHold`. The numbers that wait for the owner's rows 19 and 20 are in one place, `HoldParameters` (`Engine/ControllerHoldTypes.swift`): the light rewrite every 8 s, the hold's table (G1–G5 at 1 only) and a give-back that closes the lights. **Every install now gives back and sets up again:** the bootout restores (the engine's SIGTERM restore), and the new engine sets up again at launch once the controller is on, so after an install the owner sees the rainbow and the swallowed first Profile press, then the bar in its green. |
+| 3 | P2 | The hold in the engine: the setting, set-up on every "on", the bar colour, the edge reader, the engine's software-mode rules (app-only install) | Tests green with the fake controller; installed; layout and mapping equal to their copies | ▶ built and unit-tested on branch `c3-controller-in-engine` (`48b7620`, on top of the move; 1903 Swift + 180 Python tests; the controller, link and engine suites 5× in a row); waits for rows 19 and 20 (its `HoldParameters`: rewrite every 8 s, G1–G5 at 1, give-back closes the lights) and for the move to be installed and checked. Every install now gives back and sets up again. A key table changed under the hold (neither the first copy nor the hold's own) stops the hold, and the restore writes the first copy back. Bytes 0, 15, 24, 25 would need a raw-byte op if row 20 says they must be 1 |
 | 4 | P3 | The owner lives with the hold (row 21, then a few days of play) | Row 21 passes; the owner's word that games, paddles, G keys, volume and the bar are right with the hold on | planned |
 | 5 | P4 | The app in front, seen from the engine (a measured check), and the profiles model, store, composer and migration | A front-app source that keeps the engine's isolation rules, measured; tests green; "Default" holds the owner's outputs unchanged | planned |
 | 6 | P5 | Switching in the engine: Profile, Profile + G1…G5, the app in front, the "Profile held" rule | Tests green; no G-key output and no volume change during a combo | planned |
@@ -65,8 +65,8 @@ to `~/GDHub-rollback/`, compare after the relaunch. Tests never touch the real d
     until Profile goes round or the controller is switched off and on.
   - An eco toggle on G5 (if row 20 finds one) outlasts both.
   - The backstop is the in-flight file and the restore at the next launch.
-- **The light goes off about 16 s after software mode begins** (U2). Whether a write restarts that time is not known
-  (P1, row 19).
+- **The light goes off about 16 s after software mode begins** (U2) when the app has sent no colour. Row 19 (2026-11-30 09:19, version 2) answered it: the light that goes off after software mode begins is the controller's own colour, which it drops when the app has sent none (1–4 s in that run). A colour the app writes once stays on for the whole 90 s (twice), and writes every 12, 8 and 4 s never made it blink (34 writes, none refused).
+  So the hold writes the colour right after software mode, and again every 30 s only as insurance (`HoldParameters`).
 - **The key table:** the owner's has G1–G5 at 0, which in software mode removes them from report 0x06 and silences
   G2–G4's media keys. Bytes 0, 15, 24 and 25 are 0 too. Profile is 1: in software mode it shows in report 0x06 (button 17,
   byte 14 0x01) and as software event bit 31, and does not step the onboard profile (H4, H5's second pass). The table
@@ -222,7 +222,14 @@ The engine has everything locally: the edge reader, report 0x06, `ConsumerKeyMut
     volume itself (CoreAudio). That is exact but loses the Mac's volume display, and it needs the owner's word.
 - **Profile is reserved** while the hold is on: Mapping mode hides it (hidden, not greyed).
 
-## Templates (each a Developer-mode template; Back always there; every ask has a "nothing happened" answer near the top)
+## Templates (each a Developer-mode template; Back always there; every ask lists every outcome)
+
+**Answers rule (owner, 2026-11-30):** every ask lists every outcome the owner could see, in plain words: a "nothing
+changed" answer near the top, then each kind of change (went off, blinked, changed colour, a moving rainbow, never came on,
+already like that when the step began), then "Something else" and "Not sure". No answer is a bare "Now": a timed ask has
+one answer per kind of change, pressed when it happens (the run keeps the time of any answer), and moves on by itself when
+nothing changes. `DevControllerTemplateTests.testEveryQuestionHasAnAnswerForEveryOutcome` checks rows 13–20; the branch's
+template tests check row 21. The first row 19 run (2026-11-30 08:35, version 1: "Now" or one other answer) is not used.
 
 | Row | Id | Title | Phase | What it answers |
 |---|---|---|---|---|
@@ -233,15 +240,68 @@ The engine has everything locally: the edge reader, report 0x06, `ConsumerKeyMut
 | 23 | `profiles-front-app` | Profiles: the app in front | P7 | The test set bound to Finder: the owner switches to Finder and back; the bar and the pad follow |
 | 24 | `profiles-combo-fast` | Profiles: Profile + G2 as fast as you can | P7 | Ten fast Profile + G2 combos: the volume does not move, and the pad gets nothing from G2 |
 
-**Templates built (P1):** row 19 `hw-light-rewrite`, built, version 1 (with the guard's `lightRewrite` op and the `restore` option
-`keepLights`); row 20 `hw-every-control`, built, version 1. Both are read by `scripts/tools/controller-tests.py` (lines labelled P1).
-**Row 21** `hold-check` ("GDHub holds the controller (P3)"), built, version 2: `underHold`, no controller ops, no lease, the picker refuses it until the hold is on and held (the template-level `requires.hold`, read from the app's mirror of the engine status), 19 steps (the bar 2 min, the six paddle and SAX keys on the echo rule, G2 to G4 on the volume rule, the power cycle, Mac sleep, 10 minutes in full screen, the setting turned off, each with its question; version 2 ends with the plain ask `own-colour-back` instead of the Profile step, because under the hold the app does not read the profile slot), each attempt records the hold's state, lapses and set-ups at the step's start and end (`HoldReadout` gained `lapsesTotal` and `setUpsTotal`), and the reader prints the row-21 summary (lines labelled P3).
+**Templates built (P1):** row 19 `hw-light-rewrite`, built, version 2 (with the guard's `lightRewrite` op and the `restore` option
+`keepLights`; version 2 has the answers rule above); row 20 `hw-every-control`, built, version 2 (the G5 question's answers). Both are read by `scripts/tools/controller-tests.py` (lines labelled P1).
+**Row 21** `hold-check` ("GDHub holds the controller (P3)"), built, version 3 (every outcome answered; typed answers): `underHold`, no controller ops, no lease, the picker refuses it until the hold is on and held (the template-level `requires.hold`, read from the app's mirror of the engine status), 19 steps (the bar 2 min, the six paddle and SAX keys on the echo rule, G2 to G4 on the volume rule, the power cycle, Mac sleep, 10 minutes in full screen, the setting turned off, each with its question; version 2 ends with the plain ask `own-colour-back` instead of the Profile step, because under the hold the app does not read the profile slot), each attempt records the hold's state, lapses and set-ups at the step's start and end (`HoldReadout` gained `lapsesTotal` and `setUpsTotal`), and the reader prints the row-21 summary (lines labelled P3).
 
 - **Test profiles never touch the owner's files for good.** Rows 22–24 ask the engine, over the link, to hold a test
   set for the run. The engine copies the profiles state first and leaves a marker. It puts the state back at the run's end,
   when the run's connection ends, and after a crash at its next start.
 - **Back fix first (P1):** a Back past a step that changed the controller restores first and redoes every op up to the
   step landed on (the open item from H5). The reader marks an attempt that ran after such a Back.
+
+## Results
+
+**Row 19, `hw-light-rewrite` version 2, 2026-11-30 09:19** (`dev-runs/2026-11-30T09-19-09_engine_hw-light-rewrite.json`;
+complete; `controllerChanged` false; restore ok, read-back mode the controller's own; no in-flight file). The owner went Back
+nine times; the Back fix put the controller back each time and the earlier attempts agree with the last ones.
+
+| Step | What the owner saw (last attempt; earlier attempts) | What it means |
+|---|---|---|
+| Software mode + keep-alive, no colour | "It went off just now" 3.1 s after software mode began (also 1.1 s and 4.2 s) | Without a colour from the app the controller's own colour goes off soon after software mode begins (H3/H4 saw about 16 s) |
+| Cyan written once, then nothing for 90 s | no change for 90 s (also "Cyan stayed on the whole time" at 89.5 s and at 33.1 s) | **A colour written once stays.** The 16 s does not apply once the app has sent a colour |
+| Amber, written again every 12 s, 60 s | no change (also no change, and "stayed on the whole time" at 4.1 s) | Writing again never made it blink |
+| Blue, every 8 s; white, every 4 s | no change for 60 s each | 4 + 8 + 14 writes, none refused |
+| Given back, lights handle left open | "A moving rainbow" | Leaving the handle open does not avoid the rainbow |
+| Lights closed as well | "Nothing, it is off" | |
+| Profile until the start colour | pass | The owner's colour comes back with Profile once round, as before |
+
+**Set on the branch (`HoldParameters`):** the colour is written right after software mode and again every 30 s, as
+insurance only (a third of the 90 s seen; row 21 watches the bar for 2 and 10 minutes under it); the give-back closes the
+lights handle (no gain from leaving it open). Open: whether the rainbow can be avoided at the give-back at all (today the
+owner presses Profile once round); the table (G1–G5 at 1, bytes 0, 15, 24, 25) waits for row 20.
+
+The first row 19 run (08:35, version 1) is not used: its questions had "Now" and one other answer only.
+
+**Row 20, `hw-every-control` version 2, 2026-11-30 17:48** (`dev-runs/2026-11-30T17-48-20_engine_hw-every-control.json`;
+complete; `controllerChanged` false; restore ok, read-back mode the controller's own; no in-flight file). Every control
+pressed once in the controller's own mode and once in software mode with G1–G5 at 1 (the hold's table).
+
+| What | Own mode | Software mode, G1–G5 at 1 |
+|---|---|---|
+| D-pad, A B X Y, LB RB, L3 R3, View, Menu, Start, G1–G5 | report 0x06 | the same report 0x06 bits, plus a software event |
+| LT, RT | 10-bit values (bytes 9–11) | the same; no software event |
+| Paddles, SAX | their own bit (byte 14 bits 3–7, byte 15 bit 0) **and** the echo (hat, A, B) | their own bit only: the echo is gone |
+| Profile | (not pressed: it would step the profile) | byte 14 bit 0 and software event 31 (as H4) |
+| G5 pressed twice | the bar went off and on, and came back as the moving rainbow (the owner, 18:13 and 18:15: "G5 it to turn off and turn on the whole light bar") | "Nothing happened" |
+
+Software-event bit = key-table index for every control seen: D-pad 1–4, A 5, X 6, Y 7, B 8, LB 9, RB 10, L3 13, R3 14,
+**View 16** (H6's bit 16 is View, not the power button), **Menu 17**, **Paddle outer right 18, inner right 19, inner left
+20, outer left 21, SAX left 22, SAX right 23, Start 24**, G1–G5 26–30, Profile 31. The nine in bold are added to the
+hardware description (`envision-pro-hardware.json`). No control sent bits 0, 15 or 25, and LT and RT (11, 12) send none.
+Start's byte is 0 in the owner's table and Start still shows in report 0x06 in software mode, so the "0 removes it from
+report 0x06" rule of U5 holds for G2–G4 but not for Start.
+
+**Set on the branch (`HoldParameters`):** the hold's table is G1–G5 at 1 and every other byte as read (bytes 0, 15 and 25
+belong to no control). With it every control the hold needs shows in report 0x06 in software mode; the paddles and SAX
+need the App path's composing (no echo), as P2 already does. G5 in the controller's own mode turns the whole light bar off
+and on (the owner tried it again at 18:15; no eco mode); in software mode it shows nothing, so the hold keeps it at 1 and
+the light stays the app's. An idea for later, not in this plan: under the hold the app could give G5 the same job (bar off
+and on), from its software event bit 30.
+
+The first row 20 run (09:47) is not used (LT pulled before Go, the unseen 10 s). In this run LT and RT ran their whole
+20 s after a pull before Go (the step's rest was a frame with the trigger part way down); fixed: the back-at-rest check
+leaves the trigger values out.
 
 ## UI (P6; from the approved mockup)
 
