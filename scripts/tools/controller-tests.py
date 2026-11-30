@@ -301,7 +301,8 @@ def answer_text(step):
         return "none, the question ran out of time"
     if "answer" not in step:
         return "not asked"
-    return "%s" % step.get("answer")
+    # The summary lines end with their own full stop; a typed answer's own is dropped.
+    return ("%s" % step.get("answer")).rstrip(".")
 
 
 def waited_text(step):
