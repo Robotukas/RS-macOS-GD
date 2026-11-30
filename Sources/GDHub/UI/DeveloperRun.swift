@@ -364,7 +364,9 @@ struct DevChips: View {
                 .buttonStyle(.plain)
                 .help("Run \(chip.index + 1). \(chip.title) again")
         } else {
-            label.help("\(chip.index + 1). \(chip.title)" + (chip.caveat ? " (passed; the hiding of the controller's own button could not be judged)" : ""))
+            label.help("\(chip.index + 1). \(chip.title)" + (chip.caveat
+                ? (chip.status == .recorded ? " (no press reached the app before the step moved on)"
+                                            : " (passed; the hiding of the controller's own button could not be judged)") : ""))
         }
     }
 
@@ -390,7 +392,7 @@ struct DevResultTable: View {
                 TableColumn("Result") { r in
                     Text(r.verdict?.label ?? "–")
                         .fontWeight(.semibold)
-                        .foregroundStyle(DevPalette.color(for: r.verdict))
+                        .foregroundStyle(r.caveat ? DevPalette.inconclusive : DevPalette.color(for: r.verdict))
                         .help(r.help)
                 }.width(min: 72, ideal: 90)
             }

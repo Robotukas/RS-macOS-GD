@@ -970,6 +970,9 @@ struct DevAttempt: Codable, Equatable {
     /// (as always) and for every other step. A record step that ended for want of a press (`expect.noPressSeconds`) has
     /// `timedOut: true` and no window.
     var pressSource: String?
+    /// A record step whose press came before the step said Go and was counted (its control was seen at rest in the step first).
+    /// Absent otherwise.
+    var earlyPress: Bool?
 
     init() {}
 
@@ -1004,6 +1007,7 @@ struct DevAttempt: Codable, Equatable {
         answeredMs = try? c.decodeIfPresent(Double.self, forKey: .answeredMs)
         timedOut = try? c.decodeIfPresent(Bool.self, forKey: .timedOut)
         pressSource = try? c.decodeIfPresent(String.self, forKey: .pressSource)
+        earlyPress = try? c.decodeIfPresent(Bool.self, forKey: .earlyPress)
     }
 }
 
