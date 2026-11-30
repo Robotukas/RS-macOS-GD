@@ -647,7 +647,7 @@ class HoldCheckSummaryTests(unittest.TestCase):
 
     def test_every_check_is_quoted_with_the_answer_or_the_verdict(self):
         lines = self.summary(self.steps())
-        self.assertIn("P3 Bar stays lit, 2 minutes (bar-lit): nobody pressed Now before the time ran out (the bar stayed Green for the whole wait).", lines)
+        self.assertIn("P3 Bar stays lit, 2 minutes (bar-lit): nobody pressed an answer before the time ran out (the bar stayed Green for the whole wait).", lines)
         self.assertIn("P3 Paddle outer left reaches the pad: pass: One pad item per press: D-pad down (pad item: D-pad down).", lines)
         self.assertIn("P3 SAX right reaches the pad: fail: No pad item came with the press.", lines)
         self.assertIn("P3 Paddle inner left: step not in the file.", lines)
@@ -658,7 +658,7 @@ class HoldCheckSummaryTests(unittest.TestCase):
         self.assertIn("P3 Bar Green again after the power cycle, asked: Yes.", lines)
         self.assertIn("P3 Mac put to sleep and woken: Done.", lines)
         self.assertIn("P3 Bar Green again after the Mac woke, asked: No, a moving rainbow.", lines)
-        self.assertIn("P3 Ten minutes with another app in full screen (fullscreen): answered \"It went off\".", lines)
+        self.assertIn("P3 Ten minutes with another app in full screen (fullscreen): answered \"It went off\" 301.0 s after the step began.", lines)
         self.assertIn("P3 Bar still Green after the ten minutes, asked: No, it is off.", lines)
         self.assertIn("P3 Setting Let GDHub run the controller turned off: Done.", lines)
         self.assertIn("P3 What the bar showed with the setting off, asked: Nothing, it is off.", lines)
@@ -684,12 +684,12 @@ class HoldCheckSummaryTests(unittest.TestCase):
                  held_step(1, "sleep", "ask", ask("Done"), hold("held", 0, 0, 3))]
         lines = self.summary(steps)
         self.assertIn("P3 Hold changed before step sleep: set-ups 1 to 3.", lines)
-        self.assertIn("P3 Bar stays lit, 2 minutes (bar-lit): pressed Now 60.0 s after the step began.", lines)
+        self.assertIn("P3 Bar stays lit, 2 minutes (bar-lit): answered \"Now\" 60.0 s after the step began.", lines)
 
     def test_a_run_that_changed_nothing_says_so(self):
         steps = [held_step(0, "bar-lit", "ask", ask("It is not Green now")), held_step(1, "sleep", "ask", ask("Done"))]
         lines = self.summary(steps)
-        self.assertIn("P3 Bar stays lit, 2 minutes (bar-lit): answered \"It is not Green now\".", lines)
+        self.assertIn("P3 Bar stays lit, 2 minutes (bar-lit): answered \"It is not Green now\" 1.0 s after the step began.", lines)
         self.assertIn("P3 Hold: no change between steps or during one.", lines)
         self.assertIn("P3 Over the run: 0 set-up(s), 0 lapse(s).", lines)
 

@@ -17,7 +17,7 @@ final class HoldCheckTemplateTests: XCTestCase {
         XCTAssertEqual(DevTemplates.builtInOrder.firstIndex(of: "hold-check"), 20, "row 21")
         XCTAssertEqual(DevTemplates.builtInOrder.last, "hold-check")
         XCTAssertEqual(t.title, "GDHub holds the controller (P3)")
-        XCTAssertEqual(t.version, 2)
+        XCTAssertEqual(t.version, 3)
         XCTAssertEqual(t.underHold, true)
         XCTAssertEqual(t.requires?.hold, true)
         XCTAssertNil(t.paths)
@@ -47,18 +47,23 @@ final class HoldCheckTemplateTests: XCTestCase {
         let t = try row21()
         func step(_ id: String) throws -> DevStep { try XCTUnwrap(t.steps.first { $0.id == id }, id) }
         let bar = try step("bar-lit")
-        XCTAssertEqual(bar.title, "Press Now if the bar stops being Green in the next 2 minutes")
+        XCTAssertEqual(bar.title, "Watch the bar for 2 minutes")
         XCTAssertEqual(bar.seconds, 120)
-        XCTAssertEqual(answers(bar), ["Now", "It is not Green now"])
+        XCTAssertTrue(bar.detail.hasSuffix("If nothing changes, you need not press anything: the step moves on by itself after 2 minutes."), bar.detail)
+        XCTAssertEqual(answers(bar), ["It stayed Green the whole time", "It went off just now", "It blinked and came back just now",
+                                      "It changed to another colour just now", "A moving rainbow started just now",
+                                      "It was not Green when this step began", "Something else", "Not sure"])
         let full = try step("fullscreen")
         XCTAssertEqual(full.seconds, 600)
         XCTAssertEqual(full.title, "Open a game or any app in full screen for 10 minutes")
-        XCTAssertTrue(full.detail.contains("press Now if the bar went off or changed while you were away, or wait"), full.detail)
-        XCTAssertEqual(answers(full), ["Now", "It went off", "It changed colour"])
+        XCTAssertTrue(full.detail.contains("Come back and press what you saw."), full.detail)
+        XCTAssertEqual(answers(full), ["The bar stayed Green the whole time", "The bar went off while I was away", "The bar blinked while I was away",
+                                       "The bar changed colour while I was away", "A moving rainbow while I was away",
+                                       "I could not open a full-screen app", "Something else", "Not sure"])
         XCTAssertLessThanOrEqual(try XCTUnwrap(full.seconds), DevTemplate.askMaxSeconds)
         let still = try step("fullscreen-green")
         XCTAssertEqual(still.title, "Is the bar still Green?")
-        XCTAssertEqual(answers(still), ["Yes", "No, it is off", "No, a moving rainbow", "No, another colour", "Not sure"])
+        XCTAssertEqual(answers(still), ["Yes", "No, it is off", "No, a moving rainbow", "No, another colour", "No, it blinks or flickers", "Something else", "Not sure"])
     }
 
     func testThePowerCycleAndTheSleepSteps() throws {
@@ -71,11 +76,12 @@ final class HoldCheckTemplateTests: XCTestCase {
         for id in ["power-green", "sleep-green"] {
             let q = try step(id)
             XCTAssertEqual(q.title, "Is the bar Green again?", id)
-            XCTAssertEqual(answers(q), ["Yes", "No, it is off", "No, a moving rainbow", "No, another colour", "Not sure"], id)
+            XCTAssertEqual(answers(q), ["Yes", "No, it is off", "No, a moving rainbow", "No, another colour", "No, it blinks or flickers", "Something else", "Not sure"], id)
         }
         let sleep = try step("sleep")
         XCTAssertEqual(sleep.title, "Put the Mac to sleep (Apple menu → Sleep), wake it, then press Done")
-        XCTAssertEqual(answers(sleep), ["Done", "I could not"])
+        XCTAssertEqual(answers(sleep), ["Done: the Mac slept and woke", "The Mac did not go to sleep", "The Mac did not wake properly", "I could not do it",
+                                        "Something else", "Not sure"])
         XCTAssertNil(sleep.seconds, "no timer: the owner takes as long as the sleep takes")
     }
 
@@ -84,24 +90,31 @@ final class HoldCheckTemplateTests: XCTestCase {
         func step(_ id: String) throws -> DevStep { try XCTUnwrap(t.steps.first { $0.id == id }, id) }
         let off = try step("setting-off")
         XCTAssertEqual(off.title, "Turn off Controller → Let GDHub run the controller, then press Done")
-        XCTAssertEqual(answers(off), ["Done", "I could not find it"])
-        XCTAssertEqual(answers(try step("setting-off-bar")), ["Nothing, it is off", "A moving rainbow", "Green, my colour", "Something else", "Not sure"])
+        XCTAssertEqual(answers(off), ["Done", "I could not find it", "It was already off", "Something else", "Not sure"])
+        XCTAssertEqual(answers(try step("setting-off-bar")), ["Nothing, it is off", "A moving rainbow", "Green, my colour", "Another colour",
+                                                              "It blinks or flickers", "Something else", "Not sure"])
         let back = try XCTUnwrap(t.steps.last)
         XCTAssertEqual(back.id, "own-colour-back")
         XCTAssertEqual(back.kind, "ask")
         XCTAssertEqual(back.title, "Press Profile until the light shows your own colour, then press Done")
         XCTAssertEqual(back.detail, "GDHub gave the controller back its own settings; it may show a moving rainbow until Profile is pressed. If it already shows your colour, press nothing.")
-        XCTAssertEqual(answers(back), ["Done", "It did not come back", "Not sure"])
+        XCTAssertEqual(answers(back), ["Done: my colour is back", "It was already my colour", "It did not come back", "It stays a moving rainbow",
+                                       "Something else", "Not sure"])
         XCTAssertNil(back.controller)
         XCTAssertNil(back.expect?.profileBack)
         XCTAssertFalse(t.steps.contains { $0.id == "profile-back" })
     }
 
-    func testEveryQuestionHasANothingHappenedAnswerNearTheTop() throws {
+    /// The owner's rule of 2026-11-30 (as for rows 13-20): every question lists every outcome, "Something else" and "Not sure"
+    /// last, no bare "Now", and a timed question has at least six answers.
+    func testEveryQuestionHasAnAnswerForEveryOutcome() throws {
         let t = try row21()
         for s in t.steps where s.kind == "ask" {
             let a = try XCTUnwrap(answers(s), s.id)
-            XCTAssertGreaterThanOrEqual(a.count, 2, s.id)
+            XCTAssertEqual(Array(a.suffix(2)), ["Something else", "Not sure"], s.id)
+            XCTAssertFalse(a.contains("Now"), s.id)
+            XCTAssertEqual(Set(a).count, a.count, s.id)
+            if s.askSeconds != nil { XCTAssertGreaterThanOrEqual(a.count, 6, s.id) }
         }
         // The timed ones simply end by themselves; the ones about the bar end with "Not sure".
         XCTAssertEqual(answers(try XCTUnwrap(t.steps.first { $0.id == "power-green" }))?.last, "Not sure")

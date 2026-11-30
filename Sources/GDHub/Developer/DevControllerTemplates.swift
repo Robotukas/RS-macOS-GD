@@ -419,13 +419,18 @@ extension DevBuiltins {
             s.expect = e
             return s
         }
-        let greenAgain = ["Yes", "No, it is off", "No, a moving rainbow", "No, another colour", "Not sure"]
+        // Version 3 (owner, 2026-11-30): every question lists every outcome, "Something else" and "Not sure" last; a timed question
+        // has one answer per kind of change, pressed when it happens, and no bare "Now".
+        let greenAgain = ["Yes", "No, it is off", "No, a moving rainbow", "No, another colour", "No, it blinks or flickers", "Something else",
+                          "Not sure"]
 
         var steps: [DevStep] = []
         // 1. The bar stays lit.
-        steps.append(timedAsk("bar-lit", "Press Now if the bar stops being \(green) in the next 2 minutes",
-                              "GDHub holds the controller with its bar \(green). Leave the controller on and wait; press Now at the first moment the bar goes off, blinks or changes. If it does not, wait.",
-                              choices: ["Now", "It is not \(green) now"], seconds: 120))
+        steps.append(timedAsk("bar-lit", "Watch the bar for 2 minutes",
+                              "GDHub holds the controller with its bar \(green). Leave the controller on. Press the answer the moment it happens. If nothing changes, you need not press anything: the step moves on by itself after 2 minutes.",
+                              choices: ["It stayed \(green) the whole time", "It went off just now", "It blinked and came back just now",
+                                        "It changed to another colour just now", "A moving rainbow started just now",
+                                        "It was not \(green) when this step began", "Something else", "Not sure"], seconds: 120))
         // 2. Each paddle and SAX key reaches the pad as one item (the one the owner's own profile gives it).
         for id in ["paddle_outer_left", "paddle_inner_left", "paddle_inner_right", "paddle_outer_right", "sax_left", "sax_right"] {
             var s = DevStep(id: "echo-\(id)", kind: .digital, controls: [id], title: "Press \(label(id)) once",
@@ -459,26 +464,32 @@ extension DevBuiltins {
         // 5. Mac sleep and wake.
         steps.append(ask("sleep", "Put the Mac to sleep (Apple menu → Sleep), wake it, then press Done",
                          "GDHub gives the controller back when the Mac sleeps and sets up again after the wake. Give it about 15 seconds after the wake before you answer the next question.",
-                         choices: ["Done", "I could not"]))
+                         choices: ["Done: the Mac slept and woke", "The Mac did not go to sleep", "The Mac did not wake properly", "I could not do it",
+                                   "Something else", "Not sure"]))
         steps.append(ask("sleep-green", "Is the bar \(green) again?", "After the Mac slept and woke.", choices: greenAgain))
         // 6. Ten minutes with another app in front.
         steps.append(timedAsk("fullscreen", "Open a game or any app in full screen for 10 minutes",
-                              "Come back and press Now if the bar went off or changed while you were away, or wait: this question ends by itself after 10 minutes.",
-                              choices: ["Now", "It went off", "It changed colour"], seconds: 600))
+                              "Come back and press what you saw. If you did not look, or nothing changed, you need not press anything: this question ends by itself after 10 minutes.",
+                              choices: ["The bar stayed \(green) the whole time", "The bar went off while I was away", "The bar blinked while I was away",
+                                        "The bar changed colour while I was away", "A moving rainbow while I was away",
+                                        "I could not open a full-screen app", "Something else", "Not sure"], seconds: 600))
         steps.append(ask("fullscreen-green", "Is the bar still \(green)?", "After ten minutes with another app in front.",
-                         choices: ["Yes", "No, it is off", "No, a moving rainbow", "No, another colour", "Not sure"]))
+                         choices: greenAgain))
         // 7. Turning the setting off gives the controller back.
         steps.append(ask("setting-off", "Turn off Controller → Let GDHub run the controller, then press Done",
-                         "GDHub gives the controller back its own settings.", choices: ["Done", "I could not find it"]))
+                         "GDHub gives the controller back its own settings.",
+                         choices: ["Done", "I could not find it", "It was already off", "Something else", "Not sure"]))
         steps.append(ask("setting-off-bar", "What does the bar show now?", "The setting is off.",
-                         choices: ["Nothing, it is off", "A moving rainbow", "\(green), my colour", "Something else", "Not sure"]))
+                         choices: ["Nothing, it is off", "A moving rainbow", "\(green), my colour", "Another colour", "It blinks or flickers",
+                                   "Something else", "Not sure"]))
         // Under the hold the app stops reading the profile slot, so there is nothing to count presses against: a plain question.
         steps.append(ask("own-colour-back", "Press Profile until the light shows your own colour, then press Done",
                          "GDHub gave the controller back its own settings; it may show a moving rainbow until Profile is pressed. If it already shows your colour, press nothing.",
-                         choices: ["Done", "It did not come back", "Not sure"]))
+                         choices: ["Done: my colour is back", "It was already my colour", "It did not come back", "It stays a moving rainbow",
+                                   "Something else", "Not sure"]))
 
         return DevTemplate(
-            id: "hold-check", version: 2, title: "GDHub holds the controller (P3)",
+            id: "hold-check", version: 3, title: "GDHub holds the controller (P3)",
             notes: "Run it with Controller → Let GDHub run the controller turned on and the bar \(green) (Start says so when it is not). It checks, "
                 + "in this order: the bar stays lit for 2 minutes; each paddle and SAX key reaches the pad as one button; G2, G3 and G4 change "
                 + "the Mac's volume and send nothing to the pad; the hold sets up again after the controller is switched off and on, and after "
