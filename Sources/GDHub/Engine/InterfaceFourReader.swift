@@ -217,7 +217,7 @@ final class InterfaceFourReader: @unchecked Sendable {
         IOHIDDeviceSetCancelHandler(own) { Unmanaged<DeviceContext>.fromOpaque(raw).release() }
         IOHIDDeviceActivate(own)
         update { $0.phase = .open }
-        sendDevice.withLock { $0 = device }
+        sendDevice.withLock { $0 = own }                 // the reference this reader opened (the manager's is not open)
         setPresent(true)
         Self.log.notice("interface 4: open for input (\(text, privacy: .public))")
         onChange?()
@@ -228,7 +228,7 @@ final class InterfaceFourReader: @unchecked Sendable {
         guard let c = contexts.removeValue(forKey: ObjectIdentifier(device)) else { return }
         c.cancel()
         sendDevice.withLock { slot in
-            if let held = slot, CFEqual(held, device) { slot = nil }
+            if let held = slot, CFEqual(held, c.device) { slot = nil }
         }
         if let remaining = contexts.values.first {         // another interface 4 is still open: the sender uses it
             sendDevice.withLock { if $0 == nil { $0 = remaining.device } }
