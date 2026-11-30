@@ -20,7 +20,15 @@ final class HardwareDescriptionTests: XCTestCase {
         XCTAssertEqual(kt.keys["g1"], 26)
         XCTAssertEqual(kt.keys["g4"], 29)
         XCTAssertEqual(kt.keys["dpad_up"], 1)
-        XCTAssertEqual(kt.keys.count, 20)
+        // Row 20 (2026-11-30) named nine more from their software-event bits.
+        XCTAssertEqual(kt.keys["view"], 16)
+        XCTAssertEqual(kt.keys["menu"], 17)
+        XCTAssertEqual(kt.keys["paddle_outer_right"], 18)
+        XCTAssertEqual(kt.keys["paddle_outer_left"], 21)
+        XCTAssertEqual(kt.keys["sax_right"], 23)
+        XCTAssertEqual(kt.keys["start"], 24)
+        XCTAssertEqual(kt.keys.count, 29)
+        XCTAssertEqual(Set(kt.keys.values).count, 29, "one byte per key")
     }
 
     func testEveryKeyIsAControlOfTheLayout() throws {

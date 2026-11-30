@@ -122,15 +122,16 @@ final class DevControllerModelTests: XCTestCase {
     }
 
     func testAKeysToAppControlMustBeInTheKeyTable() {
-        let e = errors([consent(), rest(ops: [op("softwareMode"), DevControllerOpSpec(op: "keysToApp", controls: ["g2", "paddle_outer_left", "a"])])])
-        XCTAssertEqual(e, ["t.json step 2: controller op 2: keysToApp names paddle_outer_left, which is not in the controller's key table"])
+        let e = errors([consent(), rest(ops: [op("softwareMode"), DevControllerOpSpec(op: "keysToApp", controls: ["g2", "left_stick", "a"])])])
+        // A stick has no key-table byte (the paddles have had theirs since row 20).
+        XCTAssertEqual(e, ["t.json step 2: controller op 2: keysToApp names left_stick, which is not in the controller's key table"])
         XCTAssertEqual(errors([consent(), rest(ops: [op("softwareMode"), DevControllerOpSpec(op: "keysToApp")])]),
                        ["t.json step 2: controller op 2: keysToApp needs controls"])
     }
 
     func testAKeysToControllerControlMustBeInTheKeyTableAndNeedsSoftwareModeAndConsent() {
-        let e = errors([consent(), rest(ops: [op("softwareMode"), DevControllerOpSpec(op: "keysToController", controls: ["g2", "paddle_outer_left"])])])
-        XCTAssertEqual(e, ["t.json step 2: controller op 2: keysToController names paddle_outer_left, which is not in the controller's key table"])
+        let e = errors([consent(), rest(ops: [op("softwareMode"), DevControllerOpSpec(op: "keysToController", controls: ["g2", "left_stick"])])])
+        XCTAssertEqual(e, ["t.json step 2: controller op 2: keysToController names left_stick, which is not in the controller's key table"])
         XCTAssertEqual(errors([consent(), rest(ops: [op("softwareMode"), DevControllerOpSpec(op: "keysToController")])]),
                        ["t.json step 2: controller op 2: keysToController needs controls"])
         let keys = DevControllerOpSpec(op: "keysToController", controls: ["g2"])
