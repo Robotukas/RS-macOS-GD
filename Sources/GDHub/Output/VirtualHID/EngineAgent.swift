@@ -83,7 +83,7 @@ final class SystemShell: AgentShell {
 /// Controls the engine's launchd job from the GUI (GUI-only, not MainActor). Every operation must run on `queue`, the
 /// one serial queue, so a launch-time `ensureLoaded` and a driver update's bootout can never interleave.
 final class EngineAgent: @unchecked Sendable {
-    static let label = "com.interlinked.gdhub.engine"
+    static let label = GDHubID.engineLabel
     static let appPath = "/Applications/GDHub.app"
     static let processPattern = "/Applications/GDHub.app/Contents/MacOS/GDHub --engine"
     private static let log = Logger(subsystem: "com.interlinked.gdhub", category: "engine")

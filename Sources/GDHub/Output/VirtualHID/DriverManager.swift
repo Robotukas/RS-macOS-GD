@@ -48,6 +48,10 @@ final class DriverManager: NSObject, ObservableObject, OSSystemExtensionRequestD
     /// The stored `inputPath` value as this process last read it (own writes at once, the rest every 5 s).
     @Published private(set) var inputPathStored: String? = UserDefaults.standard.string(forKey: InputPath.defaultsKey)
     private var tapStatusWatcher: TapStatusWatcher?
+    /// C2: what the engine says about the controller's connection (link, interface 4), from `EngineControllerStatusWatcher`; nil until
+    /// it wrote the file. Logged when it changes in a way that matters, shown as one line in the engine-mode menu.
+    @Published private(set) var engineControllerStatus: EngineControllerStatus?
+    private var controllerStatusWatcher: EngineControllerStatusWatcher?
     /// True after the engine could not be started and this session switched to the in-app engine.
     @Published private(set) var engineUnavailable = false
     /// Called on the main actor when the session falls back to in-app mode, so the owner can wire the virtual pad.
@@ -264,6 +268,11 @@ final class DriverManager: NSObject, ObservableObject, OSSystemExtensionRequestD
             w.start()
             tapStatusWatcher = w
         }
+        if controllerStatusWatcher == nil {
+            let w = EngineControllerStatusWatcher { [weak self] report in Task { @MainActor in self?.noteControllerStatus(report) } }
+            w.start()
+            controllerStatusWatcher = w
+        }
         statusTask?.cancel()
         statusTask = Task { [weak self] in
             while !Task.isCancelled {
@@ -273,9 +282,20 @@ final class DriverManager: NSObject, ObservableObject, OSSystemExtensionRequestD
         }
     }
 
+    /// A new controller status file. Logs when the part that matters changed (not the counts, which change all the time).
+    private func noteControllerStatus(_ report: EngineControllerStatus?) {
+        guard mode == .engine else { return }
+        let changed = report?.significant != engineControllerStatus?.significant
+        engineControllerStatus = report
+        guard changed, let r = report else { return }
+        let i = r.interfaceFour
+        Self.log.notice("engine controller status: link \(r.linkUp ? "up" : "down", privacy: .public) (\(r.connections) connection(s)), protocol \(r.protocolVersion), instance \(r.instanceID, privacy: .public), holds control channel \(r.holdsControlChannel), interface 4 \(i.phase.rawValue, privacy: .public) (open: \(i.openResultText ?? "-", privacy: .public); input monitoring: \(i.inputMonitoring ?? "-", privacy: .public); reports \(i.totalReports))")
+    }
+
     private func refreshEngineStatus() {
         guard mode == .engine else { return }
         tapStatusWatcher?.refresh()
+        controllerStatusWatcher?.refresh()
         let stored = UserDefaults.standard.string(forKey: InputPath.defaultsKey)
         if stored != inputPathStored { inputPathStored = stored }
         agent.perform { [weak self] a in
@@ -580,6 +600,9 @@ extension DriverManager {
     var runningEnginePid: Int32? { engineStatus.isRunning ? engineStatus.pid : nil }
 
     /// The Driver menu's input-path status line.
+    /// C2: the one plain line about the engine's link and interface 4 (the engine-mode menu).
+    var controllerLinkText: String { EngineControllerStatusMenu.text(mode: mode, engineRunningPid: runningEnginePid, report: engineControllerStatus) }
+
     var inputPathStatusText: String { InputPathMenu.status(mode: mode, engineRunningPid: runningEnginePid, report: tapStatus) }
 
     /// Which radio item is on.

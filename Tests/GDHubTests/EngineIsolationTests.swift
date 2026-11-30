@@ -48,7 +48,11 @@ final class EngineIsolationTests: XCTestCase {
                   "DextClient.swift", "VirtualPadSink.swift", "ControlMapping.swift",
                   "ConsumerKeyMute.swift", "MapBlobEncoder.swift", "EchoFilter.swift",
                   "ControlActor.swift", "EnvisionProControl.swift", "ControllerTakeover.swift", "ControllerInflight.swift",
-                  "ProcessLiveness.swift", "HardwareDescription.swift", "LightsDescription.swift"] {
+                  "ProcessLiveness.swift", "HardwareDescription.swift", "LightsDescription.swift",
+                  // C2: the link and interface 4 (every file under Engine/ is scanned, IPC/ included)
+                  "EngineIPC.swift", "EngineRouter.swift", "EngineLinkHost.swift", "EngineXPCListener.swift", "ConnectionScopedState.swift",
+                  "EnginePeer.swift", "PeerRequirement.swift", "IPCSupport.swift", "InterfaceFourReader.swift",
+                  "EngineControllerStatus.swift"] {
             XCTAssertTrue(names.contains(n), "\(n) is not in the scanned set")
         }
     }
@@ -104,6 +108,43 @@ final class EngineIsolationTests: XCTestCase {
             let text = try String(contentsOf: root.appendingPathComponent(rel), encoding: .utf8)
             let imports = text.split(separator: "\n").filter { $0.hasPrefix("import ") }.map(String.init)
             XCTAssertTrue(Set(imports).isSubset(of: ["import Foundation", "import os"]), "\(rel): \(imports)")
+        }
+    }
+
+    /// C2: the engine's interface 4 reader receives and sends nothing: no output-report call anywhere in the file (the plain
+    /// text, comments included, so even a mention would show).
+    func testInterfaceFourReaderHasNoSetReport() throws {
+        let text = try String(contentsOf: root.appendingPathComponent("Engine/InterfaceFourReader.swift"), encoding: .utf8)
+        XCTAssertFalse(text.contains("SetReport"))
+        XCTAssertFalse(text.contains("kIOHIDReportTypeOutput"))
+        XCTAssertFalse(text.contains("kIOHIDReportTypeFeature"))
+        XCTAssertFalse(text.contains("SeizeDevice"), "never seized")
+        XCTAssertTrue(text.contains("kIOHIDOptionsTypeNone"), "opened non-exclusively")
+        XCTAssertTrue(text.contains("IOHIDManagerSetDispatchQueue") || text.contains("IOHIDDeviceSetDispatchQueue"), "on its own queue, no run loop")
+        XCTAssertFalse(text.contains("ScheduleWithRunLoop"))
+    }
+
+    /// C2: the link runs on its own queue and the actor: no main thread, no main run loop, never the pad's queue.
+    func testLinkFilesUseNeitherTheMainThreadNorVhidQueue() throws {
+        let banned = ["vhidQueue", "RunLoop.main", "DispatchQueue.main", "CFRunLoopGetMain", "MainActor", "dispatchMain"]
+        for url in swiftFiles(in: root.appendingPathComponent("Engine/IPC")) + [root.appendingPathComponent("Engine/InterfaceFourReader.swift"),
+                                                                                    root.appendingPathComponent("Engine/EngineControllerStatus.swift")] {
+            let text = try String(contentsOf: url, encoding: .utf8)
+            for (i, raw) in text.split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
+                let code = raw.components(separatedBy: "//").first ?? ""
+                for token in banned where code.contains(token) { XCTFail("\(url.lastPathComponent):\(i + 1) contains \"\(token)\"") }
+            }
+        }
+    }
+
+    /// C2: the engine-side link files import system frameworks only (Foundation, os, Security, IOKit): no UI, no Combine.
+    func testLinkFilesImportNoUIFrameworks() throws {
+        let allowed: Set<String> = ["import Foundation", "import os", "import Security", "import IOKit", "import IOKit.hid"]
+        for url in swiftFiles(in: root.appendingPathComponent("Engine/IPC")) + [root.appendingPathComponent("Engine/InterfaceFourReader.swift"),
+                                                                                    root.appendingPathComponent("Engine/EngineControllerStatus.swift")] {
+            let text = try String(contentsOf: url, encoding: .utf8)
+            let imports = text.split(separator: "\n").filter { $0.hasPrefix("import ") }.map(String.init)
+            XCTAssertTrue(Set(imports).isSubset(of: allowed), "\(url.lastPathComponent): \(imports)")
         }
     }
 }

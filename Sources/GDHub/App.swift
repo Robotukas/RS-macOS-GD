@@ -25,6 +25,8 @@ final class AppModel: ObservableObject {
     let takeover: ControllerTakeover
     /// Whether the Mac's output is muted (own CoreAudio observer; the Developer session has its own).
     let hostAudio = HostAudioState()
+    /// C2: the app's end of the link to the engine (engine mode only). It says hello and stays connected; nothing is asked over it yet.
+    private var engineLink: EngineLink?
     private var controlStatusSub: AnyCancellable?
     private var profileSlotSub: AnyCancellable?
     /// The volume-key writer of in-app mode (also after a fall-back to in-app). nil while the engine, or another copy, is the owner.
@@ -129,7 +131,17 @@ final class AppModel: ObservableObject {
         lifecycleObservers.append(devTerminate)
         if mode == .inApp { wireVirtualPad() }
         // The engine could not start: this session owns the pad itself (E1 fallback).
-        driver.onFallbackToInApp = { [weak self] in self?.wireVirtualPad() }
+        driver.onFallbackToInApp = { [weak self] in
+            self?.engineLink?.stop()                        // no engine to talk to any more
+            self?.wireVirtualPad()
+        }
+        // The link to the engine: engine mode only (not in-app, where there is no engine, and not display-only, which never talks to it).
+        if mode == .engine {
+            let requirement = PeerRequirement.forSelf()     // the app's own signature, once
+            let link = EngineLink(makeTransport: { XPCEngineTransport(requirement: requirement) })
+            engineLink = link
+            link.start()
+        }
     }
 
     /// A report of the control interface that the control channel did not take: on to the module, like any other.
