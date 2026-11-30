@@ -143,8 +143,11 @@
       "detail" : "Volume down, volume up or mute.",
       "expect" : {
         "choices" : [
-          "Yes",
-          "No",
+          "No, the sound did not change",
+          "Yes, on all three",
+          "Only on some of them",
+          "It changed, but not as I expected",
+          "Something else",
           "Not sure"
         ]
       },
@@ -194,5 +197,5 @@
     }
   ],
   "title" : "Controller keys: G2, G3, G4 set the other way (H5)",
-  "version" : 2
+  "version" : 3
 }

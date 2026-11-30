@@ -1,6 +1,6 @@
 {
   "id" : "hw-light-rewrite",
-  "notes" : "In software mode with the keep-alive the light goes dark by itself about 16 s after the mode begins (U2). This test finds out whether a colour sent once stays (90 s), and whether sending it again every 12, 8 and 4 s keeps it on for 60 s each; you press Now when the light goes off or blinks. It ends with two give-backs: the first leaves the lights open, the second closes them, and each time you say what the light shows (the rainbow, or the profile colour). About 6 minutes. Nothing is changed before Go on; everything is put back at the end. After the controller is given back it shows its own moving rainbow until Profile is pressed once round, so the test ends with that. Plan: docs/plans/app-profiles-plan.md (P1, row 19).",
+  "notes" : "In software mode with the keep-alive the light goes dark by itself about 16 s after the mode begins (U2). This test finds out whether a colour sent once stays (90 s), and whether sending it again every 12, 8 and 4 s keeps it on for 60 s each. Each step lists what the light can do (stays on, goes off, blinks, changes colour, never comes on); you press the one you see the moment it happens, or nothing if nothing changes. It ends with two give-backs: the first leaves the lights open, the second closes them, and each time you say what the light shows (the rainbow, or the profile colour). About 6 minutes. Nothing is changed before Go on; everything is put back at the end. After the controller is given back it shows its own moving rainbow until Profile is pressed once round, so the test ends with that. Plan: docs/plans/app-profiles-plan.md (P1, row 19).",
   "recordReceiver" : true,
   "schema" : 1,
   "steps" : [
@@ -27,17 +27,23 @@
       "controls" : [
 
       ],
-      "detail" : "Software mode with the keep-alive, no colour sent yet. It may go off by itself; if it does not, wait.",
+      "detail" : "Software mode with the keep-alive, no colour sent yet. Earlier tests saw the light go off about 16 s after this begins. Press the answer the moment it happens. If nothing changes, you need not press anything: the step moves on by itself after 40 s.",
       "expect" : {
         "choices" : [
-          "Now",
-          "It stayed on"
+          "Nothing changed the whole time",
+          "It went off just now",
+          "It changed colour just now",
+          "It blinked and came back just now",
+          "A moving rainbow started just now",
+          "It was already off when this step began",
+          "Something else",
+          "Not sure"
         ]
       },
       "id" : "wait-dark",
       "kind" : "ask",
       "seconds" : 40,
-      "title" : "Press Now when the light goes off"
+      "title" : "Watch the light"
     },
     {
       "controller" : [
@@ -49,17 +55,24 @@
       "controls" : [
 
       ],
-      "detail" : "One colour sent, then nothing for 90 s.",
+      "detail" : "Cyan was sent once, then nothing for 90 s. Press the answer the moment it happens. If nothing changes, you need not press anything: the step moves on by itself after 90 s.",
       "expect" : {
         "choices" : [
-          "Now",
-          "It never came on"
+          "Cyan stayed on the whole time",
+          "Cyan went off just now",
+          "Cyan blinked once and came back just now",
+          "It changed to another colour just now",
+          "A moving rainbow started just now",
+          "Cyan never came on: the light stayed off",
+          "Cyan never came on: another colour or the rainbow shows",
+          "Something else",
+          "Not sure"
         ]
       },
       "id" : "one-write",
       "kind" : "ask",
       "seconds" : 90,
-      "title" : "Press Now when the cyan goes off"
+      "title" : "Watch the cyan light"
     },
     {
       "controller" : [
@@ -75,17 +88,25 @@
       "controls" : [
 
       ],
-      "detail" : "The colour is sent again every 12 s, for 60 s. Press Now at the first time it goes off or blinks; if it does not, wait.",
+      "detail" : "Amber was sent, and is sent again every 12 s, for 60 s. Press the answer the moment it happens. If nothing changes, you need not press anything: the step moves on by itself after 60 s.",
       "expect" : {
         "choices" : [
-          "Now",
-          "It never came on"
+          "Amber stayed on the whole time",
+          "Amber went off just now",
+          "Amber blinked once and came back just now",
+          "Amber blinks again and again",
+          "It changed to another colour just now",
+          "A moving rainbow started just now",
+          "Amber never came on: the light stayed off",
+          "Amber never came on: another colour or the rainbow shows",
+          "Something else",
+          "Not sure"
         ]
       },
       "id" : "every-12",
       "kind" : "ask",
       "seconds" : 60,
-      "title" : "Press Now if the amber goes off or blinks"
+      "title" : "Watch the amber light"
     },
     {
       "controller" : [
@@ -101,17 +122,25 @@
       "controls" : [
 
       ],
-      "detail" : "The colour is sent again every 8 s, for 60 s. Press Now at the first time it goes off or blinks; if it does not, wait.",
+      "detail" : "Blue was sent, and is sent again every 8 s, for 60 s. Press the answer the moment it happens. If nothing changes, you need not press anything: the step moves on by itself after 60 s.",
       "expect" : {
         "choices" : [
-          "Now",
-          "It never came on"
+          "Blue stayed on the whole time",
+          "Blue went off just now",
+          "Blue blinked once and came back just now",
+          "Blue blinks again and again",
+          "It changed to another colour just now",
+          "A moving rainbow started just now",
+          "Blue never came on: the light stayed off",
+          "Blue never came on: another colour or the rainbow shows",
+          "Something else",
+          "Not sure"
         ]
       },
       "id" : "every-8",
       "kind" : "ask",
       "seconds" : 60,
-      "title" : "Press Now if the blue goes off or blinks"
+      "title" : "Watch the blue light"
     },
     {
       "controller" : [
@@ -127,17 +156,25 @@
       "controls" : [
 
       ],
-      "detail" : "The colour is sent again every 4 s, for 60 s. Press Now at the first time it goes off or blinks; if it does not, wait.",
+      "detail" : "White was sent, and is sent again every 4 s, for 60 s. Press the answer the moment it happens. If nothing changes, you need not press anything: the step moves on by itself after 60 s.",
       "expect" : {
         "choices" : [
-          "Now",
-          "It never came on"
+          "White stayed on the whole time",
+          "White went off just now",
+          "White blinked once and came back just now",
+          "White blinks again and again",
+          "It changed to another colour just now",
+          "A moving rainbow started just now",
+          "White never came on: the light stayed off",
+          "White never came on: another colour or the rainbow shows",
+          "Something else",
+          "Not sure"
         ]
       },
       "id" : "every-4",
       "kind" : "ask",
       "seconds" : 60,
-      "title" : "Press Now if the white goes off or blinks"
+      "title" : "Watch the white light"
     },
     {
       "controller" : [
@@ -159,6 +196,8 @@
           "A moving rainbow",
           "{profileStart}, my colour",
           "The last test colour",
+          "Another colour",
+          "It blinks or flickers",
           "Something else",
           "Not sure"
         ]
@@ -183,6 +222,8 @@
           "A moving rainbow",
           "{profileStart}, my colour",
           "The last test colour",
+          "Another colour",
+          "It blinks or flickers",
           "Something else",
           "Not sure"
         ]
@@ -206,5 +247,5 @@
     }
   ],
   "title" : "Controller lights: how long a colour stays (P1)",
-  "version" : 1
+  "version" : 2
 }

@@ -70,9 +70,10 @@
       "detail" : "The press after switching on.",
       "expect" : {
         "choices" : [
-          "Changed colour",
           "Nothing happened",
+          "Changed colour",
           "Went off",
+          "Blinked, then stayed the same",
           "A moving rainbow",
           "Something else",
           "Not sure"
@@ -102,5 +103,5 @@
     }
   ],
   "title" : "Controller keys: after switching off (H6)",
-  "version" : 2
+  "version" : 3
 }

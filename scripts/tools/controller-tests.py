@@ -23,8 +23,9 @@ read and the owner's answer). Any other template gets the generic dump alone. A 
 profile than it began on carries a note saying so ("The controller is on Green now; it began on Red ..."): it is printed on a
 line of its own near the top.
 
-Row 19 (hw-light-rewrite) prints, per timed question, when the owner pressed Now (seconds after the step began and, from the
-ops' times, after software mode began; or that it ran out of time, or the other answer), the number of light rewrites and refusals
+Row 19 (hw-light-rewrite) prints, per timed question, the owner's answer and when it was pressed (seconds after the step began
+and, from the ops' times, after software mode began; or that it ran out of time). Version 1 had "Now" and one other answer;
+version 2 has one answer per thing the light can do. It also prints the number of light rewrites and refusals
 each `lightRewrite` period reported (the note of the op that followed it: "12 rewrites, 0 refused"), and the two give-back answers.
 Row 20 (hw-every-control) prints one line per control (steps `own-<id>` and `sw-<id>`): the report 0x06 bytes and bits that
 changed during the press (byte index counted with the report ID as byte 0, from the first stored report as baseline) and the
@@ -304,7 +305,7 @@ def waited_text(step):
     if step is None:
         return "step not in the file"
     if step.get("timedOut"):
-        return "timed out: nobody pressed Now"
+        return "timed out: nobody pressed an answer"
     if "answer" not in step:
         return "not asked"
     ms = step.get("answeredMs")
@@ -513,15 +514,16 @@ def timed_line(step, what, meaning, other):
     if step is None:
         return "P1 %s: step not in the file." % what
     if step.get("timedOut"):
-        return "P1 %s: nobody pressed Now before the time ran out (%s)." % (what, meaning)
+        return "P1 %s: nobody pressed an answer before the time ran out (%s)." % (what, meaning)
     if "answer" not in step:
         return "P1 %s: not asked." % what
-    if step.get("answer") != "Now":
-        return "P1 %s: answered \"%s\"." % (what, step.get("answer"))
+    # Version 1 had "Now" and one other answer; version 2 has one answer per thing the light can do. The time of any answer
+    # is kept, so it is quoted for every answer.
+    answer = step.get("answer")
     ms = step.get("answeredMs")
     if not isinstance(ms, (int, float)) or isinstance(ms, bool):
-        return "P1 %s: pressed Now (no time kept)." % what
-    text = "P1 %s: pressed Now %s after the step began" % (what, seconds_text(ms))
+        return "P1 %s: answered \"%s\" (no time kept)." % (what, answer)
+    text = "P1 %s: answered \"%s\" %s after the step began" % (what, answer, seconds_text(ms))
     q, sw = step.get("questionMs"), step.get("swMs")
     if isinstance(q, (int, float)) and isinstance(sw, (int, float)) and q >= sw:
         text += ", about %s after software mode began" % seconds_text(ms + (q - sw))
