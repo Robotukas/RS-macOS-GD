@@ -151,6 +151,8 @@ def step_data(step):
         out["pressSource"] = a.get("pressSource")
     if a.get("earlyPress") is True:
         out["earlyPress"] = True
+    if a.get("typed") is True:
+        out["typed"] = True
     # Only a real true counts: the key is absent from older reports and from every attempt that did not follow such a Back.
     out["afterBack"] = a.get("afterBackRestore") is True
     if isinstance(a.get("receiver"), list):
@@ -775,7 +777,13 @@ def render(data, path):
                 lines.append("  answer: none (the question ran out of time)")
             else:
                 ms = s["answeredMs"]
-                lines.append("  answer: %s%s" % (s["answer"], " (after %.1f s)" % (ms / 1000.0) if isinstance(ms, (int, float)) and not isinstance(ms, bool) else ""))
+                timed = isinstance(ms, (int, float)) and not isinstance(ms, bool)
+                if s.get("typed"):
+                    # Typed in the owner's own words; the time is when typing began.
+                    note = " (typed by the owner; began after %.1f s)" % (ms / 1000.0) if timed else " (typed by the owner)"
+                else:
+                    note = " (after %.1f s)" % (ms / 1000.0) if timed else ""
+                lines.append("  answer: %s%s" % (s["answer"], note))
         if "recorded" in s:
             r = s["recorded"]
             line = "  recorded: receiver %d, softwareEvents %d, consumer %d" % (r["receiver"], r["softwareEvents"], r["consumer"])

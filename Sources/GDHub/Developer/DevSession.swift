@@ -433,6 +433,10 @@ final class DevSession: ObservableObject {
     func stop() { send(.stop) }
     /// The owner's answer to the open question (one of `ask.choices`). Only "Go on" on the consent ask lets the run change the controller.
     func answer(_ choice: String) { send(.answer(choice)) }
+    /// The owner's own words for the open question.
+    func answerTyped(_ text: String) { send(.typedAnswer(text)) }
+    /// The owner began typing (the first character, or "Something else" pressed).
+    func typingStarted() { send(.typingStarted) }
     func answerRunAnyway() { send(.runAnyway) }
     func cancelPrompt() { send(.cancelSwitch) }
 
