@@ -343,7 +343,8 @@ def waited_text(step):
 def verdict_text(step):
     if step is None:
         return "step not in the file"
-    return step["verdict"] + (": %s" % step["reason"] if step["reason"] else "")
+    # The summary lines end with their own full stop; the reason's own is dropped.
+    return step["verdict"] + (": %s" % step["reason"].rstrip(".") if step["reason"] else "")
 
 
 def counts(step):
