@@ -738,15 +738,15 @@ def timed_hold_line(step, what, stayed):
     if step is None:
         return "P3 %s: step not in the file." % what
     if step.get("timedOut"):
-        return "P3 %s: nobody pressed Now before the time ran out (%s)." % (what, stayed)
+        return "P3 %s: nobody pressed an answer before the time ran out (%s)." % (what, stayed)
     if "answer" not in step:
         return "P3 %s: not asked." % what
-    if step.get("answer") != "Now":
-        return "P3 %s: answered \"%s\"." % (what, step.get("answer"))
+    # Versions 1 and 2 had "Now" and other answers; version 3 has one answer per kind of change. The time of any answer is kept.
+    answer = step.get("answer")
     ms = step.get("answeredMs")
     if not isinstance(ms, (int, float)) or isinstance(ms, bool):
-        return "P3 %s: pressed Now (no time kept)." % what
-    return "P3 %s: pressed Now %s after the step began." % (what, seconds_text(ms))
+        return "P3 %s: answered \"%s\" (no time kept)." % (what, answer)
+    return "P3 %s: answered \"%s\" %s after the step began." % (what, answer, seconds_text(ms))
 
 
 def summary_p3_hold(by, steps):

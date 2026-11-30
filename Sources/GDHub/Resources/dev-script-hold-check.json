@@ -10,17 +10,23 @@
       "controls" : [
 
       ],
-      "detail" : "GDHub holds the controller with its bar Green. Leave the controller on and wait; press Now at the first moment the bar goes off, blinks or changes. If it does not, wait.",
+      "detail" : "GDHub holds the controller with its bar Green. Leave the controller on. Press the answer the moment it happens. If nothing changes, you need not press anything: the step moves on by itself after 2 minutes.",
       "expect" : {
         "choices" : [
-          "Now",
-          "It is not Green now"
+          "It stayed Green the whole time",
+          "It went off just now",
+          "It blinked and came back just now",
+          "It changed to another colour just now",
+          "A moving rainbow started just now",
+          "It was not Green when this step began",
+          "Something else",
+          "Not sure"
         ]
       },
       "id" : "bar-lit",
       "kind" : "ask",
       "seconds" : 120,
-      "title" : "Press Now if the bar stops being Green in the next 2 minutes"
+      "title" : "Watch the bar for 2 minutes"
     },
     {
       "controls" : [
@@ -210,6 +216,8 @@
           "No, it is off",
           "No, a moving rainbow",
           "No, another colour",
+          "No, it blinks or flickers",
+          "Something else",
           "Not sure"
         ]
       },
@@ -224,8 +232,12 @@
       "detail" : "GDHub gives the controller back when the Mac sleeps and sets up again after the wake. Give it about 15 seconds after the wake before you answer the next question.",
       "expect" : {
         "choices" : [
-          "Done",
-          "I could not"
+          "Done: the Mac slept and woke",
+          "The Mac did not go to sleep",
+          "The Mac did not wake properly",
+          "I could not do it",
+          "Something else",
+          "Not sure"
         ]
       },
       "id" : "sleep",
@@ -243,6 +255,8 @@
           "No, it is off",
           "No, a moving rainbow",
           "No, another colour",
+          "No, it blinks or flickers",
+          "Something else",
           "Not sure"
         ]
       },
@@ -254,12 +268,17 @@
       "controls" : [
 
       ],
-      "detail" : "Come back and press Now if the bar went off or changed while you were away, or wait: this question ends by itself after 10 minutes.",
+      "detail" : "Come back and press what you saw. If you did not look, or nothing changed, you need not press anything: this question ends by itself after 10 minutes.",
       "expect" : {
         "choices" : [
-          "Now",
-          "It went off",
-          "It changed colour"
+          "The bar stayed Green the whole time",
+          "The bar went off while I was away",
+          "The bar blinked while I was away",
+          "The bar changed colour while I was away",
+          "A moving rainbow while I was away",
+          "I could not open a full-screen app",
+          "Something else",
+          "Not sure"
         ]
       },
       "id" : "fullscreen",
@@ -278,6 +297,8 @@
           "No, it is off",
           "No, a moving rainbow",
           "No, another colour",
+          "No, it blinks or flickers",
+          "Something else",
           "Not sure"
         ]
       },
@@ -293,7 +314,10 @@
       "expect" : {
         "choices" : [
           "Done",
-          "I could not find it"
+          "I could not find it",
+          "It was already off",
+          "Something else",
+          "Not sure"
         ]
       },
       "id" : "setting-off",
@@ -310,6 +334,8 @@
           "Nothing, it is off",
           "A moving rainbow",
           "Green, my colour",
+          "Another colour",
+          "It blinks or flickers",
           "Something else",
           "Not sure"
         ]
@@ -325,8 +351,11 @@
       "detail" : "GDHub gave the controller back its own settings; it may show a moving rainbow until Profile is pressed. If it already shows your colour, press nothing.",
       "expect" : {
         "choices" : [
-          "Done",
+          "Done: my colour is back",
+          "It was already my colour",
           "It did not come back",
+          "It stays a moving rainbow",
+          "Something else",
           "Not sure"
         ]
       },
@@ -337,5 +366,5 @@
   ],
   "title" : "GDHub holds the controller (P3)",
   "underHold" : true,
-  "version" : 2
+  "version" : 3
 }
