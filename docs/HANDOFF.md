@@ -42,8 +42,8 @@ the old chat. Read in this order:
   with `python3 scripts/tools/controller-tests.py <run.json>`.
   - **K5 done 2026-11-29 22:05: U1–U6 are answered** (the plan's "Results"; summary in the research doc's "Questions for
     this controller" table).
-    - Only LED index 0 shows, as the whole bar, and only in software mode, where it goes off about 16 s after software
-      mode begins unless written again.
+    - Only LED index 0 shows, as the whole bar, and only in software mode. The controller's own colour goes off soon after
+      software mode begins; a colour the app writes stays (90 s with no write again, row 19 on 2026-11-30).
     - Software mode lasts about 60 s without the keep-alive. It stops Profile switching the profile and drops the paddle
       echo.
     - Key-table byte 0 = the press reaches only the app (software event); 1 = the controller's own job as well. The table
