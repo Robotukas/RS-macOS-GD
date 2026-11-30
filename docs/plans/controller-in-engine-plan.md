@@ -1,6 +1,6 @@
 # The engine owns the controller connection (engine-agent plan E2b)
 
-Status: **plan v1 (2026-11-29), reviewed as part of app-profiles plan v3, not approved.** On 2026-11-29 the owner decided
+Status: **plan v1 (2026-11-29), reviewed as part of app-profiles plan v3, approved 2026-11-30 ("Apprall").** On 2026-11-29 the owner decided
 that the background engine, not the GDHub window, holds the controller for app profiles: "In the background engine"
 (`docs/plans/app-profiles-plan.md`, "Answers"). Plan v3 of app profiles put the move in its phases P2–P4. An independent
 read-only review of v3 against the code (16 findings, "Review" below) advised making the move its own plan, with its own
@@ -14,7 +14,7 @@ written to the controller by this plan.
 
 | # | Phase | Title | Exit | Status |
 |---|---|---|---|---|
-| 1 | C0 | Plan, review, the owner's OK | Review folded in; the owner's OK quoted | ▶ current |
+| 1 | C0 | Plan, review, the owner's OK | Review folded in; the owner's OK quoted | ✅ done 2026-11-30 00:37 (the owner: "Apprall", for this plan with app profiles v4) |
 | 2 | C1 | The control channel on its own actor, still in the app (app-only install) | `ControlActor` runs the control channel and the guard; the UI reads a main-actor mirror; Developer mode's lease calls are async; all their tests pass on the actor; rows 13 and 16 pass on the owner's controller | planned |
 | 3 | C2 | The link (E2b) and an engine that can open interface 4, sending nothing (app-only install) | XPC with the rules below; hello with the engine's instance id; leases and "editing" bound to the connection; the engine's controller status file; the engine opens interface 4 and receives (no send); tests green | planned |
 | 4 | C3 | The move: the engine talks to the controller; the app only reads (app-only install) | Battery, slot, sleep timer, give-back and Developer mode's controller ops through the engine; SIGTERM restore within its budget; rows 13, 16, 17, 18 pass again; in engine mode the app has no sender | planned |

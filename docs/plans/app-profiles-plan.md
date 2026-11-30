@@ -1,6 +1,6 @@
 # App profiles per game: the engine holds the controller and switches the app's own profiles
 
-Status: **plan v4 (2026-11-29), reviewed twice, not approved.**
+Status: **plan v4 (2026-11-29), reviewed twice, approved 2026-11-30 ("Apprall").**
 - v1 was made from the controller tests' answers (U1–U6, `docs/research/controller-hardware-vs-app.md`, "Questions for
   this controller") and a read-only map of the code.
 - v2 folded in an independent review of v1 (16 findings).
@@ -34,8 +34,8 @@ Three parts, each ending in something the owner uses; the next starts only on th
 
 | # | Phase | Title | Exit | Status |
 |---|---|---|---|---|
-| 1 | P0 | Plans, reviews, mockup, the owner's OK | Both plans reviewed and folded in; the owner's answers quoted in "Answers"; mockup approved | ▶ current |
-| 2 | P1 | Hardware checks the hold leans on (rows 19, 20); Back fixed in Developer mode (app-only install, today's architecture) | Every control's report and event bit in software mode with the hold's table; the 0 bytes decided; the light's rewrite rule; the rainbow after a give-back; the hardware description corrected | planned |
+| 1 | P0 | Plans, reviews, mockup, the owner's OK | Both plans reviewed and folded in; the owner's answers quoted in "Answers"; mockup approved | ✅ done 2026-11-30 00:37 (the owner: "Apprall": both plans and mockup v1b approved; work through the phases, stop only where the owner's hands are needed, push after each phase) |
+| 2 | P1 | Hardware checks the hold leans on (rows 19, 20); Back fixed in Developer mode (app-only install, today's architecture) | Every control's report and event bit in software mode with the hold's table; the 0 bytes decided; the light's rewrite rule; the rainbow after a give-back; the hardware description corrected | ▶ current |
 | — | — | **The move** (`controller-in-engine-plan.md`, C1–C4) | Its own ledger | planned |
 | 3 | P2 | The hold in the engine: the setting, set-up on every "on", the bar colour, the edge reader, the engine's software-mode rules (app-only install) | Tests green with the fake controller; installed; layout and mapping equal to their copies | planned |
 | 4 | P3 | The owner lives with the hold (row 21, then a few days of play) | Row 21 passes; the owner's word that games, paddles, G keys, volume and the bar are right with the hold on | planned |
@@ -306,7 +306,7 @@ The owner, 2026-11-29 (question dialog, after plan v2 and mockup v1 were sent):
 3. An app without its own profiles: **"Default"**.
 4. Switching to an app with several profiles: **"Last used there"**.
 
-The mockup has not been commented on yet.
+2026-11-30 00:37, after both plans and mockup v1b were sent for approval: **"Apprall"** (approve all; work through the phases, stop only where the owner's hands are needed).
 
 ## Not in this plan
 
