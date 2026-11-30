@@ -222,7 +222,14 @@ The engine has everything locally: the edge reader, report 0x06, `ConsumerKeyMut
     volume itself (CoreAudio). That is exact but loses the Mac's volume display, and it needs the owner's word.
 - **Profile is reserved** while the hold is on: Mapping mode hides it (hidden, not greyed).
 
-## Templates (each a Developer-mode template; Back always there; every ask has a "nothing happened" answer near the top)
+## Templates (each a Developer-mode template; Back always there; every ask lists every outcome)
+
+**Answers rule (owner, 2026-11-30):** every ask lists every outcome the owner could see, in plain words: a "nothing
+changed" answer near the top, then each kind of change (went off, blinked, changed colour, a moving rainbow, never came on,
+already like that when the step began), then "Something else" and "Not sure". No answer is a bare "Now": a timed ask has
+one answer per kind of change, pressed when it happens (the run keeps the time of any answer), and moves on by itself when
+nothing changes. `DevControllerTemplateTests.testEveryQuestionHasAnAnswerForEveryOutcome` checks rows 13–20; the branch's
+template tests check row 21. The first row 19 run (2026-11-30 08:35, version 1: "Now" or one other answer) is not used.
 
 | Row | Id | Title | Phase | What it answers |
 |---|---|---|---|---|
@@ -233,8 +240,8 @@ The engine has everything locally: the edge reader, report 0x06, `ConsumerKeyMut
 | 23 | `profiles-front-app` | Profiles: the app in front | P7 | The test set bound to Finder: the owner switches to Finder and back; the bar and the pad follow |
 | 24 | `profiles-combo-fast` | Profiles: Profile + G2 as fast as you can | P7 | Ten fast Profile + G2 combos: the volume does not move, and the pad gets nothing from G2 |
 
-**Templates built (P1):** row 19 `hw-light-rewrite`, built, version 1 (with the guard's `lightRewrite` op and the `restore` option
-`keepLights`); row 20 `hw-every-control`, built, version 1. Both are read by `scripts/tools/controller-tests.py` (lines labelled P1).
+**Templates built (P1):** row 19 `hw-light-rewrite`, built, version 2 (with the guard's `lightRewrite` op and the `restore` option
+`keepLights`; version 2 has the answers rule above); row 20 `hw-every-control`, built, version 2 (the G5 question's answers). Both are read by `scripts/tools/controller-tests.py` (lines labelled P1).
 
 - **Test profiles never touch the owner's files for good.** Rows 22–24 ask the engine, over the link, to hold a test
   set for the run. The engine copies the profiles state first and leaves a marker. It puts the state back at the run's end,
