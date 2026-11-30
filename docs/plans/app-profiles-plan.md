@@ -309,6 +309,17 @@ in the controller's own mode at 18:15, the controller keeps that, and it hides t
 18:15: the bar off until a Profile press; row 19 at 09:19, before the G5 test, showed the app's colours). To check: the
 setting off, G5 once (the bar on), the setting on again. Then row 21 again from the start.
 
+**Row 21, second run 2026-11-30 19:57, complete** (`dev-runs/2026-11-30T19-57-15_engine_hold-check.json`), after the owner
+turned the bar on with G5 (setting off, G5, setting on): **the bar stayed lit** for the 2 minutes, through the controller's
+power cycle (set up again), after the Mac woke (set up again) and through 10 minutes with another app in full screen; the
+paddles, SAX keys and G2–G4 passed again; the setting turned off gave the controller back (the moving rainbow, then the
+owner's colour with Profile). The G5 cause is confirmed. **But the bar was cyan, not green** ("always was cyan"): the hold
+wrote the screen green #39C16C, whose blue (0x6C) shows as cyan on the LEDs. Fixed: the hold writes pure green (LED values
+0, 255, 0; the lowest value 1 for the 0s). Also seen: Mac sleep gives the controller back (cyan to the rainbow) and the wake
+sets up again (back to the colour); a controller button did not wake the Mac, the mouse did (macOS, not GDHub). Lapses 2 in
+the run, both at expected moments (the power cycle, the setting off). Open for P3: the owner's check that the bar now looks
+green, then days of play.
+
 The first row 20 run (09:47) is not used (LT pulled before Go, the unseen 10 s). In this run LT and RT ran their whole
 20 s after a pull before Go (the step's rest was a frame with the trigger part way down); fixed: the back-at-rest check
 leaves the trigger values out.

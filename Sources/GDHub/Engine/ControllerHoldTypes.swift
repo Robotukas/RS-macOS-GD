@@ -82,8 +82,10 @@ struct HoldParameters: Equatable, Sendable {
     /// only with Profile pressed once round, either way.
     var giveBackKeepsLights = false
 
-    /// The hold's bar colour: the owner's profile colour, Green #39c16c, as a constant until profiles arrive in P4.
-    var barColour = LEDColor(r: 0x39, g: 0xC1, b: 0x6C)
+    /// The hold's bar colour: the owner's profile colour, Green, as a constant until profiles arrive in P4. LED values, not a
+    /// screen colour: the screen green #39C16C (blue 0x6C) showed as cyan on the bar (row 21, 2026-11-30: "always was cyan"),
+    /// so the bar gets pure green.
+    var barColour = LEDColor(r: 0x00, g: 0xFF, b: 0x00)
     var barColourName = "Green"
 
     /// After a lapse the hold sets up again at most once per this many seconds ...
