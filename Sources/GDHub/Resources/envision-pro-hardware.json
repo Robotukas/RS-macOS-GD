@@ -9,6 +9,9 @@
       "dpad_up": 1, "dpad_down": 2, "dpad_left": 3, "dpad_right": 4,
       "a": 5, "x": 6, "y": 7, "b": 8,
       "lb": 9, "rb": 10, "lt": 11, "rt": 12, "l3": 13, "r3": 14,
+      "view": 16, "menu": 17,
+      "paddle_outer_right": 18, "paddle_inner_right": 19, "paddle_inner_left": 20, "paddle_outer_left": 21,
+      "sax_left": 22, "sax_right": 23, "start": 24,
       "g1": 26, "g2": 27, "g3": 28, "g4": 29, "g5": 30, "profile": 31
     }
   }
