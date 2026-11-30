@@ -299,6 +299,16 @@ and on (the owner tried it again at 18:15; no eco mode); in software mode it sho
 the light stays the app's. An idea for later, not in this plan: under the hold the app could give G5 the same job (bar off
 and on), from its software event bit 30.
 
+**Row 21, `hold-check` version 3, first run 2026-11-30 19:15** (`dev-runs/2026-11-30T19-15-25_engine_hold-check.json`;
+stopped at step 15 by an Esc pressed by accident; Esc no longer stops a run and a stopped run can now be continued). Passed:
+the six paddle and SAX keys reach the pad as one item each under the hold (D-pad left, up, down, right, A, B), G2, G3 and G4
+change the volume, the hold set up again after the controller was switched off and on and after Mac sleep. **The bar stayed
+dark the whole time** (the owner: "It never turned on. Always light bar was off"; after the power cycle "it went Cyan bar
+on, and then quickly light went off"; after the wake "No, it is off"). Likely cause: the owner had turned the bar off with G5
+in the controller's own mode at 18:15, the controller keeps that, and it hides the app's colour too (rows 16 and 18 after
+18:15: the bar off until a Profile press; row 19 at 09:19, before the G5 test, showed the app's colours). To check: the
+setting off, G5 once (the bar on), the setting on again. Then row 21 again from the start.
+
 The first row 20 run (09:47) is not used (LT pulled before Go, the unseen 10 s). In this run LT and RT ran their whole
 20 s after a pull before Go (the step's rest was a frame with the trigger part way down); fixed: the back-at-rest check
 leaves the trigger values out.
