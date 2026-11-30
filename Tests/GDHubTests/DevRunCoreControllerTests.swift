@@ -1501,6 +1501,54 @@ final class DevRunCoreControllerTests: XCTestCase {
         XCTAssertEqual(DevPalette.recorded, DevPalette.pass, "a done step is green")
     }
 
+    // MARK: Typed answers (owner, 2026-11-30: "just allow me to type it answer")
+
+    func testATypedAnswerIsKeptInTheOwnersWordsWithTheTimeTypingBegan() {
+        let r = CRig()
+        r.start([R.ask("q", ["Nothing happened", "Something else", "Not sure"]), R.ask("next", ["A"])])
+        r.idle(4_000)
+        r.send(.typingStarted)                         // the owner saw it at 4 s and began typing
+        r.idle(9_000)                                  // typing takes a while
+        r.send(.typedAnswer("  Something else: the bar went off and on  "))
+        XCTAssertEqual(r.core.state, .step(index: 1, phase: .ask))
+        let a = r.attempt(0)
+        XCTAssertEqual(a?.answer, "Something else: the bar went off and on")
+        XCTAssertEqual(a?.typed, true)
+        XCTAssertEqual(a?.verdict, .recorded("Typed: Something else: the bar went off and on."))
+        XCTAssertEqual(try XCTUnwrap(a?.answeredMs), 4_000, accuracy: 60, "when typing began, not when Return was pressed")
+        XCTAssertNil(r.attempt(1))
+    }
+
+    func testTypingStopsATimedQuestionRunningOut() {
+        let r = CRig()
+        r.start([R.ask("q", ["Nothing changed", "Something else", "Not sure"], seconds: 5), R.ask("next", ["A"])])
+        r.idle(3_000)
+        r.send(.typingStarted)
+        r.idle(10_000)
+        XCTAssertEqual(r.core.state, .step(index: 0, phase: .ask), "still open while the owner types")
+        r.send(.typedAnswer("it blinked twice"))
+        XCTAssertNil(r.attempt(0)?.timedOut)
+        XCTAssertEqual(r.attempt(0)?.answer, "it blinked twice")
+        XCTAssertEqual(r.core.state, .step(index: 1, phase: .ask))
+    }
+
+    func testTheConsentAskTakesNoTypedAnswerAndEmptyWordsAreIgnored() {
+        let r = CRig()
+        r.start([R.consent(), R.ask("q", ["A"])])
+        r.idle(200)
+        r.send(.typingStarted)
+        r.send(.typedAnswer("go"))
+        XCTAssertEqual(r.core.state, .step(index: 0, phase: .ask), "Go on and Stop only")
+        XCTAssertEqual(r.consents, 0)
+        r.send(.answer(DevChoices.goOn))
+        r.idle(200)
+        r.send(.typedAnswer("   "))
+        XCTAssertEqual(r.core.state, .step(index: 1, phase: .ask), "nothing typed: still asking")
+        XCTAssertTrue(DevInstructionBox.opensTextBox("Something else"))
+        XCTAssertTrue(DevInstructionBox.opensTextBox("Somewhere else"))
+        XCTAssertFalse(DevInstructionBox.opensTextBox("Not sure"))
+    }
+
     func testNoPressWithoutTheFieldWaitsForever() {
         let r = CRig()
         r.start([R.press()], recordReceiver: true, keyTable: R.keyTable)
