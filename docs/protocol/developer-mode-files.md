@@ -607,7 +607,7 @@ ask's answers too.
   software-event bit checked against the hardware description's key table (`FLAG` where the control is not in the table, or its bit
   is not the table's byte; `--hardware PATH` names another description), and the two G5 answers.
 
-**Row 21, `hold-check`** ("GDHub holds the controller (P3)", plan: `docs/plans/app-profiles-plan.md`, P3; version 1, `underHold: true`,
+**Row 21, `hold-check`** ("GDHub holds the controller (P3)", plan: `docs/plans/app-profiles-plan.md`, P3; version 2, `underHold: true`,
 `requires: { "hold": true }`, no `recordReceiver`, no `paths`, no controller ops, no consent ask, no lease: the owner runs it with
 "Let GDHub run the controller" on and the bar Green, and the run changes nothing on the controller). Every check is a question, a
 judged press or the power step; there is a Back everywhere. About 20 minutes. Steps: `bar-lit` (a timed ask of 120 s: "Press Now if
@@ -624,8 +624,10 @@ not"; no timer) and `sleep-green` (the same question and answers); `fullscreen` 
 screen for 10 minutes", the detail "press Now if the bar went off or changed while you were away, or wait"; "Now", "It went off",
 "It changed colour") and `fullscreen-green` ("Is the bar still Green?"); `setting-off` ("Turn off Controller → Let GDHub run the
 controller, then press Done"; "Done", "I could not find it"), `setting-off-bar` ("What does the bar show now?": "Nothing, it is
-off", "A moving rainbow", "Green, my colour", "Something else", "Not sure") and `profile-back` (the Full check's Profile step, no
-ops, with row 19's "If it is already {profileStart}, press nothing" wording).
+off", "A moving rainbow", "Green, my colour", "Something else", "Not sure") and, from version 2, `own-colour-back` (a plain ask, no
+ops: "Press Profile until the light shows your own colour, then press Done"; "Done", "It did not come back", "Not sure"; under the hold the app
+does not read the profile slot, so there is nothing to count presses against). Version 1 ended with `profile-back` (the Full check's Profile step);
+the reader still reads it.
 
 Every attempt of a run of a template with `underHold` carries `hold` (`{atStart?, atEnd?}`; each `{state, lapses, lapsesTotal,
 setUps}`): the engine's hold status as the app's mirror had it when the step began and when it ended (`state` is the hold's word,
