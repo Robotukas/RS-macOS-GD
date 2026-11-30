@@ -246,6 +246,8 @@ enum DevProfileText {
         }
         out.title = fill(step.title)
         out.detail = fill(step.detail)
+        // The answers too: "{profileStart}, my colour" is a button of row 19.
+        if case .list(let answers)? = step.expect?.choices { out.expect?.choices = .list(answers.map(fill)) }
         return out
     }
 

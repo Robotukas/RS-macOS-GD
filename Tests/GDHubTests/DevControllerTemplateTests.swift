@@ -3,9 +3,10 @@ import XCTest
 
 final class DevControllerTemplateTests: XCTestCase {
     private let layout = ControlLayout.loadFromBundle()!
-    private let ids = ["hw-read", "hw-lights", "hw-software-mode", "hw-profile-to-app", "hw-gkeys-to-app", "hw-after-power-off"]
+    private let ids = ["hw-read", "hw-lights", "hw-software-mode", "hw-profile-to-app", "hw-gkeys-to-app", "hw-after-power-off",
+                         "hw-light-rewrite", "hw-every-control"]
 
-    func testPickerRowsAre13To18AndEarlierRowsKeepTheirPlaces() {
+    func testPickerRowsAre13To20AndEarlierRowsKeepTheirPlaces() {
         XCTAssertEqual(Array(DevTemplates.builtInOrder.prefix(12)),
                        ["full", "sticks", "gkeys", "paddles-sax-echo", "remap-g1-as-y", "remap-swap-a-b", "gkeys-volume",
                         "t7-rt-hold-toggle", "t8-latency", "echo-survey", "remap-paddles", "remap-triggers"])
@@ -156,5 +157,138 @@ final class DevControllerTemplateTests: XCTestCase {
         XCTAssertEqual(a2.pressSource, "softwareEvent")
         // Absent when not set: a report from before keeps its keys.
         XCTAssertFalse(String(decoding: try JSONEncoder().encode(DevAttempt()), as: UTF8.self).contains("pressSource"))
+    }
+
+    // MARK: Rows 19 and 20 (P1 of docs/plans/app-profiles-plan.md)
+
+    private func template(_ id: String) throws -> DevTemplate { try XCTUnwrap(DevBuiltins.generate(layout: layout).first { $0.id == id }, id) }
+
+    func testRow19IsTheLightRewriteTest() throws {
+        let t = try template("hw-light-rewrite")
+        XCTAssertEqual(DevTemplates.builtInOrder.firstIndex(of: "hw-light-rewrite"), 18, "row 19")
+        XCTAssertEqual(t.title, "Controller lights: how long a colour stays (P1)")
+        XCTAssertEqual(t.version, 1)
+        XCTAssertEqual(t.steps.map(\.id), ["consent", "wait-dark", "one-write", "every-12", "every-8", "every-4", "given-back-open", "given-back", "profile-back"])
+        XCTAssertTrue(t.steps[0].isConsentAsk, "the consent ask comes first")
+        XCTAssertEqual(t.steps[0].title, "This test puts the controller in software mode for about 6 minutes and lights its bar in four colours")
+        XCTAssertEqual(t.steps[0].detail, "Everything is put back at the end. Go on?")
+        XCTAssertTrue(t.notes.hasSuffix("Plan: docs/plans/app-profiles-plan.md (P1, row 19)."), t.notes)
+        func step(_ id: String) throws -> DevStep { try XCTUnwrap(t.steps.first { $0.id == id }, id) }
+        func ops(_ id: String) throws -> [DevControllerOpSpec] { try step(id).controller ?? [] }
+        func answers(_ id: String) throws -> [String]? { try step(id).expect?.choices?.answers(lights: .bundled) }
+
+        let wait = try step("wait-dark")
+        XCTAssertEqual(wait.seconds, 40)
+        XCTAssertEqual(wait.title, "Press Now when the light goes off")
+        XCTAssertEqual(wait.detail, "Software mode with the keep-alive, no colour sent yet. It may go off by itself; if it does not, wait.")
+        XCTAssertEqual(try ops("wait-dark"), [DevControllerOpSpec(op: "softwareMode"), DevControllerOpSpec(op: "heartbeat", on: true)])
+        XCTAssertEqual(try answers("wait-dark"), ["Now", "It stayed on"])
+
+        let one = try step("one-write")
+        XCTAssertEqual(one.seconds, 90)
+        XCTAssertEqual(one.title, "Press Now when the cyan goes off")
+        XCTAssertEqual(one.detail, "One colour sent, then nothing for 90 s.")
+        XCTAssertEqual(try ops("one-write"), [DevControllerOpSpec(op: "lights", all: "#00e5ff")])
+        XCTAssertEqual(try answers("one-write"), ["Now", "It never came on"])
+
+        for (id, colour, word, every) in [("every-12", "#ffb000", "amber", 12.0), ("every-8", "#0050ff", "blue", 8.0), ("every-4", "#ffffff", "white", 4.0)] {
+            let s = try step(id)
+            XCTAssertEqual(s.seconds, 60, id)
+            XCTAssertEqual(s.title, "Press Now if the \(word) goes off or blinks", id)
+            XCTAssertEqual(try ops(id), [DevControllerOpSpec(op: "lights", all: colour), DevControllerOpSpec(op: "lightRewrite", seconds: every)], id)
+            XCTAssertEqual(try answers(id), ["Now", "It never came on"], id)
+        }
+
+        let six = ["Nothing, it is off", "A moving rainbow", "\(DevProfileText.startPlaceholder), my colour", "The last test colour", "Something else", "Not sure"]
+        let open = try step("given-back-open")
+        XCTAssertEqual(open.title, "What does the light show now?")
+        XCTAssertEqual(open.detail, "The app gave the controller back its own settings but left the lights open.")
+        XCTAssertEqual(try ops("given-back-open"), [DevControllerOpSpec(op: "lightRewrite"), DevControllerOpSpec(op: "restore", keepLights: true)])
+        XCTAssertEqual(try answers("given-back-open"), six)
+        let closed = try step("given-back")
+        XCTAssertEqual(closed.title, "And now?")
+        XCTAssertEqual(closed.detail, "The lights were closed as well.")
+        XCTAssertEqual(try ops("given-back"), [DevControllerOpSpec(op: "restore")])
+        XCTAssertEqual(try answers("given-back"), six)
+
+        // The ops, in order, with the one restore of the template per give-back; the Profile step has none (it is done).
+        XCTAssertEqual(t.steps.flatMap { $0.controller ?? [] }.map(\.op),
+                       ["softwareMode", "heartbeat", "lights", "lights", "lightRewrite", "lights", "lightRewrite", "lights", "lightRewrite",
+                        "lightRewrite", "restore", "restore"])
+        let last = try XCTUnwrap(t.steps.last)
+        XCTAssertEqual(last.expect?.profileBack, true)
+        XCTAssertNil(last.controller)
+        XCTAssertTrue(last.detail.contains("If it is already \(DevProfileText.startPlaceholder), press nothing"), last.detail)
+        // Every other ask has a timed answer or a plain list; the run's placeholders are in the answers too.
+        XCTAssertTrue(t.steps.filter { $0.kind == "ask" && !$0.isConsentAsk }.allSatisfy { ($0.expect?.choices?.answers(lights: .bundled) ?? []).count >= 2 })
+    }
+
+    func testRow20IsTheEveryControlTest() throws {
+        let t = try template("hw-every-control")
+        XCTAssertEqual(DevTemplates.builtInOrder.firstIndex(of: "hw-every-control"), 19, "row 20")
+        XCTAssertEqual(t.title, "Controller keys: every control in software mode (P1)")
+        XCTAssertEqual(t.version, 1)
+        XCTAssertTrue(t.steps[0].isConsentAsk, "the consent ask comes first")
+        XCTAssertTrue(t.notes.hasSuffix("Plan: docs/plans/app-profiles-plan.md (P1, row 20)."), t.notes)
+        XCTAssertTrue(t.notes.contains("An eco toggle on G5, if there is one, may outlast the restore"), t.notes)
+        let order = ["dpad_up", "dpad_down", "dpad_left", "dpad_right", "a", "b", "x", "y", "lb", "rb", "lt", "rt", "l3", "r3", "view", "menu", "start",
+                     "paddle_outer_left", "paddle_inner_left", "paddle_inner_right", "paddle_outer_right", "sax_left", "sax_right",
+                     "g1", "g2", "g3", "g4", "g5"]
+        var want = ["consent"]
+        for id in order { want.append("own-\(id)"); if id == "g5" { want.append("own-g5-answer") } }
+        for id in order { want.append("sw-\(id)"); if id == "g5" { want.append("sw-g5-answer") } }
+        want += ["sw-profile", "profile-back"]
+        XCTAssertEqual(t.steps.map(\.id), want)
+        let presses = t.steps.filter { $0.kind == "record" }
+        XCTAssertEqual(presses.count, 28 * 2 + 1)
+        for s in presses {
+            XCTAssertEqual(s.expect?.noPressSeconds, 10, s.id)
+            let id = try XCTUnwrap(s.controls.first, s.id)
+            XCTAssertEqual(s.controls, [id], s.id)
+            XCTAssertEqual(s.expect?.rises, ["g4", "g5"].contains(id) ? 2 : 1, s.id)
+            XCTAssertNotNil(layout.control(id: id), "\(s.id): the control is in the layout")
+        }
+        XCTAssertEqual(presses.last?.id, "sw-profile", "Profile only in software mode")
+        XCTAssertFalse(t.steps.contains { $0.id == "own-profile" })
+        func step(_ id: String) throws -> DevStep { try XCTUnwrap(t.steps.first { $0.id == id }, id) }
+        // The ops: one readKeyTable at the first controller's-own step; software mode and the table at the first software step; the restore last.
+        let withOps = t.steps.filter { !($0.controller ?? []).isEmpty }
+        XCTAssertEqual(withOps.map(\.id), ["own-dpad_up", "sw-dpad_up", "profile-back"])
+        XCTAssertEqual(try step("own-dpad_up").controller, [DevControllerOpSpec(op: "readKeyTable")])
+        XCTAssertEqual(try step("sw-dpad_up").controller, [DevControllerOpSpec(op: "softwareMode"),
+                                                          DevControllerOpSpec(op: "keysToController", controls: ["g1", "g2", "g3", "g4", "g5"])])
+        XCTAssertEqual(try step("profile-back").controller, [DevControllerOpSpec(op: "restore")])
+        XCTAssertEqual(t.steps.last?.expect?.profileBack, true)
+        XCTAssertTrue(try step("profile-back").detail.contains("press nothing"), "already the start colour: press nothing")
+        // Texts.
+        XCTAssertEqual(try step("own-dpad_up").title, "Press D-pad up once")
+        XCTAssertEqual(try step("own-lt").title, "Pull LT fully once")
+        XCTAssertEqual(try step("sw-r3").title, "Press R3 in once")
+        XCTAssertEqual(try step("own-g4").title, "Press G4 twice")
+        XCTAssertTrue(try step("sw-start").detail.contains("A short press; do not hold it."))
+        XCTAssertTrue(try step("own-g2").detail.contains("volume down"))
+        XCTAssertTrue(try step("own-g3").detail.contains("volume up"))
+        XCTAssertTrue(try step("own-g4").detail.contains("mutes"))
+        XCTAssertTrue(try step("sw-paddle_outer_left").detail.hasSuffix("If nothing happens, wait: this step moves on by itself after 10 s."))
+        // The two G5 questions.
+        for id in ["own-g5-answer", "sw-g5-answer"] {
+            let q = try step(id)
+            XCTAssertEqual(q.kind, "ask", id)
+            XCTAssertEqual(q.title, "Did the light or anything else change when you pressed G5?", id)
+            XCTAssertEqual(q.expect?.choices?.answers(lights: .bundled), ["Nothing happened", "The light changed", "The light went off", "Something else", "Not sure"], id)
+        }
+        let at = { (id: String) in want.firstIndex(of: id)! }
+        XCTAssertEqual(at("own-g5-answer"), at("own-g5") + 1)
+        XCTAssertEqual(at("sw-g5-answer"), at("sw-g5") + 1)
+    }
+
+    func testRows19And20TakeTheRowsAfter18AndTheBundledFilesFollowThem() throws {
+        XCTAssertEqual(DevTemplates.builtInOrder.count, 20)
+        let entries = DevTemplates.load(folder: FileManager.default.temporaryDirectory.appendingPathComponent("none-\(UUID().uuidString)"), layout: layout)
+        for id in ["hw-light-rewrite", "hw-every-control"] {
+            let entry = try XCTUnwrap(entries.first { $0.id == id }, "\(id) is bundled")
+            XCTAssertEqual(entry.template, try template(id))
+            XCTAssertEqual(entry.problems, [])
+        }
     }
 }
