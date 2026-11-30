@@ -301,8 +301,9 @@ final class DevRunCoreControllerTests: XCTestCase {
         r.send(.back)
         XCTAssertEqual(r.core.state, .step(index: 1, phase: .controller), "the previous step is entered again, its ops first")
         XCTAssertEqual(r.opBatches.map(\.step), [1, 2, 1], "its ops are done again")
-        XCTAssertEqual(r.opBatches.last?.ops, [R.software, lights])
-        XCTAssertEqual(r.restores, 0, "going back puts nothing back")
+        XCTAssertEqual(r.opBatches.last?.ops, [DevControllerOpSpec(op: "restore"), R.software, lights],
+                       "the controller was changed: Back puts it back first, then makes step one's changes again")
+        XCTAssertEqual(r.restores, 0, "the run's own restore (the end of the run) has not happened")
         XCTAssertTrue(r.core.consentGiven, "consent already given stays given")
         r.send(.back)
         XCTAssertEqual(r.core.state, .step(index: 1, phase: .controller), "Back is ignored while the ops are in flight")
@@ -332,7 +333,11 @@ final class DevRunCoreControllerTests: XCTestCase {
         r.answerOps(step: 1)
         XCTAssertEqual(r.core.state, .step(index: 1, phase: .ask))
         r.send(.back)
-        XCTAssertEqual(r.core.state, .step(index: 0, phase: .ask), "after they answered Back works")
+        XCTAssertEqual(r.core.state, .step(index: 0, phase: .controller), "after they answered Back works (the controller is put back first)")
+        r.send(.back)
+        XCTAssertEqual(r.opBatches.count, 2, "and the rewound entry's own ops are not recalled or sent twice")
+        r.answerOps(step: 0)
+        XCTAssertEqual(r.core.state, .step(index: 0, phase: .ask))
     }
 
     func testBackToTheConsentAskAsksAgainAndConsentStaysGiven() {
@@ -341,16 +346,20 @@ final class DevRunCoreControllerTests: XCTestCase {
         r.goOn()
         r.answerOps(step: 1)
         r.send(.back)
+        XCTAssertEqual(r.core.state, .step(index: 0, phase: .controller), "the controller is put back before the question comes again")
+        XCTAssertEqual(r.opBatches.last?.ops, [DevControllerOpSpec(op: "restore")])
+        r.answerOps(step: 0)
         XCTAssertEqual(r.core.state, .step(index: 0, phase: .ask))
         XCTAssertEqual(r.core.currentAsk, DevRunCore.AskInfo(step: 0, choices: ["Go on", "Stop"], isConsent: true, seconds: nil))
         XCTAssertTrue(r.core.consentGiven, "the writes already happened: consent stays given")
         XCTAssertFalse(r.core.canGoToPreviousStep)
         XCTAssertEqual(r.restores, 0)
-        XCTAssertEqual(r.opBatches.count, 1, "no ops while the question is on screen")
+        XCTAssertEqual(r.opBatches.count, 2, "no ops while the question is on screen")
         // Go on again: the next step's ops are done again.
         r.goOn()
         XCTAssertEqual(r.core.state, .step(index: 1, phase: .controller))
-        XCTAssertEqual(r.opBatches.map(\.step), [1, 1])
+        XCTAssertEqual(r.opBatches.map(\.step), [1, 0, 1])
+        XCTAssertEqual(r.opBatches.last?.ops, [R.software], "going forward again, a step has only its own ops")
         XCTAssertEqual(r.core.results[0][0]?.attempts.first?.superseded, true)
         XCTAssertEqual(r.core.results[0][0]?.attempts.last?.answer, "Go on")
     }
@@ -361,6 +370,7 @@ final class DevRunCoreControllerTests: XCTestCase {
         r.goOn()
         r.answerOps(step: 1)
         r.send(.back)
+        r.answerOps(step: 0)
         r.send(.answer("Stop"))
         XCTAssertEqual(r.core.state, .restoring, "the usual restore: something was written")
         XCTAssertEqual(r.restores, 1)
@@ -375,7 +385,7 @@ final class DevRunCoreControllerTests: XCTestCase {
         // Skip and Esc on that ask end the run the same way.
         let skip = CRig()
         skip.start([R.consent(), R.ask("one", ["A"], ops: [R.software])])
-        skip.goOn(); skip.answerOps(step: 1); skip.send(.back); skip.send(.skip)
+        skip.goOn(); skip.answerOps(step: 1); skip.send(.back); skip.answerOps(step: 0); skip.send(.skip)
         XCTAssertEqual(skip.core.state, .restoring)
         XCTAssertEqual(skip.restores, 1)
     }
@@ -416,6 +426,8 @@ final class DevRunCoreControllerTests: XCTestCase {
         r.answerOps(step: 1)
         // Back to the consent ask after the controller was changed says so in the report.
         r.send(.back)
+        XCTAssertEqual(r.core.state, .step(index: 0, phase: .controller))
+        r.answerOps(step: 0)
         XCTAssertEqual(r.core.state, .step(index: 0, phase: .ask))
         r.send(.answer("Stop"))
         r.send(.restoreResult(CRig.restoredOK))
@@ -440,6 +452,224 @@ final class DevRunCoreControllerTests: XCTestCase {
         r.answerOps(step: 2)
         r.send(.answer("B"))
         XCTAssertEqual(r.core.state, .restoring)
+    }
+
+    // MARK: Back puts the controller back as the landed step first had it (app profiles plan, P1)
+
+    private static let restoreOp = DevControllerOpSpec(op: "restore")
+    private static let readKeys = DevControllerOpSpec(op: "readKeyTable")
+    private static let g2 = DevControllerOpSpec(op: "keysToController", controls: ["g2"])
+
+    /// Row 17 in short: consent (no ops), own (read the key table), sw (software mode), changed (G2 to the controller). The run
+    /// stands on `changed`, its ops answered.
+    private func row17() -> CRig {
+        let r = CRig()
+        r.start([R.consent(), R.ask("own", ["A"], ops: [Self.readKeys]), R.ask("sw", ["A"], ops: [R.software]),
+                 R.ask("changed", ["A"], ops: [Self.g2])])
+        r.goOn()
+        r.answerOps(step: 1); r.send(.answer("A"))
+        r.answerOps(step: 2); r.send(.answer("A"))
+        r.answerOps(step: 3)
+        XCTAssertEqual(r.core.state, .step(index: 3, phase: .ask))
+        return r
+    }
+
+    func testBackAfterAChangeRestoresFirstAndRedoesEveryOpUpToTheStepLandedOn() {
+        let r = row17()
+        r.send(.back)
+        XCTAssertEqual(r.core.state, .step(index: 2, phase: .controller))
+        XCTAssertEqual(r.opBatches.last?.step, 2)
+        XCTAssertEqual(r.opBatches.last?.ops, [Self.restoreOp, Self.readKeys, R.software],
+                       "restore, what step own did, then sw's own op")
+        r.answerOps(step: 2)
+        XCTAssertEqual(r.core.state, .step(index: 2, phase: .ask))
+        // Back again, to own: the software mode of sw is not made again, the key table is read after the restore.
+        r.send(.back)
+        XCTAssertEqual(r.core.state, .step(index: 1, phase: .controller))
+        XCTAssertEqual(r.opBatches.last?.step, 1)
+        XCTAssertEqual(r.opBatches.last?.ops, [Self.restoreOp, Self.readKeys])
+        r.answerOps(step: 1)
+        XCTAssertEqual(r.core.state, .step(index: 1, phase: .ask))
+        XCTAssertEqual(r.restores, 0, "the run's own restore is for the end of the run")
+        // Only reads were made after that restore: the controller is as it was at the start, so Back is as it was before.
+        r.send(.back)
+        XCTAssertEqual(r.core.state, .step(index: 0, phase: .ask), "nothing was changed since the restore: no rewind")
+        XCTAssertEqual(r.opBatches.count, 5)
+        // Forward again: every step has only its own ops.
+        r.goOn()
+        XCTAssertEqual(r.opBatches.last?.ops, [Self.readKeys])
+    }
+
+    func testBackBeforeAnyChangeDoesOnlyTheStepsOwnOps() {
+        let r = CRig()
+        r.start([R.consent(), R.ask("a", ["A"], ops: [R.readMode]), R.ask("b", ["A"], ops: [Self.readKeys])])
+        r.goOn()
+        r.answerOps(step: 1); r.send(.answer("A"))
+        r.answerOps(step: 2)
+        r.send(.back)
+        XCTAssertEqual(r.core.state, .step(index: 1, phase: .controller))
+        XCTAssertEqual(r.opBatches.last?.ops, [R.readMode], "unchanged behaviour: no restore, no replay")
+        r.answerOps(step: 1)
+        r.send(.answer("A"))
+        XCTAssertEqual(r.attempt(1)?.afterBackRestore, nil)
+        XCTAssertEqual(r.core.results[0][1]?.attempts.first?.superseded, true)
+        r.answerOps(step: 2)
+        r.send(.stop)
+        r.send(.restoreResult(CRig.restoredOK))
+        XCTAssertFalse(r.reports[0].notes.contains { $0.contains("went back to step") }, "\(r.reports[0].notes)")
+    }
+
+    func testARestoreStepInTheMiddleIsNeverCrossedAndTheReplayStartsAtIt() {
+        let r = CRig()
+        r.start([R.consent(), R.ask("one", ["A"], ops: [R.software]),
+                 R.ask("mid", ["A"], ops: [Self.restoreOp, R.readMode]),
+                 R.ask("two", ["A"], ops: [R.software, Self.g2]),
+                 R.ask("three", ["A"])])
+        r.goOn()
+        r.answerOps(step: 1); r.send(.answer("A"))
+        r.answerOps(step: 2); r.send(.answer("A"))
+        r.answerOps(step: 3); r.send(.answer("A"))
+        XCTAssertEqual(r.core.state, .step(index: 4, phase: .ask))
+        r.send(.back)
+        XCTAssertEqual(r.opBatches.last?.step, 3)
+        XCTAssertEqual(r.opBatches.last?.ops, [Self.restoreOp, R.readMode, R.software, Self.g2],
+                       "one's software mode is before the restore point: not replayed; mid's other ops are, its restore is not")
+        r.answerOps(step: 3)
+        XCTAssertTrue(r.core.canGoToPreviousStep, "mid itself can still be gone back to")
+        r.send(.back)
+        XCTAssertEqual(r.opBatches.last?.step, 2)
+        XCTAssertEqual(r.opBatches.last?.ops, [Self.restoreOp, R.readMode], "the restore step's own ops are all it needs: no second restore")
+        r.answerOps(step: 2)
+        XCTAssertEqual(r.attempt(2)?.afterBackRestore, nil, "not a rewind: the step restores anyway")
+        XCTAssertFalse(r.core.canGoToPreviousStep, "never before the step whose restore ran")
+        let batches = r.opBatches.count
+        r.send(.back)
+        XCTAssertEqual(r.core.state, .step(index: 2, phase: .controller), "it restarts the step instead")
+        XCTAssertEqual(r.opBatches.count, batches + 1)
+        XCTAssertEqual(r.opBatches.last?.ops, [Self.restoreOp, R.readMode])
+    }
+
+    func testTheAttemptAfterARewindingBackIsMarkedAndTheReportSaysSoOncePerBack() throws {
+        let r = row17()
+        r.send(.back)
+        r.answerOps(step: 2)
+        r.send(.answer("A"))
+        let a = try XCTUnwrap(r.attempt(2))
+        XCTAssertEqual(a.afterBackRestore, true)
+        XCTAssertEqual(a.controller?.map(\.op), ["restore", "readKeyTable", "softwareMode"], "the records are the restore, the replay, the own ops")
+        let first = try XCTUnwrap(r.core.results[0][2]?.attempts.first)
+        XCTAssertEqual(first.afterBackRestore, nil, "the first run of the step was not after a Back")
+        XCTAssertEqual(first.controller?.map(\.op), ["softwareMode"])
+        XCTAssertEqual(first.superseded, true)
+        // The step after it, entered going forward, has its own ops only and is not marked.
+        XCTAssertEqual(r.opBatches.last?.step, 3)
+        XCTAssertEqual(r.opBatches.last?.ops, [Self.g2])
+        r.answerOps(step: 3)
+        r.send(.back)
+        r.answerOps(step: 2)
+        r.send(.answer("A"))
+        r.answerOps(step: 3)
+        r.send(.answer("A"))
+        r.send(.restoreResult(CRig.restoredOK))
+        let report = try XCTUnwrap(r.reports.last)
+        let words = "The owner went back to step sw after the controller had been changed; the controller was put back and the earlier steps' changes were made again before sw ran."
+        XCTAssertEqual(report.notes.filter { $0.hasPrefix("The owner went back") }, [words, words], "one note per Back")
+        // The file keeps the mark, writes it only when true, and an older report (no key) still reads.
+        let data = try report.encoded()
+        let text = String(decoding: data, as: UTF8.self)
+        XCTAssertTrue(text.contains("\"afterBackRestore\""), "a marked attempt is written")
+        let back = try XCTUnwrap(DevRunReport.decode(data))
+        XCTAssertEqual(back, report)
+        XCTAssertEqual(back.steps[2].attempts.last?.afterBackRestore, true)
+        XCTAssertFalse(String(decoding: try JSONEncoder().encode(DevAttempt()), as: UTF8.self).contains("afterBackRestore"), "absent when not set")
+        let old = try JSONDecoder().decode(DevAttempt.self, from: Data("{\"superseded\":false}".utf8))
+        XCTAssertNil(old.afterBackRestore)
+    }
+
+    func testARefusedRestoreOrReplayedOpOfARewindFailsTheStepLikeAnyOtherRefusedOp() throws {
+        let r = row17()
+        r.send(.back)
+        r.answerOps(step: 2, statuses: [9])
+        XCTAssertEqual(r.verdict(2), .fail("the controller did not accept: restore (status 9)"))
+        XCTAssertEqual(r.attempt(2)?.afterBackRestore, true, "the attempt that ran with the rewound list says so")
+        XCTAssertEqual(r.attempt(2)?.controller?.map(\.status), [9])
+        XCTAssertEqual(r.core.state, .restoring)
+        XCTAssertEqual(r.restores, 1)
+        r.send(.restoreResult(CRig.restoredOK))
+        XCTAssertEqual(r.core.state, .finished)
+        XCTAssertFalse(try XCTUnwrap(r.reports.last).complete)
+        // A replayed op that is refused ends the run the same way.
+        let q = row17()
+        q.send(.back)
+        q.answerOps(step: 2, statuses: [0, 0, 5])
+        XCTAssertEqual(q.verdict(2), .fail("the controller did not accept: softwareMode (status 5)"))
+        XCTAssertEqual(q.core.state, .restoring)
+        // And a rewind that gets no answer ends at the ops deadline.
+        let t = row17()
+        t.send(.back)
+        t.advance(61_000, step: 500)
+        XCTAssertEqual(t.core.state, .restoring)
+        guard case .fail(let why)? = t.verdict(2) else { return XCTFail("\(String(describing: t.verdict(2)))") }
+        XCTAssertTrue(why.contains("0 of 3 ops done"), why)
+    }
+
+    func testBackFromAPausedRunRewindsWhenTheStepIsResumed() {
+        let r = CRig()
+        r.start([R.consent(), R.rest("own", ops: [Self.readKeys]), R.rest("sw", ops: [R.software]), R.rest("changed", ops: [Self.g2])])
+        r.goOn()
+        for i in 1...3 {
+            var guardCount = 0
+            while r.core.state != .step(index: i, phase: .controller), guardCount < 400 { r.advance(50); guardCount += 1 }
+            XCTAssertEqual(r.core.state, .step(index: i, phase: .controller))
+            r.answerOps(step: i)
+        }
+        r.send(.controllerActive(false))
+        guard case .paused(3, _) = r.core.state else { return XCTFail("\(r.core.state)") }
+        r.send(.controllerActive(true))
+        let batches = r.opBatches.count
+        r.send(.back)
+        guard case .paused(2, .step(2)) = r.core.state else { return XCTFail("\(r.core.state)") }
+        XCTAssertEqual(r.opBatches.count, batches, "nothing is sent while the run is paused")
+        r.send(.resume)
+        XCTAssertEqual(r.core.state, .step(index: 2, phase: .controller))
+        XCTAssertEqual(r.opBatches.last?.ops, [Self.restoreOp, Self.readKeys, R.software])
+        r.answerOps(step: 2)
+        XCTAssertEqual(r.core.state, .step(index: 2, phase: .ready))
+        r.send(.stop)
+        r.send(.restoreResult(CRig.restoredOK))
+        XCTAssertEqual(r.reports[0].notes.filter { $0.contains("went back to step sw") }.count, 1)
+        XCTAssertEqual(r.core.results[0][2]?.attempts.last?.afterBackRestore, true)
+    }
+
+    func testAPowerStepLandedOnByBackRunsItsRewoundOpsBeforeItSuspendsTheGuard() {
+        let r = CRig()
+        var power = R.power()
+        power.controller = [R.readMode]
+        r.start([R.consent(), R.ask("one", ["A"], ops: [R.software]), power, R.ask("after", ["A"])])
+        r.goOn()
+        r.answerOps(step: 1); r.send(.answer("A"))
+        r.answerOps(step: 2)
+        XCTAssertEqual(r.suspends, [true])
+        r.advance(1000)
+        r.send(.controllerActive(false))
+        r.advance(1000)
+        r.send(.controllerActive(true))
+        XCTAssertEqual(r.core.state, .step(index: 3, phase: .ask))
+        XCTAssertEqual(r.suspends, [true, false])
+        r.send(.back)
+        XCTAssertEqual(r.core.state, .step(index: 2, phase: .controller))
+        XCTAssertEqual(r.opBatches.last?.ops, [Self.restoreOp, R.software, R.readMode])
+        XCTAssertEqual(r.suspends, [true, false], "the guard is not suspended while the restore and the replay are out")
+        r.answerOps(step: 2)
+        XCTAssertEqual(r.core.state, .step(index: 2, phase: .power))
+        XCTAssertEqual(r.suspends, [true, false, true], "it waits for the off and on as before")
+        // Back from the power step itself, after its ops: the suspension ends, the step before is rewound as well.
+        r.send(.back)
+        XCTAssertEqual(r.suspends, [true, false, true, false])
+        XCTAssertEqual(r.opBatches.last?.step, 1)
+        XCTAssertEqual(r.opBatches.last?.ops, [Self.restoreOp, R.software])
+        r.answerOps(step: 1)
+        XCTAssertEqual(r.suspends, [true, false, true, false])
     }
 
     func testStartIsBlockedByAnUnmetMappingRequirement() {

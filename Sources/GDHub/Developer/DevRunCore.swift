@@ -509,6 +509,14 @@ struct DevRunCore {
     private var stopAfterOps = false
     /// The position of the step whose `restore` op was accepted (the controller is back in its own mode from there on).
     private var restoredAtPos: Int?
+    /// An op that changes the controller has been handed out since the start or since the last `restore` (a restore op in the
+    /// same list, after it, clears it): what a Back has to undo.
+    private var dirtySinceRestore = false
+    /// The steps (indexes) whose `opsRecords` come from an entry that began with a restore and the earlier steps' ops.
+    private var opsRewound: Set<Int> = []
+    /// Back was pressed on a paused run (or the run was paused while a rewound entry's ops were out): the step is entered with
+    /// the rewind when it is resumed.
+    private var rewindOnResume = false
     private var powerSuspended = false
     private var restoreStartNs: UInt64 = 0
     private var finishComplete = false
@@ -626,6 +634,12 @@ struct DevRunCore {
         var consumerDropped = 0
         /// A step with controller ops: what the controller answered.
         var controllerRecords: [DevControllerOpRecord] = []
+        /// The ops of this entry as handed to the shell (the step's own, or after a Back that rewinds: a restore, the earlier
+        /// steps' ops, then its own), and how many of them come before the step's own.
+        var ops: [DevControllerOpSpec] = []
+        var ownOffset = 0
+        /// This entry follows a Back that put the controller back first.
+        var rewound = false
         /// An ask step: when the question was put.
         var askStartNs: UInt64 = 0
         /// A power step: whether the controller has been seen inactive since it began, and when it first was.
@@ -792,6 +806,9 @@ struct DevRunCore {
         controllerTouched = false
         opsRecords = [:]
         restoredAtPos = nil
+        dirtySinceRestore = false
+        opsRewound = []
+        rewindOnResume = false
         stopAfterOps = false
         powerSuspended = false
         restoreRecord = nil
@@ -1014,7 +1031,7 @@ struct DevRunCore {
         return nil
     }
 
-    private mutating func enterStep(at start: Int, a: inout [Action]) {
+    private mutating func enterStep(at start: Int, rewind: Bool = false, a: inout [Action]) {
         guard let s = setup else { return }
         var p = start
         while p < order.count {
@@ -1030,6 +1047,7 @@ struct DevRunCore {
             }
             pos = p
             var c = Cur(idx: idx, startedNs: clock, entry: lastSeen, entryRaw: lastRaw)
+            c.rewound = rewind && p == start
             c.pathAtReady = observedPathName()
             c.parityBefore = parity()
             c.echoBefore = (echoCounters, echoState.flags & EchoState.valid != 0)
@@ -1041,13 +1059,23 @@ struct DevRunCore {
         passFinished(a: &a)
     }
 
-    /// The start of the step on hand: its controller ops first (once per run), then the step itself.
+    /// The start of the step on hand: its controller ops first (once per run), then the step itself. After a Back that rewinds,
+    /// the ops are a restore, the earlier steps' ops and then the step's own (`rewindPrefix`).
     private mutating func beginStep(a: inout [Action]) {
         guard let c = cur, let r = rs else { return }
-        if let ops = r.step.controller, !ops.isEmpty {
+        var ops = r.step.controller ?? []
+        var offset = 0
+        if c.rewound, let prefix = rewindPrefix(at: pos) {
+            offset = prefix.count
+            ops = prefix + ops
+        }
+        cur!.ops = ops
+        cur!.ownOffset = offset
+        if !ops.isEmpty {
             if let done = opsRecords[c.idx] {
                 // Entered again (Resume): the ops were done, they are not done twice.
                 cur!.controllerRecords = done
+                if opsRewound.contains(c.idx) { cur!.rewound = true }
             } else {
                 startOps(ops, a: &a)
                 return
@@ -1397,6 +1425,7 @@ struct DevRunCore {
             if c.consumerDropped > 0 { att.consumerDropped = c.consumerDropped }
         }
         if !c.controllerRecords.isEmpty { att.controller = c.controllerRecords }
+        if c.rewound { att.afterBackRestore = true }
         if c.openedBySoftwareEvent { att.pressSource = "softwareEvent" }
         return att
     }
@@ -1976,15 +2005,23 @@ struct DevRunCore {
         }
         opsEmitted = true
         if ops.contains(where: \.changesController) { controllerTouched = true }
+        for op in ops {
+            if op.op == "restore" { dirtySinceRestore = false } else if op.changesController { dirtySinceRestore = true }
+        }
         a.append(.controllerOps(step: c.idx, ops: ops))
     }
 
     private mutating func onOpResults(step: Int, results: [DevControllerOpRecord], a: inout [Action]) {
         guard case .step(let idx, .controller) = state, idx == step, cur != nil, let r = rs else { return }
-        let specs = r.step.controller ?? []
+        let specs = cur!.ops
+        let own = cur!.ownOffset
         cur!.controllerRecords = results
         opsRecords[idx] = results
-        if zip(specs, results).contains(where: { $0.op == "restore" && $1.status == 0 }) { restoredAtPos = pos }
+        if cur!.rewound { opsRewound.insert(idx) }
+        // Only the step's own restore marks the point Back does not cross; the one that opens a rewound entry does not.
+        if zip(specs, results).enumerated().contains(where: { $0.offset >= own && $0.element.0.op == "restore" && $0.element.1.status == 0 }) {
+            restoredAtPos = pos
+        }
         for (i, record) in results.enumerated() where i < specs.count && specs[i].failed(record) {
             failOpStep("the controller did not accept: \(specs[i].op) (\(record.statusWords))", a: &a)
             return
@@ -2015,7 +2052,7 @@ struct DevRunCore {
     private mutating func tickOps(now: UInt64, a: inout [Action]) {
         guard now >= phaseStartNs, now - phaseStartNs >= Timing.opsDeadline else { return }
         let seen = cur?.controllerRecords.count ?? 0
-        let total = rs?.step.controller?.count ?? 0
+        let total = cur?.ops.count ?? 0
         failOpStep("the controller did not answer (\(seen) of \(total) ops done after \(Timing.opsDeadline / 1_000_000_000) s)", a: &a)
     }
 
@@ -2184,6 +2221,8 @@ struct DevRunCore {
         guard prompt == nil, !isDialogueStep else { return }
         switch state {
         case .step(let idx, _):
+            // Paused with a rewound entry's ops still out (their answer is dropped): the step is entered with the rewind again.
+            if cur?.rewound == true, opsRecords[idx] == nil { rewindOnResume = true }
             closeOpen(.invalid("paused" + (reason.map { ": " + $0 } ?? "")), superseded: true, detail: reason ?? "Paused by the owner.")
             state = .paused(index: idx, resumeTo: .step(pos))
         case .switching, .betweenPasses:
@@ -2200,16 +2239,23 @@ struct DevRunCore {
         guard case .paused(_, let to) = state else { return }
         pauseReason = nil
         switch to {
-        case .step(let p): enterStep(at: p, a: &a)
+        case .step(let p):
+            let rewind = rewindOnResume
+            rewindOnResume = false
+            enterStep(at: p, rewind: rewind, a: &a)
         case .switching: beginSwitch(a: &a)
         }
     }
 
     /// Back is always there. During a step it goes to the previous step (a question, the power step and the start of a window)
-    /// or redoes the step; the ops of the step it lands on are done again when it is entered (they are idempotent: a read, the
-    /// mode, the lights, the same key bytes), and what the ops answered the first time stays in the report as a superseded
-    /// attempt. Consent already given stays given. Ops in flight are not recalled and Back is ignored until they have answered
-    /// (pressing it again is cheap; waiting would leave a decision hanging behind the ops).
+    /// or redoes the step; the ops of the step it lands on are done again when it is entered, and what the ops answered the
+    /// first time stays in the report as a superseded attempt. Consent already given stays given. Ops in flight are not
+    /// recalled and Back is ignored until they have answered (pressing it again is cheap; waiting would leave a decision
+    /// hanging behind the ops).
+    ///
+    /// A Back that lands on an earlier step after the controller was changed puts the controller back first and makes the
+    /// earlier steps' changes again (`rewindPrefix`): the step then runs with the controller as it was the first time it was
+    /// reached. Restarting the step ("Restart step") does not: its own ops are idempotent.
     private mutating func back(a: inout [Action]) {
         switch state {
         case .step(_, .controller):
@@ -2221,9 +2267,10 @@ struct DevRunCore {
             if early, let p = backTarget(before: pos) {
                 closeOpen(.invalid("went back"), superseded: true, detail: "The owner went back.")
                 supersedeLast(of: order[p])
-                noteBackAfterChange(to: order[p])
+                let rewind = rewindApplies(at: p)
+                noteBackAfterChange(to: order[p], rewind: rewind)
                 forgetOps(from: p)
-                enterStep(at: p, a: &a)
+                enterStep(at: p, rewind: rewind, a: &a)
             } else {
                 closeOpen(.invalid("restarted"), superseded: true, detail: "The owner restarted the step.")
                 forgetOps(from: pos)
@@ -2232,8 +2279,10 @@ struct DevRunCore {
         case .paused(_, .step(let at)):
             if let p = backTarget(before: at) {
                 supersedeLast(of: order[p])
-                noteBackAfterChange(to: order[p])
+                let rewind = rewindApplies(at: p)
+                noteBackAfterChange(to: order[p], rewind: rewind)
                 forgetOps(from: p)
+                rewindOnResume = rewind
                 pos = p
                 state = .paused(index: order[p], resumeTo: .step(p))
             }
@@ -2245,14 +2294,38 @@ struct DevRunCore {
     /// The ops of the step at `p` and of every later step are done again when they are entered: the controller is no longer as
     /// their first run left it (the lit LED of the step before is another one now). Only a Resume keeps a step's ops as done.
     private mutating func forgetOps(from p: Int) {
-        for q in p..<max(order.count, p) { opsRecords[order[q]] = nil }
+        for q in p..<max(order.count, p) {
+            opsRecords[order[q]] = nil
+            opsRewound.remove(order[q])
+        }
     }
 
-    /// Going back does not undo what the earlier steps changed: the step it lands on runs with the controller as it is now. The
-    /// report says so once the controller has been changed.
-    private mutating func noteBackAfterChange(to idx: Int) {
-        guard controllerTouched, let s = setup, s.steps.indices.contains(idx) else { return }
-        notes.append("The owner went back to step \(s.steps[idx].step.id) after the controller had been changed; that step ran with the controller as it was then, not as it was the first time.")
+    /// Whether a Back to position `p` has to put the controller back first: it was changed since the start or the last restore,
+    /// and the step's own ops do not restore anyway (the restore step itself).
+    private func rewindApplies(at p: Int) -> Bool {
+        guard dirtySinceRestore, let s = setup, p < order.count else { return false }
+        return !(s.steps[order[p]].step.controller ?? []).contains { $0.op == "restore" }
+    }
+
+    /// The ops that come before the own ops of the step at `p` after a rewinding Back: a restore, then the ops of every step
+    /// that is not skipped from the last restore point (the step whose restore ran, else the first) up to the one before `p`,
+    /// in order, without their restore ops.
+    private func rewindPrefix(at p: Int) -> [DevControllerOpSpec]? {
+        guard let s = setup, p <= order.count else { return nil }
+        var ops = [DevControllerOpSpec(op: "restore")]
+        for q in (restoredAtPos ?? 0)..<p {
+            let rsx = s.steps[order[q]]
+            guard rsx.skipReason == nil else { continue }
+            ops += (rsx.step.controller ?? []).filter { $0.op != "restore" }
+        }
+        return ops
+    }
+
+    /// Going back after the controller was changed puts it back and makes the earlier changes again. The report says so, once
+    /// per Back.
+    private mutating func noteBackAfterChange(to idx: Int, rewind: Bool) {
+        guard rewind, let s = setup, s.steps.indices.contains(idx) else { return }
+        notes.append("The owner went back to step \(s.steps[idx].step.id) after the controller had been changed; the controller was put back and the earlier steps' changes were made again before \(s.steps[idx].step.id) ran.")
     }
 
     private mutating func skip(a: inout [Action]) {
@@ -2281,6 +2354,7 @@ struct DevRunCore {
             cur = nil
             enterStep(at: pos + 1, a: &a)
         case .paused(let idx, .step(let at)):
+            rewindOnResume = false
             append(skipped(idx), to: idx)
             var p = at + 1
             while p < order.count, setup!.steps[order[p]].skipReason != nil {

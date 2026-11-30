@@ -886,6 +886,10 @@ struct DevAttempt: Codable, Equatable {
     var consumerDropped: Int?
     /// A step with controller ops: what each op sent and what the controller answered. Absent for every other step.
     var controller: [DevControllerOpRecord]?
+    /// The owner went back to this step after the controller had been changed: the step's `controller` records start with a
+    /// `restore` and the earlier steps' ops made again, then its own. Encoded only when true (a report from before it existed
+    /// has no key); the readers mark the attempt.
+    var afterBackRestore: Bool?
     /// An ask step: the answer the owner gave, the time from the question to the click in ms, and for a timed question that
     /// ran out `timedOut` (then there is no answer). Absent for every other step.
     var answer: String?
@@ -924,6 +928,7 @@ struct DevAttempt: Codable, Equatable {
         consumer = try? c.decodeIfPresent([DevTimedHex].self, forKey: .consumer)
         consumerDropped = try? c.decodeIfPresent(Int.self, forKey: .consumerDropped)
         controller = try? c.decodeIfPresent([DevControllerOpRecord].self, forKey: .controller)
+        afterBackRestore = try? c.decodeIfPresent(Bool.self, forKey: .afterBackRestore)
         answer = try? c.decodeIfPresent(String.self, forKey: .answer)
         answeredMs = try? c.decodeIfPresent(Double.self, forKey: .answeredMs)
         timedOut = try? c.decodeIfPresent(Bool.self, forKey: .timedOut)

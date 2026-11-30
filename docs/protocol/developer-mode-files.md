@@ -363,18 +363,28 @@ names the control). Pause is not offered while ops are in flight, on a question 
 
 **Back (←) is always there**, also in a run with controller ops. On a question, on the power step and at the start of a step it
 goes to the previous step (late in a window it redoes the step, as for any template; with no step before it, it redoes the
-step it is on). **The ops of the step it lands on, and of every later step, are done again** when they are entered (they are
-idempotent: the same reads, the same mode, the same lights, the same key bytes; a second `readKeyTable` is recorded and never
-adopted), so that the LED of the question you go back to is the one that lights. The answer or recording given the first time stays in `attempts`,
-marked `superseded`, and the step is judged on its last attempt. **Consent already given stays given** (the writes have happened):
-going back to the consent ask asks it again, "Go on" carries on, and "Stop" (or Skip, Esc) there ends the run with the usual
-restore (its note says the controller is given back, not "nothing was written"). Back never goes to a step before one whose
-`restore` op has run (the controller is back in its own mode there); on that step it redoes the step. Back does not undo what
-earlier steps changed: a step entered again runs with the controller as it is now, and the report says so in `notes` ("went back
-to step X after the controller had been changed"). **Back is ignored while a step's ops are in flight** (they cannot be recalled;
-press it again once the question or the step is on screen) and while the controller is being put back. What stays hidden is the
-**per-chip re-run and "Re-run failed" after the run**: a re-run after the restore would start without the owner's yes and
-without software mode.
+step it is on). The answer or recording given the first time stays in `attempts`, marked `superseded`, and the step is judged on
+its last attempt. **Consent already given stays given** (the writes have happened): going back to the consent ask asks it again,
+"Go on" carries on, and "Stop" (or Skip, Esc) there ends the run with the usual restore (its note says the controller is given
+back, not "nothing was written"). Back never goes to a step before one whose `restore` op has run (the controller is back in its
+own mode there); on that step it redoes the step. **Back is ignored while a step's ops are in flight** (they cannot be recalled;
+press it again once the question or the step is on screen) and while the controller is being put back.
+
+**What Back does with the controller.** Before the controller has been changed in the run (no op that changes it has been handed
+out since the start or since the last `restore`), the step Back lands on does its own ops again, as before (they are idempotent:
+the same reads, the same mode, the same lights, the same key bytes; a second `readKeyTable` is recorded and never adopted).
+**After a change, Back puts the controller back as the landed step first had it:** the step is entered with the ops
+`restore`, then the ops of every step that is not skipped from the last restore point (the step whose `restore` ran, else the
+first step) up to the step before it, in order (their own `restore` ops left out), then its own ops. A step without ops adds
+nothing; the ops before the consent ask are reads, so doing them again is harmless; the consent stays given. The landed step
+may be the consent ask or a question without ops: it then starts with the restore alone. Landing on the step whose own ops
+include `restore` needs no extra restore. A refused or unanswered op of such an entry ends the step and the run exactly as a
+refused op of a normal entry does (the attempt says which op). The power step landed on this way runs these ops first and only
+then suspends the guard and waits for the off and on. "Restart step" (Back late in a window, or with no step before) keeps the
+step's own ops only. The attempt that ran with such an entry has `afterBackRestore: true` and its `controller` records start with
+the `restore` and the replayed ops; the report's `notes` say once per Back: "The owner went back to step X after the controller
+had been changed; the controller was put back and the earlier steps' changes were made again before X ran." The reader tool marks
+these attempts "(after Back: controller put back first)". Going forward again, every step has only its own ops.
 
 **The restore.** When the run ends (complete, Stop, an error) and an op was handed to the controller, the run gives the
 controller back its own settings (read the mode, write the key table back if this run wrote it, close what this run opened,
@@ -409,7 +419,7 @@ and on". While it runs the guard does not restore on the power cycle, and nothin
 nothing sent, -3 no consent, -4 the run no longer held the controller, -5 not doable as asked), `tMs` ms since the run took
 hold of the controller, `value` a property read (`readMode`: 1 hardware, 2 software; `readProfile`: the slot), `raw` the raw
 replies worth keeping (the key table's probe and read), `accepted` whether a key-table reading passed the acceptance rule
-(32 bytes, every byte 0 or 1), `note` words. Also `answer`, `answeredMs`, `timedOut` (asks).
+(32 bytes, every byte 0 or 1), `note` words. Also `answer`, `answeredMs`, `timedOut` (asks), and `afterBackRestore` (true when the attempt ran after a Back that restored first: see "Back (←) is always there").
 
 **What the header gains** (only in a run with controller ops; both keys are absent from every other report):
 `controllerChanged` (true when a change was made and the restore was not confirmed: the controller may still be changed) and
@@ -664,7 +674,8 @@ seen yet), `entryRaw` (last report of each ID before the step, hex), `effectiveP
 and, only for a step with `expect.volume`, `volume`, and, only for a step that records the receiver, `receiver` and
 `receiverDropped` and `pressSource` (see "Recording the receiver") and `softwareEvents`, `consumer` and their dropped counts (see "Software events
 and consumer reports"), and, only for a step with controller ops or an ask step, `controller`, `answer`, `answeredMs`, `timedOut`
-(see "Controller ops, questions and the power step"), and, only where they apply, `hiding` (`{conclusive, line, presses}`) and
+(see "Controller ops, questions and the power step"), and `afterBackRestore` (true only for an attempt that ran after a Back that put
+the controller back first; absent otherwise and in older reports), and, only where they apply, `hiding` (`{conclusive, line, presses}`) and
 `echoItem` (see "Paddles, SAX keys and the hiding check"), and `profile` (`{atStart?, atEnd?}`: the profile slot as the app
 knew it at the step's Go and at its end, from the readings it was fed; a key is absent when unknown, the whole object when
 both are; never an extra read). The **change note**: a step whose expectation does not involve Profile (its controls do not
