@@ -82,6 +82,13 @@ protocol ControllerCommanding: AnyObject, Sendable {
     /// `completion(ok, detail)` once the controller is confirmed back (or not).
     func giveBack(completion: @escaping @Sendable (Bool, String?) -> Void)
     func refreshProfileSoon()
+    /// `completion(ok, detail)` once the setting is stored and, turning it off, the controller is given back.
+    func setHold(_ on: Bool, completion: @escaping @Sendable (Bool, String?) -> Void)
+}
+
+extension ControllerCommanding {
+    /// A commander that has no hold (a test's) refuses.
+    func setHold(_ on: Bool, completion: @escaping @Sendable (Bool, String?) -> Void) { completion(false, "this engine has no controller hold") }
 }
 
 /// What the engine's controller side does for Developer mode's lease (controller-in-engine-plan, C3b). Like `ControllerCommanding`: each
@@ -160,6 +167,9 @@ final class EngineControllerHandler: EngineCommandHandler {
             return .accepted
         case .giveBack:
             commands.giveBack { ok, detail in finished(EngineOperationOutcome(ok: ok, detail: detail)) }
+            return .accepted
+        case .holdSetting(_, let on):
+            commands.setHold(on) { ok, detail in finished(EngineOperationOutcome(ok: ok, detail: detail)) }
             return .accepted
         default:
             return .refused("unsupported operation")

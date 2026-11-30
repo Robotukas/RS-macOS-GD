@@ -20,6 +20,14 @@ struct GamepadFrame: Equatable {
 
     static let idle = GamepadFrame()
 
+    /// Report 0x06 byte 15 bit 0x02: set in every report while the controller is in software mode, clear in its own mode (H3,
+    /// docs/plans/controller-tests-plan.md). Byte 15 is bits 24...31 of the button word and `extra` starts at bit 19, so it is
+    /// extra bit 6 (the six paddle and SAX keys are bits 0...5).
+    static let softwareModeExtraMask: UInt16 = 1 << 6
+
+    /// The controller says it is in software mode (see `softwareModeExtraMask`).
+    var softwareModeBit: Bool { extra & Self.softwareModeExtraMask != 0 }
+
     static let axisNames = ["x", "y", "z", "rz"]
     static let triggerNames = ["lt", "rt"]
 

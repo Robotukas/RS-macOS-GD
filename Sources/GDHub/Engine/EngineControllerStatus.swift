@@ -59,11 +59,14 @@ struct EngineControllerReadout: Codable, Equatable, Sendable {
     var externallyChanged = false
     var showsGiveBack = false
     var sleepControlHidden = false
+    /// The controller-hold (docs/plans/app-profiles-plan.md, P2): the setting, its state and note, and the bar colour it shows.
+    var hold = HoldReadout()
 
     init() {}
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        hold = try c.decodeIfPresent(HoldReadout.self, forKey: .hold) ?? HoldReadout()
         batteryPercent = try c.decodeIfPresent(Double.self, forKey: .batteryPercent)
         sleepSetting = try c.decodeIfPresent(SleepSetting.self, forKey: .sleepSetting)
         profileSlot = try c.decodeIfPresent(Int.self, forKey: .profileSlot)

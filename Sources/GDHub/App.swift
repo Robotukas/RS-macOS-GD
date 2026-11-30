@@ -464,8 +464,20 @@ struct ControllerCommands: View {
     var body: some View {
         Text(control.batteryPercent.map { "Battery: \(Int($0.rounded()))%" } ?? "Battery: unknown")
         // Cleared by the control when the controller is not active, like the battery.
-        if let profile = LightColors.profileDisplay(description: control.lights, slot: control.profileSlot) {
+        // While GDHub holds the controller (engine mode, the setting on) the bar shows the hold's colour and the slot is not read.
+        if let profile = LightColors.profileDisplay(description: control.lights, slot: control.profileSlot, hold: control.hold) {
             Text(profile.menuText)
+        }
+        // "Let GDHub run the controller": engine mode only (hidden in in-app and display-only modes). Turning it on is the owner's yes to
+        // what the hold writes; the menu's give-back below turns it off too.
+        if control.holdSettingAvailable {
+            Divider()
+            Toggle("Let GDHub run the controller", isOn: SwiftUI.Binding(
+                get: { control.hold.setting },
+                set: { control.setHold($0) }))
+                .accessibilityIdentifier("controller.hold")
+            // One plain line when the hold is paused or stopped, with its note.
+            if let line = control.hold.menuLine { Text(line).font(.caption) }
         }
         // While the controller is changed (a Developer run, or another copy of the app) the sleep setting is hidden, not greyed.
         if !control.sleepControlHidden {

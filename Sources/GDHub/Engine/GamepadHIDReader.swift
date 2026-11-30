@@ -28,6 +28,12 @@ final class GamepadHIDReader: @unchecked Sendable {
     /// hops to `ControlActor` only when it fires, so the hot path pays for two bit tests and nothing else.
     var profileEdge = ProfileReleaseEdge(controlId: nil)
     var onProfileReleased: (() -> Void)?
+    /// P2: software mode (report 0x06 byte 15 bit 0x02) and the G1...G5 / Profile keys, seen in the frames (`ControllerFrameEdges`). Set
+    /// before `start()`; stepped on `queue`. The callback runs only when something changed, never per frame, and the engine hops to
+    /// `ControlActor` from it.
+    var frameEdges = ControllerFrameEdges()
+    var onFrameEdges: ((ControllerFrameEdges.Change, ControllerFrameEdges) -> Void)?
+    private var frameEdgesArmed = false
 
     init(queue: DispatchQueue, presence: ControllerPresence, core: EngineCore, stat: CallbackStat) {
         self.queue = queue
@@ -41,6 +47,7 @@ final class GamepadHIDReader: @unchecked Sendable {
         dispatchPrecondition(condition: .onQueue(queue))
         guard manager == nil else { return }
         cancelled = false
+        frameEdgesArmed = onFrameEdges != nil
         let mgr = IOHIDManagerCreate(kCFAllocatorDefault, IOOptionBits(kIOHIDOptionsTypeNone))
         IOHIDManagerSetDeviceMatching(mgr, [kIOHIDVendorIDKey: Self.vendorID, kIOHIDProductIDKey: Self.productID,
                                             kIOHIDPrimaryUsagePageKey: Self.usagePage] as CFDictionary)
@@ -88,6 +95,7 @@ final class GamepadHIDReader: @unchecked Sendable {
 
     private func deviceRemoved() {
         Self.log.notice("controller interface down")
+        frameEdges.reset()
         presence.interfaceDown()
     }
 
@@ -100,6 +108,10 @@ final class GamepadHIDReader: @unchecked Sendable {
         if profileEdge.isArmed {
             if profileEdge.revision != core.mappingRevision { profileEdge.bind(core.mapping, revision: core.mappingRevision) }
             if profileEdge.step(frame) { onProfileReleased?() }
+        }
+        if frameEdgesArmed {
+            let change = frameEdges.step(frame)
+            if !change.isEmpty { onFrameEdges?(change, frameEdges) }
         }
         if let lw = liveWatch, lw.enabled { lw.feed(report: report, length: length) }
         if let ring, ring.enabled { ring.record(timestamp: timeStamp, report: report, length: length) }

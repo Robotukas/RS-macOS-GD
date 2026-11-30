@@ -56,7 +56,9 @@ final class EngineIsolationTests: XCTestCase {
                   // C3a: the controller side of the engine
                   "EngineControllerHost.swift", "ConsoleUser.swift", "ProfileReleaseEdge.swift",
                   // C3b: the lease in the engine and what it says over the link
-                  "EngineControllerLease.swift", "EngineLeaseWire.swift"] {
+                  "EngineControllerLease.swift", "EngineLeaseWire.swift",
+                  // P2: the controller-hold, its values and files, and the frame-edge reader
+                  "ControllerHold.swift", "ControllerHoldTypes.swift", "ControllerFrameEdges.swift"] {
             XCTAssertTrue(names.contains(n), "\(n) is not in the scanned set")
         }
     }

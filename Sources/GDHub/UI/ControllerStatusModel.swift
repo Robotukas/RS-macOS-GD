@@ -7,6 +7,12 @@ protocol ControllerRemote: AnyObject, Sendable {
     func apply(_ setting: SleepSetting)
     func giveBack()
     func refreshProfileSoon()
+    /// "Let GDHub run the controller": on or off.
+    func setHold(_ on: Bool)
+}
+
+extension ControllerRemote {
+    func setHold(_ on: Bool) {}
 }
 
 /// What the screens read of the controller: battery, sleep setting, active profile slot, busy, the last error, whether the
@@ -36,6 +42,12 @@ final class ControllerStatusModel: ObservableObject {
     @Published private(set) var externallyChanged = false
     /// This copy may change the controller (a local control, or the link to the engine); false in a display-only copy.
     @Published private(set) var canChange: Bool
+    /// The engine's controller-hold: the setting, its state and note, and the bar colour it shows while it holds (docs/plans/
+    /// app-profiles-plan.md, P2). Empty in in-app mode, where there is no hold.
+    @Published private(set) var hold = HoldReadout()
+    /// The Controller menu shows "Let GDHub run the controller": only where the engine holds the controller and this copy may change it
+    /// (hidden in in-app and display-only modes).
+    var holdSettingAvailable: Bool { remote != nil && control == nil && canChange }
 
     /// What the device's lights are, for the views that paint them.
     let lights: LightsDescription
@@ -110,6 +122,7 @@ final class ControllerStatusModel: ObservableObject {
         receive(control)
         receive(TakeoverStatus(isChanged: r.isChanged, externallyChanged: r.externallyChanged, showsGiveBack: r.showsGiveBack,
                                sleepControlHidden: r.sleepControlHidden))
+        if hold != r.hold { hold = r.hold }
     }
 
     func setSleepControlHidden(_ hidden: Bool) {
@@ -139,6 +152,12 @@ final class ControllerStatusModel: ObservableObject {
         } else {
             remote?.refreshProfileSoon()
         }
+    }
+
+    /// The menu's "Let GDHub run the controller" (engine mode only: the engine stores the setting and does the work).
+    func setHold(_ on: Bool) {
+        guard holdSettingAvailable else { return }
+        remote?.setHold(on)
     }
 
     /// The menu's "Give the controller back its own settings".

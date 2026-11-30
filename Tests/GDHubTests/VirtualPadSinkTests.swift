@@ -484,6 +484,34 @@ final class VirtualPadSinkTests: XCTestCase {
         XCTAssertEqual(transport.posts.count, 2, "both reports are re-sent")
     }
 
+    // MARK: The echo filter under the controller-hold
+
+    /// P2 (docs/plans/app-profiles-plan.md, "Paddles and SAX under the hold"): in software mode (report 0x06 byte 15 bit 0x02) the
+    /// controller adds no echo, so the filter must not freeze anything; without the bit (a lapse) it cleans as before.
+    func testTheEchoFilterIsSkippedWhileTheSoftwareModeBitIsSetAndComesBackWithoutIt() {
+        let composed = ControlMapping.default.composedForHold()         // all six keys hidden: the filter is armed for each of them
+        XCTAssertEqual(composed.echoParams.hideMask, 0x3F)
+        let sink = publishedSink()
+        func submit(extra: UInt16, hat: UInt8) {
+            var f = GamepadFrame(); f.extra = extra; f.hat = hat
+            sink.submit(frame: f, mapping: composed, revision: 1)
+            queue.sync {}
+            env.advance(by: 50)                                          // past the sink's rate limit
+        }
+        func posted(_ s: PadState) -> [UInt8]? { PadIdentity.default.reports(for: s).first?.bytes }
+        submit(extra: 0x40, hat: 8)                                      // rest, in software mode
+        transport.clear()
+        // Paddle outer right (its own bit, no echo) while the real D-pad up is held: the pad shows both.
+        submit(extra: 0x40 | 0x01, hat: 0)
+        XCTAssertEqual(transport.posts.last, posted(PadState(buttons: [.dpadUp, .dpadRight])), "nothing is frozen in software mode")
+        // The controller lapses to its own mode: the paddle is held, the echo is back and the filter works again.
+        submit(extra: 0, hat: 8)
+        transport.clear()
+        submit(extra: 0x01, hat: 0)
+        XCTAssertEqual(transport.posts.last, posted(PadState(buttons: .dpadRight)),
+                       "the filter froze the D-pad it takes for the paddle's echo")
+    }
+
     // MARK: Identity switch, reconnect, failures
 
     func testIdentitySwitchDestroysWaits300msThenCreates() {

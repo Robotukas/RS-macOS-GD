@@ -23,7 +23,7 @@ compare tool (exit 2).
 ## Template format
 
 ```
-{ schema, id, version, title, notes, paths?, recordReceiver?, steps: [ step ] }
+{ schema, id, version, title, notes, paths?, recordReceiver?, underHold?, steps: [ step ] }
 ```
 
 | Field | Type | Default | Meaning |
@@ -35,6 +35,7 @@ compare tool (exit 2).
 | `notes` | string | "" | When to use this template. Every template devised for a test is committed with one. |
 | `paths` | [string]? | absent | One pass per entry, in order, each of `engine`, `shadow`, `driver`. Absent = run once on the target chosen in the bar. See "paths" below. |
 | `recordReceiver` | bool? | absent | `true` = every step stores the receiver's reports under `receiver` (see "Recording the receiver" below). Absent = only `record` steps do. Left out of the file when absent, so a template without it keeps its bytes. |
+| `underHold` | bool? | absent | `true` = the run keeps the engine's controller-hold ("Let GDHub run the controller"): it does not have the hold give the controller back first, so it may ask the controller for nothing (a template with controller ops and `underHold` is refused). Absent = a run that takes a controller lease makes the hold give the controller back first, waits for the restore, and the hold sets up again when the run ends. For the app-profiles rows 21 to 24. Left out of the file when absent. |
 | `steps` | [step] | [] | At least one. |
 
 ### Step
