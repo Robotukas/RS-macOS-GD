@@ -1,10 +1,22 @@
 import Foundation
 import Combine
 
+/// What the user's actions on the controller turn into when the engine holds the control channel: commands over the link. The app
+/// in engine mode has no sender and no `EnvisionProControl`; it asks. A display-only copy has none of this (`canChange` is false).
+protocol ControllerRemote: AnyObject, Sendable {
+    func apply(_ setting: SleepSetting)
+    func giveBack()
+    func refreshProfileSoon()
+}
+
 /// What the screens read of the controller: battery, sleep setting, active profile slot, busy, the last error, whether the
-/// sleep control is hidden and whether the menu offers to give the controller back. A main-actor copy, fed from
-/// `EnvisionProControl` and `ControllerTakeover` (both run on `ControlActor` and hold nothing a view could observe). The user's
-/// actions go the other way: into the control and the takeover, on their actor, posted in the order they were made.
+/// sleep control is hidden and whether the menu offers to give the controller back. A main-actor copy with three possible sources
+/// (controller-in-engine-plan, C1 and C3):
+/// - **in-app mode**: fed from a local `EnvisionProControl` and `ControllerTakeover` (both run on `ControlActor` and hold nothing a
+///   view could observe), and the user's actions go into them, posted in the order they were made;
+/// - **engine mode**: fed from the engine's status (`receive(_ readout:)`, from the link's events and the status file), and the
+///   user's actions go over the link (`remote`);
+/// - **display-only copy**: fed from the status file; it changes nothing (`canChange` is false).
 @MainActor
 final class ControllerStatusModel: ObservableObject {
     @Published private(set) var batteryPercent: Double?
@@ -18,21 +30,42 @@ final class ControllerStatusModel: ObservableObject {
     @Published private(set) var sleepControlHidden = false
     /// The Controller menu shows "Give the controller back its own settings".
     @Published private(set) var showsGiveBack = false
-    /// This copy of the app changed the controller and has not given it back yet.
+    /// This copy of the app (in engine mode: its engine) changed the controller and has not given it back yet.
     @Published private(set) var isChanged = false
     /// Another running copy of the app holds the controller changed.
     @Published private(set) var externallyChanged = false
+    /// This copy may change the controller (a local control, or the link to the engine); false in a display-only copy.
+    @Published private(set) var canChange: Bool
 
     /// What the device's lights are, for the views that paint them.
     let lights: LightsDescription
-    private let control: EnvisionProControl
-    private let takeover: ControllerTakeover?
+    private var control: EnvisionProControl?
+    private var takeover: ControllerTakeover?
+    private var remote: ControllerRemote?
     private var profileReadings = 0
 
+    /// In-app mode: a local control (and takeover).
     init(control: EnvisionProControl, takeover: ControllerTakeover? = nil) {
+        lights = control.lights
+        canChange = true
+        attachLocal(control: control, takeover: takeover)
+    }
+
+    /// Engine mode (`remote` set) and display-only (`remote` nil): nothing local; the status comes in through `receive(_:)`.
+    init(lights: LightsDescription = .bundled, remote: ControllerRemote? = nil) {
+        self.lights = lights
+        self.remote = remote
+        canChange = remote != nil
+    }
+
+    /// Builds the model's ties to a local control: its status feeds the model, and the user's actions go into it. Also used when an
+    /// engine session falls back to in-app mode (the engine is out; this process holds the channel from now on).
+    func attachLocal(control: EnvisionProControl, takeover: ControllerTakeover? = nil) {
         self.control = control
         self.takeover = takeover
-        lights = control.lights
+        remote = nil
+        canChange = true
+        receive(EngineControllerReadout())                   // what the engine last said no longer holds
         // Called on the control's actor; the copy is made on the main actor, in the order the changes happened.
         control.statusSink = { [weak self] status in
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.receive(status) } }
@@ -64,27 +97,99 @@ final class ControllerStatusModel: ObservableObject {
         setSleepControlHidden(s.sleepControlHidden)
     }
 
+    /// What the engine says (the link's event, the status file): both halves at once. A repeated slot reading counts: the reading
+    /// counter moved, so `profileSlot` is set again.
+    func receive(_ r: EngineControllerReadout) {
+        var control = ControlStatus()
+        control.batteryPercent = r.batteryPercent
+        control.sleepSetting = r.sleepSetting
+        control.profileSlot = r.profileSlot
+        control.profileReadings = r.profileReadings
+        control.isBusy = r.isBusy
+        control.lastError = r.lastError
+        receive(control)
+        receive(TakeoverStatus(isChanged: r.isChanged, externallyChanged: r.externallyChanged, showsGiveBack: r.showsGiveBack,
+                               sleepControlHidden: r.sleepControlHidden))
+    }
+
     func setSleepControlHidden(_ hidden: Bool) {
         if sleepControlHidden != hidden { sleepControlHidden = hidden }
+    }
+
+    /// A command to the engine did not go through (the link is down, the engine refused): shown until the engine's next status.
+    func noteCommandFailure(_ text: String) {
+        lastError = text
     }
 
     // MARK: The user's actions
 
     /// Applies a sleep preset (the control checks its gate and does nothing while the controller is changed).
     func apply(_ setting: SleepSetting) {
-        let control = control
-        ControlActor.post { control.apply(setting) }
+        if let control {
+            ControlActor.post { control.apply(setting) }
+        } else {
+            remote?.apply(setting)
+        }
     }
 
     /// A Profile press just ended: the control reads the slot soon.
     func refreshProfileSoon() {
-        let control = control
-        ControlActor.post { control.refreshProfileSoon() }
+        if let control {
+            ControlActor.post { control.refreshProfileSoon() }
+        } else {
+            remote?.refreshProfileSoon()
+        }
     }
 
     /// The menu's "Give the controller back its own settings".
     func giveBack() {
-        guard let takeover else { return }
-        ControlActor.post { takeover.giveBack() }
+        if let takeover {
+            ControlActor.post { takeover.giveBack() }
+        } else {
+            remote?.giveBack()
+        }
+    }
+}
+
+/// Keeps the model true from what the engine says, whichever way it says it (controller-in-engine-plan, C3a, item 3): the link's
+/// events (prompt), the read at connect, and the status file (a display-only copy's only source, and the safety net for a lost
+/// event). Every report carries the time the engine built it, and the newest wins, so the order the sources deliver in does not
+/// matter. A report of another engine instance wins regardless (its clock is a new one). A status nobody has renewed for
+/// `staleAfter` seconds (the engine writes every 30 s, even when nothing changed) is dropped: the model shows "unknown".
+@MainActor
+final class EngineControllerFeed {
+    static let staleAfter: TimeInterval = 100
+    private let model: ControllerStatusModel
+    private let now: () -> Double
+    private var newest: Double = 0
+    private var instance = ""
+    private var showing = false
+
+    init(model: ControllerStatusModel, now: @escaping () -> Double = { Date().timeIntervalSince1970 }) {
+        self.model = model
+        self.now = now
+    }
+
+    /// A report from any source; nil (no file) is no news.
+    func receive(_ report: EngineControllerStatus?) {
+        guard let r = report else { return }
+        guard r.instanceID != instance || r.updatedAt >= newest else { return }
+        instance = r.instanceID
+        newest = r.updatedAt
+        // Too old to trust: the engine stopped writing, or it is an old file of a dead one.
+        guard now() - r.updatedAt <= Self.staleAfter else { return clear() }
+        showing = true
+        model.receive(r.controller)
+    }
+
+    /// Re-judges the last report against the clock (nothing arrives when the engine is gone).
+    func tick() {
+        guard showing, now() - newest > Self.staleAfter else { return }
+        clear()
+    }
+
+    private func clear() {
+        showing = false
+        model.receive(EngineControllerReadout())
     }
 }

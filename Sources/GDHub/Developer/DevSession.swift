@@ -288,6 +288,17 @@ final class DevSession: ObservableObject {
         startBlockReason = computeStartBlock()
     }
 
+    /// Why a template that asks the controller for something cannot run in this copy, or nil. In engine mode the background engine holds
+    /// the controller's own channel and the app has no takeover; Developer mode's lease calls only reach the engine over the link from
+    /// C3b of docs/plans/controller-in-engine-plan.md on, so until then the picker says so instead of starting.
+    static func controllerChannelBlock(mode: GUIMode, hasTakeover: Bool) -> String? {
+        guard !hasTakeover else { return nil }
+        if mode == .engine {
+            return "The background engine holds the controller's own channel; steps that ask the controller for something work again once they go through the engine."
+        }
+        return "This copy of GDHub has no way to reach the controller's own channel."
+    }
+
     private func computeStartBlock() -> String? {
         switch driver.mode {
         case .displayOnly: return "This is a display-only copy of GDHub: the engine belongs to another copy."
@@ -303,7 +314,7 @@ final class DevSession: ObservableObject {
         }
         guard let device, let layout = device.layout else { return "No controller layout loaded" }
         if template.hasControllerOps {
-            if device.takeoverForDeveloper == nil { return "This copy of GDHub has no way to reach the controller's own channel." }
+            if let why = Self.controllerChannelBlock(mode: driver.mode, hasTakeover: device.takeoverForDeveloper != nil) { return why }
             // A step skipped for the mapping would leave its questions unasked: every `requires.mapping` has to be met.
             if let why = DevRequirementCheck.controllerStartBlock(template: template, mapping: device.mapping, layout: layout) { return why }
         }

@@ -34,10 +34,11 @@ struct InterfaceFourCounters: Equatable, Sendable {
     }
 }
 
-/// The engine's own receive-only open of the linked receiver's interface 4 (the one with usage page 0xFF42, which carries the
-/// Bragi replies) for the controller-in-engine plan, C2. It checks what this process is allowed to do and counts what arrives.
-/// It sends nothing: there is no output-report call in this file, and a source test keeps it that way; the app is still the
-/// only sender until C3.
+/// The engine's endpoint on the linked receiver's interface 4 (the one with usage page 0xFF42, which carries the Bragi requests
+/// and replies), controller-in-engine-plan C2 and C3. It checks what this process is allowed to do, counts what arrives, hands
+/// the Bragi replies (report 0x01) to the control channel (`onReply`), and owns the one output-report call the control's sender
+/// uses (`sendOutputReport`). In engine mode that call is the only way anything is sent to the controller: the app has no sender.
+/// A source test keeps the file to that one call.
 ///
 /// The manager only enumerates (VID 0x1B1C, PID 0x3A08, on its own serial queue, like `GamepadHIDReader`): no run loop, no main
 /// thread. Each matched device is checked for the control page and only that one is opened, non-exclusively (`kIOHIDOptionsTypeNone`,
@@ -57,8 +58,19 @@ final class InterfaceFourReader: @unchecked Sendable {
     private var contexts: [ObjectIdentifier: DeviceContext] = [:]   // `queue`
     private var stopped = false                        // `queue`
 
+    /// The device the control's sender writes to: the open interface-4 device, or nil. Behind a lock because the sender runs on
+    /// `ControlActor` while the device is found and lost on `queue`. `IOHIDDeviceSetReport` is thread-safe for a device object.
+    private let sendDevice = OSAllocatedUnfairLock<IOHIDDevice?>(uncheckedState: nil)
+
     /// Called on `queue` when something the status file shows (other than a count) changed.
     var onChange: (() -> Void)?
+    /// Called on `queue` with true when an interface 4 is open for input (and the sender has its device) and with false when the
+    /// last one is gone, refused or the reader stopped. Called once per change.
+    var onPresence: ((Bool) -> Void)?
+    /// Called on `queue` with a copy of every Bragi reply (report 0x01, report ID first); the engine posts it to `ControlActor`.
+    /// Nil: replies are only counted.
+    var onReply: (@Sendable ([UInt8]) -> Void)?
+    private var present = false                        // `queue`
 
     init(queue: DispatchQueue = DispatchQueue(label: "com.interlinked.gdhub.interface4", qos: .userInitiated)) {
         self.queue = queue
@@ -70,6 +82,25 @@ final class InterfaceFourReader: @unchecked Sendable {
         var s = state
         counters.fill(&s)
         return s
+    }
+
+    /// The control channel's sender (`EnvisionProControl.send`): one 64-byte output report, report ID first, to the open interface 4.
+    /// False when there is none or the send failed. The only output-report call in the engine.
+    @ControlActor
+    func sendOutputReport(_ packet: [UInt8]) -> Bool {
+        guard let device = sendDevice.withLock({ $0 }) else { return false }
+        return IOHIDDeviceSetReport(device, kIOHIDReportTypeOutput, CFIndex(BragiPacket.outputReportID), packet, packet.count)
+            == kIOReturnSuccess
+    }
+
+    /// Whether the sender has a device (any thread).
+    var canSend: Bool { sendDevice.withLock { $0 != nil } }
+
+    /// On `queue`: tells `onPresence` when the open/not-open state changed.
+    private func setPresent(_ now: Bool) {
+        guard present != now else { return }
+        present = now
+        onPresence?(now)
     }
 
     /// Pure: does this device's usage-pair list carry the control page? (`HIDMonitor` asks the same of the same property.)
@@ -129,6 +160,8 @@ final class InterfaceFourReader: @unchecked Sendable {
         queue.sync { [self] in
             guard !stopped else { return }
             stopped = true
+            sendDevice.withLock { $0 = nil }
+            setPresent(false)
             for (_, c) in contexts { c.cancel() }
             contexts.removeAll()
             if let mgr = manager { IOHIDManagerCancel(mgr); manager = nil }
@@ -168,12 +201,14 @@ final class InterfaceFourReader: @unchecked Sendable {
         let raw = Unmanaged.passRetained(c).toOpaque()
         IOHIDDeviceRegisterInputReportCallback(device, c.buffer, DeviceContext.bufferSize, { ctx, _, _, _, reportID, report, length in
             guard let ctx else { return }
-            Unmanaged<DeviceContext>.fromOpaque(ctx).takeUnretainedValue().owner?.handle(reportID: reportID, length: length)
+            Unmanaged<DeviceContext>.fromOpaque(ctx).takeUnretainedValue().owner?.handle(reportID: reportID, report: report, length: length)
         }, raw)
         IOHIDDeviceSetDispatchQueue(device, queue)
         IOHIDDeviceSetCancelHandler(device) { Unmanaged<DeviceContext>.fromOpaque(raw).release() }
         IOHIDDeviceActivate(device)
         update { $0.phase = .open }
+        sendDevice.withLock { $0 = device }
+        setPresent(true)
         Self.log.notice("interface 4: open for input (\(text, privacy: .public))")
         onChange?()
     }
@@ -182,14 +217,24 @@ final class InterfaceFourReader: @unchecked Sendable {
         dispatchPrecondition(condition: .onQueue(queue))
         guard let c = contexts.removeValue(forKey: ObjectIdentifier(device)) else { return }
         c.cancel()
+        sendDevice.withLock { slot in
+            if let held = slot, CFEqual(held, device) { slot = nil }
+        }
+        if let remaining = contexts.values.first {         // another interface 4 is still open: the sender uses it
+            sendDevice.withLock { if $0 == nil { $0 = remaining.device } }
+        }
+        if contexts.isEmpty { setPresent(false) }
         if contexts.isEmpty, !stopped { update { $0.phase = .removed } }
         Self.log.notice("interface 4: removed")
         onChange?()
     }
 
-    /// An input report. Rare (replies to the app's requests, software events, consumer keys): no hot path, but still only a
-    /// lock, a count and, the first time of each kind, one log line.
-    private func handle(reportID: UInt32, length: CFIndex) {
+    /// An input report. Rare (replies to the engine's requests, software events, consumer keys): no hot path. A Bragi reply is copied
+    /// and handed to the control channel; everything is counted and, the first time of each kind, logged once.
+    private func handle(reportID: UInt32, report: UnsafeMutablePointer<UInt8>, length: CFIndex) {
+        if reportID == InterfaceFourCounters.replyID, let onReply {
+            onReply(Array(UnsafeBufferPointer(start: report, count: Int(length))))
+        }
         lock.lock()
         let first = counters.record(reportID: reportID)
         lock.unlock()

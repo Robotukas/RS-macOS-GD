@@ -86,6 +86,12 @@ final class EngineAgent: @unchecked Sendable {
     static let label = GDHubID.engineLabel
     static let appPath = "/Applications/GDHub.app"
     static let processPattern = "/Applications/GDHub.app/Contents/MacOS/GDHub --engine"
+    /// The plist's `ExitTimeOut` (seconds launchd waits after SIGTERM before it kills the engine): the engine restores the controller
+    /// (about 4 s), clears the volume keys and destroys the pad inside it. A test pins the plist to this number.
+    static let exitTimeOut = 10
+    /// How long a bootout waits for launchd to let go of the job: `exitTimeOut` + 1 s, in polls of 100 ms (`scripts/engine-agent.sh`
+    /// `bootout_wait` has the same number).
+    static let bootoutWaitPolls = (exitTimeOut + 1) * 10
     private static let log = Logger(subsystem: "com.interlinked.gdhub", category: "engine")
 
     enum EnsureAction: Equatable { case nothing, bootstrap, kickstart, bootoutThenBootstrap }
@@ -159,8 +165,8 @@ final class EngineAgent: @unchecked Sendable {
     @discardableResult
     func bootoutAndWait() -> Bool {
         _ = shell.launchctl(["bootout", target])
-        if waitUnloaded(polls: 60) { return true }                 // ExitTimeOut + 1 = 6 s
-        Self.log.error("engine still loaded 6 s after bootout: killing it")
+        if waitUnloaded(polls: Self.bootoutWaitPolls) { return true }          // ExitTimeOut + 1 = 11 s
+        Self.log.error("engine still loaded 11 s after bootout: killing it")
         shell.killEngine()
         return waitUnloaded(polls: 10)
     }

@@ -306,7 +306,7 @@ final class EngineRouterTests: XCTestCase {
         XCTAssertEqual(changes.get(), 4)
     }
 
-    func testTheEnginesOwnHandlerAnswersTheStatusReadAndRefusesOperations() throws {
+    func testTheEnginesOwnHandlerAnswersTheStatusReadAndRefusesOperationsWhenItHoldsNoControlChannel() throws {
         var status = EngineControllerStatus(); status.pid = 55
         let host = EngineLinkHost(instance: instance, handler: EngineControllerHandler(status: { status }), clock: clock, queue: queue)
         let events = Locked<[Data]>([])
@@ -319,7 +319,7 @@ final class EngineRouterTests: XCTestCase {
         }
         let refused = try ask(.controllerOp(opID: "o", name: "n", deadlineSeconds: 5))
         XCTAssertEqual(refused?.ok, false)
-        XCTAssertEqual(refused?.error, "the engine does not change the controller yet")
+        XCTAssertEqual(refused?.error, "the engine does not hold the controller")      // C3a: was "does not change the controller yet"
         XCTAssertEqual(try ask(.readStatus)?.status?.pid, 55)
         XCTAssertEqual(try ask(.hello(ipcVersion: EngineIPC.version))?.hello?.instance, instance)
         XCTAssertTrue(events.get().isEmpty)

@@ -42,6 +42,10 @@ final class HIDMonitor {
     /// main thread straight from the IOKit callback with a copy of the bytes. The receiver passes it to the control channel's
     /// actor. Nil: it takes the `onInputReport` path like any other report.
     var onControlReply: ((IOHIDDevice, [UInt8]) -> Void)?
+    /// Engine and display-only mode: the engine is the only sender, so every Bragi reply (report 0x01 of a control interface) is the
+    /// answer to a request that is not this app's. It is dropped here, before it can reach `logRaw` or the input monitor; 0x03
+    /// (software events) and 0x11 (consumer) still go to the device for Developer recordings. In-app mode leaves it false.
+    var dropsControlReplies = false
     /// After a device was matched or removed (the list `controlDevice` answers from has changed).
     var onDevicesChanged: (() -> Void)?
     /// Interfaces on these usage pages deliver reports synchronously from the IOKit callback (which already runs on
@@ -55,6 +59,12 @@ final class HIDMonitor {
     private var manager: IOHIDManager?
     private var contexts: [ObjectIdentifier: HIDDeviceContext] = [:]
     private let runLoopMode = CFRunLoopMode.commonModes.rawValue
+
+    /// Pure: is this report a Bragi reply that this copy must drop? (Report 0x01 of an interface with the control page, while the
+    /// engine is the only sender.)
+    nonisolated static func shouldDrop(reportID: UInt32, hasControlChannel: Bool, dropsControlReplies: Bool) -> Bool {
+        dropsControlReplies && hasControlChannel && reportID == UInt32(BragiPacket.inputReportID)
+    }
 
     init(matchList: [(vendorId: Int, productId: Int)]) {
         self.matchList = matchList
@@ -168,8 +178,11 @@ final class HIDMonitor {
                 let bytes = Array(UnsafeBufferPointer(start: report, count: length))
                 let device = Unmanaged<IOHIDDevice>.fromOpaque(sender).takeUnretainedValue()
                 guard let monitor = ctx.monitor else { return }
-                // The run loop is the main one, so this is the main thread. A reply is not hopped through the main queue: the
-                // receiver gives it to the control's actor directly.
+                // The run loop is the main one, so this is the main thread. The engine is the only sender in engine and
+                // display-only mode: its replies are not this copy's business and are dropped at the door.
+                if HIDMonitor.shouldDrop(reportID: reportID, hasControlChannel: ctx.info.hasControlChannel,
+                                         dropsControlReplies: MainActor.assumeIsolated { monitor.dropsControlReplies }) { return }
+                // A reply is not hopped through the main queue: the receiver gives it to the control's actor directly.
                 if reportID == UInt32(BragiPacket.inputReportID), ctx.info.hasControlChannel,
                    MainActor.assumeIsolated({ monitor.onControlReply != nil }) {
                     MainActor.assumeIsolated { monitor.onControlReply?(device, bytes) }

@@ -223,11 +223,13 @@ final class EngineAgentTests: XCTestCase {
         XCTAssertEqual(shell.killed, 0)
     }
 
-    func testBootoutAndWaitKillsAStuckEngineAfterSixSeconds() {
+    /// C3a: ExitTimeOut is 10 s (the engine restores the controller on SIGTERM), so the wait is 11 s before the kill.
+    func testBootoutAndWaitKillsAStuckEngineAfterElevenSeconds() {
         shell.respond = { args in args.first == "print" ? (0, LaunchctlSamples.sigtermed) : (0, "") }
         XCTAssertFalse(agent.bootoutAndWait())
         XCTAssertEqual(shell.killed, 1)
-        XCTAssertGreaterThanOrEqual(shell.sleeps.reduce(0, +), 6.0)
+        XCTAssertGreaterThanOrEqual(shell.sleeps.reduce(0, +), 11.0)
+        XCTAssertLessThan(shell.sleeps.reduce(0, +), 13.0, "no longer than ExitTimeOut + 1 plus the short poll after the kill")
     }
 
     // MARK: fallback
@@ -287,6 +289,8 @@ final class EngineAgentTests: XCTestCase {
         XCTAssertEqual(d["KeepAlive"] as? Bool, true)
         XCTAssertEqual(d["RunAtLoad"] as? Bool, true)
         XCTAssertEqual(d["ThrottleInterval"] as? Int, 2)
+        XCTAssertEqual(d["ExitTimeOut"] as? Int, 10, "C3a: the SIGTERM restore (about 4 s), the volume keys and the pad fit inside")
+        XCTAssertEqual(d["ExitTimeOut"] as? Int, EngineAgent.exitTimeOut)
         XCTAssertEqual(d["LimitLoadToSessionType"] as? String, "Aqua")
         XCTAssertEqual((d["MachServices"] as? [String: Any])?.keys.sorted(), ["com.interlinked.gdhub.engine"])
         XCTAssertEqual(EngineAgent.label, EngineMain.label)

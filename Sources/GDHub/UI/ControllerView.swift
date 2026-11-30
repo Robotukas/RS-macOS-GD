@@ -1707,7 +1707,7 @@ private struct ControllerStatusStrip: View {
                 .pickerStyle(.segmented)
                 .labelsHidden()
                 .frame(maxWidth: 380)
-                .disabled(!active || control.sleepSetting == nil || control.isBusy)
+                .disabled(!active || control.sleepSetting == nil || control.isBusy || !control.canChange)
                 if control.isBusy { ProgressView().controlSize(.small) }
                 if let s = control.sleepSetting, !s.isPreset {
                     Text(s.displayText).foregroundStyle(.secondary)

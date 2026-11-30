@@ -14,19 +14,23 @@ final class AppModel: ObservableObject {
     /// never touches the dext: the headless engine (engine-agent-plan) owns the pad.
     let driver: DriverManager
     let guiMode: GUIMode
-    /// Corsair "Bragi" control channel: battery readout and sleep timer.
-    let control = EnvisionProControl()
-    /// What the screens read of the controller (the control runs on its own actor; this is the main-actor copy).
+    /// What the screens read of the controller. In engine mode the engine holds the control channel and this is fed from its status
+    /// (link events and the status file); a display-only copy reads the file; only in in-app mode (and after the E1 fall-back to it)
+    /// is it fed from a local control, built at run time (`startLocalController`).
     let controllerStatus: ControllerStatusModel
-    /// The control interface the control sends to, handed over from the monitor's device list.
-    private let controlLink = ControlInterfaceLink()
-    /// The guard for everything that changes the controller (Developer mode's controller operations): one owner, consent, the
-    /// in-flight file and the restore.
-    let takeover: ControllerTakeover
+    /// In-app mode only: this process owns the controller's control channel and the guard for everything that changes it. nil in
+    /// engine and display-only mode: the engine is the only sender, so this app builds no `EnvisionProControl`, no
+    /// `ControllerTakeover` and no sender.
+    private var localController: LocalController?
     /// Whether the Mac's output is muted (own CoreAudio observer; the Developer session has its own).
     let hostAudio = HostAudioState()
-    /// C2: the app's end of the link to the engine (engine mode only). It says hello and stays connected; nothing is asked over it yet.
+    /// C2: the app's end of the link to the engine (engine mode only). C3: it carries the controller status events and the commands.
     private var engineLink: EngineLink?
+    /// C3: keeps `controllerStatus` true from the engine's reports (engine and display-only mode).
+    private var controllerFeed: EngineControllerFeed?
+    private var controllerFileWatcher: EngineControllerStatusWatcher?
+    private var controllerFeedTask: Task<Void, Never>?
+    private var engineRemote: EngineControllerRemote?
     private var controlStatusSub: AnyCancellable?
     private var profileSlotSub: AnyCancellable?
     /// The volume-key writer of in-app mode (also after a fall-back to in-app). nil while the engine, or another copy, is the owner.
@@ -46,8 +50,17 @@ final class AppModel: ObservableObject {
         envision.startMappingWatch()
         modules = [envision]
         monitor = HIDMonitor(matchList: modules.flatMap { $0.matchList })
-        takeover = ControllerTakeover(control: control)
-        controllerStatus = ControllerStatusModel(control: control, takeover: takeover)
+        // In-app mode builds the local control below; in engine mode the model asks the engine over the link, in display-only mode
+        // it only reads.
+        if mode == .engine {
+            let requirement = PeerRequirement.forSelf()     // the app's own signature, once
+            let link = EngineLink(makeTransport: { XPCEngineTransport(requirement: requirement) })
+            engineLink = link
+            engineRemote = EngineControllerRemote(link: link)
+        }
+        controllerStatus = ControllerStatusModel(lights: .bundled, remote: engineRemote)
+        // The engine is the only sender in engine and display-only mode: its Bragi replies are none of this copy's business.
+        monitor.dropsControlReplies = mode != .inApp
 
         monitor.onDeviceMatched = { [weak self] device, page in
             guard let self, let info = self.monitor.info(for: device),
@@ -73,51 +86,17 @@ final class AppModel: ObservableObject {
             guard let self, let route = self.routes[ObjectIdentifier(device)] else { return }
             route.module.handle(reportID: reportID, bytes: bytes, usagePage: route.usagePage)
         }
-        // The Bragi replies (report 0x01 of the control interface) go to the control channel on its own actor, one hop with the
-        // copied bytes: the one path for replies. What the control does not take (a late or stray report) is handed on to the
-        // device on the main actor, as it always was, so the raw log keeps showing it.
-        let control = control
-        monitor.onControlReply = { [weak self] device, bytes in
-            ControlActor.post {
-                if control.handleInputReport(bytes) { return }
-                DispatchQueue.main.async {
-                    MainActor.assumeIsolated { self?.passOn(device: device, reportID: UInt32(BragiPacket.inputReportID), bytes: bytes) }
-                }
-            }
-        }
-        let link = controlLink
-        control.send = { packet in link.send(packet) }
-        // A Profile press just ended: read the slot soon (the controller changes it a moment after the press).
+        // Every slot reading (also a repeat of the same value) goes to the device, which hands it to a Developer run. In engine mode
+        // the engine reads the slot (it sees Profile in report 0x06 itself); in-app mode asks its own control (`startLocalController`).
         let status = controllerStatus
-        envision.onProfileButtonReleased = { status.refreshProfileSoon() }
-        // Every slot reading (also a repeat of the same value) goes to the device, which hands it to a Developer run.
         profileSlotSub = status.$profileSlot.sink { [weak envision] slot in envision?.noteProfileSlot(slot) }
         hostAudio.start()
-        controlStatusSub = envision.$status.sink { status in
-            // $status emits before the property changes; hop so the control sees settled state. The hop to the control's
-            // actor keeps the order of the changes.
-            let active = status == .active
-            DispatchQueue.main.async { MainActor.assumeIsolated { ControlActor.post { control.statusChanged(active: active) } } }
-        }
+        // In-app mode: this process holds the control channel and the guard (today's C1 wiring), built here at run time. The Cmd-Q
+        // gate and the Mac's sleep and wake observers belong to it; in engine mode the engine has them.
+        if mode == .inApp { startLocalController() }
         monitor.start()
         envision.recoverInterruptedEditIfNeeded()
         envision.driverForDeveloper = driver
-        envision.takeoverForDeveloper = takeover
-        let takeover = takeover
-        // The takeover looks at its file and gives back what a dead copy left, once the wiring above is in place.
-        ControlActor.post { takeover.start() }
-        GDHubAppDelegate.terminationGate = ControllerTerminationGate(takeover: takeover)
-        // The Mac going to sleep or waking: give the controller back its settings (the pad's own sleep hook is separate). The
-        // handler only posts to the takeover's actor: the restore starts at once, in order with the status changes posted before
-        // it, and the notification does not wait for it (as before).
-        lifecycleObservers.append(NSWorkspace.shared.notificationCenter.addObserver(
-            forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { _ in
-            ControlActor.post { takeover.macWillSleep() }
-        })
-        lifecycleObservers.append(NSWorkspace.shared.notificationCenter.addObserver(
-            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { _ in
-            ControlActor.post { takeover.macDidWake() }
-        })
         // A Developer run that never finished (crash, kill) left the input path switched: put it back.
         if let note = DevInputPathControl().restoreOnLaunchIfNeeded(mode: mode) {
             Logger(subsystem: "com.interlinked.gdhub", category: "devmode").notice("\(note, privacy: .public)")
@@ -133,15 +112,112 @@ final class AppModel: ObservableObject {
         // The engine could not start: this session owns the pad itself (E1 fallback).
         driver.onFallbackToInApp = { [weak self] in
             self?.engineLink?.stop()                        // no engine to talk to any more
+            self?.stopEngineControllerFeed()                // and none to listen to: this process holds the controller now
+            self?.monitor.dropsControlReplies = false
+            self?.startLocalController()
             self?.wireVirtualPad()
         }
+        // The engine's controller status: engine mode (link events, the read at connect, the file) and display-only (the file only).
+        if mode != .inApp { startEngineControllerFeed() }
         // The link to the engine: engine mode only (not in-app, where there is no engine, and not display-only, which never talks to it).
-        if mode == .engine {
-            let requirement = PeerRequirement.forSelf()     // the app's own signature, once
-            let link = EngineLink(makeTransport: { XPCEngineTransport(requirement: requirement) })
-            engineLink = link
+        if mode == .engine, let link = engineLink {
+            let feed = controllerFeed
+            let remote = engineRemote
+            let model = controllerStatus
+            remote?.onFailure = { text in DispatchQueue.main.async { MainActor.assumeIsolated { model.noteCommandFailure(text) } } }
+            link.onEvent = { event in
+                switch event {
+                case .controllerStatus(let report):
+                    DispatchQueue.main.async { MainActor.assumeIsolated { feed?.receive(report) } }
+                case .operationFinished(let opID, let ok, let detail):
+                    remote?.noteOperationFinished(opID: opID, ok: ok, detail: detail)
+                }
+            }
+            // Events carry the changes; the read at connect brings what was missed while the link was down.
+            link.onSignal = { [weak link] signal in
+                guard case .connected = signal else { return }
+                link?.send(.readStatus) { reply in
+                    guard let report = reply.status else { return }
+                    DispatchQueue.main.async { MainActor.assumeIsolated { feed?.receive(report) } }
+                }
+            }
             link.start()
         }
+    }
+
+    // MARK: The controller
+
+    /// The control channel and the takeover guard in this process: in-app mode only, also after the E1 fall-back to it. In engine
+    /// mode the engine owns both, and this app has no sender.
+    private func startLocalController() {
+        guard localController == nil else { return }
+        let control = EnvisionProControl()
+        let takeover = ControllerTakeover(control: control)
+        let controlLink = ControlInterfaceLink()
+        localController = LocalController(control: control, takeover: takeover, link: controlLink)
+        controllerStatus.attachLocal(control: control, takeover: takeover)
+        // The Bragi replies (report 0x01 of the control interface) go to the control channel on its own actor, one hop with the
+        // copied bytes: the one path for replies. What the control does not take (a late or stray report) is handed on to the
+        // device on the main actor, as it always was, so the raw log keeps showing it.
+        monitor.onControlReply = { [weak self] device, bytes in
+            ControlActor.post {
+                if control.handleInputReport(bytes) { return }
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated { self?.passOn(device: device, reportID: UInt32(BragiPacket.inputReportID), bytes: bytes) }
+                }
+            }
+        }
+        control.send = { packet in controlLink.send(packet) }
+        refreshControlLink()
+        // A Profile press just ended: read the slot soon (the controller changes it a moment after the press).
+        let status = controllerStatus
+        envision.onProfileButtonReleased = { status.refreshProfileSoon() }
+        controlStatusSub = envision.$status.sink { status in
+            // $status emits before the property changes; hop so the control sees settled state. The hop to the control's
+            // actor keeps the order of the changes.
+            let active = status == .active
+            DispatchQueue.main.async { MainActor.assumeIsolated { ControlActor.post { control.statusChanged(active: active) } } }
+        }
+        envision.takeoverForDeveloper = takeover
+        // The takeover looks at its file and gives back what a dead copy left, once the wiring above is in place.
+        ControlActor.post { takeover.start() }
+        GDHubAppDelegate.terminationGate = ControllerTerminationGate(takeover: takeover)
+        // The Mac going to sleep or waking: give the controller back its settings (the pad's own sleep hook is separate). The
+        // handler only posts to the takeover's actor: the restore starts at once, in order with the status changes posted before
+        // it, and the notification does not wait for it (as before).
+        lifecycleObservers.append(NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { _ in
+            ControlActor.post { takeover.macWillSleep() }
+        })
+        lifecycleObservers.append(NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { _ in
+            ControlActor.post { takeover.macDidWake() }
+        })
+    }
+
+    /// Engine and display-only mode: the model follows the engine's status. The file is the one source a display-only copy has, and
+    /// the safety net for an event lost in engine mode; both re-read it every 15 s, which also lets a status nobody renews go stale.
+    private func startEngineControllerFeed() {
+        let feed = EngineControllerFeed(model: controllerStatus)
+        controllerFeed = feed
+        let watcher = EngineControllerStatusWatcher { report in
+            DispatchQueue.main.async { MainActor.assumeIsolated { feed.receive(report) } }
+        }
+        watcher.start()
+        controllerFileWatcher = watcher
+        controllerFeedTask = Task { @MainActor [weak watcher] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(15))
+                watcher?.refresh()
+                feed.tick()
+            }
+        }
+    }
+
+    private func stopEngineControllerFeed() {
+        controllerFeedTask?.cancel(); controllerFeedTask = nil
+        controllerFileWatcher?.stop(); controllerFileWatcher = nil
+        controllerFeed = nil
     }
 
     /// A report of the control interface that the control channel did not take: on to the module, like any other.
@@ -153,8 +229,9 @@ final class AppModel: ObservableObject {
     /// The monitor's device list changed: the control's sender and its "is this the linked controller's interface" check
     /// follow it (both are read on the control's actor, so they are handed over, not asked for).
     private func refreshControlLink() {
-        controlLink.set(monitor.controlDevice(productId: EnvisionProDevice.linkedProductId))
-        control.setChannelLinked(monitor.controlDevice(productId: EnvisionProDevice.linkedProductId, only: true) != nil)
+        guard let local = localController else { return }
+        local.link.set(monitor.controlDevice(productId: EnvisionProDevice.linkedProductId))
+        local.control.setChannelLinked(monitor.controlDevice(productId: EnvisionProDevice.linkedProductId, only: true) != nil)
     }
 
     /// Feeds the virtual pad from the controller and ties it to the app and system lifecycle (design §5.6).
@@ -190,6 +267,13 @@ final class AppModel: ObservableObject {
             forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { _ in mute.stop() }
         lifecycleObservers.append(clearOnQuit)
     }
+}
+
+/// The control channel, its guard and the sender's device, as one in-app process holds them (in-app mode only).
+private struct LocalController {
+    let control: EnvisionProControl
+    let takeover: ControllerTakeover
+    let link: ControlInterfaceLink
 }
 
 struct GDHubApp: App {
@@ -374,13 +458,14 @@ struct ControllerCommands: View {
                 Toggle(preset.presetLabel, isOn: SwiftUI.Binding(
                     get: { control.sleepSetting == preset },
                     set: { _ in control.apply(preset) }))
-                    .disabled(control.sleepSetting == nil || control.isBusy)
+                    .disabled(control.sleepSetting == nil || control.isBusy || !control.canChange)
             }
             if let s = control.sleepSetting, !s.isPreset { Text(s.displayText) }
         }
         if control.showsGiveBack {
             Divider()
             Button("Give the controller back its own settings") { control.giveBack() }
+                .disabled(!control.canChange)
                 .accessibilityIdentifier("controller.giveBack")
         }
     }

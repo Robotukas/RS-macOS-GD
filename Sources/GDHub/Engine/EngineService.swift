@@ -27,6 +27,10 @@ final class EngineService: @unchecked Sendable {
     private let throttle: ThrottleCheck
     /// C2: the receiver's interface 4, open for input only (it sends nothing); the link the app talks to; the status file.
     private let interfaceFour: InterfaceFourReader
+    /// C3: the control channel and the takeover guard (nil in a `--engine-foreground` run: it sends nothing, so it can never be a
+    /// second sender next to the app), and the console-user check that gates what they send.
+    private let controllerHost: EngineControllerHost?
+    private var consoleGate: ConsoleUserGate?
     private let linkHost: EngineLinkHost
     private let linkUp = Locked(false)
     private let controllerStatus: EngineControllerStatusPublisher
@@ -79,6 +83,10 @@ final class EngineService: @unchecked Sendable {
         // C2 (controller-in-engine-plan): what the status file says is pulled from these, so a change anywhere only has to say "changed".
         let instance = EngineInstanceID.current()
         let if4 = InterfaceFourReader()
+        // The engine is the only sender: the control's sender is the interface-4 reader's one output call.
+        let controllerHost: EngineControllerHost? = options.foreground ? nil
+            : EngineControllerHost(send: { packet in if4.sendOutputReport(packet) })
+        self.controllerHost = controllerHost
         let up = linkUp
         let connections = Locked(0)
         let statusNow: () -> EngineControllerStatus = {
@@ -87,13 +95,23 @@ final class EngineService: @unchecked Sendable {
             r.instanceID = instance.description
             r.linkUp = up.get()
             r.connections = connections.get()
-            r.holdsControlChannel = false                      // C3: the engine takes the control channel
             r.interfaceFour = if4.snapshot()
+            controllerHost?.statusFill(&r)                      // C3: the control channel's part (holds it, on, console user, battery ...)
             return r
         }
         let ctlPublisher = EngineControllerStatusPublisher(queue: controllerStatusQueue, build: statusNow)
         if4.onChange = { ctlPublisher.changed() }
-        let host = EngineLinkHost(instance: instance, handler: EngineControllerHandler(status: statusNow))
+        if4.onReply = { bytes in controllerHost?.controlReply(bytes) }
+        if4.onPresence = { present in controllerHost?.interfaceFourChanged(present: present) }
+        controllerHost?.onChange = { ctlPublisher.changed() }
+        // The Profile button's release, seen in the frames the pad reader already parses: the control reads the slot soon.
+        if let profileButton = controllerHost?.control.lights.profile?.button {
+            reader.profileEdge = ProfileReleaseEdge(controlId: profileButton)
+            reader.onProfileReleased = { controllerHost?.profileReleased() }
+        }
+        let host = EngineLinkHost(instance: instance, handler: EngineControllerHandler(status: statusNow, commands: controllerHost))
+        // A change the screens show goes to the app as an event at once; the file is written by the same flush.
+        ctlPublisher.onSignificantChange = { [weak host] report in host?.broadcast(.controllerStatus(report)) }
         host.onConnectionsChanged = { [weak host] in
             connections.update { $0 = host?.connectionCount ?? 0 }
             ctlPublisher.changed()
@@ -141,6 +159,7 @@ final class EngineService: @unchecked Sendable {
             Self.log.notice("controller: \(status.rawValue, privacy: .public)")
             if status == .active { self?.tapSupervisor.controllerActive() }
             self?.core.controllerStatus(status)
+            self?.controllerHost?.presenceChanged(status)          // the control is on while the receiver is active (and interface 4 is there)
         }
         poller.onLatency = { [weak self] snapshot in
             // utility queue (the poller's own); keep the newest snapshot for the combined meter line
@@ -148,6 +167,15 @@ final class EngineService: @unchecked Sendable {
         }
 
         installSignalHandlers()
+
+        // C3: who is at the console decides whether this engine may send; read first, so the first "on" already knows.
+        if let host = controllerHost {
+            let gate = ConsoleUserGate(source: SCConsoleUserSource())
+            gate.onChange = { allowed in host.consoleChanged(allowed: allowed) }
+            gate.start()
+            host.consoleChanged(allowed: gate.allowed)
+            consoleGate = gate
+        }
 
         vhidQueue.async { [self] in
             core.start()
@@ -159,6 +187,7 @@ final class EngineService: @unchecked Sendable {
             startMeterTimer()
             interfaceFour.start()                          // after the pad path: opens the receiver's interface 4 for input, on its own queue
         }
+        controllerHost?.start()                            // the takeover looks at its in-flight file (a dead copy's restore waits for "on")
         controllerStatus.start()                           // the file exists from here; rewritten on change and every 30 s
         // The link: a Mach service only exists under launchd (a `--engine-foreground` shell copy has none).
         if !options.foreground {
@@ -182,8 +211,15 @@ final class EngineService: @unchecked Sendable {
 
         let p = PowerObserver(vhidQueue: vhidQueue,
                               willSleep: { [weak self] in self?.core.neutral() },
-                              didWake: { [weak self] in self?.presence.didWake(); self?.tapSupervisor.didWake() },
-                              wakeOffFrame: { [weak self] in self?.volumeKeys.didWake() })
+                              didWake: { [weak self] in
+                                  self?.presence.didWake(); self?.tapSupervisor.didWake()
+                                  self?.controllerHost?.macDidWake()
+                              },
+                              wakeOffFrame: { [weak self] in self?.volumeKeys.didWake() },
+                              // The controller's restore has its own 2 s budget, apart from the pad's 1 s (best effort).
+                              controllerWillSleep: { [weak self] finished in
+                                  if let host = self?.controllerHost { host.macWillSleep(finished: finished) } else { finished() }
+                              })
         p.start()
         power = p
     }
@@ -218,8 +254,10 @@ final class EngineService: @unchecked Sendable {
 
     // MARK: Signals
 
-    /// SIGTERM (bootout, logout, kickstart -k) and SIGINT (terminal): destroy the pad, close the connection, exit 0.
-    /// launchd respawns the job after any exit unless it was booted out.
+    /// SIGTERM (bootout, logout, kickstart -k) and SIGINT (terminal), in the order of `EngineShutdownSequence`: give the controller back
+    /// its own settings if it is changed (about 4 s at most), clear the volume keys, stop interface 4, the link and the status writer,
+    /// then destroy the pad and close the dext connection, and exit 0. This runs on `controlQueue`, never on `ControlActor` or
+    /// `vhidQueue`, which the restore and the pad need. launchd respawns the job after any exit unless it was booted out.
     private func installSignalHandlers() {
         for sig in [SIGTERM, SIGINT] {
             signal(sig, SIG_IGN)
@@ -227,20 +265,37 @@ final class EngineService: @unchecked Sendable {
             s.setEventHandler { [weak self] in
                 guard let self else { exit(0) }
                 Self.log.notice("signal \(sig): shutting down")
-                self.interfaceFour.stop()                  // closes interface 4 (it sent nothing); its own queue
-                self.linkListener?.stop()
-                self.linkUp.update { $0 = false }
-                self.controllerStatus.stop()               // one last file: link down, interface 4 stopped
-                self.volumeKeys.stop()                     // clears UserKeyMapping (waits at most 1 s); not on vhidQueue
-                self.vhidQueue.sync {
-                    self.reader.stop()
-                    self.tapSupervisor.shutdown()          // INERT first, then the pad is destroyed and the connection closed
-                    self.core.shutdown()
-                }
+                self.shutdownSequence().run()
                 exit(0)
             }
             s.resume()
             signalSources.append(s)
         }
+    }
+
+    private func shutdownSequence() -> EngineShutdownSequence {
+        EngineShutdownSequence(
+            restoreController: { [self] budget in
+                guard let host = controllerHost else { return }
+                let r = host.restoreBeforeExit(budget: budget)
+                Self.log.notice("shutdown: controller restore \(String(describing: r), privacy: .public)")
+            },
+            clearVolumeKeys: { [self] in
+                volumeKeys.stop()                          // clears UserKeyMapping (waits at most 1 s); not on vhidQueue
+            },
+            stopEndpoints: { [self] in
+                interfaceFour.stop()                       // closes interface 4; its own queue
+                linkListener?.stop()
+                linkUp.update { $0 = false }
+                consoleGate?.stop()
+                controllerStatus.stop()                    // one last file: link down, interface 4 stopped
+            },
+            destroyPad: { [self] in
+                vhidQueue.sync {
+                    reader.stop()
+                    tapSupervisor.shutdown()               // INERT first, then the pad is destroyed and the connection closed
+                    core.shutdown()
+                }
+            })
     }
 }
