@@ -1477,9 +1477,10 @@ final class DevRunCoreControllerTests: XCTestCase {
         r.send(.typingStarted)
         r.idle(10_000)
         XCTAssertEqual(r.core.state, .step(index: 0, phase: .ask), "still open while the owner types")
-        r.send(.typedAnswer("it blinked twice"))
+        r.send(.typedAnswer("it blinked twice."))
+        XCTAssertEqual(r.attempt(0)?.verdict, .recorded("Typed: it blinked twice."), "the owner's full stop is not doubled")
         XCTAssertNil(r.attempt(0)?.timedOut)
-        XCTAssertEqual(r.attempt(0)?.answer, "it blinked twice")
+        XCTAssertEqual(r.attempt(0)?.answer, "it blinked twice.")
         XCTAssertEqual(r.core.state, .step(index: 1, phase: .ask))
     }
 
