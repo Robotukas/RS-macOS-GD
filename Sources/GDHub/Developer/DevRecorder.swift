@@ -21,6 +21,9 @@ enum DevRecorder {
         return mapping.isActive(control, frame)
     }
 
+    /// The note of a press step whose press came before Go and was counted.
+    static let earlyPressText = "The press came before the step said Go and was counted."
+
     /// What the table's Seen column says of a record step: "receiver frames kept: 212".
     static func kept(frames: Int, dropped: Int) -> String {
         "receiver frames kept: \(frames)" + (dropped > 0 ? " (\(dropped) more did not fit and were left out)" : "")

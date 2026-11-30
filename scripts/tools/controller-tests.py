@@ -149,6 +149,8 @@ def step_data(step):
         out["timedOut"] = bool(a.get("timedOut"))
     if a.get("pressSource"):
         out["pressSource"] = a.get("pressSource")
+    if a.get("earlyPress") is True:
+        out["earlyPress"] = True
     # Only a real true counts: the key is absent from older reports and from every attempt that did not follow such a Back.
     out["afterBack"] = a.get("afterBackRestore") is True
     if isinstance(a.get("receiver"), list):
@@ -766,6 +768,8 @@ def render(data, path):
             lines.append("  no press reached the app before the step moved on by itself")
         if s.get("pressSource") == "softwareEvent":
             lines.append("  the window was opened by a software event (the receiver reports showed no press)")
+        if s.get("earlyPress"):
+            lines.append("  the press came before the step said Go and was counted")
         if "answer" in s:
             if s["timedOut"]:
                 lines.append("  answer: none (the question ran out of time)")

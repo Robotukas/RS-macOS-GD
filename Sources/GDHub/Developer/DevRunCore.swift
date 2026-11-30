@@ -625,6 +625,10 @@ struct DevRunCore {
         var recordControls: [String: RecordedControl] = [:]
         /// A record step's window was opened by a software event (the receiver showed nothing).
         var openedBySoftwareEvent = false
+        /// A record step: its controls have been seen at rest since the step began (so a press now is this step's own, not one
+        /// carried over), and whether the press came before Go and was counted (`earlyPressCounted`).
+        var recordRestSeen = false
+        var earlyPressCounted = false
         /// The presses of remapped paddle and SAX keys since the step began, and the run's echo counters at its start.
         var echoHolds: [EchoHold] = []
         var echoBefore: (counters: EchoCounters, valid: Bool)?
@@ -734,6 +738,13 @@ struct DevRunCore {
     /// The verdict a step stands on: the last attempt that was not superseded.
     static func latestVerdict(_ r: DevStepResult?) -> DevVerdict? {
         r?.attempts.last(where: { !$0.superseded })?.verdict
+    }
+
+    /// A press step (`record`) that ended by itself with no press: done, but nothing came, so the chip, the table and the picture
+    /// show it amber rather than green. A question that ran out is a "nothing changed" answer and stays green.
+    static func noPressRecorded(_ r: DevStepResult?, kind: DevKind?) -> Bool {
+        guard kind == .record, let last = r?.attempts.last(where: { !$0.superseded }), case .recorded = last.verdict else { return false }
+        return last.timedOut == true
     }
 
     // MARK: Events
@@ -1148,7 +1159,8 @@ struct DevRunCore {
 
     // MARK: Ready
 
-    private func readyGate(now: UInt64) -> (ok: Bool, why: String) {
+    /// `ignoringStillness`: everything but "still" and "keep still for a moment" (a record step's own press before Go).
+    private func readyGate(now: UInt64, ignoringStillness: Bool = false) -> (ok: Bool, why: String) {
         guard let c = cur, let r = rs else { return (false, "") }
         if !controllerActive { return (false, "Waiting for the controller (asleep or not connected)") }
         if lastFrameNs.map({ now >= $0 && now - $0 > Timing.framesFlowing }) ?? true { return (false, "Waiting for controller frames") }
@@ -1156,6 +1168,7 @@ struct DevRunCore {
         if !pathReady() {
             return (false, "Waiting for the \(target.pathName) path (engine armed: \(liveStatus?.armed ?? "unknown"), needs \(armedBaseline ?? target.expectedArmed ?? "?"))")
         }
+        if ignoringStillness { return (true, "") }
         if stillSince.map({ now < $0 || now - $0 < Timing.still }) ?? true { return (false, "Let go of everything; waiting for the controller to be still") }
         let need = UInt64(r.step.effectiveReadySeconds * 1e9)
         // `now` may be a receiver frame's kernel timestamp, taken before the step started on the runner's clock.
@@ -1368,6 +1381,10 @@ struct DevRunCore {
         if r.step.devKind == .record {
             att.verdict = .recorded(DevRecorder.summary(frames: c.receiver.count, dropped: c.receiverDropped, seconds: Double(end - ws) / 1e9))
             att.metrics.detail = DevRecorder.kept(frames: c.receiver.count, dropped: c.receiverDropped)
+            if c.earlyPressCounted {
+                att.earlyPress = true
+                att.metrics.detail += " " + DevRecorder.earlyPressText
+            }
         }
         if let note = profileChangeNote(att, r) { att.metrics.detail += (att.metrics.detail.isEmpty ? "" : " ") + note }
         // The run's own filter, before and after the step (a Driver pass gets the driver's counters from S6 on).
@@ -1552,10 +1569,20 @@ struct DevRunCore {
         // A record step is about what the controller sent, whatever the mapping hides.
         let seen = r.step.devKind == .record ? raw : f
         if phase == .ready {
+            let wanted = r.step.devKind != .rest && wantedActive(r, seen, sum.pad)
             // The window starts on the frame that first moves a wanted control.
-            if cur!.goNs != nil, r.step.devKind != .rest, wantedActive(r, seen, sum.pad) {
+            if cur!.goNs != nil, wanted {
+                startWindow(at: t, a: &a)
+            } else if wanted, r.step.devKind == .record, cur!.recordRestSeen, readyGate(now: t, ignoringStillness: true).ok {
+                // A press step's own control pressed before Go (the owner read "Pull LT fully once" and pulled; owner,
+                // 2026-11-30): it was seen at rest in this step first, so the press is this step's own. It counts: Go is now.
+                cur!.goNs = t
+                cur!.pathAtReady = observedPathName()
+                cur!.profileAtGo = profileNow
+                cur!.earlyPressCounted = true
                 startWindow(at: t, a: &a)
             } else {
+                if r.step.devKind == .record, !wanted { cur!.recordRestSeen = true }
                 evaluateReady(now: t, a: &a)
             }
         }
@@ -1652,7 +1679,10 @@ struct DevRunCore {
     /// cap, and tracks how long the receiver has shown what it showed at Go.
     private mutating func noteReceiverFrame(_ f: GamepadFrame, tNs t: UInt64) {
         let bytes = f.nonStickBytes
-        if cur!.goNs == nil { cur!.baselineNonStick = bytes }
+        // The bytes at Go are the rest the step's early end waits for; a frame with a record step's own control down (a press
+        // before Go) is not a rest.
+        let ownDown = rs.map { r in r.step.devKind == .record && r.step.controls.contains { DevRecorder.isActive($0, f, mapping: setup!.mapping) } } ?? false
+        if cur!.goNs == nil, !ownDown { cur!.baselineNonStick = bytes }
         if cur!.lastNonStick != bytes {
             if cur!.receiver.count < DevRecorder.maxFramesPerStep {
                 cur!.receiver.append(ReceiverSample(n: framesTotal, tNs: t, bytes: f.rawBytes,
@@ -2543,7 +2573,7 @@ struct DevRunCore {
             case .fail: h = .failed
             case .skipped: h = .skipped
             case .inconclusive, .invalid: h = .inconclusive
-            case .recorded: h = .recorded
+            case .recorded: h = Self.noPressRecorded(results[pass][i], kind: st.step.devKind) ? .inconclusive : .recorded
             }
             for cid in st.step.controls { map[cid] = h }
         }
@@ -2584,9 +2614,17 @@ struct DevRunCore {
             switch phase {
             case .ready:
                 // The instruction is on screen from the start of the step, so it can be read before anything counts.
-                if c.goNs != nil {
-                    let go = r.step.devKind == .rest ? "" : "Your turn. Take your time: the clock starts on your first press. "
-                    return (r.step.title, go + r.step.detail, nil, nil)
+                if let go = c.goNs {
+                    // A press step that moves on by itself with no press shows that time as the ring, and says so (owner,
+                    // 2026-11-30: "time is not working": the words said "take your time" while 10 s ran unseen).
+                    if r.step.devKind == .record, let wait = r.step.expect?.noPressSeconds {
+                        let secs = min(max(wait, 1), DevTemplate.maxSeconds)
+                        let text = "Your turn: do it now. If nothing is pressed, this step moves on by itself when the ring runs out "
+                            + "(\(Int(secs)) s). " + r.step.detail
+                        return (r.step.title, text, UInt64(secs * 1e9), go)
+                    }
+                    let goText = r.step.devKind == .rest ? "" : "Your turn. Take your time: the clock starts on your first press. "
+                    return (r.step.title, goText + r.step.detail, nil, nil)
                 }
                 let gate = readyGate(now: now)
                 return (r.step.title, "Read this first. " + gate.why, nil, nil)
