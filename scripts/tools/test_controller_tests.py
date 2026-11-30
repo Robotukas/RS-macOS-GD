@@ -393,6 +393,14 @@ class SummaryTests(unittest.TestCase):
         self.assertIn("U4 Profile step (pressed back to the start colour): pass: back to the start colour.", lines)
         self.assertFalse(any("Did the light change colour" in l for l in lines))
 
+    def test_a_press_counted_before_go_is_marked(self):
+        early = attempt("recorded", receiver=rec((0,) * 7), earlyPress=True)
+        code, out, err = run(self.tmp.write("r.json", of("hw-every-control", [step(0, "own-lt", "record", early)])))
+        self.assertEqual(code, 0, err)
+        self.assertIn("  the press came before the step said Go and was counted", out)
+        data = json.loads(run("--json", self.tmp.write("r2.json", of("hw-every-control", [step(0, "own-lt", "record", early)])))[1])
+        self.assertTrue(data["steps"][0]["earlyPress"])
+
     def test_h4_version_2_a_press_that_never_reached_the_app_is_a_result(self):
         handed = attempt("recorded", "No press reached the app in 10 s.", timedOut=True, receiver=rec((0,) * 7),
                          controller=[{"op": "keysToApp", "status": 0}])

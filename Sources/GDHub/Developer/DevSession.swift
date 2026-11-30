@@ -852,7 +852,9 @@ final class DevSession: ObservableObject {
                     case .fail: status = .failed
                     case .skipped: status = .skipped
                     case .inconclusive, .invalid: status = .inconclusive
-                    case .recorded: status = .recorded
+                    case .recorded:
+                        status = .recorded
+                        caveat = DevRunCore.noPressRecorded(row[i], kind: s.step.devKind)
                     }
                 } else if p == core.pass, core.currentStepIndex == i, core.isRunning {
                     status = .current
@@ -880,7 +882,8 @@ final class DevSession: ObservableObject {
                                 onset: m?.onsetMs.map { String(format: "%.1f ms", $0) } ?? "–",
                                 frames: m.map { $0.framesSeen > 0 ? "\($0.framesSeen)" : "–" } ?? "–",
                                 verdict: verdict, attempts: r.attempts.count, note: note,
-                                caveat: verdict == .pass && (last?.hiding.map { !$0.conclusive } ?? false))
+                                caveat: (verdict == .pass && (last?.hiding.map { !$0.conclusive } ?? false))
+                                    || DevRunCore.noPressRecorded(r, kind: steps.indices.contains(r.index) ? steps[r.index].step.devKind : nil))
         }
     }
 
