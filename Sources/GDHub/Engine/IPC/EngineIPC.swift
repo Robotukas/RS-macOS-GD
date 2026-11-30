@@ -76,6 +76,10 @@ enum EngineCommand: Codable, Equatable, Sendable {
     case giveBack(opID: String)
     /// A Profile press just ended: the engine reads the slot soon. A read (it changes nothing); answered at once.
     case refreshProfile
+    /// The Controller menu's "Let GDHub run the controller" (docs/plans/app-profiles-plan.md, P2): the engine stores the setting; on, it
+    /// sets the hold up when the controller is on; off, it gives the controller back first (an operation: a restore takes seconds). Only
+    /// from the installed app.
+    case holdSetting(opID: String, on: Bool)
 
     // Developer mode's controller lease (C3b). The lease lives in the engine, on `ControlActor`, bound to the connection that began it;
     // every command below changes (or may change) the controller, so only the installed app is let through (`EnginePeerPolicy`).
@@ -99,7 +103,7 @@ enum EngineCommand: Codable, Equatable, Sendable {
         switch self {
         case .hello: return .hello
         case .readStatus, .refreshProfile: return .read
-        case .controllerOp, .applySleep, .giveBack, .leaseOp, .leaseRestore: return .operation
+        case .controllerOp, .applySleep, .giveBack, .holdSetting, .leaseOp, .leaseRestore: return .operation
         case .leaseBegin, .leaseConsent, .leasePowerStepSuspend, .leaseEnd: return .lease
         }
     }
@@ -107,6 +111,16 @@ enum EngineCommand: Codable, Equatable, Sendable {
     /// Seconds an operation may take before the result event says "deadline".
     static let applySleepDeadline: TimeInterval = 30
     static let giveBackDeadline: TimeInterval = 20
+    static let holdSettingDeadline: TimeInterval = 20
+    /// A lease for a Developer run that changes the controller waits while the controller-hold gives the controller back (a restore of
+    /// up to 10 s), so its answer gets longer than a read's.
+    static let leaseBeginDeadline: TimeInterval = 15
+
+    /// How long the answer to this command may take, on both ends of the link.
+    var replyDeadline: TimeInterval {
+        if case .leaseBegin = self { return Self.leaseBeginDeadline }
+        return EngineIPC.readDeadline
+    }
     /// The run's own deadlines (`DevRunCore.Timing`): an op 60 s, the run's restore 10 s.
     static let leaseOpDeadline: TimeInterval = 60
     static let leaseRestoreDeadline: TimeInterval = 10

@@ -23,10 +23,15 @@ final class EngineLeaseRunner {
     }
 
     private let takeover: ControllerTakeover
+    /// The controller-hold: a run that changes the controller makes it give way first (`beginAfterHold`). nil in a test that has none.
+    private let hold: ControllerHold?
     private var held: Held?
     private static let log = Logger(subsystem: GDHubID.subsystem, category: "takeover")
 
-    nonisolated init(takeover: ControllerTakeover) { self.takeover = takeover }
+    nonisolated init(takeover: ControllerTakeover, hold: ControllerHold? = nil) {
+        self.takeover = takeover
+        self.hold = hold
+    }
 
     var hasLease: Bool { held != nil }
 
@@ -55,6 +60,16 @@ final class EngineLeaseRunner {
         }
         Self.log.notice("lease: begun for \(owner, privacy: .public)")
         return nil
+    }
+
+    /// `begin` for a Developer run that changes the controller: the hold (if it holds the controller) gives it back first, with a restore
+    /// that is waited for, and does not set up again until the run's lease has been asked for; it sets up again when the run ends.
+    func beginAfterHold(owner: String, context: EngineCallContext) async -> String? {
+        guard let hold else { return begin(owner: owner, context: context) }
+        await hold.yieldToDeveloper()
+        let refusal = begin(owner: owner, context: context)
+        hold.developerDone()
+        return refusal
     }
 
     private func leaseEndedEarly(scope: ConnectionScopedState, reason: ControllerRestoreReason, result: ControllerRestoreResult,
@@ -114,7 +129,9 @@ final class EngineLeaseRunner {
 extension EngineControllerHost: ControllerLeasing {
     func leaseBegin(owner: String, context: EngineCallContext, completion: @escaping @Sendable (String?) -> Void) {
         let leases = leases
-        ControlActor.post { completion(leases.begin(owner: owner, context: context)) }
+        // A Developer run that changes the controller first has the hold give it back, and waits for that. A task per call on the actor
+        // starts in the order of the posts, and the app sends its next command only after the answer to this.
+        ControlActor.post { Task { completion(await leases.beginAfterHold(owner: owner, context: context)) } }
     }
 
     func leaseConsent(context: EngineCallContext, completion: @escaping @Sendable (String?) -> Void) {

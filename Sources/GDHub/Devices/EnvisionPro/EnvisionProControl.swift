@@ -267,6 +267,10 @@ final class EnvisionProControl {
     nonisolated(unsafe) var readGate: @ControlActor () -> Bool = { true }
     /// Whether the sleep setting may be applied now (no while the controller is changed).
     nonisolated(unsafe) var applyGate: @ControlActor () -> Bool = { true }
+    /// True while the controller-hold keeps the controller in software mode (the takeover says so). The 60 s reads of the onboard slot
+    /// and the read after a Profile release stop meanwhile (in software mode Profile does not step the slot, and the bar shows the
+    /// hold's colour), and a sleep preset is written without the closing mode-1 step.
+    nonisolated(unsafe) var holdActive: @ControlActor () -> Bool = { false }
     /// Called after the controller became active or inactive (the takeover watches for a power cycle).
     nonisolated(unsafe) var onActiveChange: (@ControlActor (Bool) -> Void)?
 
@@ -396,13 +400,13 @@ final class EnvisionProControl {
     /// give one read), and once more `profileFollowUpDelay` after that read if the value had not moved. Does nothing when the
     /// controller is not active or the description has no profile read.
     func refreshProfileSoon() {
-        guard isActive, profileRead != nil else { return }
+        guard isActive, profileRead != nil, !holdActive() else { return }
         cancelProfileDebounce?()
         cancelProfileFollowUp?(); cancelProfileFollowUp = nil
         cancelProfileDebounce = scheduler.after(profilePressDelay) { [weak self] in
             guard let self else { return }
             self.cancelProfileDebounce = nil
-            guard self.isActive else { return }
+            guard self.isActive, !self.holdActive() else { return }
             self.enqueue { control in
                 guard control.isActive, control.readsAllowed() else { return }
                 let before = control.profileSlot
@@ -417,7 +421,7 @@ final class EnvisionProControl {
         cancelProfileFollowUp = scheduler.after(profileFollowUpDelay) { [weak self] in
             guard let self else { return }
             self.cancelProfileFollowUp = nil
-            guard self.isActive else { return }
+            guard self.isActive, !self.holdActive() else { return }
             self.enqueue { control in
                 guard control.readsAllowed() else { return }
                 await control.readProfile()
@@ -591,7 +595,7 @@ final class EnvisionProControl {
     }
 
     private func readProfile() async {
-        guard isActive, let read = profileRead else { return }
+        guard isActive, !holdActive(), let read = profileRead else { return }
         if let v = await getValue(read.property, target: read.target) { setProfileSlot(v) }
     }
 
@@ -631,7 +635,10 @@ final class EnvisionProControl {
             Self.log.notice("sleep setting not applied: the controller is changed (a Developer run or another copy of the app holds it)")
             return false
         }
-        Self.log.info("applying sleep setting \(setting.displayText, privacy: .public)")
+        // Under the controller-hold the controller is already in software mode and has to stay there: the preset is written without
+        // the closing mode-1 step.
+        let underHold = holdActive()
+        Self.log.info("applying sleep setting \(setting.displayText, privacy: .public)\(underHold ? " (under the hold)" : "", privacy: .public)")
         var failure: String?
         if await setValue(BragiProperty.mode, 2) {
             for w in setting.propertyWrites where failure == nil {
@@ -640,12 +647,14 @@ final class EnvisionProControl {
         } else {
             failure = "The controller did not accept the change"
         }
-        // Always return to hardware mode, retrying once.
-        var restored = await setValue(BragiProperty.mode, 1)
-        if !restored { restored = await setValue(BragiProperty.mode, 1) }
-        if !restored {
-            failure = (failure.map { $0 + "; " } ?? "") + "could not restore hardware mode"
-            Self.log.error("hardware mode NOT restored")
+        // Always return to hardware mode, retrying once (not under the hold: software mode is what it keeps).
+        if !underHold {
+            var restored = await setValue(BragiProperty.mode, 1)
+            if !restored { restored = await setValue(BragiProperty.mode, 1) }
+            if !restored {
+                failure = (failure.map { $0 + "; " } ?? "") + "could not restore hardware mode"
+                Self.log.error("hardware mode NOT restored")
+            }
         }
         await readAll()
         if let failure { update { $0.lastError = failure } }

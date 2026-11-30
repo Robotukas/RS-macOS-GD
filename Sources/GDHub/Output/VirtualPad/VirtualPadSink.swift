@@ -530,7 +530,11 @@ final class VirtualPadSink: @unchecked Sendable {
                 let params = mapping.echoParams
                 if params != m.echoParams { m.echoParams = params; m.echo.reset() }
             }
-            let word = m.echo.step(m.echoParams, frame: frame)
+            // In software mode (report 0x06 byte 15 bit 0x02, which the controller-hold sets) the controller adds no echo for a paddle
+            // or SAX key (H3), so there is nothing to hide: the rule steps with nothing hidden, so its state stays fresh and it never
+            // freezes a button that is really held. The bit is read per frame, so a lapse back to the controller's own mode (the echo
+            // returns) is filtered again from the next report.
+            let word = frame.softwareModeBit ? m.echo.step(.none, frame: frame) : m.echo.step(m.echoParams, frame: frame)
             if m.gateClosed { return false }            // the driver drives the pad: nothing to post, nothing to remember
             if let l = m.last, l.frame == frame, l.revision == revision { return false }
             m.last = (frame, revision)

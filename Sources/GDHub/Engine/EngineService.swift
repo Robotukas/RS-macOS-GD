@@ -37,6 +37,10 @@ final class EngineService: @unchecked Sendable {
     private var linkListener: EngineXPCListener?
     private let store = MappingStore.envisionPro
     private var watcher: MappingWatcher?
+    /// P2: the mapping as the owner's file has it, and whether the controller-hold is engaged (both on `vhidQueue`). While it is, the
+    /// engine drives the composed mapping (`ControlMapping.composedForHold`), never the stored one.
+    private var storedMapping: ControlMapping
+    private var holdEngaged = false
     /// Switches off the volume function of a remapped G2-G4. Its own queue; the engine is its one writer in engine mode.
     private let volumeKeys = ConsumerKeyMute()
     private var power: PowerObserver?
@@ -64,6 +68,7 @@ final class EngineService: @unchecked Sendable {
             EngineService.log.error("mapping file cannot be read (\(String(describing: error), privacy: .public)); running with defaults")
             mapping = .default
         }
+        storedMapping = mapping
         core = EngineCore(queue: vhidQueue, dext: client, sink: padSink, scheduler: DispatchSinkScheduler(queue: vhidQueue),
                           mapping: mapping, options: options)
         presence = ControllerPresence(queue: vhidQueue)
@@ -85,7 +90,7 @@ final class EngineService: @unchecked Sendable {
         let if4 = InterfaceFourReader()
         // The engine is the only sender: the control's sender is the interface-4 reader's one output call.
         let controllerHost: EngineControllerHost? = options.foreground ? nil
-            : EngineControllerHost(send: { packet in if4.sendOutputReport(packet) })
+            : EngineControllerHost(send: { packet in if4.sendOutputReport(packet) }, holdStore: .standard)
         self.controllerHost = controllerHost
         let up = linkUp
         let connections = Locked(0)
@@ -108,6 +113,13 @@ final class EngineService: @unchecked Sendable {
         if let profileButton = controllerHost?.control.lights.profile?.button {
             reader.profileEdge = ProfileReleaseEdge(controlId: profileButton)
             reader.onProfileReleased = { controllerHost?.profileReleased() }
+        }
+        // P2: software mode in the frames (a lapse of the hold) and the hold being engaged (the paddles and SAX keys go through the App path).
+        if let controllerHost {
+            reader.onFrameEdges = { change, _ in
+                if change.contains(.softwareModeOn) { controllerHost.softwareModeChanged(on: true) }
+                else if change.contains(.softwareModeOff) { controllerHost.softwareModeChanged(on: false) }
+            }
         }
         let host = EngineLinkHost(instance: instance, handler: EngineControllerHandler(status: statusNow, commands: controllerHost, leases: controllerHost))
         // A change the screens show goes to the app as an event at once; the file is written by the same flush.
@@ -189,6 +201,10 @@ final class EngineService: @unchecked Sendable {
             startMeterTimer()
             interfaceFour.start()                          // after the pad path: opens the receiver's interface 4 for input, on its own queue
         }
+        controllerHost?.onHoldEngaged = { [weak self] on in
+            guard let self else { return }
+            self.vhidQueue.async { self.holdEngaged = on; self.applyMapping() }
+        }
         controllerHost?.start()                            // the takeover looks at its in-flight file (a dead copy's restore waits for "on")
         controllerStatus.start()                           // the file exists from here; rewritten on change and every 30 s
         // The link: a Mach service only exists under launchd (a `--engine-foreground` shell copy has none).
@@ -202,14 +218,14 @@ final class EngineService: @unchecked Sendable {
             Self.log.notice("link: not listening (--engine-foreground has no Mach service)")
         }
 
-        let w = MappingWatcher(store: store, initial: core.mapping, queue: controlQueue) { [weak self] m in
+        let w = MappingWatcher(store: store, initial: storedMapping, queue: controlQueue) { [weak self] m in
             guard let self else { return }
             self.volumeKeys.update(m)                              // enqueues on its own queue; before the frame-queue hop
-            self.vhidQueue.async { self.core.setMapping(m); self.tapSupervisor.invalidateMapping() }
+            self.vhidQueue.async { self.storedMapping = m; self.applyMapping() }
         }
         w.start()
         watcher = w
-        volumeKeys.start(mapping: core.mapping)                    // the engine is up: switch off the volume of mapped G2-G4
+        volumeKeys.start(mapping: storedMapping)                    // the engine is up: switch off the volume of mapped G2-G4
 
         let p = PowerObserver(vhidQueue: vhidQueue,
                               willSleep: { [weak self] in self?.core.neutral() },
@@ -224,6 +240,14 @@ final class EngineService: @unchecked Sendable {
                               })
         p.start()
         power = p
+    }
+
+    /// On `vhidQueue`: the mapping the engine drives is the stored one, or (the hold engaged) the stored one with the paddle and SAX
+    /// keys composed (`MappingForHold`); the driver is told it changed either way, so it stands down or takes over again. The stored
+    /// file is never touched.
+    private func applyMapping() {
+        core.setMapping(MappingForHold.effective(stored: storedMapping, holdEngaged: holdEngaged))
+        tapSupervisor.invalidateMapping()
     }
 
     // MARK: Meter (all-frames callback delay)

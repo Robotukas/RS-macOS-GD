@@ -136,6 +136,9 @@ final class EngineRouter: @unchecked Sendable {
         case .giveBack(let opID):
             operation(EngineOperation(opID: opID, name: "giveBack", deadline: EngineCommand.giveBackDeadline, command: command),
                       context: context, reply: reply)
+        case .holdSetting(let opID, _):
+            operation(EngineOperation(opID: opID, name: "holdSetting", deadline: EngineCommand.holdSettingDeadline, command: command),
+                      context: context, reply: reply)
         case .leaseOp(let opID, _):
             operation(EngineOperation(opID: opID, name: "leaseOp", deadline: EngineCommand.leaseOpDeadline, command: command),
                       context: context, reply: reply)
@@ -153,7 +156,7 @@ final class EngineRouter: @unchecked Sendable {
 
     private func read(_ command: EngineCommand, context: EngineCallContext, reply: @escaping (Data) -> Void) {
         let once = Once()
-        let cancel = clock.schedule(after: EngineIPC.readDeadline) { [weak self] in
+        let cancel = clock.schedule(after: command.replyDeadline) { [weak self] in
             self?.queue.async { if once.claim() { self?.answer(reply, .failure("timeout")) } }
         }
         handler.read(command, context: context) { [weak self] r in

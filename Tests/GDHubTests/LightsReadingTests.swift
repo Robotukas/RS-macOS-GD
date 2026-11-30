@@ -42,6 +42,11 @@ final class FakeControlClock: @unchecked Sendable {
         lock.withLock { idleChecks.append { [weak takeover] in takeover?.isIdle ?? true } }
     }
 
+    /// The controller-hold's work is done when its chain of set-up and give-back steps has nothing queued.
+    func watch(_ hold: ControllerHold) {
+        lock.withLock { idleChecks.append { [weak hold] in hold?.isIdle ?? true } }
+    }
+
     private static let maxRounds = 300
 
     /// Lets the actor's work run to the end: every round is a barrier on the control's actor and one on the main actor (the

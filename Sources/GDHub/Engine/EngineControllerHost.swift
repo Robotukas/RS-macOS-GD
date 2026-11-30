@@ -59,6 +59,9 @@ final class EngineControllerHost: ControllerCommanding, @unchecked Sendable {
     let takeover: ControllerTakeover
     /// Developer mode's lease, held for one link connection (C3b); the link's `ControllerLeasing` commands reach it.
     let leases: EngineLeaseRunner
+    /// P2: the controller-hold (docs/plans/app-profiles-plan.md): the owner's setting "Let GDHub run the controller", and what the engine
+    /// keeps on the controller while it is on.
+    let hold: ControllerHold
     private let readout = Locked(EngineControllerReadout())
     private let gate: ControllerOnGate
     /// Something the status shows changed (any thread). Set before `start()`.
@@ -66,6 +69,13 @@ final class EngineControllerHost: ControllerCommanding, @unchecked Sendable {
     /// The control read the profile slot (every reading, also one that repeats the value; nil = cleared), with the time on
     /// `CLOCK_UPTIME_RAW` ns, on the control's actor. Developer mode in the app gets each one as a link event. Set before `start()`.
     var onProfileSlot: (@Sendable (Int?, UInt64) -> Void)?
+    /// The hold started or stopped being engaged (called on the control's actor): the engine composes the paddles and SAX keys into the
+    /// mapping it drives, or not (`ControlMapping.composedForHold`). Set before `start()`.
+    var onHoldEngaged: (@Sendable (Bool) -> Void)? {
+        get { holdEngaged.get() }
+        set { holdEngaged.update { $0 = newValue } }
+    }
+    private let holdEngaged = Locked<(@Sendable (Bool) -> Void)?>(nil)
     private let profileReadings = Locked(0)
     private let nowNs: @Sendable () -> UInt64
 
@@ -77,14 +87,21 @@ final class EngineControllerHost: ControllerCommanding, @unchecked Sendable {
          scheduler: ControlScheduler = .real, now: @escaping @Sendable () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
          pid: Int32 = getpid(), processStart: Double? = ProcessLiveness.startTime(),
          isProcessAlive: @escaping @Sendable (Int32, Double?) -> Bool = { ProcessLiveness.isAlive(pid: $0, processStart: $1) },
-         nowNs: @escaping @Sendable () -> UInt64 = { LatencyMeter.nowNs() }) {
+         nowNs: @escaping @Sendable () -> UInt64 = { LatencyMeter.nowNs() },
+         holdStore: HoldStore = HoldStore(), holdParameters: HoldParameters = HoldParameters(),
+         wallNow: @escaping @Sendable () -> TimeInterval = { Date().timeIntervalSince1970 }) {
         let control = EnvisionProControl(lights: lights, scheduler: scheduler)
         let takeover = ControllerTakeover(control: control, hardware: hardware, store: store, scheduler: scheduler, now: now,
                                           pid: pid, processStart: processStart, isProcessAlive: isProcessAlive, nowNs: nowNs)
         self.control = control
         self.takeover = takeover
         self.nowNs = nowNs
-        self.leases = EngineLeaseRunner(takeover: takeover)
+        let hold = ControllerHold(takeover: takeover, control: control, store: holdStore, scheduler: scheduler, parameters: holdParameters,
+                                  now: now, wallNow: wallNow)
+        self.hold = hold
+        self.leases = EngineLeaseRunner(takeover: takeover, hold: hold)
+        takeover.onSettled = { [weak hold] in hold?.takeoverSettled() }
+        takeover.onControlActiveChanged = { [weak hold] active in hold?.controllerActiveChanged(active) }
         // The one console check that cannot be missed: a request is not sent while another user is at the console, whatever else
         // says the controller is on.
         let gate = ControllerOnGate { on in ControlActor.post { control.statusChanged(active: on) } }
@@ -107,6 +124,11 @@ final class EngineControllerHost: ControllerCommanding, @unchecked Sendable {
             self?.readout.update { $0.apply(status) }
             self?.onChange?()
         }
+        hold.statusSink = { [weak self] r in
+            self?.readout.update { $0.hold = r }
+            self?.onChange?()
+        }
+        hold.onEngagedChange = { [weak self] on in self?.holdEngaged.get()?(on) }
     }
 
     // MARK: Signals from the engine (any thread; each returns at once)
@@ -127,7 +149,16 @@ final class EngineControllerHost: ControllerCommanding, @unchecked Sendable {
     /// This user is at the console, or is not (`ConsoleUserGate.onChange`).
     func consoleChanged(allowed: Bool) {
         gate.setConsole(allowed: allowed)
+        let hold = hold
+        ControlActor.post { hold.consoleChanged(allowed: allowed) }           // after the gate's own "off" for the control
         onChange?()
+    }
+
+    /// Software mode (report 0x06 byte 15 bit 0x02) went on or off in the frames (`ControllerFrameEdges`, on `vhidQueue`). The hold
+    /// counts a lapse from it; the hop to the control's actor happens only on this change, never per frame.
+    func softwareModeChanged(on: Bool) {
+        let hold = hold
+        ControlActor.post { hold.softwareModeBit(on) }
     }
 
     /// A Bragi reply (report 0x01 of interface 4). Posted in the order the reader got them.
@@ -145,23 +176,31 @@ final class EngineControllerHost: ControllerCommanding, @unchecked Sendable {
     /// The takeover looks at its in-flight file and gives back what a dead copy left (launch). Call once the wiring is done.
     func start() {
         let takeover = takeover
+        let hold = hold
         ControlActor.post {
             takeover.start()
             takeover.publishStatus()
+            hold.start()
         }
     }
 
     /// The Mac is about to sleep: a best-effort restore. `finished` is called when it is over (at once when nothing is owed); the
     /// caller waits for it only as long as its own budget.
     func macWillSleep(finished: @escaping @Sendable () -> Void) {
-        let takeover = takeover
-        ControlActor.post { takeover.macWillSleep { finished() } }
+        let takeover = takeover, hold = hold
+        ControlActor.post {
+            hold.macWillSleep()                 // before the restore: nothing sets up again until wake
+            takeover.macWillSleep { finished() }
+        }
     }
 
     /// The Mac woke: restore if something is still owed and the controller is on (otherwise the next "on" does it).
     func macDidWake() {
-        let takeover = takeover
-        ControlActor.post { takeover.macDidWake() }
+        let takeover = takeover, hold = hold
+        ControlActor.post {
+            takeover.macDidWake()               // a restore still owed starts first; the hold waits for it to finish
+            hold.macDidWake()
+        }
     }
 
     /// The engine is about to exit (SIGTERM): give the controller back its own settings if it is changed and can be reached, waiting
@@ -169,8 +208,9 @@ final class EngineControllerHost: ControllerCommanding, @unchecked Sendable {
     func restoreBeforeExit(budget: TimeInterval) -> EngineExitRestore {
         let done = DispatchSemaphore(value: 0)
         let outcome = Locked(EngineExitRestore.notNeeded)
-        let takeover = takeover
+        let takeover = takeover, hold = hold
         ControlActor.post {
+            hold.beginShutdown()                // the hold's lease ends in the restore below and nothing sets up again
             guard takeover.needsRestoreBeforeQuit else { done.signal(); return }
             Task {
                 await takeover.restore(reason: .quit)
@@ -203,9 +243,15 @@ final class EngineControllerHost: ControllerCommanding, @unchecked Sendable {
         }
     }
 
+    func setHold(_ on: Bool, completion: @escaping @Sendable (Bool, String?) -> Void) {
+        let hold = hold
+        ControlActor.post { hold.setSetting(on) { completion(true, nil) } }
+    }
+
     func giveBack(completion: @escaping @Sendable (Bool, String?) -> Void) {
-        let takeover = takeover
+        let takeover = takeover, hold = hold
         ControlActor.post {
+            hold.settingOffForGiveBack()        // "give the controller back its own settings" turns the setting off too
             takeover.giveBack { ok in
                 if ok { completion(true, nil); return }
                 completion(false, takeover.externallyChanged

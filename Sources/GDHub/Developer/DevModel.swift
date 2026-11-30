@@ -431,16 +431,23 @@ struct DevTemplate: Codable, Equatable {
     /// true = every step stores the receiver frames whose non-stick bytes changed (`DevAttempt.receiver`); nil = only
     /// `record` steps do. Left out of the file when nil, so existing templates keep their bytes.
     var recordReceiver: Bool?
+    /// true = the run keeps the controller-hold (the engine's "Let GDHub run the controller"): it does not give the controller back
+    /// first, and so it asks the controller for nothing (a template with controller ops is refused with this flag). For the checks that
+    /// look at GDHub holding the controller (app-profiles plan, rows 21...24). Left out of the file when nil, so existing templates keep
+    /// their bytes. Every other template that takes a controller lease makes the hold give the controller back first and waits for it;
+    /// the hold sets up again when the run ends.
+    var underHold: Bool?
     var steps: [DevStep] = []
 
     init(id: String, version: Int = 1, title: String, notes: String = "", paths: [String]? = nil,
-         recordReceiver: Bool? = nil, steps: [DevStep]) {
+         recordReceiver: Bool? = nil, underHold: Bool? = nil, steps: [DevStep]) {
         self.id = id
         self.version = version
         self.title = title
         self.notes = notes
         self.paths = paths
         self.recordReceiver = recordReceiver
+        self.underHold = underHold
         self.steps = steps
     }
 
@@ -454,6 +461,7 @@ struct DevTemplate: Codable, Equatable {
         notes = try c.value(.notes, "")
         paths = try c.decodeIfPresent([String].self, forKey: .paths)
         recordReceiver = try c.decodeIfPresent(Bool.self, forKey: .recordReceiver)
+        underHold = try c.decodeIfPresent(Bool.self, forKey: .underHold)
         steps = try c.value(.steps, [])
     }
 
@@ -655,6 +663,9 @@ struct DevTemplate: Codable, Equatable {
             }
             Self.validateController(step, kind: kind, at: at, index: i, hardware: hardware, lights: lights,
                                     state: &controllerState, into: &v)
+        }
+        if underHold == true, hasControllerOps {
+            v.errors.append("\(file): a template that runs under the hold (underHold) asks the controller for nothing: a run with controller ops gives the hold back first")
         }
         if hasControllerOps, paths != nil {
             v.errors.append("\(file): a template with controller ops runs once, on the chosen target (leave paths out)")

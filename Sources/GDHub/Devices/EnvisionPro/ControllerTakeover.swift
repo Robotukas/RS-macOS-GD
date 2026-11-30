@@ -179,10 +179,19 @@ final class ControllerTakeover {
     /// Where the status goes on every change (called on the actor; the receiver hops to its own thread). Set once by the app
     /// before it posts `publishStatus()`.
     nonisolated(unsafe) var statusSink: (@Sendable (TakeoverStatus) -> Void)?
+    /// The controller-hold's hooks (docs/plans/app-profiles-plan.md, P2), set once before the takeover has work; called on the actor.
+    /// `onControlActiveChanged`: the controller turned on or off (after the takeover's own reaction to it). `onSettled`: a restore
+    /// finished, or a lease ended with nothing left to restore: the hold looks again at whether it can set up.
+    nonisolated(unsafe) var onControlActiveChanged: (@ControlActor (Bool) -> Void)?
+    nonisolated(unsafe) var onSettled: (@ControlActor () -> Void)?
 
     nonisolated let control: EnvisionProControl
     nonisolated let hardware: HardwareDescription
     private(set) var lease: ControllerLease?
+    /// The controller-hold's lease is the one held (it keeps software mode, the key table and the bar colour for as long as it lives).
+    var holdActive: Bool { lease.map { $0.isHold && !$0.isEnded } ?? false }
+    /// A restore is running now (the second caller of `restore` gets its result).
+    var restoreRunning: Bool { restoreTask != nil }
     private(set) var state = ControllerChangeState()
     /// Keep-alive frames sent in all, and those a target did not answer.
     private(set) var heartbeatsSent = 0
@@ -233,6 +242,7 @@ final class ControllerTakeover {
         // moment the control reads or sends.
         control.readGate = { [weak self] in self?.backgroundReadsAllowed() ?? true }
         control.applyGate = { [weak self] in self?.sleepApplyAllowed() ?? true }
+        control.holdActive = { [weak self] in self?.holdActive ?? false }
         control.onActiveChange = { [weak self] active in self?.controlActiveChanged(active) }
     }
 
@@ -301,6 +311,7 @@ final class ControllerTakeover {
             state.keyTableCopy = nil
             state.keyTableCopyRead = nil
             updateHold()
+            onSettled?()
         }
     }
 
@@ -315,7 +326,8 @@ final class ControllerTakeover {
 
     private func sleepApplyAllowed() -> Bool {
         refreshFile()
-        return !externallyChanged && !state.isChanged
+        // The controller-hold is a change the sleep preset is written inside (without the closing mode-1 step).
+        return !externallyChanged && (!state.isChanged || holdActive)
     }
 
     // MARK: The file
@@ -378,7 +390,8 @@ final class ControllerTakeover {
         let fileOfDeadOther = store.exists && !externallyChanged
         let next = TakeoverStatus(isChanged: changed, externallyChanged: externallyChanged,
                                   showsGiveBack: changed || fileOfDeadOther,
-                                  sleepControlHidden: changed || externallyChanged || fileOfDeadOther)
+                                  // The hold's own change, and its own file, do not hide the sleep presets: they are written inside it.
+                                  sleepControlHidden: ((changed || fileOfDeadOther) && !holdActive) || externallyChanged)
         if next != status {
             status = next
             statusSink?(next)
@@ -512,8 +525,12 @@ final class ControllerTakeover {
             guard let lighting = hardware.lighting else { return invalid("the device description has no lighting") }
             guard colors.count == lighting.leds else { return invalid("lights needs \(lighting.leds) colours, got \(colors.count)") }
             let handle = lighting.handle
-            if !state.opened.contains(handle) {
-                state.opened.append(handle)
+            // A lease that set up again after the controller lapsed out of software mode opens the handle afresh: the controller may
+            // have dropped it.
+            let reopen = l.lightsNeedReopen
+            l.lightsNeedReopen = false
+            if reopen || !state.opened.contains(handle) {
+                if !state.opened.contains(handle) { state.opened.append(handle) }
                 persist()
                 let open = await closeThenOpen(handle: handle, resource: lighting.resource, target: targets.controller, frames: &frames)
                 if !open.isOK {
@@ -807,6 +824,7 @@ final class ControllerTakeover {
             state.keyTableCopy = nil
             state.keyTableCopyRead = nil
         }
+        onSettled?()
     }
 
     /// Read the mode and, if this lease wrote the table, the table; enter software mode only when a write is needed; write
@@ -921,6 +939,11 @@ final class ControllerTakeover {
     /// The controller became active or inactive. Going off and on while changed is a power cycle: restore, unless the owner
     /// suspended that (its own power step). A failed restore is tried again at the next active controller.
     private func controlActiveChanged(_ active: Bool) {
+        controlActiveChangedBody(active)
+        onControlActiveChanged?(active)
+    }
+
+    private func controlActiveChangedBody(_ active: Bool) {
         if !active {
             if state.isChanged { wasInactiveWhileChanged = true }
             lightsLeftOpen = nil            // a switched-off controller forgets its handles
@@ -1009,6 +1032,14 @@ final class ControllerLease {
     fileprivate var keyBytes: [String: UInt8] = [:]
     /// `lightRewrite`: how often the last colours are sent again (seconds), nil = off; the colours the last accepted `lights` wrote;
     /// the sends and the refusals so far (and how many of them an op result has already told).
+    /// The lease of the controller-hold (owner "profiles"): the sleep preset and the status treat it as a change that is meant to stay.
+    var isHold: Bool { owner == ControllerLease.holdOwner }
+    nonisolated static let holdOwner = "profiles"
+    /// The next `lights` opens the lighting handle afresh (the hold set up again after a lapse).
+    fileprivate var lightsNeedReopen = false
+    /// The hold set up again after the controller lapsed out of software mode: the next colour write opens its handle again, and
+    /// the rewrite starts over.
+    func prepareForSetUpAgain() { lightsNeedReopen = true; lightRewriteEvery = nil }
     fileprivate var lightRewriteEvery: Double?
     fileprivate var lastLights: [LEDColor]?
     fileprivate(set) var lightRewritesSent = 0

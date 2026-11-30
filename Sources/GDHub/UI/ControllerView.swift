@@ -31,7 +31,7 @@ struct ControllerView: View {
             // What the controller's lights show now (the Profile light, the bar, the battery, the Mute light), by light id.
             let lightPaints = LightColors.paints(description: control.lights, isActive: device.status == .active,
                                                  profileSlot: control.profileSlot, batteryPercent: control.batteryPercent,
-                                                 outputMuted: hostAudio.outputMuted)
+                                                 outputMuted: hostAudio.outputMuted, hold: control.hold)
             // Pinned to the top: when the content is taller than the window the bottom is what gets cut off,
             // never the Developer panel (a plain VStack inside `frame(maxHeight: .infinity)` is centred, which
             // pushed the top of an overflowing run above the window edge).
@@ -1657,7 +1657,7 @@ private struct ControllerStatusStrip: View {
 
     /// The onboard profile; nil (so the item is hidden, not greyed) when the slot is unknown or the controller is not active.
     private var profileDisplay: ProfileDisplay? {
-        LightColors.profileDisplay(description: control.lights, slot: active ? control.profileSlot : nil)
+        LightColors.profileDisplay(description: control.lights, slot: active ? control.profileSlot : nil, hold: active ? control.hold : nil)
     }
 
     /// The label of the button that steps the profile, in the layout.

@@ -103,7 +103,7 @@ final class EngineLink: @unchecked Sendable {
                          completion: @escaping (EngineReply) -> Void) {
         guard let payload = try? EngineIPC.encode(command) else { return completion(.failure("cannot encode the command")) }
         let once = Once()
-        let cancel = clock.schedule(after: EngineIPC.readDeadline) { [weak self] in
+        let cancel = clock.schedule(after: command.replyDeadline) { [weak self] in
             self?.queue.async { if once.claim() { completion(.failure("timeout")) } }
         }
         transport.send(payload) { [weak self] data in

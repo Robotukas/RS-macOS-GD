@@ -446,6 +446,27 @@ extension ControlMapping {
         }
     }
 
+    /// The pad output an echo item code stands for: 1...10 are the receiver buttons A B X Y LB RB View Menu L3 R3, 11...14 the D-pad
+    /// up, right, down, left. Nil for 0 and anything above 14.
+    static func padOutput(forEchoItem item: UInt8) -> PadOutput? {
+        let table: [PadOutput] = [.a, .b, .x, .y, .lb, .rb, .view, .menu, .l3, .r3, .dpad_up, .dpad_right, .dpad_down, .dpad_left]
+        return (1...14).contains(item) ? table[Int(item) - 1] : nil
+    }
+
+    /// The mapping the engine drives while the controller-hold is on (docs/plans/app-profiles-plan.md, "Paddles and SAX under the
+    /// hold"). In software mode the controller adds no echo for the six paddle and SAX keys, so a key left on "Controller's profile"
+    /// (`.builtIn`) would reach the pad through nothing. Here each such key sends what its echo would have been (`echoItem`), by its
+    /// own table bit. That is a remap the driver's GDHM v1 cannot say (no echo entry: `MapBlobEncoder.limit` refuses it), so the
+    /// engine's Swift mapper drives the pad while the hold is on, and the driver takes over again when the hold ends. The stored
+    /// mapping is never changed: this is a copy, made in memory.
+    func composedForHold() -> ControlMapping {
+        var m = self
+        for id in Self.echoKeyIDs where effectiveOutput(id) == .builtIn {
+            if let p = Self.padOutput(forEchoItem: echoItem(id)) { m.outputs[id] = .pad(p) }
+        }
+        return m
+    }
+
     /// The only input of every echo filter and of the encoder's echo entry: `echoHideMask` and the stored item of each key
     /// in it (0 for a key outside it).
     var echoParams: EchoParams {

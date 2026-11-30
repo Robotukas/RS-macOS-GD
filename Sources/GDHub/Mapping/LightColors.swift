@@ -62,10 +62,13 @@ struct LitLight: Equatable, Identifiable {
 struct ProfileDisplay: Equatable {
     var name: String
     var color: LightRGB?
-    /// "Green profile" (the strip).
-    var stripText: String { "\(name) profile" }
-    /// "Profile: Green" (the Controller menu).
-    var menuText: String { "Profile: \(name)" }
+    /// The colour is the one GDHub's controller-hold keeps on the bar (the onboard slot is not read meanwhile), not the controller's own
+    /// profile.
+    var isHeld = false
+    /// "Green profile" (the strip); "Green bar" while GDHub holds the controller.
+    var stripText: String { isHeld ? "\(name) bar" : "\(name) profile" }
+    /// "Profile: Green" (the Controller menu); "Bar colour: Green" while GDHub holds the controller.
+    var menuText: String { isHeld ? "Bar colour: \(name)" : "Profile: \(name)" }
 }
 
 /// What every light of a device's description shows, from the controller's state and the Mac's mute. Pure: the views hand
@@ -88,13 +91,19 @@ enum LightColors {
     /// - `profileSlot` outside the description's slots, an unknown source, a colour that cannot be read, and a battery below
     ///   every level all give no entry.
     static func paints(description d: LightsDescription, isActive: Bool, profileSlot: Int?, batteryPercent: Double?,
-                       outputMuted: Bool?) -> [String: LightPaint] {
+                       outputMuted: Bool?, hold: HoldReadout? = nil) -> [String: LightPaint] {
         var out: [String: LightPaint] = [:]
+        // While the controller-hold keeps the bar in its colour the profile light shows that (the onboard slot is not read).
+        let held = isActive ? hold.flatMap { h in h.isOn ? h.colour.flatMap { color($0, for: "the hold's bar colour") }.map { ($0, h.colourName ?? "held") } : nil } : nil
         let slot = isActive ? profileSlot.flatMap { d.profile?.slots.indices.contains($0) == true ? d.profile?.slots[$0] : nil } : nil
         let level = isActive ? batteryPercent.flatMap { batteryLevel(d.batteryLevels, percent: $0) } : nil
         for light in d.lights {
             switch light.source {
             case .profile:
+                if let held {
+                    out[light.id] = LightPaint(color: held.0, state: "\(held.1.lowercased()), held by GDHub", blink: .none)
+                    continue
+                }
                 guard let slot, let c = color(slot.color, for: "profile slot \(slot.name)") else { continue }
                 out[light.id] = LightPaint(color: c, state: slot.name.lowercased(), blink: .none)
             case .battery:
@@ -133,6 +142,15 @@ enum LightColors {
         guard let slot, let p = d.profile, p.slots.indices.contains(slot) else { return nil }
         let s = p.slots[slot]
         return ProfileDisplay(name: s.name, color: LightRGB.parse(s.color))
+    }
+
+    /// The same, while the controller-hold is on: the bar shows the hold's colour and the onboard slot is not read, so the strip and the
+    /// menu show that colour instead of the slot. Without a hold (off, or none) it is the slot's.
+    static func profileDisplay(description d: LightsDescription, slot: Int?, hold: HoldReadout?) -> ProfileDisplay? {
+        guard let hold, hold.isOn, let hex = hold.colour, let c = color(hex, for: "the hold's bar colour") else {
+            return profileDisplay(description: d, slot: slot)
+        }
+        return ProfileDisplay(name: hold.colourName ?? "Held", color: c, isHeld: true)
     }
 
     /// The strip item's tooltip: what the profile is, and which button steps through which colours. The colours come from

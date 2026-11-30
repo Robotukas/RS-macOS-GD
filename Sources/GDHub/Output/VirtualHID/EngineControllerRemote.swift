@@ -26,6 +26,10 @@ final class EngineControllerRemote: ControllerRemote, @unchecked Sendable {
         operation(.giveBack(opID: makeOpID()), what: "give back")
     }
 
+    func setHold(_ on: Bool) {
+        operation(.holdSetting(opID: makeOpID(), on: on), what: "setting")
+    }
+
     func refreshProfileSoon() {
         link.send(.refreshProfile) { reply in
             if !reply.ok { Self.log.notice("link: profile refresh refused: \(reply.error ?? "?", privacy: .public)") }

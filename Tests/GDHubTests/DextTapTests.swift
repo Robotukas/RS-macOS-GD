@@ -1335,6 +1335,28 @@ final class TapSupervisorTests: XCTestCase {
 
     private final class MappingBox: @unchecked Sendable { var mapping: ControlMapping; init(_ m: ControlMapping) { mapping = m } }
 
+    /// P2: while the controller-hold is engaged the engine drives the mapping with the paddles and SAX keys composed
+    /// (`MappingForHold`); the encoder refuses it, so the supervisor stands the driver down (INERT, the engine posts), and when the hold
+    /// ends the stored mapping is offered again and the driver drives.
+    func testTheHoldsComposedMappingStandsTheDriverDownAndTheStoredOneBringsItBack() {
+        let tap = FakeTap(); let s = make(path: "shadow", tap: tap)
+        let box = MappingBox(XlateFixtures.liveShaped)
+        s.mappingOffer = { [unowned self] rev in self.offer(of: box.mapping, rev) }
+        queue.sync { s.connection(up: true) }
+        XCTAssertNil(s.makeReport().mappingNote)
+        XCTAssertEqual(s.makeReport().armed, "shadow")
+        box.mapping = MappingForHold.effective(stored: XlateFixtures.liveShaped, holdEngaged: true)      // the hold is engaged
+        queue.sync { s.invalidateMapping() }
+        XCTAssertNotNil(s.unsupportedNote)
+        XCTAssertTrue(s.unsupportedNote?.contains("cannot hide the controller's own press") == true, s.unsupportedNote ?? "")
+        XCTAssertEqual(s.makeReport().armed, "inert", "the driver path stands down: the App path drives")
+        XCTAssertNil(s.makeReport().fallback, "not a fault")
+        box.mapping = MappingForHold.effective(stored: XlateFixtures.liveShaped, holdEngaged: false)     // the hold ended
+        queue.sync { s.invalidateMapping() }
+        XCTAssertNil(s.unsupportedNote)
+        XCTAssertEqual(s.makeReport().armed, "shadow", "the driver drives again")
+    }
+
     func testAnEditThatStaysUnsupportedMakesNoDriverCallAndUpdatesTheNote() {
         let tap = FakeTap(); let s = make(path: "shadow", tap: tap)
         let box = MappingBox(remapped([("g1", .pad(.y)), ("g2", .pad(.y))]))

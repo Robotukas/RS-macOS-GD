@@ -439,7 +439,7 @@ final class EngineControllerWireTests: XCTestCase {
     func testTheEngineBuildsTheControllerSideOnlyWhenLaunchdStartedIt() throws {
         let t = try String(contentsOf: repo.appendingPathComponent("Sources/GDHub/Engine/EngineService.swift"), encoding: .utf8)
         XCTAssertTrue(t.contains("options.foreground ? nil"), "a --engine-foreground run sends nothing: it can never be a second sender")
-        XCTAssertTrue(t.contains("EngineControllerHost(send: { packet in if4.sendOutputReport(packet) })"), "the sender is the interface-4 reader's one call")
+        XCTAssertTrue(t.contains("EngineControllerHost(send: { packet in if4.sendOutputReport(packet) }"), "the sender is the interface-4 reader's one call")
         let host = try String(contentsOf: repo.appendingPathComponent("Sources/GDHub/Engine/EngineControllerHost.swift"), encoding: .utf8)
         XCTAssertEqual(host.components(separatedBy: "control.send = ").count - 1, 1)
     }

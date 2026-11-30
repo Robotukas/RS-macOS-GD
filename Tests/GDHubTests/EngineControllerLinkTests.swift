@@ -25,6 +25,11 @@ final class FakeCommands: ControllerCommanding, @unchecked Sendable {
     }
 
     func refreshProfileSoon() { log.update { $0.append("refreshProfile") } }
+
+    func setHold(_ on: Bool, completion: @escaping @Sendable (Bool, String?) -> Void) {
+        log.update { $0.append(on ? "hold on" : "hold off") }
+        completion(true, nil)
+    }
 }
 
 final class EngineControllerLinkTests: XCTestCase {
@@ -77,6 +82,47 @@ final class EngineControllerLinkTests: XCTestCase {
         XCTAssertEqual(commands.calls, ["apply minutes(10)", "giveBack", "apply off", "refreshProfile"])
         XCTAssertEqual(failures.get(), [])
         XCTAssertEqual(events.get().count, 3, "each operation reports its result as an event")
+    }
+
+    /// P2: "Let GDHub run the controller" is a command like the others: ordered, installed app only, and refused by an engine with no
+    /// control channel.
+    func testTheHoldSettingReachesTheEngineInOrderAndOnlyFromTheInstalledApp() {
+        connect()
+        remote.setHold(true)
+        remote.apply(.off)
+        remote.setHold(false)
+        settle()
+        XCTAssertEqual(commands.calls, ["hold on", "apply off", "hold off"])
+        XCTAssertEqual(failures.get(), [])
+        link.stop(); settle()
+        connect(path: "/tmp/build/GDHub.app/Contents/MacOS/GDHub")
+        remote.setHold(true)
+        settle()
+        XCTAssertEqual(commands.calls.count, 3, "a display-only copy's command never reaches the engine")
+        XCTAssertTrue(failures.get().last?.contains("not allowed") == true, "\(failures.get())")
+    }
+
+    func testTheHoldSettingHasItsOwnDeadlineAndSurvivesTheWire() throws {
+        let c = EngineCommand.holdSetting(opID: "h", on: true)
+        XCTAssertEqual(try EngineIPC.decode(EngineCommand.self, from: try EngineIPC.encode(c)), c)
+        XCTAssertEqual(c.kind, .operation)
+        let seen = Locked<[String]>([])
+        let h = FakeEngineHandler()
+        h.onBegin = { op, _, _ in seen.update { $0.append("\(op.name) \(op.deadline)") }; return .accepted }
+        let router = EngineRouter(peer: EnginePeer(pid: 1, executablePath: GDHubID.appExecutablePath), policy: .standard, instance: instance,
+                                  handler: h, clock: clock, queue: hostQueue) { _ in }
+        router.receive(try EngineIPC.encode(c)) { _ in }
+        hostQueue.sync {}
+        XCTAssertEqual(seen.get(), ["holdSetting 20.0"])
+    }
+
+    func testAnEngineWithNoControlChannelRefusesTheHoldSettingToo() {
+        host = EngineLinkHost(instance: instance, handler: EngineControllerHandler(status: { [status] in status.get() }, commands: nil),
+                              clock: clock, queue: hostQueue)
+        connect()
+        remote.setHold(true)
+        settle()
+        XCTAssertEqual(failures.get(), ["The engine did not take the setting: the engine does not hold the controller"])
     }
 
     func testAnOperationThatFailsInTheEngineIsReportedToTheApp() {
@@ -273,6 +319,8 @@ final class EngineControllerModelTests: XCTestCase {
 
     func testADisplayOnlyCopyReadsAndChangesNothing() {
         XCTAssertFalse(model.canChange)
+        XCTAssertFalse(model.holdSettingAvailable, "hidden in display-only mode")
+        model.setHold(true)
         model.apply(.minutes(5))
         model.giveBack()
         model.refreshProfileSoon()                                                     // nothing to send them to; nothing crashes
@@ -284,12 +332,14 @@ final class EngineControllerModelTests: XCTestCase {
             func apply(_ setting: SleepSetting) { log.update { $0.append("apply \(setting)") } }
             func giveBack() { log.update { $0.append("giveBack") } }
             func refreshProfileSoon() { log.update { $0.append("refresh") } }
+            func setHold(_ on: Bool) { log.update { $0.append("hold \(on)") } }
         }
         let remote = Remote()
         let engineModel = ControllerStatusModel(lights: .bundled, remote: remote)
         XCTAssertTrue(engineModel.canChange)
-        engineModel.apply(.minutes(15)); engineModel.giveBack(); engineModel.refreshProfileSoon()
-        XCTAssertEqual(remote.log.get(), ["apply minutes(15)", "giveBack", "refresh"])
+        XCTAssertTrue(engineModel.holdSettingAvailable, "the Controller menu shows the setting in engine mode")
+        engineModel.apply(.minutes(15)); engineModel.giveBack(); engineModel.refreshProfileSoon(); engineModel.setHold(true)
+        XCTAssertEqual(remote.log.get(), ["apply minutes(15)", "giveBack", "refresh", "hold true"])
         engineModel.noteCommandFailure("The engine did not take the sleep setting: x")
         XCTAssertEqual(engineModel.lastError, "The engine did not take the sleep setting: x")
     }
@@ -302,6 +352,28 @@ final class EngineControllerModelTests: XCTestCase {
         XCTAssertTrue(local.canChange)
         local.receive(ControlStatus(batteryPercent: 61))
         XCTAssertEqual(local.batteryPercent, 61)
+    }
+
+    func testTheHoldSettingIsHiddenInInAppModeAndTheHoldReadoutFollowsTheEngine() async {
+        let clock = FakeControlClock()
+        let control = EnvisionProControl(lights: .bundled, scheduler: clock.scheduler)
+        let local = ControllerStatusModel(control: control)
+        XCTAssertFalse(local.holdSettingAvailable, "in-app mode has no hold")
+        local.setHold(true)                                                           // goes nowhere
+        let remote = EngineControllerRemote(link: EngineLink(makeTransport: { FakeLaunchd(host: nil).makeTransport() }))
+        let m = ControllerStatusModel(lights: .bundled, remote: remote)
+        let f = EngineControllerFeed(model: m, now: { [unowned self] in self.now })
+        f.receive(report { $0.hold.setting = true; $0.hold.state = .stopped; $0.hold.note = "x" })
+        XCTAssertEqual(m.hold.state, .stopped)
+        XCTAssertEqual(m.hold.menuLine, "GDHub stopped holding the controller: x")
+        f.receive(report(at: now + 1) { $0.hold.setting = true; $0.hold.state = .held; $0.hold.colour = "#39C16C"; $0.hold.colourName = "Green" })
+        XCTAssertNil(m.hold.menuLine)
+        XCTAssertEqual(LightColors.profileDisplay(description: .bundled, slot: 1, hold: m.hold)?.menuText, "Bar colour: Green",
+                       "the menu shows the hold's colour instead of the slot")
+        XCTAssertEqual(LightColors.profileDisplay(description: .bundled, slot: 1, hold: HoldReadout())?.menuText,
+                       LightColors.profileDisplay(description: .bundled, slot: 1)?.menuText, "no hold: the slot as before")
+        m.attachLocal(control: control)
+        XCTAssertEqual(m.hold, HoldReadout(), "the engine's last word is gone")
     }
 
     func testAFallBackToInAppDropsWhatTheEngineLastSaidAndFeedsFromTheLocalControl() async {
