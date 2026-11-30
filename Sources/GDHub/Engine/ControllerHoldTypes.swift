@@ -66,14 +66,18 @@ struct HoldReadout: Codable, Equatable, Sendable {
 /// that settles it; the defaults are the plan's.
 struct HoldParameters: Equatable, Sendable {
     /// How often the bar colour is written again while held, in seconds. **Row 19** (`hw-light-rewrite`: "Controller lights: how long a
-    /// colour stays") settles it; if the light needs a write more often than every 4 s the plan stops for the owner.
-    var lightRewriteEvery: Double = 8
+    /// colour stays", version 2, run 2026-11-30 09:19) settled it: in software mode with the keep-alive a colour written once stayed on
+    /// for the whole 90 s (twice), and writes every 12, 8 and 4 s never made it blink (34 writes, none refused). So the write is not
+    /// needed to keep the light; it is kept as cheap insurance at a third of the 90 s that was seen, and row 21 watches the bar for
+    /// 2 and 10 minutes under it.
+    var lightRewriteEvery: Double = 30
     /// The keys the hold's key table sets to `keep` (1); every other byte is as read. G1-G5 only. **Row 20** (`hw-every-control`:
     /// "Controller keys: every control in software mode") settles whether bytes 0, 15, 24 and 25 (which are not keys, and which the
     /// op vocabulary cannot name) must be 1 too, and whether G5 stays at 0 (an eco toggle).
     var tableKeys: [String] = ["g1", "g2", "g3", "g4", "g5"]
-    /// The give-back closes the lighting handle (false). **Row 19**'s last step (the rainbow after a give-back with the handle left
-    /// open) settles whether it leaves it open instead (`keepLights`).
+    /// The give-back closes the lighting handle (false). **Row 19** settled it: with the handle left open the controller still showed
+    /// its moving rainbow (and closing it then left the light off), so keeping it open saves nothing; the owner's colour comes back
+    /// only with Profile pressed once round, either way.
     var giveBackKeepsLights = false
 
     /// The hold's bar colour: the owner's profile colour, Green #39c16c, as a constant until profiles arrive in P4.
