@@ -1431,6 +1431,34 @@ final class DevRunCoreControllerTests: XCTestCase {
         XCTAssertFalse(DevRunCore.noPressRecorded(r.core.results[0][0], kind: .record), "a press: green")
     }
 
+    /// Row 20 again (17:48): LT and RT pulled before Go ran their whole 20 s, because the step's rest was the frame just before
+    /// the pull crossed the press threshold (LT part way down), which the trigger never showed again.
+    func testATriggerPulledBeforeGoEndsSoonAfterItIsLetGo() {
+        let r = CRig()
+        var lt = DevStep(id: "lt", kind: .record, controls: ["lt"], title: "Pull LT fully once", readySeconds: 1)
+        var e = DevExpect(); e.rises = 1; e.noPressSeconds = 10; lt.expect = e
+        r.start([lt], recordReceiver: true, keyTable: R.keyTable)
+        func trigger(_ v: UInt16, _ ms: Double) {
+            var f = GamepadFrame.idle
+            f.lt = v
+            r.now += UInt64(ms * 1e6)
+            r.send(.frame(f, tNs: r.now))
+            r.send(.tick(r.now))
+        }
+        r.idle(100)                                          // at rest in the step
+        for v: UInt16 in [20, 60, 90] { trigger(v, 10) }      // the pull begins, under the press threshold
+        trigger(1023, 10)                                    // fully pulled: counted before Go
+        XCTAssertEqual(r.core.state, .step(index: 0, phase: .window))
+        let pulled = r.now
+        for _ in 0..<20 { trigger(1023, 10) }
+        for v: UInt16 in [500, 80, 30, 7, 0] { trigger(v, 10) }
+        r.idle(1_000)
+        XCTAssertEqual(r.core.state, .finished, "ended once LT was back, not after 20 s")
+        XCTAssertLessThan(r.now - pulled, 2_000_000_000)
+        XCTAssertEqual(r.attempt(0)?.earlyPress, true)
+        XCTAssertEqual(DevRunCore.withoutTriggers([0xFF, 0xFF, 0x8F, 1, 2, 3, 4]), [0, 0, 0x80, 1, 2, 3, 4], "the hat stays")
+    }
+
     func testAPressCarriedIntoTheStepDoesNotCountBeforeGo() {
         let r = CRig()
         r.start([R.press(noPress: 10)], recordReceiver: true, keyTable: R.keyTable)
