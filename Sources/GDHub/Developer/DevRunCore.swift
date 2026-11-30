@@ -1692,11 +1692,24 @@ struct DevRunCore {
             }
             cur!.lastNonStick = bytes
         }
-        if let base = cur!.baselineNonStick, base == bytes {
+        // "Back to what it showed at Go" leaves the triggers out: a trigger is analog, and the frame before a pull counted before
+        // Go was already part way down (owner's row 20, 2026-11-30: LT and RT ran their whole 20 s). Whether the step's own
+        // trigger is down is `recordControls`' job (above the press threshold).
+        if let base = cur!.baselineNonStick, Self.withoutTriggers(base) == Self.withoutTriggers(bytes) {
             if cur!.quietSinceNs == nil { cur!.quietSinceNs = t }
         } else {
             cur!.quietSinceNs = nil
         }
+    }
+
+    /// Bytes 9 to 15 of a receiver report with the two 10-bit trigger values zeroed (bytes 9 and 10, and the low four bits of
+    /// byte 11); the hat (the high four bits of byte 11), the buttons and the extra bits stay.
+    static func withoutTriggers(_ nonStick: [UInt8]) -> [UInt8] {
+        var b = nonStick
+        if b.count > 0 { b[0] = 0 }
+        if b.count > 1 { b[1] = 0 }
+        if b.count > 2 { b[2] &= 0xF0 }
+        return b
     }
 
     /// A record step counts how often each of its controls comes down and whether it has gone back up.
