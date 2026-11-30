@@ -41,10 +41,62 @@ struct InterfaceFourState: Codable, Equatable, Sendable {
     var totalReports: UInt64 { replies &+ softwareEvents &+ consumer &+ other }
 }
 
+/// What the screens show of the controller, as the engine's control channel and takeover know it (controller-in-engine-plan, C3):
+/// battery, sleep setting, the profile slot with a reading counter, busy, the last error, and what the takeover says about who
+/// has changed the controller. It is the union of `ControlStatus` and `TakeoverStatus`, in one Codable value, so the app's
+/// `ControllerStatusModel` is fed the same fields whether they come from a local control (in-app) or from the engine.
+struct EngineControllerReadout: Codable, Equatable, Sendable {
+    var batteryPercent: Double?
+    var sleepSetting: SleepSetting?
+    var profileSlot: Int?
+    /// Counts every assignment of `profileSlot`, a reading that repeats the value too (Developer mode is told each one).
+    var profileReadings = 0
+    var isBusy = false
+    var lastError: String?
+    /// The engine's own takeover has changed the controller and has not given it back yet.
+    var isChanged = false
+    /// Another running copy holds the controller changed (its in-flight file names a live process).
+    var externallyChanged = false
+    var showsGiveBack = false
+    var sleepControlHidden = false
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        batteryPercent = try c.decodeIfPresent(Double.self, forKey: .batteryPercent)
+        sleepSetting = try c.decodeIfPresent(SleepSetting.self, forKey: .sleepSetting)
+        profileSlot = try c.decodeIfPresent(Int.self, forKey: .profileSlot)
+        profileReadings = try c.decodeIfPresent(Int.self, forKey: .profileReadings) ?? 0
+        isBusy = try c.decodeIfPresent(Bool.self, forKey: .isBusy) ?? false
+        lastError = try c.decodeIfPresent(String.self, forKey: .lastError)
+        isChanged = try c.decodeIfPresent(Bool.self, forKey: .isChanged) ?? false
+        externallyChanged = try c.decodeIfPresent(Bool.self, forKey: .externallyChanged) ?? false
+        showsGiveBack = try c.decodeIfPresent(Bool.self, forKey: .showsGiveBack) ?? false
+        sleepControlHidden = try c.decodeIfPresent(Bool.self, forKey: .sleepControlHidden) ?? false
+    }
+
+    mutating func apply(_ s: ControlStatus) {
+        batteryPercent = s.batteryPercent
+        sleepSetting = s.sleepSetting
+        profileSlot = s.profileSlot
+        profileReadings = s.profileReadings
+        isBusy = s.isBusy
+        lastError = s.lastError
+    }
+
+    mutating func apply(_ s: TakeoverStatus) {
+        isChanged = s.isChanged
+        externallyChanged = s.externallyChanged
+        showsGiveBack = s.showsGiveBack
+        sleepControlHidden = s.sleepControlHidden
+    }
+}
+
 /// What the engine publishes about the controller's connection: `state/engine-controller-status.json`, next to the tap
-/// status (`TapStatusReport`), written the same way (atomic rename, only when it changed, and every 30 s). In C2 the engine
-/// holds no control channel and sends nothing; the file says that, whether the link is up, and what interface 4 delivers.
-/// C3 adds battery, slot, sleep setting and the lease owner here.
+/// status (`TapStatusReport`), written the same way (atomic rename, only when it changed, and every 30 s), and pushed to the app
+/// as a link event on every significant change. From C3 the engine holds the control channel (`holdsControlChannel`) and the file
+/// carries what the app shows of the controller (`controller`); a display-only copy of the app reads it from the file.
 struct EngineControllerStatus: Codable, Equatable, Sendable {
     static let schema = 1
     static let fileName = "state/engine-controller-status.json"
@@ -58,9 +110,15 @@ struct EngineControllerStatus: Codable, Equatable, Sendable {
     var linkUp = false
     /// Open connections right now (app copies talking to the engine).
     var connections = 0
-    /// True once the engine owns the Bragi channel (C3). Always false in C2.
+    /// True when the engine owns the Bragi channel (C3); false in a `--engine-foreground` run, which sends nothing.
     var holdsControlChannel = false
+    /// The control channel is on: the linked receiver is active and interface 4 is present (and this user is at the console).
+    var controllerOn = false
+    /// This engine's user is the console user (fast user switching): only then does the engine send to the controller.
+    var consoleUser = true
     var interfaceFour = InterfaceFourState()
+    /// What the app shows of the controller (battery, slot, sleep setting, who changed it).
+    var controller = EngineControllerReadout()
     /// Seconds since 1970 at the write; the publisher sets it. Not part of "did it change".
     var updatedAt: Double = 0
 
@@ -75,6 +133,9 @@ struct EngineControllerStatus: Codable, Equatable, Sendable {
         linkUp = try c.decodeIfPresent(Bool.self, forKey: .linkUp) ?? false
         connections = try c.decodeIfPresent(Int.self, forKey: .connections) ?? 0
         holdsControlChannel = try c.decodeIfPresent(Bool.self, forKey: .holdsControlChannel) ?? false
+        controllerOn = try c.decodeIfPresent(Bool.self, forKey: .controllerOn) ?? false
+        consoleUser = try c.decodeIfPresent(Bool.self, forKey: .consoleUser) ?? true
+        controller = try c.decodeIfPresent(EngineControllerReadout.self, forKey: .controller) ?? EngineControllerReadout()
         interfaceFour = try c.decodeIfPresent(InterfaceFourState.self, forKey: .interfaceFour) ?? InterfaceFourState()
         updatedAt = try c.decodeIfPresent(Double.self, forKey: .updatedAt) ?? 0
     }
@@ -139,7 +200,11 @@ final class EngineControllerStatusPublisher: @unchecked Sendable {
     private let now: () -> Double
     private let retryAfter: TimeInterval
     private var lastWritten: EngineControllerStatus?
+    private var lastAnnounced: EngineControllerStatus?
     private var timer: DispatchSourceTimer?
+    /// Called on `queue` with the report whenever its significant part differs from the one announced before (the first report
+    /// too), after it was built: the engine pushes it to the app as a link event, so the app does not wait for the file.
+    var onSignificantChange: ((EngineControllerStatus) -> Void)?
 
     init(queue: DispatchQueue, store: EngineControllerStatusStore = .standard, retryAfter: TimeInterval = 2,
          now: @escaping () -> Double = { Date().timeIntervalSince1970 },
@@ -181,6 +246,10 @@ final class EngineControllerStatusPublisher: @unchecked Sendable {
         var r = build()
         if !force, let last = lastWritten, last.significant == r.significant { return }
         r.updatedAt = now()
+        if lastAnnounced?.significant != r.significant {
+            lastAnnounced = r
+            onSignificantChange?(r)
+        }
         if write(r) { lastWritten = r }
         else {
             lastWritten = nil                                   // not written: the next change or retry writes it

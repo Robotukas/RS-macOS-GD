@@ -19,15 +19,16 @@ U=$(id -u)
 T=gui/$U/$L
 zmodload zsh/datetime
 
-# Boots the job out and returns only once launchd no longer knows it (bootout itself returns early).
+# Boots the job out and returns only once launchd no longer knows it (bootout itself returns early). The wait is the plist's
+# ExitTimeOut (10 s: the engine gives the controller back its settings on SIGTERM, about 4 s) + 1 = 11 s, then kill -9.
 bootout_wait() {
   launchctl bootout $T 2>/dev/null
   local i
-  for i in {1..60}; do
+  for i in {1..110}; do
     launchctl print $T >/dev/null 2>&1 || return 0
     sleep 0.1
   done
-  print -u2 "warning: engine still loaded 6 s after bootout: killing it"
+  print -u2 "warning: engine still loaded 11 s after bootout: killing it"
   pkill -9 -f "$PROC"
   for i in {1..10}; do
     launchctl print $T >/dev/null 2>&1 || return 0

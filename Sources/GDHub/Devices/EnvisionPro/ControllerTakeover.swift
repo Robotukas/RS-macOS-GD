@@ -929,16 +929,21 @@ final class ControllerTakeover {
     }
 
     /// Starts a restore (without waiting) when something is owed and the controller is active.
-    private func restoreIfOwed(reason: ControllerRestoreReason) {
+    /// `completion` (on the actor) is called when that restore is over, or at once when nothing was started.
+    private func restoreIfOwed(reason: ControllerRestoreReason, completion: (@ControlActor () -> Void)? = nil) {
         refreshFile()
-        guard state.isChanged, !externallyChanged, control.isActive else { return }
-        spawn { _ = await self.restore(reason: reason) }
+        guard state.isChanged, !externallyChanged, control.isActive else { completion?(); return }
+        spawn {
+            _ = await self.restore(reason: reason)
+            completion?()
+        }
     }
 
-    /// The Mac is about to sleep: a best-effort restore. The app posts this to the actor from the will-sleep notification, so it
-    /// starts at once and in order with everything else posted.
-    func macWillSleep() {
-        restoreIfOwed(reason: .macSleep)
+    /// The Mac is about to sleep: a best-effort restore. The engine posts this to the actor from the power notification, so it
+    /// starts at once and in order with everything else posted. `completion` tells the caller (which waits a short, fixed time for
+    /// it) that the restore is over.
+    func macWillSleep(completion: (@ControlActor () -> Void)? = nil) {
+        restoreIfOwed(reason: .macSleep, completion: completion)
     }
 
     /// The Mac woke: restore when something is still owed and the controller is active (otherwise the next active controller
@@ -948,10 +953,14 @@ final class ControllerTakeover {
     }
 
     /// The Controller menu item: gives the controller back its own settings, from this copy's state or from the file's copy.
-    func giveBack() {
+    /// `completion` (on the actor) says whether the controller was confirmed back; false at once when another copy holds it.
+    func giveBack(completion: (@ControlActor (Bool) -> Void)? = nil) {
         refreshFile()
-        guard !externallyChanged else { return }
-        spawn { _ = await self.restore(reason: .menu) }
+        guard !externallyChanged else { completion?(false); return }
+        spawn {
+            let r = await self.restore(reason: .menu)
+            completion?(r.ok)
+        }
     }
 
     /// Cmd-Q: true when a restore must run before the app ends (changed, and the controller can be reached).

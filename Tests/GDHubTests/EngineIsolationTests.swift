@@ -52,7 +52,9 @@ final class EngineIsolationTests: XCTestCase {
                   // C2: the link and interface 4 (every file under Engine/ is scanned, IPC/ included)
                   "EngineIPC.swift", "EngineRouter.swift", "EngineLinkHost.swift", "EngineXPCListener.swift", "ConnectionScopedState.swift",
                   "EnginePeer.swift", "PeerRequirement.swift", "IPCSupport.swift", "InterfaceFourReader.swift",
-                  "EngineControllerStatus.swift"] {
+                  "EngineControllerStatus.swift",
+                  // C3a: the controller side of the engine
+                  "EngineControllerHost.swift", "ConsoleUser.swift", "ProfileReleaseEdge.swift"] {
             XCTAssertTrue(names.contains(n), "\(n) is not in the scanned set")
         }
     }
@@ -111,12 +113,22 @@ final class EngineIsolationTests: XCTestCase {
         }
     }
 
-    /// C2: the engine's interface 4 reader receives and sends nothing: no output-report call anywhere in the file (the plain
-    /// text, comments included, so even a mention would show).
-    func testInterfaceFourReaderHasNoSetReport() throws {
+    /// C3a: the engine's interface 4 endpoint sends only through the one output-report function the control's sender uses
+    /// (`sendOutputReport`): exactly one output-report call in the code of the file (comments are not code), inside that function,
+    /// output type only, no feature report, no seize. (C2 had no output call at all.)
+    func testInterfaceFourReaderSendsOnlyThroughTheOneSenderFunction() throws {
         let text = try String(contentsOf: root.appendingPathComponent("Engine/InterfaceFourReader.swift"), encoding: .utf8)
-        XCTAssertFalse(text.contains("SetReport"))
-        XCTAssertFalse(text.contains("kIOHIDReportTypeOutput"))
+        let code = text.split(separator: "\n", omittingEmptySubsequences: false).map { raw -> String in
+            raw.components(separatedBy: "//").first ?? ""
+        }
+        let calls = code.enumerated().filter { $0.element.contains("SetReport") }
+        XCTAssertEqual(calls.count, 1, "one output-report call in the file: \(calls.map { $0.offset + 1 })")
+        let at = try XCTUnwrap(calls.first?.offset)
+        let function = code[...at].last { $0.contains("func ") } ?? ""
+        XCTAssertTrue(function.contains("func sendOutputReport"), "the call sits in `sendOutputReport`, found in: \(function)")
+        XCTAssertTrue(code.joined(separator: "\n").contains("@ControlActor"), "it runs on the control's actor")
+        XCTAssertEqual(code.filter { $0.contains("kIOHIDReportTypeOutput") }.count, 1)
+        XCTAssertFalse(text.contains("GetReport"))
         XCTAssertFalse(text.contains("kIOHIDReportTypeFeature"))
         XCTAssertFalse(text.contains("SeizeDevice"), "never seized")
         XCTAssertTrue(text.contains("kIOHIDOptionsTypeNone"), "opened non-exclusively")

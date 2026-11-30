@@ -2,9 +2,25 @@ import Foundation
 import os
 
 /// Controller sleep setting as the app presents it.
-enum SleepSetting: Hashable {
+enum SleepSetting: Hashable, Codable {
     case off
     case minutes(Int)
+
+    /// On the wire (the engine's status file and the link): "off" or "minutes:30".
+    init(from decoder: Decoder) throws {
+        let text = try decoder.singleValueContainer().decode(String.self)
+        if text == "off" { self = .off; return }
+        if text.hasPrefix("minutes:"), let n = Int(text.dropFirst("minutes:".count)) { self = .minutes(n); return }
+        throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "unknown sleep setting \(text)"))
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .off: try c.encode("off")
+        case .minutes(let n): try c.encode("minutes:\(n)")
+        }
+    }
 
     /// The presets offered in the UI, in display order.
     static let presets: [SleepSetting] = [.off, .minutes(5), .minutes(10), .minutes(15), .minutes(30), .minutes(60)]
@@ -409,9 +425,14 @@ final class EnvisionProControl {
         }
     }
 
-    func apply(_ setting: SleepSetting) {
-        guard isActive, applyGate() else { return }
-        enqueue { await $0.runApply(setting) }
+    /// Applies a sleep preset. `completion` (on the actor) says whether it was done and the controller is back in its own mode; it
+    /// is called at once with false when nothing was started (the controller is not active, or the gate says no).
+    func apply(_ setting: SleepSetting, completion: (@ControlActor (Bool) -> Void)? = nil) {
+        guard isActive, applyGate() else { completion?(false); return }
+        enqueue {
+            let ok = await $0.runApply(setting)
+            completion?(ok)
+        }
     }
 
     // MARK: Serialisation
@@ -603,12 +624,12 @@ final class EnvisionProControl {
         }
     }
 
-    private func runApply(_ setting: SleepSetting) async {
-        guard isActive else { return }
+    private func runApply(_ setting: SleepSetting) async -> Bool {
+        guard isActive else { return false }
         // Also covers an apply queued before the takeover began.
         guard applyGate() else {
             Self.log.notice("sleep setting not applied: the controller is changed (a Developer run or another copy of the app holds it)")
-            return
+            return false
         }
         Self.log.info("applying sleep setting \(setting.displayText, privacy: .public)")
         var failure: String?
@@ -631,5 +652,6 @@ final class EnvisionProControl {
         if let mode = await getValue(BragiProperty.mode) {
             Self.log.info("mode after apply: \(mode)")
         }
+        return failure == nil
     }
 }

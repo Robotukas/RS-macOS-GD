@@ -14,6 +14,8 @@ struct EngineOperation: Equatable, Sendable {
     var name: String
     /// Seconds the result may take; the router reports "deadline" when it does not come.
     var deadline: TimeInterval
+    /// What was asked, for the handler to carry out (nil for an operation made by hand, as the tests do).
+    var command: EngineCommand? = nil
 }
 
 enum EngineOperationStart: Equatable, Sendable {
@@ -74,6 +76,14 @@ final class EngineRouter: @unchecked Sendable {
 
     var mayChangeController: Bool { policy.mayChangeController(peer) }
 
+    /// Any thread: sends an event to this connection's peer (not after the connection ended).
+    func push(_ event: EngineEvent) {
+        queue.async { [self] in
+            guard !ended, let data = try? EngineIPC.encode(event) else { return }
+            emit(data)
+        }
+    }
+
     /// Any thread. `reply` gets an encoded `EngineReply`, once.
     func receive(_ payload: Data, reply: @escaping (Data) -> Void) {
         queue.async { [self] in process(payload, reply: reply) }
@@ -109,11 +119,17 @@ final class EngineRouter: @unchecked Sendable {
             }
             answer(reply, EngineReply(ok: true, hello: EngineHello(ipcVersion: EngineIPC.version, instance: instance,
                                                                     mayChangeController: context.mayChangeController)))
-        case .readStatus:
+        case .readStatus, .refreshProfile:
             read(command, context: context, reply: reply)
         case .controllerOp(let opID, let name, let deadlineSeconds):
             operation(EngineOperation(opID: opID, name: name,
-                                      deadline: min(max(deadlineSeconds, 0.1), EngineIPC.maxOperationDeadline)),
+                                      deadline: min(max(deadlineSeconds, 0.1), EngineIPC.maxOperationDeadline), command: command),
+                      context: context, reply: reply)
+        case .applySleep(let opID, _):
+            operation(EngineOperation(opID: opID, name: "applySleep", deadline: EngineCommand.applySleepDeadline, command: command),
+                      context: context, reply: reply)
+        case .giveBack(let opID):
+            operation(EngineOperation(opID: opID, name: "giveBack", deadline: EngineCommand.giveBackDeadline, command: command),
                       context: context, reply: reply)
         }
     }

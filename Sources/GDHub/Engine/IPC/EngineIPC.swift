@@ -66,19 +66,30 @@ enum EngineCommand: Codable, Equatable, Sendable {
     /// A read: the engine's controller status, as the status file has it.
     case readStatus
     /// A command that changes the controller. The engine answers "accepted" at once and reports the result later as
-    /// `EngineEvent.operationFinished`, within `deadlineSeconds`. C2 has the pattern and no operations: C3 replaces `name`
-    /// with typed operations (Developer mode's lease and its steps, the sleep setting, the give-back).
+    /// `EngineEvent.operationFinished`, within `deadlineSeconds`. The generic form is kept for what C3b adds (Developer mode's
+    /// lease and its steps); the typed operations below replace it where it fits.
     case controllerOp(opID: String, name: String, deadlineSeconds: Double)
+    /// Applies a sleep preset to the controller (an operation: the sequence takes seconds). Only from the installed app.
+    case applySleep(opID: String, setting: SleepSetting)
+    /// The Controller menu's "Give the controller back its own settings" (an operation: a restore takes up to 10 s). Only from
+    /// the installed app.
+    case giveBack(opID: String)
+    /// A Profile press just ended: the engine reads the slot soon. A read (it changes nothing); answered at once.
+    case refreshProfile
 
     enum Kind: Equatable { case hello, read, operation }
 
     var kind: Kind {
         switch self {
         case .hello: return .hello
-        case .readStatus: return .read
-        case .controllerOp: return .operation
+        case .readStatus, .refreshProfile: return .read
+        case .controllerOp, .applySleep, .giveBack: return .operation
         }
     }
+
+    /// Seconds an operation may take before the result event says "deadline".
+    static let applySleepDeadline: TimeInterval = 30
+    static let giveBackDeadline: TimeInterval = 20
 }
 
 struct EngineReply: Codable, Equatable, Sendable {
@@ -116,4 +127,7 @@ struct EngineReply: Codable, Equatable, Sendable {
 enum EngineEvent: Codable, Equatable, Sendable {
     /// The result of an accepted operation: `ok:false` with `detail` "deadline" when it did not finish in time.
     case operationFinished(opID: String, ok: Bool, detail: String?)
+    /// The engine's controller status changed in a way the screens show (the same report the status file holds): sent to every
+    /// connection, so the app does not wait for the file. The file stays the source for a display-only copy.
+    case controllerStatus(EngineControllerStatus)
 }

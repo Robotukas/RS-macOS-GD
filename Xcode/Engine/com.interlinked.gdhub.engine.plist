@@ -23,7 +23,7 @@
 	<key>ThrottleInterval</key>
 	<integer>2</integer>
 	<key>ExitTimeOut</key>
-	<integer>5</integer>
+	<integer>10</integer>
 	<key>LimitLoadToSessionType</key>
 	<string>Aqua</string>
 	<key>AssociatedBundleIdentifiers</key>

@@ -37,6 +37,14 @@ final class FakeCorsairDevice: @unchecked Sendable {
         control.send = { [unowned self] packet in self.receive(packet) }
     }
 
+    /// The engine's host owns `control.send` (its sender is the interface-4 reader's output call); the device only answers. The test
+    /// gives the host `transmit` as that sender and binds the replies to the host's control.
+    func bindReplies(to control: EnvisionProControl) { self.control = control }
+
+    /// What the interface-4 reader's `sendOutputReport` does with a packet in the engine tests: hands it to the device.
+    @ControlActor
+    func transmit(_ packet: [UInt8]) -> Bool { receive(packet) }
+
     func clearLog() { frames = []; trace = [] }
 
     func count(_ name: String) -> Int { trace.filter { $0 == name }.count }

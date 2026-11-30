@@ -24,9 +24,12 @@ final class LiveLifecycleTests: XCTestCase {
     func testWillSleepIsAsyncWithASemaphoreNotQueueSync() throws {
         let t = try text("Sources/GDHub/Engine/PowerObserver.swift")
         let s = try XCTUnwrap(t.range(of: "case Self.systemWillSleep:"))
-        let body = String(t[s.lowerBound...].prefix(900))
-        XCTAssertTrue(body.contains("runWithin("))
+        let body = String(t[s.lowerBound...].prefix(1600))
+        // C3a: the pad's bounded wait moved into `runSleepWork` (which also starts the controller's restore with its own budget).
+        XCTAssertTrue(body.contains("runSleepWork("))
+        XCTAssertTrue(t.contains("let padOK = runWithin(padWait, on: vhidQueue, work: padWork)"), "the pad is still waited for with runWithin")
         XCTAssertFalse(body.contains("vhidQueue.sync"), "the sleep notification must not wait unboundedly on vhidQueue")
+        XCTAssertFalse(t.contains("vhidQueue.sync"))
         XCTAssertTrue(body.contains("IOAllowPowerChange"))
     }
 
@@ -71,7 +74,8 @@ final class LiveLifecycleTests: XCTestCase {
 
     func testEngineServiceOrderIsInertBeforeDestroy() throws {
         let t = try text("Sources/GDHub/Engine/EngineService.swift")
-        let s = try XCTUnwrap(t.range(of: "self.vhidQueue.sync {\n                    self.reader.stop()"))
+        // C3a: the destroy step moved into `shutdownSequence()` (indentation differs); the order inside the block is the same.
+        let s = try XCTUnwrap(t.range(of: "vhidQueue.sync {\n                    reader.stop()"))
         let body = String(t[s.lowerBound...].prefix(400))
         let inert = try XCTUnwrap(body.range(of: "tapSupervisor.shutdown()")).lowerBound
         let destroy = try XCTUnwrap(body.range(of: "core.shutdown()")).lowerBound
