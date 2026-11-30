@@ -71,7 +71,17 @@ extension DevBuiltins {
 
     /// What the light did on the press just made: the answers of every light question of H4 and H6, the "nothing happened" ones
     /// near the top.
-    private static let lightAnswers = ["Changed colour", "Nothing happened", "Went off", "A moving rainbow", "Something else", "Not sure"]
+    private static let lightAnswers = ["Nothing happened", "Changed colour", "Went off", "Blinked, then stayed the same", "A moving rainbow",
+                                       "Something else", "Not sure"]
+
+    /// What magenta lights can do while H3 waits, pressed the moment it happens (the run keeps the time of any answer).
+    private static func magentaWatch(seconds: String) -> (detail: String, choices: [String]) {
+        ("Press the answer the moment the lights change. If they stay magenta, you need not press anything: the step moves on by itself "
+            + "after \(seconds).",
+         ["They stayed magenta the whole time", "They went back to \(DevProfileText.startPlaceholder), my colour, just now",
+          "A moving rainbow started just now", "They went off just now", "They changed to another colour just now",
+          "They blinked and came back just now", "They were not magenta when this step began", "Something else", "Not sure"])
+    }
 
     private static let planNote = "Plan: docs/plans/controller-tests-plan.md"
     private static let profilesPlanNote = "Plan: docs/plans/app-profiles-plan.md"
@@ -80,11 +90,12 @@ extension DevBuiltins {
 
     static func hwRead() -> DevTemplate {
         DevTemplate(
-            id: "hw-read", title: "Controller settings: read only (H1)",
+            id: "hw-read", version: 2, title: "Controller settings: read only (H1)",
             notes: "Reads the controller's mode and its key-assignment table and writes nothing (no consent question, nothing to put back). "
                 + "Run it first: it shows whether the key table can be read, which is the copy the key tests put back. \(planNote) (H1).",
             recordReceiver: true,
-            steps: [ask("read", "The controller's settings were read", "Nothing was changed on the controller.", choices: ["OK"],
+            steps: [ask("read", "The controller's settings were read", "Nothing was changed on the controller.", choices: ["OK, nothing changed on the controller", "The controller's light changed", "The controller switched off or disconnected",
+                                 "Something else", "Not sure"],
                         ops: [op("readMode"), op("readKeyTable")])])
     }
 
@@ -97,27 +108,29 @@ extension DevBuiltins {
                     "It puts the controller in software mode and sets its light colours from the app. Everything is put back at the end. Go on?"),
             ask("own-mode-led", "Did any light on the controller change?",
                 "The app asked for one white light while the controller is still in its own mode.",
-                choices: ["A light changed", "Nothing changed"],
+                choices: ["Nothing changed", "A light turned white", "A light changed to another colour", "A light went off", "The lights went dark",
+                          "Something else", "Not sure"],
                 ops: [op("lights", led: 0, color: "#ffffff", others: "#000000", expectRefusal: true)]),
             ask("software-mode", "Did the lights change when the controller went into software mode?", "Nothing else was asked for yet.",
-                choices: ["They went dark", "They changed colour", "No change"], ops: [op("softwareMode"), op("readMode")]),
+                choices: ["No change", "They went dark", "They changed colour", "A moving rainbow", "They blink", "Something else", "Not sure"], ops: [op("softwareMode"), op("readMode")]),
         ]
         let places = ["All lights off", "Light bar", "G2 label", "G3 label", "G4 label", "Battery bolt", "Profile button",
-                      "More than one", "Somewhere else"]
+                      "More than one", "Somewhere else", "Not sure"]
         for i in 0..<leds {
             steps.append(ask("led-\(i)", "Which light is lit?", "One LED is white and every other LED is dark (LED \(i + 1) of \(leds)).",
                              choices: places, ops: [op("lights", led: i, color: "#ffffff", others: "#000000")]))
         }
         steps.append(ask("all-magenta", "Are all the lights magenta?", "Every LED was set to magenta.",
-                         choices: ["Yes, all of them", "Some of them", "No, the lights are off", "No, another colour"],
+                         choices: ["Yes, all of them", "Some of them", "No, the lights are off", "No, another colour", "No, a moving rainbow",
+                                   "Something else", "Not sure"],
                          ops: [op("lights", all: "#ff00ff")]))
         steps.append(ask("given-back", "Is the light back to \(DevProfileText.startPlaceholder)?",
                          "The app gave the controller back its own settings.",
-                         choices: ["Yes", "No, a moving rainbow", "No, still magenta", "No, another colour", "It is dark"],
+                         choices: ["Yes", "No, a moving rainbow", "No, still magenta", "No, another colour", "It is dark", "Something else", "Not sure"],
                          ops: [op("restore")]))
         steps += profileBack(profile, restore: false)
         return DevTemplate(
-            id: "hw-lights", version: 3, title: "Controller lights: which LED is which (H2)",
+            id: "hw-lights", version: 4, title: "Controller lights: which LED is which (H2)",
             notes: "Lights the controller's nine LEDs one at a time from the app, so each LED can be tied to a light on the controller (U1), "
                 + "and checks whether a colour needs software mode and whether the profile colour comes back afterwards (U2). Nothing is "
                 + "changed before Go on; everything is put back at the end. \(rainbowNote) \(planNote) (H2).",
@@ -129,7 +142,7 @@ extension DevBuiltins {
     static func hwSoftwareMode(profile: ControlLayout.Control?) -> DevTemplate {
         let magenta = op("lights", all: "#ff00ff")
         return DevTemplate(
-            id: "hw-software-mode", version: 3, title: "Controller software mode: how long it lasts (H3)",
+            id: "hw-software-mode", version: 4, title: "Controller software mode: how long it lasts (H3)",
             notes: "Leaves the controller in software mode with magenta lights, no keep-alive and the app's own reads paused, to see when it "
                 + "falls back to its own mode by itself (U3); then the same with the keep-alive. A and Paddle outer right are recorded before "
                 + "and during software mode, to see whether software mode changes what they send. Up to about 14 minutes. Nothing is changed "
@@ -140,19 +153,21 @@ extension DevBuiltins {
                         "Its lights turn magenta. Keep it switched on and near the Mac; you can put it down. Everything is put back at the end. Go on?"),
                 recording("before-a", "a", times: 2, "Press A twice", "The controller is in its own mode."),
                 recording("before-paddle", "paddle_outer_right", times: 2, "Press Paddle outer right twice", "The controller is in its own mode."),
-                ask("alone", "Press Now when the lights stop being magenta",
-                    "Software mode with no keep-alive from the app. Leave the controller alone; this waits up to 10 minutes.",
-                    choices: ["Now"], ops: [op("softwareMode"), magenta, op("heartbeat", on: false), op("quiet", on: true)], seconds: 600),
+                ask("alone", "Watch the magenta lights for up to 10 minutes",
+                    "Software mode with no keep-alive from the app. Leave the controller alone. " + magentaWatch(seconds: "10 minutes").detail,
+                    choices: magentaWatch(seconds: "10 minutes").choices, ops: [op("softwareMode"), magenta, op("heartbeat", on: false), op("quiet", on: true)], seconds: 600),
                 ask("after-alone", "Are the lights magenta now?", "The app read the controller's mode.",
-                    choices: ["Yes, magenta", "No, back to its own colour", "No, the lights are off"],
+                    choices: ["Yes, magenta", "No, back to its own colour", "No, the lights are off", "No, a moving rainbow", "No, another colour",
+                              "Something else", "Not sure"],
                     ops: [op("readMode"), op("quiet", on: false)]),
-                ask("with-keepalive", "Press Now if the lights stop being magenta",
-                    "Software mode with the app's keep-alive every 10 s. This waits 3 minutes.",
-                    choices: ["Now"], ops: [op("softwareMode"), magenta, op("heartbeat", on: true)], seconds: 180),
+                ask("with-keepalive", "Watch the magenta lights for 3 minutes",
+                    "Software mode with the app's keep-alive every 10 s. " + magentaWatch(seconds: "3 minutes").detail,
+                    choices: magentaWatch(seconds: "3 minutes").choices, ops: [op("softwareMode"), magenta, op("heartbeat", on: true)], seconds: 180),
                 recording("during-a", "a", times: 2, "Press A twice", "The controller is in software mode."),
                 recording("during-paddle", "paddle_outer_right", times: 2, "Press Paddle outer right twice", "The controller is in software mode."),
                 ask("given-back", "Is the light back to \(DevProfileText.startPlaceholder)?", "The app gave the controller back its own settings.",
-                    choices: ["Yes", "No, a moving rainbow", "No, still magenta", "No, the lights are off", "No, another colour"],
+                    choices: ["Yes", "No, a moving rainbow", "No, still magenta", "No, the lights are off", "No, another colour", "Something else",
+                              "Not sure"],
                     ops: [op("restore")]),
             ] + profileBack(profile, restore: false))
     }
@@ -165,7 +180,7 @@ extension DevBuiltins {
                 ops: [op("readProfile")])
         }
         return DevTemplate(
-            id: "hw-profile-to-app", version: 2, title: "Controller keys: Profile handed to the app (H4)",
+            id: "hw-profile-to-app", version: 3, title: "Controller keys: Profile handed to the app (H4)",
             notes: "Hands the Profile button to the app through the controller's key table and checks whether a press still steps the onboard "
                 + "profile (U4). A press in the controller's own mode and one in software mode alone come first, as the comparison; after each "
                 + "press the app reads the profile slot and asks what the light did. Once Profile is handed over, the press reaches the app as "
@@ -213,11 +228,12 @@ extension DevBuiltins {
             recording("changed-g3", "g3", times: 2, "Press G3 twice", "Set the other way."),
             recording("changed-g4", "g4", times: 2, "Press G4 twice", "Set the other way."),
             ask("sound", "Did the Mac's sound change on the last three steps (G2, G3, G4)?", "Volume down, volume up or mute.",
-                choices: ["Yes", "No", "Not sure"]),
+                choices: ["No, the sound did not change", "Yes, on all three", "Only on some of them", "It changed, but not as I expected",
+                         "Something else", "Not sure"]),
             works,
         ]
         return DevTemplate(
-            id: "hw-gkeys-to-app", version: 2, title: "Controller keys: G2, G3, G4 set the other way (H5)",
+            id: "hw-gkeys-to-app", version: 3, title: "Controller keys: G2, G3, G4 set the other way (H5)",
             notes: "On this controller G2, G3 and G4 are 0 in the key table and still send volume and mute. This test sets them to 1 and "
                 + "checks whether the controller's volume and mute keys change (U5). G4 in the controller's own mode and in software mode "
                 + "alone come first, as the comparison. Before you start: G2, G3 and G4 at their built-in functions in Mapping (Reset them "
@@ -233,7 +249,7 @@ extension DevBuiltins {
                             detail: "Hold its power button until it turns off, then turn it on again.")
         power.controller = [op("readKeyTable"), op("softwareMode"), op("keysToApp", controls: ["profile"])]
         return DevTemplate(
-            id: "hw-after-power-off", version: 2, title: "Controller keys: after switching off (H6)",
+            id: "hw-after-power-off", version: 3, title: "Controller keys: after switching off (H6)",
             notes: "Hands the Profile button to the app, has you switch the controller off and on, and reads the key table again, to see whether "
                 + "the change survives switching off (U6). After switching on, the Profile press may show nowhere (that is what the test asks): "
                 + "the press step moves on by itself after 10 s if nothing arrives. At the end the table and the mode are put back and Profile "
@@ -256,26 +272,43 @@ extension DevBuiltins {
     static func hwLightRewrite(profile: ControlLayout.Control?) -> DevTemplate {
         let cyan = "#00e5ff", amber = "#ffb000", blue = "#0050ff", white = "#ffffff"
         let nothingOrColour = ["Nothing, it is off", "A moving rainbow", "\(DevProfileText.startPlaceholder), my colour",
-                               "The last test colour", "Something else", "Not sure"]
-        func timed(_ id: String, _ title: String, _ detail: String, seconds: Double, other: String, ops: [DevControllerOpSpec]) -> DevStep {
-            ask(id, title, detail, choices: ["Now", other], ops: ops, seconds: seconds)
+                               "The last test colour", "Another colour", "It blinks or flickers", "Something else", "Not sure"]
+        // v2 (owner, 2026-11-30): v1 had only "Now" and one other answer, so a colour that changed, blinked or never showed had no
+        // button. Every timed question now has one answer per thing the light can do, pressed the moment it happens (the run keeps
+        // the time of any answer), and the step still moves on by itself when nothing changes.
+        func timed(_ id: String, _ title: String, _ detail: String, seconds: Double, choices: [String], ops: [DevControllerOpSpec]) -> DevStep {
+            ask(id, title, detail + " Press the answer the moment it happens. If nothing changes, you need not press anything: the step "
+                + "moves on by itself after \(Int(seconds)) s.", choices: choices, ops: ops, seconds: seconds)
+        }
+        func colourAnswers(_ name: String, rewritten: Bool) -> [String] {
+            var out = ["\(name) stayed on the whole time", "\(name) went off just now", "\(name) blinked once and came back just now"]
+            if rewritten { out.append("\(name) blinks again and again") }
+            out += ["It changed to another colour just now", "A moving rainbow started just now",
+                    "\(name) never came on: the light stayed off", "\(name) never came on: another colour or the rainbow shows",
+                    "Something else", "Not sure"]
+            return out
         }
         func rewriting(_ id: String, colour: String, name: String, every: Double) -> DevStep {
-            timed(id, "Press Now if the \(name) goes off or blinks",
-                  "The colour is sent again every \(Int(every)) s, for 60 s. Press Now at the first time it goes off or blinks; if it does not, wait.",
-                  seconds: 60, other: "It never came on", ops: [op("lights", all: colour), op("lightRewrite", seconds: every)])
+            timed(id, "Watch the \(name.lowercased()) light",
+                  "\(name) was sent, and is sent again every \(Int(every)) s, for 60 s.",
+                  seconds: 60, choices: colourAnswers(name, rewritten: true),
+                  ops: [op("lights", all: colour), op("lightRewrite", seconds: every)])
         }
         var steps = [
             consent("This test puts the controller in software mode for about 6 minutes and lights its bar in four colours",
                     "Everything is put back at the end. Go on?"),
-            timed("wait-dark", "Press Now when the light goes off",
-                  "Software mode with the keep-alive, no colour sent yet. It may go off by itself; if it does not, wait.",
-                  seconds: 40, other: "It stayed on", ops: [op("softwareMode"), op("heartbeat", on: true)]),
-            timed("one-write", "Press Now when the cyan goes off", "One colour sent, then nothing for 90 s.",
-                  seconds: 90, other: "It never came on", ops: [op("lights", all: cyan)]),
-            rewriting("every-12", colour: amber, name: "amber", every: 12),
-            rewriting("every-8", colour: blue, name: "blue", every: 8),
-            rewriting("every-4", colour: white, name: "white", every: 4),
+            timed("wait-dark", "Watch the light",
+                  "Software mode with the keep-alive, no colour sent yet. Earlier tests saw the light go off about 16 s after this begins.",
+                  seconds: 40,
+                  choices: ["Nothing changed the whole time", "It went off just now", "It changed colour just now",
+                            "It blinked and came back just now", "A moving rainbow started just now",
+                            "It was already off when this step began", "Something else", "Not sure"],
+                  ops: [op("softwareMode"), op("heartbeat", on: true)]),
+            timed("one-write", "Watch the cyan light", "Cyan was sent once, then nothing for 90 s.",
+                  seconds: 90, choices: colourAnswers("Cyan", rewritten: false), ops: [op("lights", all: cyan)]),
+            rewriting("every-12", colour: amber, name: "Amber", every: 12),
+            rewriting("every-8", colour: blue, name: "Blue", every: 8),
+            rewriting("every-4", colour: white, name: "White", every: 4),
             ask("given-back-open", "What does the light show now?",
                 "The app gave the controller back its own settings but left the lights open.", choices: nothingOrColour,
                 ops: [op("lightRewrite"), op("restore", keepLights: true)]),
@@ -283,10 +316,11 @@ extension DevBuiltins {
         ]
         steps += profileBack(profile, restore: false, maybeAlready: true)
         return DevTemplate(
-            id: "hw-light-rewrite", version: 1, title: "Controller lights: how long a colour stays (P1)",
+            id: "hw-light-rewrite", version: 2, title: "Controller lights: how long a colour stays (P1)",
             notes: "In software mode with the keep-alive the light goes dark by itself about 16 s after the mode begins (U2). This test finds out "
-                + "whether a colour sent once stays (90 s), and whether sending it again every 12, 8 and 4 s keeps it on for 60 s each; you press "
-                + "Now when the light goes off or blinks. It ends with two give-backs: the first leaves the lights open, the second closes them, "
+                + "whether a colour sent once stays (90 s), and whether sending it again every 12, 8 and 4 s keeps it on for 60 s each. Each step "
+                + "lists what the light can do (stays on, goes off, blinks, changes colour, never comes on); you press the one you see the "
+                + "moment it happens, or nothing if nothing changes. It ends with two give-backs: the first leaves the lights open, the second closes them, "
                 + "and each time you say what the light shows (the rainbow, or the profile colour). About 6 minutes. Nothing is changed before "
                 + "Go on; everything is put back at the end. \(rainbowNote) \(profilesPlanNote) (P1, row 19).",
             recordReceiver: true, steps: steps)
@@ -320,7 +354,8 @@ extension DevBuiltins {
         }
         func g5Question(_ id: String) -> DevStep {
             ask(id, "Did the light or anything else change when you pressed G5?", "The two presses just made.",
-                choices: ["Nothing happened", "The light changed", "The light went off", "Something else", "Not sure"])
+                choices: ["Nothing happened", "The light changed colour", "The light got dimmer or brighter", "The light went off",
+                          "The light blinked", "The Mac's sound changed", "Something else", "Not sure"])
         }
         let own = "The controller is in its own mode."
         let software = "Software mode, with G1 to G5 set to 1 (the controller's own)."
@@ -342,7 +377,7 @@ extension DevBuiltins {
         }
         steps += profileBack(profile, maybeAlready: true)
         return DevTemplate(
-            id: "hw-every-control", version: 1, title: "Controller keys: every control in software mode (P1)",
+            id: "hw-every-control", version: 2, title: "Controller keys: every control in software mode (P1)",
             notes: "Each control is pressed once in the controller's own mode and once in software mode with the table the hold would use "
                 + "(G1 to G5 set to 1, the controller's own); the receiver's reports and the software events are kept, and "
                 + "scripts/tools/controller-tests.py tells which controls still show in the controller's reports in software mode and which "
