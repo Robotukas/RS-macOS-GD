@@ -188,6 +188,10 @@ final class EnvisionProDevice: ObservableObject, DeviceModule {
     /// Set only while a run is going. It only passes on what the app already read; reading the slot is not asked for by the
     /// run (a run asks the controller for anything only through `takeoverForDeveloper`, after the owner's yes).
     var profileSlotTap: ((Int?, UInt64) -> Void)?
+    /// The engine's controller-hold as the app's mirror of the engine status has it (`ControllerStatusModel.hold`; the app wires it to
+    /// `noteHold`). Empty (off, setting off) in in-app mode. Developer mode reads it: a template with `requires.hold` is refused in the
+    /// picker until the hold is on and held, and a run of a template with `underHold` records it at every step's start and end.
+    @Published private(set) var hold = HoldReadout()
     /// Developer mode needs the driver manager (input path, engine pid, tap status); the app sets it at launch.
     var driverForDeveloper: DriverManager?
     /// Developer mode asks the controller's own channel only through this guard (one owner, consent, one restore); the app sets
@@ -644,6 +648,11 @@ final class EnvisionProDevice: ObservableObject, DeviceModule {
     func noteProfileSlot(_ slot: Int?, tNs: UInt64 = LatencyMeter.nowNs()) {
         lastProfileSlot = slot
         profileSlotTap?(slot, tNs)
+    }
+
+    /// A new reading of the engine's hold status (from the status mirror), on the main actor.
+    func noteHold(_ readout: HoldReadout) {
+        if hold != readout { hold = readout }
     }
 
     /// Engine mode: the status the engine reports keeps `lastProfileSlot` true; a Developer run is told each reading, with the engine's

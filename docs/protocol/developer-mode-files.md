@@ -23,7 +23,7 @@ compare tool (exit 2).
 ## Template format
 
 ```
-{ schema, id, version, title, notes, paths?, recordReceiver?, underHold?, steps: [ step ] }
+{ schema, id, version, title, notes, paths?, recordReceiver?, underHold?, requires?, steps: [ step ] }
 ```
 
 | Field | Type | Default | Meaning |
@@ -36,6 +36,7 @@ compare tool (exit 2).
 | `paths` | [string]? | absent | One pass per entry, in order, each of `engine`, `shadow`, `driver`. Absent = run once on the target chosen in the bar. See "paths" below. |
 | `recordReceiver` | bool? | absent | `true` = every step stores the receiver's reports under `receiver` (see "Recording the receiver" below). Absent = only `record` steps do. Left out of the file when absent, so a template without it keeps its bytes. |
 | `underHold` | bool? | absent | `true` = the run keeps the engine's controller-hold ("Let GDHub run the controller"): it does not have the hold give the controller back first, so it may ask the controller for nothing (a template with controller ops and `underHold` is refused). Absent = a run that takes a controller lease makes the hold give the controller back first, waits for the restore, and the hold sets up again when the run ends. For the app-profiles rows 21 to 24. Left out of the file when absent. |
+| `requires` | object? | absent | What the whole template needs before Start is worth pressing (a step's own `requires` is a different thing, below). `{ "hold": true }`: the engine's controller-hold ("Let GDHub run the controller") must be on and holding, which the picker reads from the app's mirror of the engine status (`EnvisionProDevice.hold`, fed by `ControllerStatusModel.hold`); until it is, Start is disabled with a plain reason in the bar (`DevRequirementCheck.holdBlock`): in-app and display-only copies "only the installed app with its background engine does", the setting off "Turn on Controller → Let GDHub run the controller first", the hold still setting up, paused, stopped or waiting for the controller, each its own sentence. A template with controller ops and `requires.hold` is refused, as with `underHold`. A newer build's unknown keys are ignored. Left out of the file when absent. For row 21. |
 | `steps` | [step] | [] | At least one. |
 
 ### Step
@@ -519,7 +520,7 @@ run with the time it arrived.
 `full` (version 2: its Profile step is the `profileBack` step above, 10 s), `sticks`, `gkeys` (generated from the layout), `paddles-sax-echo`, `remap-g1-as-y`, `remap-swap-a-b`,
 `gkeys-volume`, `t7-rt-hold-toggle`, `t8-latency`, `echo-survey` (picker row 10), `remap-paddles` (row 11) and
 `remap-triggers` (row 12), then the controller tests `hw-read` (row 13), `hw-lights` (14), `hw-software-mode` (15),
-`hw-profile-to-app` (16), `hw-gkeys-to-app` (17), `hw-after-power-off` (18), `hw-light-rewrite` (19) and `hw-every-control` (20),
+`hw-profile-to-app` (16), `hw-gkeys-to-app` (17), `hw-after-power-off` (18), `hw-light-rewrite` (19), `hw-every-control` (20) and `hold-check` (21),
 appended so rows 1 to 12 keep their numbers. The bundled files are the generator's output (`DevBuiltins.generate`); a unit test fails when they drift, and
 `GDHUB_WRITE_DEV_TEMPLATES=1 swift test --filter DevTemplateTests/testWriteBundledTemplates` rewrites them.
 
@@ -605,6 +606,34 @@ ask's answers too.
   software-event bits seen, in each mode, or "nothing"), the controls whose report change is gone in software mode, each control's
   software-event bit checked against the hardware description's key table (`FLAG` where the control is not in the table, or its bit
   is not the table's byte; `--hardware PATH` names another description), and the two G5 answers.
+
+**Row 21, `hold-check`** ("GDHub holds the controller (P3)", plan: `docs/plans/app-profiles-plan.md`, P3; version 1, `underHold: true`,
+`requires: { "hold": true }`, no `recordReceiver`, no `paths`, no controller ops, no consent ask, no lease: the owner runs it with
+"Let GDHub run the controller" on and the bar Green, and the run changes nothing on the controller). Every check is a question, a
+judged press or the power step; there is a Back everywhere. About 20 minutes. Steps: `bar-lit` (a timed ask of 120 s: "Press Now if
+the bar stops being Green in the next 2 minutes"; "Now", "It is not Green now"); the six paddle and SAX keys once each as digital
+steps with the `builtInEcho` rule (`echo-paddle_outer_left`, `echo-paddle_inner_left`, `echo-paddle_inner_right`,
+`echo-paddle_outer_right`, `echo-sax_left`, `echo-sax_right`: one pad item per press, whichever the owner's profile gives the key;
+the engine composes it for the App path under the hold, so the step reads the same item; no `noPressSeconds`, these must reach the
+pad); `volume-g2` and `volume-g3` once and `volume-g4` twice (digital, pad quiet, `expect.volume: "changes"`, `seconds` 6 and
+`releaseSeconds` 1 like row 17's `works-again`; each requires G2, G3 and G4 at `built_in`, so a remapped key skips with its
+reason); `power` (the run's own "Switch the controller off, then on", no ops, so there is no lease to suspend or restore: the
+hold sets up again by itself) and `power-green` ("Is the bar Green again?": "Yes", "No, it is off", "No, a moving rainbow", "No,
+another colour", "Not sure"); `sleep` ("Put the Mac to sleep (Apple menu → Sleep), wake it, then press Done"; "Done", "I could
+not"; no timer) and `sleep-green` (the same question and answers); `fullscreen` (a timed ask of 600 s: "Open a game or any app in full
+screen for 10 minutes", the detail "press Now if the bar went off or changed while you were away, or wait"; "Now", "It went off",
+"It changed colour") and `fullscreen-green` ("Is the bar still Green?"); `setting-off` ("Turn off Controller → Let GDHub run the
+controller, then press Done"; "Done", "I could not find it"), `setting-off-bar` ("What does the bar show now?": "Nothing, it is
+off", "A moving rainbow", "Green, my colour", "Something else", "Not sure") and `profile-back` (the Full check's Profile step, no
+ops, with row 19's "If it is already {profileStart}, press nothing" wording).
+
+Every attempt of a run of a template with `underHold` carries `hold` (`{atStart?, atEnd?}`; each `{state, lapses, lapsesTotal,
+setUps}`): the engine's hold status as the app's mirror had it when the step began and when it ended (`state` is the hold's word,
+`off`, `settingUp`, `held`, `paused` or `stopped`; `lapses` the lapses in the last minute; `lapsesTotal` and `setUps` the lapses and
+the set-ups since the engine started, which do not age out during a ten-minute step). Absent from every other run, so their bytes do
+not change. The reader prints, for row 21, each check's answer or verdict, then the hold's status at the start of the run, every
+change before a step or during one, the status at the end and the set-ups and lapses over the run, and shows `hold:` under each
+step in the generic dump.
 
 **`echo-survey`** ("Paddles and SAX: what the controller adds (survey)", no `paths`, `recordReceiver: true`, no `requires`)
 has `record` steps only, apart from a closing `rest` step (a rest step is judged against the pad's state, which is known
@@ -711,7 +740,8 @@ and consumer reports"), and, only for a step with controller ops or an ask step,
 the controller back first; absent otherwise and in older reports), and, only where they apply, `hiding` (`{conclusive, line, presses}`) and
 `echoItem` (see "Paddles, SAX keys and the hiding check"), and `profile` (`{atStart?, atEnd?}`: the profile slot as the app
 knew it at the step's Go and at its end, from the readings it was fed; a key is absent when unknown, the whole object when
-both are; never an extra read). The **change note**: a step whose expectation does not involve Profile (its controls do not
+both are; never an extra read), and `hold` (`{atStart?, atEnd?}` of `{state, lapses, lapsesTotal, setUps}`: only for a run of a template with
+`underHold`, the engine's hold status as the app's mirror had it at the step's start and end; see row 21). The **change note**: a step whose expectation does not involve Profile (its controls do not
 include the profile button and it is not a `profileBack` step) and whose `atStart` and `atEnd` are both known and differ gets
 `profile changed: green → blue during the step (paddles and SAX send the new profile's buttons)` at the end of its
 `metrics.detail`; the verdict is not changed.

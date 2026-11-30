@@ -585,6 +585,115 @@ class RewriteSummaryTests(unittest.TestCase):
         self.assertIn("P1 Light rewrites: no op reported a count (no rewrite was sent, or the run did not get that far).", lines)
 
 
+def hold(state="held", lapses=0, total=0, set_ups=1):
+    return {"state": state, "lapses": lapses, "lapsesTotal": total, "setUps": set_ups}
+
+
+def held_step(i, sid, kind, att, start=None, end=None):
+    """A step of a run under the hold: its attempt carries the hold's status at the start and the end."""
+    start = start or hold()
+    att["hold"] = {"atStart": start, "atEnd": end or start}
+    return step(i, sid, kind, att)
+
+
+class HoldCheckSummaryTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Temp()
+        self.addCleanup(self.tmp.dir.cleanup)
+
+    def read(self, steps):
+        code, out, err = run("--json", self.tmp.write("r.json", of("hold-check", steps)))
+        self.assertEqual(code, 0, err)
+        return json.loads(out)
+
+    def summary(self, steps):
+        return self.read(steps)["summary"]
+
+    def steps(self):
+        h1, h2, h3 = hold(), hold("settingUp", 0, 1, 2), hold("held", 0, 1, 2)
+        off = hold("off", 0, 1, 2)
+        steps = [held_step(0, "bar-lit", "ask", ask(timed_out=True), h1)]
+        steps.append(held_step(1, "echo-paddle_outer_left", "digital",
+                               attempt("pass", "One pad item per press: D-pad down.", echoItem="D-pad down"), h1))
+        steps.append(held_step(2, "echo-sax_right", "digital", attempt("fail", "No pad item came with the press."), h1))
+        steps.append(held_step(3, "volume-g2", "digital", attempt("pass", "The volume went down."), h1))
+        steps.append(held_step(4, "volume-g3", "digital", attempt("skipped", "needs G3 at its built-in function"), h1))
+        steps.append(held_step(5, "volume-g4", "digital", attempt("pass", "Muted, then unmuted."), h1))
+        steps.append(held_step(6, "power", "power", attempt("recorded", "The controller went off and came back after 4.0 s."), h1, h2))
+        steps.append(held_step(7, "power-green", "ask", ask("Yes", ms=5200.0), h2, h3))
+        steps.append(held_step(8, "sleep", "ask", ask("Done"), h3))
+        steps.append(held_step(9, "sleep-green", "ask", ask("No, a moving rainbow"), h3))
+        steps.append(held_step(10, "fullscreen", "ask", ask("It went off", ms=301000.0), h3))
+        steps.append(held_step(11, "fullscreen-green", "ask", ask("No, it is off"), h3))
+        steps.append(held_step(12, "setting-off", "ask", ask("Done"), h3, off))
+        steps.append(held_step(13, "setting-off-bar", "ask", ask("Nothing, it is off"), off))
+        steps.append(held_step(14, "profile-back", "digital", attempt("pass", "The light is green again after 2 presses."), off))
+        return steps
+
+    def test_every_check_is_quoted_with_the_answer_or_the_verdict(self):
+        lines = self.summary(self.steps())
+        self.assertIn("P3 Bar stays lit, 2 minutes (bar-lit): nobody pressed Now before the time ran out (the bar stayed Green for the whole wait).", lines)
+        self.assertIn("P3 Paddle outer left reaches the pad: pass: One pad item per press: D-pad down (pad item: D-pad down).", lines)
+        self.assertIn("P3 SAX right reaches the pad: fail: No pad item came with the press.", lines)
+        self.assertIn("P3 Paddle inner left: step not in the file.", lines)
+        self.assertIn("P3 G2, once (volume down): pass: The volume went down.", lines)
+        self.assertIn("P3 G3, once (volume up): skipped: needs G3 at its built-in function.", lines)
+        self.assertIn("P3 G4, twice (mute, unmute): pass: Muted, then unmuted.", lines)
+        self.assertIn("P3 Controller switched off and on: recorded: The controller went off and came back after 4.0 s.", lines)
+        self.assertIn("P3 Bar Green again after the power cycle, asked: Yes.", lines)
+        self.assertIn("P3 Mac put to sleep and woken: Done.", lines)
+        self.assertIn("P3 Bar Green again after the Mac woke, asked: No, a moving rainbow.", lines)
+        self.assertIn("P3 Ten minutes with another app in full screen (fullscreen): answered \"It went off\".", lines)
+        self.assertIn("P3 Bar still Green after the ten minutes, asked: No, it is off.", lines)
+        self.assertIn("P3 Setting Let GDHub run the controller turned off: Done.", lines)
+        self.assertIn("P3 What the bar showed with the setting off, asked: Nothing, it is off.", lines)
+        self.assertIn("P3 The Profile step at the end (profile-back): pass: The light is green again after 2 presses.", lines)
+
+    def test_the_holds_status_at_the_start_and_every_change(self):
+        lines = self.summary(self.steps())
+        self.assertIn("P3 Hold at the start of the run (step bar-lit): held (lapses 0 in the last minute, 0 in all; set-ups 1).", lines)
+        self.assertIn("P3 Hold changed during step power: state held to settingUp, lapses in all 0 to 1, set-ups 1 to 2.", lines)
+        self.assertIn("P3 Hold changed during step power-green: state settingUp to held.", lines)
+        self.assertIn("P3 Hold changed during step setting-off: state held to off.", lines)
+        self.assertIn("P3 Hold at the end of the run: off (lapses 0 in the last minute, 1 in all; set-ups 2).", lines)
+        self.assertIn("P3 Over the run: 1 set-up(s), 1 lapse(s).", lines)
+        # a hold that moved while no step was running is a change before the next step
+        steps = [held_step(0, "bar-lit", "ask", ask("Now", ms=60000.0), hold()),
+                 held_step(1, "sleep", "ask", ask("Done"), hold("held", 0, 0, 3))]
+        lines = self.summary(steps)
+        self.assertIn("P3 Hold changed before step sleep: set-ups 1 to 3.", lines)
+        self.assertIn("P3 Bar stays lit, 2 minutes (bar-lit): pressed Now 60.0 s after the step began.", lines)
+
+    def test_a_run_that_changed_nothing_says_so(self):
+        steps = [held_step(0, "bar-lit", "ask", ask("It is not Green now")), held_step(1, "sleep", "ask", ask("Done"))]
+        lines = self.summary(steps)
+        self.assertIn("P3 Bar stays lit, 2 minutes (bar-lit): answered \"It is not Green now\".", lines)
+        self.assertIn("P3 Hold: no change between steps or during one.", lines)
+        self.assertIn("P3 Over the run: 0 set-up(s), 0 lapse(s).", lines)
+
+    def test_a_report_without_hold_records_and_a_stopped_run_are_read(self):
+        steps = [step(0, "bar-lit", "ask", ask("Now", ms=1000.0)), step(1, "echo-sax_left", "digital", attempt("pass"))]
+        lines = self.summary(steps)
+        self.assertIn("P3 Hold status: no step kept one (the run was not under the hold, or it was made by an older build).", lines)
+        self.assertIn("P3 SAX left reaches the pad: pass.", lines)
+        self.assertIn("P3 G2, once (volume down): step not in the file.", lines)
+
+    def test_a_broken_hold_record_does_not_crash_the_reader(self):
+        a = ask("Now", ms=1.0)
+        a["hold"] = {"atStart": "held", "atEnd": {"state": 7, "setUps": True, "lapsesTotal": 2.5}}
+        data = self.read([step(0, "bar-lit", "ask", a)])
+        self.assertEqual(data["steps"][0]["hold"]["atStart"], None)
+        self.assertEqual(data["steps"][0]["hold"]["atEnd"], {"state": "7", "lapses": 0, "lapsesTotal": 0, "setUps": 0})
+
+    def test_the_step_block_shows_the_hold_and_the_ordinary_run_is_unchanged(self):
+        code, out, err = run(self.tmp.write("r.json", of("hold-check", [held_step(0, "power", "power", attempt("recorded"), hold(), hold("off", 0, 0, 2))])))
+        self.assertEqual(code, 0, err)
+        self.assertIn("  hold: held (lapses 0 in the last minute, 0 in all; set-ups 1), then off (lapses 0 in the last minute, 0 in all; set-ups 2)", out)
+        code, out, err = run(self.tmp.write("plain.json", of("hw-lights", [step(0, "x", "ask", ask("A"))])))
+        self.assertNotIn("hold:", out)
+        self.assertNotIn("P3", out)
+
+
 class EveryControlSummaryTests(unittest.TestCase):
     def setUp(self):
         self.tmp = Temp()

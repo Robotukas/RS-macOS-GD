@@ -87,10 +87,11 @@ final class DevSessionControllerTests: ControllerTakeoverTestCase {
 
     private func powerStep() -> DevStep { DevStep(id: "power", kind: .power, title: "Switch the controller off, then on") }
 
-    private func makeSession(_ steps: [DevStep], runnable: Bool = true) throws -> DevSession {
+    private func makeSession(_ steps: [DevStep], runnable: Bool = true, underHold: Bool? = nil,
+                             requires: DevTemplateRequires? = nil) throws -> DevSession {
         let templates = work.appendingPathComponent("templates", isDirectory: true)
         try FileManager.default.createDirectory(at: templates, withIntermediateDirectories: true)
-        try DevTemplate(id: "ctl-session", title: "Controller session", steps: steps).encoded()
+        try DevTemplate(id: "ctl-session", title: "Controller session", underHold: underHold, requires: requires, steps: steps).encoded()
             .write(to: templates.appendingPathComponent("ctl-session.json"))
         let envision = EnvisionProDevice(layout: ControlLayout.loadFromBundle(), store: MappingStore(url: work.appendingPathComponent("mapping.json")))
         envision.takeoverForDeveloper = takeover
@@ -147,6 +148,86 @@ final class DevSessionControllerTests: ControllerTakeoverTestCase {
         await session.waitForStart()
         XCTAssertFalse(session.isRunning)
         await expectNoLease("no lease was taken")
+    }
+
+    // MARK: Row 21: a run under the hold
+
+    private func holdStatus(_ state: HoldReadout.State, lapsesTotal: Int = 0, setUps: Int) -> HoldReadout {
+        var r = HoldReadout()
+        r.setting = true
+        r.state = state
+        r.lapsesTotal = lapsesTotal
+        r.setUpsTotal = setUps
+        return r
+    }
+
+    func testATemplateThatNeedsTheHoldIsRefusedInTheBarWithItsReasonAndNoLeaseIsTaken() async throws {
+        let session = try makeSession([askStep("q")], runnable: false, requires: DevTemplateRequires(hold: true))
+        // In-app mode has no engine and so no hold, whatever the mirror says.
+        XCTAssertEqual(session.startBlockReason,
+                       "This test needs GDHub to hold the controller, which only the installed app with its background engine does.")
+        let envision = try XCTUnwrap(devices.last)
+        envision.noteHold(holdStatus(.held, setUps: 1))
+        XCTAssertNotNil(session.startBlockReason)
+        session.start()
+        await session.waitForStart()
+        XCTAssertFalse(session.isRunning)
+        XCTAssertEqual(session.hint, session.startBlockReason)
+        await expectNoLease()
+        // The same template without the requirement starts.
+        let plain = try makeSession([askStep("q")], runnable: true)
+        XCTAssertNil(plain.startBlockReason)
+    }
+
+    func testARunUnderTheHoldTakesNoLeaseSurvivesThePowerCycleAndKeepsTheHoldsStatusPerStep() async throws {
+        let session = try makeSession([askStep("q"), powerStep(), askStep("after")], underHold: true)
+        let envision = try XCTUnwrap(devices.last)
+        controllerUp(envision)
+        envision.noteHold(holdStatus(.held, setUps: 1))
+        session.start()
+        await session.waitForStart()
+        XCTAssertTrue(session.isRunning)
+        XCTAssertFalse(session.usesController, "no controller ops: no lease")
+        await expectNoLease("the run does not take the controller's channel: the hold keeps it")
+        session.answer("Yes")
+        XCTAssertEqual(session.currentStepIndexForTest, 1)
+        controllerDown(envision)
+        envision.noteHold(holdStatus(.off, setUps: 1))
+        envision.noteHold(holdStatus(.settingUp, lapsesTotal: 1, setUps: 2))
+        controllerUp(envision)
+        XCTAssertEqual(session.currentStepIndexForTest, 2)
+        XCTAssertTrue(session.isRunning, "the power cycle in the owner's own step does not end the run")
+        envision.noteHold(holdStatus(.held, lapsesTotal: 1, setUps: 2))
+        session.answer("Yes")
+        await settle(2)
+        XCTAssertFalse(session.isRunning)
+        let report = try XCTUnwrap(session.lastReport)
+        XCTAssertTrue(report.complete)
+        XCTAssertNil(report.header.controllerChanged)
+        func hold(_ i: Int) -> DevAttemptHold? { report.steps[i].attempts.last?.hold }
+        XCTAssertEqual(hold(0)?.atStart?.state, "held")
+        XCTAssertEqual(hold(0)?.atStart?.setUps, 1)
+        XCTAssertEqual(hold(0)?.atEnd?.setUps, 1)
+        XCTAssertEqual(hold(1)?.atStart?.setUps, 1)
+        XCTAssertEqual(hold(1)?.atEnd?.state, "settingUp")
+        XCTAssertEqual(hold(1)?.atEnd?.setUps, 2)
+        XCTAssertEqual(hold(1)?.atEnd?.lapsesTotal, 1)
+        XCTAssertEqual(hold(2)?.atStart?.state, "settingUp")
+        XCTAssertEqual(hold(2)?.atEnd?.state, "held")
+        await expectNoLease()
+        XCTAssertEqual(device.frames.count, 0, "nothing was sent to the controller")
+    }
+
+    func testAnOrdinaryRunKeepsNoHoldRecord() async throws {
+        let session = try makeSession([askStep("q")])
+        let envision = try XCTUnwrap(devices.last)
+        envision.noteHold(holdStatus(.held, setUps: 1))
+        session.start()
+        await session.waitForStart()
+        session.answer("Yes")
+        await settle(1)
+        let report = try XCTUnwrap(session.lastReport)
+        XCTAssertNil(report.steps[0].attempts.last?.hold)
     }
 
     // MARK: Consent

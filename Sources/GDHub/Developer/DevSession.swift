@@ -205,6 +205,13 @@ final class DevSession: ObservableObject {
 
     private func subscribe() {
         if let device {
+            // The engine's hold status: a template with `requires.hold` needs it on (Start's block), and a run of one records it.
+            device.$hold.removeDuplicates().sink { [weak self] hold in
+                MainActor.assumeIsolated {
+                    self?.send(.hold(DevHoldStatus(hold)))
+                    self?.updateStartBlock()
+                }
+            }.store(in: &subscriptions)
             device.$status.removeDuplicates().sink { [weak self] status in
                 MainActor.assumeIsolated { self?.send(.controllerActive(status == .active)) }
             }.store(in: &subscriptions)
@@ -321,6 +328,7 @@ final class DevSession: ObservableObject {
             return "This template switches who drives the controller, which needs the background engine; in-app mode has none."
         }
         guard let device, let layout = device.layout else { return "No controller layout loaded" }
+        if let why = DevRequirementCheck.holdBlock(template: template, hold: device.hold, mode: driver.mode) { return why }
         if template.hasControllerOps {
             if let why = Self.controllerChannelBlock(mode: driver.mode, hasTakeover: device.takeoverForDeveloper != nil,
                                                      leases: device.developerLeaseSource) { return why }
@@ -434,6 +442,7 @@ final class DevSession: ObservableObject {
         let profile = device.lights.profile
         s.profileSlotNames = profile?.slots.map(\.name) ?? []
         s.profileButton = profile?.button
+        if template.underHold == true { s.holdAtStart = DevHoldStatus(device.hold) }
         s.keyTableIndexes = (device.takeoverForDeveloper?.hardware ?? .bundled).keyTable?.keys ?? [:]
         if let slot = device.lastProfileSlot, s.profileSlotNames.indices.contains(slot) {
             s.header.profileAtStart = slot

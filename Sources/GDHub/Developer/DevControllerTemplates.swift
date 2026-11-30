@@ -3,12 +3,14 @@ import Foundation
 // Picker rows 13-18: the controller's own tests H1-H6 (docs/plans/controller-tests-plan.md, "K3"). Each is a Developer-mode
 // template with `controller` ops, so the run takes the controller with the owner's yes, records, and gives it back.
 // Rows 19 and 20: the two tests of P1 of docs/plans/app-profiles-plan.md (how long a colour stays; every control in software mode).
+// Row 21: the check of P3 of the same plan, run with the engine's controller-hold on (no controller ops, no lease).
 
 extension DevBuiltins {
     static func controllerTests(layout: ControlLayout, lights: LightsDescription) -> [DevTemplate] {
         let profile = (lights.profile?.button).flatMap { layout.control(id: $0) } ?? layout.control(id: "profile")
         return [hwRead(), hwLights(profile: profile), hwSoftwareMode(profile: profile), hwProfileToApp(profile: profile), hwGKeysToApp(), hwAfterPowerOff(profile: profile),
-                hwLightRewrite(profile: profile), hwEveryControl(layout: layout, profile: profile)]
+                hwLightRewrite(profile: profile), hwEveryControl(layout: layout, profile: profile),
+                holdCheck(layout: layout, profile: profile)]
     }
 
     // MARK: Step helpers
@@ -353,5 +355,100 @@ extension DevBuiltins {
                 + "eco setting): if the light or the controller is not as before at the end, switch it off and on. Nothing is changed before "
                 + "Go on; everything else is put back at the end. \(rainbowNote) \(profilesPlanNote) (P1, row 20).",
             recordReceiver: true, steps: steps)
+    }
+}
+
+// MARK: Row 21 (P3)
+
+extension DevBuiltins {
+    /// Row 21 `hold-check`: the owner runs it with "Let GDHub run the controller" turned on and the bar Green. It takes no lease and
+    /// asks the controller for nothing (`underHold`: P2's validation refuses a template with controller ops that says so), so every check
+    /// is a question, a recorded or judged press, or the power step; the picker refuses it with a plain reason until the hold is on and
+    /// held (`requires.hold`). The run records the hold's status at every step's start and end (`DevAttempt.hold`), and
+    /// `scripts/tools/controller-tests.py` prints it with each step's answer. The power step is the run's own: it takes no lease, so
+    /// nothing is suspended or restored when the controller is switched off and on, and the hold sets up again by itself.
+    static func holdCheck(layout: ControlLayout, profile: ControlLayout.Control?) -> DevTemplate {
+        func label(_ id: String) -> String { layout.control(id: id)?.label ?? id }
+        let green = "Green"
+        func timedAsk(_ id: String, _ title: String, _ detail: String, choices: [String], seconds: Double) -> DevStep {
+            var s = DevStep(id: id, kind: .ask, title: title, detail: detail, seconds: seconds)
+            var e = DevExpect()
+            e.choices = .list(choices)
+            s.expect = e
+            return s
+        }
+        func ask(_ id: String, _ title: String, _ detail: String, choices: [String]) -> DevStep {
+            var s = DevStep(id: id, kind: .ask, title: title, detail: detail)
+            var e = DevExpect()
+            e.choices = .list(choices)
+            s.expect = e
+            return s
+        }
+        let greenAgain = ["Yes", "No, it is off", "No, a moving rainbow", "No, another colour", "Not sure"]
+
+        var steps: [DevStep] = []
+        // 1. The bar stays lit.
+        steps.append(timedAsk("bar-lit", "Press Now if the bar stops being \(green) in the next 2 minutes",
+                              "GDHub holds the controller with its bar \(green). Leave the controller on and wait; press Now at the first moment the bar goes off, blinks or changes. If it does not, wait.",
+                              choices: ["Now", "It is not \(green) now"], seconds: 120))
+        // 2. Each paddle and SAX key reaches the pad as one item (the one the owner's own profile gives it).
+        for id in ["paddle_outer_left", "paddle_inner_left", "paddle_inner_right", "paddle_outer_right", "sax_left", "sax_right"] {
+            var s = DevStep(id: "echo-\(id)", kind: .digital, controls: [id], title: "Press \(label(id)) once",
+                            detail: "GDHub holds the controller: the key still has to reach the pad, as the one button the controller's own profile gives it.",
+                            seconds: 6)
+            var e = DevExpect()
+            e.times = 1
+            e.builtInEcho = true
+            s.expect = e
+            steps.append(s)
+        }
+        // 3. G2, G3 and G4 change the Mac's volume and send nothing to the pad (row 17's `works-again` rule).
+        let need = ["g2": "built_in", "g3": "built_in", "g4": "built_in"]
+        func volume(_ id: String, times: Int, _ what: String) -> DevStep {
+            var s = DevStep(id: "volume-\(id)", kind: .digital, controls: [id], title: "Press \(label(id)) \(times == 1 ? "once" : "twice")",
+                            detail: what, seconds: 6, releaseSeconds: 1)
+            var e = DevExpect()
+            e.items = DevExpectedItems(buttons: [])
+            e.times = times
+            e.volume = DevVolumeExpectation.changes.rawValue
+            s.expect = e
+            return requiring(need, s)
+        }
+        steps.append(volume("g2", times: 1, "The Mac's sound goes down. Set it to about half and not muted before the run."))
+        steps.append(volume("g3", times: 1, "The Mac's sound goes up."))
+        steps.append(volume("g4", times: 2, "The Mac's sound mutes, then unmutes."))
+        // 4. Switching the controller off and on: the hold sets up again by itself.
+        steps.append(DevStep(id: "power", kind: .power, title: "Switch the controller off, then on",
+                             detail: "Hold its power button until it turns off, then turn it on again. GDHub sets up again by itself; give it about 15 seconds before you answer."))
+        steps.append(ask("power-green", "Is the bar \(green) again?", "After switching the controller off and on.", choices: greenAgain))
+        // 5. Mac sleep and wake.
+        steps.append(ask("sleep", "Put the Mac to sleep (Apple menu → Sleep), wake it, then press Done",
+                         "GDHub gives the controller back when the Mac sleeps and sets up again after the wake. Give it about 15 seconds after the wake before you answer the next question.",
+                         choices: ["Done", "I could not"]))
+        steps.append(ask("sleep-green", "Is the bar \(green) again?", "After the Mac slept and woke.", choices: greenAgain))
+        // 6. Ten minutes with another app in front.
+        steps.append(timedAsk("fullscreen", "Open a game or any app in full screen for 10 minutes",
+                              "Come back and press Now if the bar went off or changed while you were away, or wait: this question ends by itself after 10 minutes.",
+                              choices: ["Now", "It went off", "It changed colour"], seconds: 600))
+        steps.append(ask("fullscreen-green", "Is the bar still \(green)?", "After ten minutes with another app in front.",
+                         choices: ["Yes", "No, it is off", "No, a moving rainbow", "No, another colour", "Not sure"]))
+        // 7. Turning the setting off gives the controller back.
+        steps.append(ask("setting-off", "Turn off Controller → Let GDHub run the controller, then press Done",
+                         "GDHub gives the controller back its own settings.", choices: ["Done", "I could not find it"]))
+        steps.append(ask("setting-off-bar", "What does the bar show now?", "The setting is off.",
+                         choices: ["Nothing, it is off", "A moving rainbow", "\(green), my colour", "Something else", "Not sure"]))
+        steps += profileBack(profile, restore: false, maybeAlready: true)
+
+        return DevTemplate(
+            id: "hold-check", version: 1, title: "GDHub holds the controller (P3)",
+            notes: "Run it with Controller → Let GDHub run the controller turned on and the bar \(green) (Start says so when it is not). It checks, "
+                + "in this order: the bar stays lit for 2 minutes; each paddle and SAX key reaches the pad as one button; G2, G3 and G4 change "
+                + "the Mac's volume and send nothing to the pad; the hold sets up again after the controller is switched off and on, and after "
+                + "the Mac sleeps and wakes; after 10 minutes with another app in full screen the bar is still lit; turning the setting off gives "
+                + "the controller back. Before you start: the Mac's sound about half and not muted, G2, G3 and G4 at their built-in functions in "
+                + "Mapping. The run takes no hold of the controller and changes nothing on it; at the end it asks you to turn the setting off, "
+                + "so turn it on again afterwards if you want the hold. The report keeps the hold's state, lapses and set-ups at the start and "
+                + "end of every step: read it with scripts/tools/controller-tests.py. About 20 minutes. \(profilesPlanNote) (P3, row 21).",
+            underHold: true, requires: DevTemplateRequires(hold: true), steps: steps)
     }
 }

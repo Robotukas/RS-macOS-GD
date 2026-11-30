@@ -70,6 +70,9 @@ final class ControllerHold {
     private var bitOn = false
     private var bitSeen = false
     private var lapseTimes: [TimeInterval] = []
+    /// Lapses and set-ups since this engine started (the status carries them; see `HoldReadout.lapsesTotal`).
+    private var lapsesTotal = 0
+    private var setUpsTotal = 0
     private var lastSetUpAt: TimeInterval?
     private var cancelLapseTimer: (() -> Void)?
     /// The table the hold wrote and read back (every byte), while it is written on the controller.
@@ -101,6 +104,8 @@ final class ControllerHold {
         var r = readout
         let t = now()
         r.lapses = lapseTimes.filter { t - $0 < parameters.lapseWindow }.count
+        r.lapsesTotal = lapsesTotal
+        r.setUpsTotal = setUpsTotal
         if r.isOn {
             r.colour = parameters.barColourHex
             r.colourName = parameters.barColourName
@@ -300,6 +305,7 @@ final class ControllerHold {
             return
         }
         store.recordSetUp(now: wall, window: parameters.setUpWindow)
+        setUpsTotal += 1
         lastSetUpAt = now()
         bitSeen = false
         generation += 1
@@ -456,6 +462,7 @@ final class ControllerHold {
     private func lapse() {
         let t = now()
         lapseTimes = lapseTimes.filter { t - $0 < parameters.lapseWindow } + [t]
+        lapsesTotal += 1
         bitSeen = false
         Self.log.notice("hold: lapse \(self.lapseTimes.count)")
         if lapseTimes.count >= parameters.lapseLimit {
@@ -493,6 +500,7 @@ final class ControllerHold {
             return
         }
         store.recordSetUp(now: wall, window: parameters.setUpWindow)
+        setUpsTotal += 1
         lastSetUpAt = now()
         bitSeen = false
         generation += 1
