@@ -35,7 +35,7 @@ Three parts, each ending in something the owner uses; the next starts only on th
 | # | Phase | Title | Exit | Status |
 |---|---|---|---|---|
 | 1 | P0 | Plans, reviews, mockup, the owner's OK | Both plans reviewed and folded in; the owner's answers quoted in "Answers"; mockup approved | ✅ done 2026-11-30 00:37 (the owner: "Apprall": both plans and mockup v1b approved; work through the phases, stop only where the owner's hands are needed, push after each phase) |
-| 2 | P1 | Hardware checks the hold leans on (rows 19, 20); Back fixed in Developer mode (app-only install, today's architecture) | Every control's report and event bit in software mode with the hold's table; the 0 bytes decided; the light's rewrite rule; the rainbow after a give-back; the hardware description corrected | ▶ current: built and unit-tested (1665 Swift + 180 Python tests); installed app-only 2026-11-30 01:07 on driver 24, layout and mapping equal to `pre-p1-1130-0106`. The first row 19 run (08:35, version 1) had too few answers and is not used; the answers fix (all rows 13–20) installed app-only 08:49 from branch `p1-answers` (3cc9335 = 9eff86a + the fix, none of C1/C2), layout and mapping equal to `answers-1130-0848`; rows 19 and 20 wait for the owner |
+| 2 | P1 | Hardware checks the hold leans on (rows 19, 20); Back fixed in Developer mode (app-only install, today's architecture) | Every control's report and event bit in software mode with the hold's table; the 0 bytes decided; the light's rewrite rule; the rainbow after a give-back; the hardware description corrected | ▶ current: built and unit-tested (1665 Swift + 180 Python tests); installed app-only 2026-11-30 01:07 on driver 24, layout and mapping equal to `pre-p1-1130-0106`. The first row 19 run (08:35, version 1) had too few answers and is not used; the answers fix (all rows 13–20) installed app-only 08:49 from branch `p1-answers` (3cc9335 = 9eff86a + the fix, none of C1/C2), layout and mapping equal to `answers-1130-0848`. **Row 19 done 09:19** ("Results": a colour written once stays; the hold writes it again every 30 s as insurance; the give-back closes the lights). Row 20 waits for the owner |
 | — | — | **The move** (`controller-in-engine-plan.md`, C1–C4) | Its own ledger | planned |
 | 3 | P2 | The hold in the engine: the setting, set-up on every "on", the bar colour, the edge reader, the engine's software-mode rules (app-only install) | Tests green with the fake controller; installed; layout and mapping equal to their copies | ▶ built and unit-tested on branch `c3-controller-in-engine` (`48b7620`, on top of the move; 1903 Swift + 180 Python tests; the controller, link and engine suites 5× in a row); waits for rows 19 and 20 (its `HoldParameters`: rewrite every 8 s, G1–G5 at 1, give-back closes the lights) and for the move to be installed and checked. Every install now gives back and sets up again. A key table changed under the hold (neither the first copy nor the hold's own) stops the hold, and the restore writes the first copy back. Bytes 0, 15, 24, 25 would need a raw-byte op if row 20 says they must be 1 |
 | 4 | P3 | The owner lives with the hold (row 21, then a few days of play) | Row 21 passes; the owner's word that games, paddles, G keys, volume and the bar are right with the hold on | planned |
@@ -65,8 +65,8 @@ to `~/GDHub-rollback/`, compare after the relaunch. Tests never touch the real d
     until Profile goes round or the controller is switched off and on.
   - An eco toggle on G5 (if row 20 finds one) outlasts both.
   - The backstop is the in-flight file and the restore at the next launch.
-- **The light goes off about 16 s after software mode begins** (U2). Whether a write restarts that time is not known
-  (P1, row 19).
+- **The light goes off about 16 s after software mode begins** (U2) when the app has sent no colour. Row 19 (2026-11-30 09:19, version 2) answered it: the light that goes off after software mode begins is the controller's own colour, which it drops when the app has sent none (1–4 s in that run). A colour the app writes once stays on for the whole 90 s (twice), and writes every 12, 8 and 4 s never made it blink (34 writes, none refused).
+  So the hold writes the colour right after software mode, and again every 30 s only as insurance (`HoldParameters`).
 - **The key table:** the owner's has G1–G5 at 0, which in software mode removes them from report 0x06 and silences
   G2–G4's media keys. Bytes 0, 15, 24 and 25 are 0 too. Profile is 1: in software mode it shows in report 0x06 (button 17,
   byte 14 0x01) and as software event bit 31, and does not step the onboard profile (H4, H5's second pass). The table
@@ -248,6 +248,29 @@ template tests check row 21. The first row 19 run (2026-11-30 08:35, version 1: 
   when the run's connection ends, and after a crash at its next start.
 - **Back fix first (P1):** a Back past a step that changed the controller restores first and redoes every op up to the
   step landed on (the open item from H5). The reader marks an attempt that ran after such a Back.
+
+## Results
+
+**Row 19, `hw-light-rewrite` version 2, 2026-11-30 09:19** (`dev-runs/2026-11-30T09-19-09_engine_hw-light-rewrite.json`;
+complete; `controllerChanged` false; restore ok, read-back mode the controller's own; no in-flight file). The owner went Back
+nine times; the Back fix put the controller back each time and the earlier attempts agree with the last ones.
+
+| Step | What the owner saw (last attempt; earlier attempts) | What it means |
+|---|---|---|
+| Software mode + keep-alive, no colour | "It went off just now" 3.1 s after software mode began (also 1.1 s and 4.2 s) | Without a colour from the app the controller's own colour goes off soon after software mode begins (H3/H4 saw about 16 s) |
+| Cyan written once, then nothing for 90 s | no change for 90 s (also "Cyan stayed on the whole time" at 89.5 s and at 33.1 s) | **A colour written once stays.** The 16 s does not apply once the app has sent a colour |
+| Amber, written again every 12 s, 60 s | no change (also no change, and "stayed on the whole time" at 4.1 s) | Writing again never made it blink |
+| Blue, every 8 s; white, every 4 s | no change for 60 s each | 4 + 8 + 14 writes, none refused |
+| Given back, lights handle left open | "A moving rainbow" | Leaving the handle open does not avoid the rainbow |
+| Lights closed as well | "Nothing, it is off" | |
+| Profile until the start colour | pass | The owner's colour comes back with Profile once round, as before |
+
+**Set on the branch (`HoldParameters`):** the colour is written right after software mode and again every 30 s, as
+insurance only (a third of the 90 s seen; row 21 watches the bar for 2 and 10 minutes under it); the give-back closes the
+lights handle (no gain from leaving it open). Open: whether the rainbow can be avoided at the give-back at all (today the
+owner presses Profile once round); the table (G1–G5 at 1, bytes 0, 15, 24, 25) waits for row 20.
+
+The first row 19 run (08:35, version 1) is not used: its questions had "Now" and one other answer only.
 
 ## UI (P6; from the approved mockup)
 
