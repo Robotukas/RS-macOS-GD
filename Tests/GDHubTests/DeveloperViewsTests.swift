@@ -62,11 +62,13 @@ final class DeveloperViewsTests: XCTestCase {
 
     // MARK: Remap step 2, S4: the record display, the three wordings, the caveat chip
 
-    func testRecordedIsLowerCaseGreyAndHasNoSymbol() {
+    /// Green since the owner's row 20 run of 2026-11-30 ("mark green which ones are done"); it was grey like a skip.
+    func testRecordedIsLowerCaseGreenAndHasNoSymbol() {
         XCTAssertEqual(DevVerdict.recorded("x").label, "recorded")
         XCTAssertEqual(DevChip.Status.recorded.symbol, "")
-        XCTAssertEqual(DevPalette.color(for: DevVerdict.recorded("x")), DevPalette.skipped)
-        XCTAssertEqual(DevPalette.color(for: DevChip.Status.recorded), DevPalette.skipped)
+        XCTAssertEqual(DevPalette.color(for: DevVerdict.recorded("x")), DevPalette.pass)
+        XCTAssertEqual(DevPalette.color(for: DevChip.Status.recorded), DevPalette.pass)
+        XCTAssertNotEqual(DevPalette.color(for: DevChip.Status.recorded), DevPalette.color(for: DevChip.Status.pending), "done is not the colour of to do")
         XCTAssertEqual(DevSession.recordExpected, "—")
         XCTAssertEqual(DevRecorder.kept(frames: 212, dropped: 0), "receiver frames kept: 212")
         XCTAssertEqual(DevRecorder.kept(frames: 4000, dropped: 12), "receiver frames kept: 4000 (12 more did not fit and were left out)")
