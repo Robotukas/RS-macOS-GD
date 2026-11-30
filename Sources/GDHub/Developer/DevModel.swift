@@ -973,6 +973,8 @@ struct DevAttempt: Codable, Equatable {
     /// A record step whose press came before the step said Go and was counted (its control was seen at rest in the step first).
     /// Absent otherwise.
     var earlyPress: Bool?
+    /// An ask answered in the owner's own words (`answer` holds them) rather than with a button. Absent otherwise.
+    var typed: Bool?
 
     init() {}
 
@@ -1008,6 +1010,7 @@ struct DevAttempt: Codable, Equatable {
         timedOut = try? c.decodeIfPresent(Bool.self, forKey: .timedOut)
         pressSource = try? c.decodeIfPresent(String.self, forKey: .pressSource)
         earlyPress = try? c.decodeIfPresent(Bool.self, forKey: .earlyPress)
+        typed = try? c.decodeIfPresent(Bool.self, forKey: .typed)
     }
 }
 
