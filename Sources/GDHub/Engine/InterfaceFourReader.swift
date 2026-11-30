@@ -186,7 +186,16 @@ final class InterfaceFourReader: @unchecked Sendable {
         guard Self.hasControlPage(usagePairs: pairs) else { return }        // not interface 4: not opened
         let key = ObjectIdentifier(device)
         guard contexts[key] == nil else { return }
-        let r = IOHIDDeviceOpen(device, IOOptionBits(kIOHIDOptionsTypeNone))
+        // The manager's own reference is already activated on its queue, and IOKit asserts ("Device has already been
+        // activated/cancelled") on a callback registered on it afterwards: the C2 install of 2026-11-30 crashed the engine at
+        // launch that way. This reader opens its own reference to the same service instead, and schedules that one.
+        guard let own = IOHIDDeviceCreate(kCFAllocatorDefault, IOHIDDeviceGetService(device)) else {
+            update { $0.phase = .openFailed; $0.openResultText = "could not make a reference to the device" }
+            Self.log.error("interface 4: IOHIDDeviceCreate failed")
+            onChange?()
+            return
+        }
+        let r = IOHIDDeviceOpen(own, IOOptionBits(kIOHIDOptionsTypeNone))
         let text = Self.describe(r)
         update { $0.openResult = r; $0.openResultText = text }
         guard r == kIOReturnSuccess else {
@@ -195,17 +204,18 @@ final class InterfaceFourReader: @unchecked Sendable {
             onChange?()
             return
         }
-        let c = DeviceContext(owner: self, device: device)
+        let c = DeviceContext(owner: self, device: own)
         contexts[key] = c
-        // Retained until the device's cancel handler has run; the report buffer lives as long as the context.
+        // Retained until the device's cancel handler has run; the report buffer lives as long as the context. All on `own`,
+        // which nothing else has scheduled: register, queue, cancel handler, then activate, in that order.
         let raw = Unmanaged.passRetained(c).toOpaque()
-        IOHIDDeviceRegisterInputReportCallback(device, c.buffer, DeviceContext.bufferSize, { ctx, _, _, _, reportID, report, length in
+        IOHIDDeviceRegisterInputReportCallback(own, c.buffer, DeviceContext.bufferSize, { ctx, _, _, _, reportID, report, length in
             guard let ctx else { return }
             Unmanaged<DeviceContext>.fromOpaque(ctx).takeUnretainedValue().owner?.handle(reportID: reportID, report: report, length: length)
         }, raw)
-        IOHIDDeviceSetDispatchQueue(device, queue)
-        IOHIDDeviceSetCancelHandler(device) { Unmanaged<DeviceContext>.fromOpaque(raw).release() }
-        IOHIDDeviceActivate(device)
+        IOHIDDeviceSetDispatchQueue(own, queue)
+        IOHIDDeviceSetCancelHandler(own) { Unmanaged<DeviceContext>.fromOpaque(raw).release() }
+        IOHIDDeviceActivate(own)
         update { $0.phase = .open }
         sendDevice.withLock { $0 = device }
         setPresent(true)
