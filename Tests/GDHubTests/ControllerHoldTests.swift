@@ -182,7 +182,11 @@ final class ControllerHoldTests: XCTestCase {
         await clock.advance(20)
         XCTAssertGreaterThanOrEqual(wrote("hb 08"), 1, "the keep-alive goes to the receiver")
         XCTAssertGreaterThanOrEqual(wrote("hb 09"), 1, "and to the controller")
-        XCTAssertGreaterThanOrEqual(wrote("write 0"), 2, "the colour is written again every 8 s")
+        XCTAssertEqual(wrote("write 0"), 0, "row 19: no colour write in the first 30 s")
+        await clock.advance(45)
+        XCTAssertEqual(wrote("write 0"), 2, "the colour is written again every 30 s (at 30 and 60 s)")
+        XCTAssertEqual(HoldParameters().lightRewriteEvery, 30)
+        XCTAssertFalse(HoldParameters().giveBackKeepsLights, "row 19: the handle left open still gave the rainbow")
         XCTAssertEqual(device.mode, 2)
     }
 
