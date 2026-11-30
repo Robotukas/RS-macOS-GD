@@ -339,7 +339,7 @@ class SummaryTests(unittest.TestCase):
         self.assertIn("U3 The Profile step at the end (profile-back): passed: The light is green again after 3 presses.", lines)
         self.assertIn("U3 No keep-alive: answered Now after 312.4 s (a timeout means the lights stayed magenta for the whole wait).", lines)
         self.assertIn("U3 After that: mode read 1 (1 = own, 2 = software); lights still magenta? No, back to its own colour.", lines)
-        self.assertIn("U3 With the keep-alive every 10 s: timed out: nobody pressed Now.", lines)
+        self.assertIn("U3 With the keep-alive every 10 s: timed out: nobody pressed an answer.", lines)
         self.assertIn("U3 A, own mode: 3 receiver reports; non-stick bytes 9-15 seen: 00 00 00 00 00 00 00; 00 00 00 00 10 00 00.", lines)
         self.assertIn("U3 Paddle outer right, own mode: 2 receiver reports; non-stick bytes 9-15 seen: 00 00 00 00 00 00 00; 00 00 00 00 00 00 40.", lines)
         self.assertIn("U3 A, software mode: 2 receiver reports; non-stick bytes 9-15 seen: 00 00 00 00 00 00 00; 00 00 00 00 10 02 00.", lines)
@@ -543,16 +543,17 @@ class RewriteSummaryTests(unittest.TestCase):
 
     def test_when_the_owner_pressed_and_how_long_after_software_mode_began(self):
         lines = self.summary(self.steps())
-        self.assertIn("P1 Software mode and the keep-alive, no colour sent: pressed Now 15.2 s after the step began, "
+        self.assertIn("P1 Software mode and the keep-alive, no colour sent: answered \"Now\" 15.2 s after the step began, "
                       "about 15.3 s after software mode began.", lines)
         # question at 169.1 s of the lease, software mode at 1.0 s: 33.3 + 168.1
-        self.assertIn("P1 Blue, sent again every 8 s: pressed Now 33.3 s after the step began, about 201.4 s after software mode began.", lines)
+        self.assertIn("P1 Blue, sent again every 8 s: answered \"Now\" 33.3 s after the step began, about 201.4 s after software mode began.", lines)
 
     def test_a_timeout_and_the_other_answer(self):
         lines = self.summary(self.steps())
-        self.assertIn("P1 One cyan write, then nothing: nobody pressed Now before the time ran out (the cyan stayed on for the whole wait).", lines)
-        self.assertIn("P1 Amber, sent again every 12 s: answered \"It never came on\".", lines)
-        self.assertIn("P1 White, sent again every 4 s: nobody pressed Now before the time ran out "
+        self.assertIn("P1 One cyan write, then nothing: nobody pressed an answer before the time ran out (the cyan stayed on for the whole wait).", lines)
+        self.assertIn("P1 Amber, sent again every 12 s: answered \"It never came on\" 1.0 s after the step began, "
+                      "about 108.1 s after software mode began.", lines)
+        self.assertIn("P1 White, sent again every 4 s: nobody pressed an answer before the time ran out "
                       "(the white stayed on without blinking for the whole wait).", lines)
 
     def test_the_counts_each_period_told_and_which_op_told_them(self):
@@ -579,9 +580,23 @@ class RewriteSummaryTests(unittest.TestCase):
         self.assertIn("P1 One cyan write, then nothing: step not in the file.", lines)
         self.assertIn("P1 Lights handle left open at the give-back, asked what the light shows: step not in the file.", lines)
 
+    def test_version_2_answers_are_quoted_with_their_time(self):
+        # Version 2 has one answer per thing the light can do; the time is kept for every answer.
+        lines = self.summary([
+            step(0, "consent", "ask", ask("Go on")),
+            step(1, "wait-dark", "ask", ask("It went off just now", ms=16100.0, ops=[
+                {"op": "softwareMode", "status": 0, "tMs": 1000}, {"op": "heartbeat", "status": 0, "tMs": 1100}])),
+            step(2, "every-12", "ask", ask("Amber blinks again and again", ms=25000.0, ops=[
+                {"op": "lights", "status": 0, "tMs": 20000}, {"op": "lightRewrite", "status": 0, "tMs": 20100, "note": "every 12 s"}])),
+        ])
+        self.assertIn("P1 Software mode and the keep-alive, no colour sent: answered \"It went off just now\" 16.1 s after the step began, "
+                      "about 16.2 s after software mode began.", lines)
+        self.assertIn("P1 Amber, sent again every 12 s: answered \"Amber blinks again and again\" 25.0 s after the step began, "
+                      "about 44.1 s after software mode began.", lines)
+
     def test_a_report_with_no_ops_has_no_counts_and_no_crash(self):
         lines = self.summary([step(0, "wait-dark", "ask", ask("Now", ms=1000.0))])
-        self.assertIn("P1 Software mode and the keep-alive, no colour sent: pressed Now 1.0 s after the step began.", lines)
+        self.assertIn("P1 Software mode and the keep-alive, no colour sent: answered \"Now\" 1.0 s after the step began.", lines)
         self.assertIn("P1 Light rewrites: no op reported a count (no rewrite was sent, or the run did not get that far).", lines)
 
 

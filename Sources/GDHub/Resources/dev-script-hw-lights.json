@@ -30,8 +30,13 @@
       "detail" : "The app asked for one white light while the controller is still in its own mode.",
       "expect" : {
         "choices" : [
-          "A light changed",
-          "Nothing changed"
+          "Nothing changed",
+          "A light turned white",
+          "A light changed to another colour",
+          "A light went off",
+          "The lights went dark",
+          "Something else",
+          "Not sure"
         ]
       },
       "id" : "own-mode-led",
@@ -53,9 +58,13 @@
       "detail" : "Nothing else was asked for yet.",
       "expect" : {
         "choices" : [
+          "No change",
           "They went dark",
           "They changed colour",
-          "No change"
+          "A moving rainbow",
+          "They blink",
+          "Something else",
+          "Not sure"
         ]
       },
       "id" : "software-mode",
@@ -85,7 +94,8 @@
           "Battery bolt",
           "Profile button",
           "More than one",
-          "Somewhere else"
+          "Somewhere else",
+          "Not sure"
         ]
       },
       "id" : "led-0",
@@ -115,7 +125,8 @@
           "Battery bolt",
           "Profile button",
           "More than one",
-          "Somewhere else"
+          "Somewhere else",
+          "Not sure"
         ]
       },
       "id" : "led-1",
@@ -145,7 +156,8 @@
           "Battery bolt",
           "Profile button",
           "More than one",
-          "Somewhere else"
+          "Somewhere else",
+          "Not sure"
         ]
       },
       "id" : "led-2",
@@ -175,7 +187,8 @@
           "Battery bolt",
           "Profile button",
           "More than one",
-          "Somewhere else"
+          "Somewhere else",
+          "Not sure"
         ]
       },
       "id" : "led-3",
@@ -205,7 +218,8 @@
           "Battery bolt",
           "Profile button",
           "More than one",
-          "Somewhere else"
+          "Somewhere else",
+          "Not sure"
         ]
       },
       "id" : "led-4",
@@ -235,7 +249,8 @@
           "Battery bolt",
           "Profile button",
           "More than one",
-          "Somewhere else"
+          "Somewhere else",
+          "Not sure"
         ]
       },
       "id" : "led-5",
@@ -265,7 +280,8 @@
           "Battery bolt",
           "Profile button",
           "More than one",
-          "Somewhere else"
+          "Somewhere else",
+          "Not sure"
         ]
       },
       "id" : "led-6",
@@ -295,7 +311,8 @@
           "Battery bolt",
           "Profile button",
           "More than one",
-          "Somewhere else"
+          "Somewhere else",
+          "Not sure"
         ]
       },
       "id" : "led-7",
@@ -325,7 +342,8 @@
           "Battery bolt",
           "Profile button",
           "More than one",
-          "Somewhere else"
+          "Somewhere else",
+          "Not sure"
         ]
       },
       "id" : "led-8",
@@ -348,7 +366,10 @@
           "Yes, all of them",
           "Some of them",
           "No, the lights are off",
-          "No, another colour"
+          "No, another colour",
+          "No, a moving rainbow",
+          "Something else",
+          "Not sure"
         ]
       },
       "id" : "all-magenta",
@@ -371,7 +392,9 @@
           "No, a moving rainbow",
           "No, still magenta",
           "No, another colour",
-          "It is dark"
+          "It is dark",
+          "Something else",
+          "Not sure"
         ]
       },
       "id" : "given-back",
@@ -393,5 +416,5 @@
     }
   ],
   "title" : "Controller lights: which LED is which (H2)",
-  "version" : 3
+  "version" : 4
 }
