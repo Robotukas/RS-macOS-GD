@@ -133,7 +133,7 @@ final class FakeCorsairDevice: @unchecked Sendable {
     }
 }
 
-/// A flag a closure on the control's actor sets and a test on the main actor reads once the awaited work is over.
+/// A flag a closure on the control's actor sets and a test on another actor reads once the awaited work is over.
 final class Flag: @unchecked Sendable {
     private let lock = NSLock()
     private var on = false
@@ -141,8 +141,19 @@ final class Flag: @unchecked Sendable {
     var value: Bool { lock.withLock { on } }
 }
 
-/// The takeover on a fake controller with a fake clock and a private in-flight file.
-@MainActor
+/// Which pids count as running processes: the takeover asks on the control's actor, a test sets it from its own.
+final class PidSet: @unchecked Sendable {
+    private let lock = NSLock()
+    private var pids: Set<Int32> = []
+    var value: Set<Int32> {
+        get { lock.withLock { pids } }
+        set { lock.withLock { pids = newValue } }
+    }
+}
+
+/// The takeover on a fake controller with a fake clock and a private in-flight file. The class is not tied to an actor: a test
+/// that drives the takeover itself is `@ControlActor` (it calls the takeover in plain code), one that drives Developer mode is
+/// `@MainActor` and reaches the takeover with `await`. The helpers that touch the takeover are `@ControlActor`.
 class ControllerTakeoverTestCase: XCTestCase {
     var clock: FakeControlClock!
     var device: FakeCorsairDevice!
@@ -150,8 +161,12 @@ class ControllerTakeoverTestCase: XCTestCase {
     var takeover: ControllerTakeover!
     var store: ControllerInflightStore!
     let ownPid: Int32 = 4242
+    private let pids = PidSet()
     /// Which pids count as running processes.
-    var alivePids: Set<Int32> = []
+    var alivePids: Set<Int32> {
+        get { pids.value }
+        set { pids.value = newValue }
+    }
     private var folder: URL!
 
     override func setUp() async throws {
@@ -165,18 +180,23 @@ class ControllerTakeoverTestCase: XCTestCase {
         store = ControllerInflightStore(url: folder.appendingPathComponent("dev-runs/.controller-inflight"))
         XCTAssertTrue(store.url.path.hasPrefix(MappingStore.testSupportDirectory!.path))
         alivePids = []
-        takeover = makeTakeover()
+        takeover = await makeTakeover()
     }
 
     override func tearDown() async throws {
-        await control.statusChanged(.disconnected)
+        await setActive(false)
         try? FileManager.default.removeItem(at: folder)
     }
 
-    func makeTakeover(hardware: HardwareDescription = .bundled) -> ControllerTakeover {
-        ControllerTakeover(control: control, hardware: hardware, store: store, scheduler: clock.mainScheduler,
-                           now: { [clock] in clock!.now }, pid: ownPid, processStart: 1_000,
-                           isProcessAlive: { [unowned self] pid, _ in self.alivePids.contains(pid) })
+    /// A new takeover, started (it has looked at the file) when this returns.
+    func makeTakeover(hardware: HardwareDescription = .bundled) async -> ControllerTakeover {
+        let pids = pids
+        let t = ControllerTakeover(control: control, hardware: hardware, store: store, scheduler: clock.scheduler,
+                                   now: { [clock] in clock!.now }, pid: ownPid, processStart: 1_000,
+                                   isProcessAlive: { pid, _ in pids.value.contains(pid) })
+        clock.watch(t)
+        await t.start()
+        return t
     }
 
     /// Lets queued work and short timers finish.
@@ -187,11 +207,19 @@ class ControllerTakeoverTestCase: XCTestCase {
 
     /// The controller turns on; its first reads are done and forgotten.
     func activate() async {
-        await control.statusChanged(.active)
+        await setActive(true)
         await settle()
         device.clearLog()
     }
 
+    /// The controller goes off (a power cycle's first half).
+    func deactivate() async { await setActive(false) }
+
+    /// The device's status reaches the control channel.
+    @ControlActor
+    func setActive(_ on: Bool) { control.statusChanged(active: on) }
+
+    @ControlActor
     func beginLease(consent: Bool = true) throws -> ControllerLease {
         let lease = try XCTUnwrap(takeover.begin(owner: "test"))
         if consent { lease.grantConsent() }

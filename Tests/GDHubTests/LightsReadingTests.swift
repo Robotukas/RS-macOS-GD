@@ -5,16 +5,11 @@ import XCTest
 // mute as a live value. Everything runs against fakes: a clock the test advances, a fake controller behind `send`, a fake
 // volume observer, and a throw-away mapping folder. No hardware, no CoreAudio, no sleeping for real time.
 
-/// A clock for `ControlScheduler` and `MainScheduler`: work runs only when the test advances it, in time order (ties in
-/// scheduling order). The control's work runs on `ControlActor`, the takeover's on the main actor, so the clock keeps its list
-/// behind a lock and hands each piece of work to the actor it belongs to. It is not tied to either: a test on the main actor
-/// and a test on `ControlActor` use it the same way.
+/// A clock for `ControlScheduler`: work runs only when the test advances it, in time order (ties in scheduling order). The work
+/// runs on `ControlActor`; the clock keeps its list behind a lock, so it is not tied to an actor: a test on the main actor and a
+/// test on `ControlActor` use it the same way.
 final class FakeControlClock: @unchecked Sendable {
-    private enum Work {
-        case control(@ControlActor () -> Void)
-        case main(@MainActor () -> Void)
-    }
-    private struct Item { let id: Int; let at: TimeInterval; let work: Work }
+    private struct Item { let id: Int; let at: TimeInterval; let work: @ControlActor () -> Void }
     private let lock = NSLock()
     private var current: TimeInterval = 0
     private var items: [Item] = []
@@ -25,15 +20,10 @@ final class FakeControlClock: @unchecked Sendable {
     var pendingCount: Int { lock.withLock { items.count } }
 
     var scheduler: ControlScheduler {
-        ControlScheduler { [unowned self] delay, work in self.add(delay, .control(work)) }
+        ControlScheduler { [unowned self] delay, work in self.add(delay, work) }
     }
 
-    /// For the takeover and the Cmd-Q gate (main actor).
-    var mainScheduler: MainScheduler {
-        MainScheduler { [unowned self] delay, work in self.add(delay, .main(work)) }
-    }
-
-    private func add(_ delay: TimeInterval, _ work: Work) -> () -> Void {
+    private func add(_ delay: TimeInterval, _ work: @escaping @ControlActor () -> Void) -> () -> Void {
         let id: Int = lock.withLock {
             nextId += 1
             items.append(Item(id: nextId, at: current + delay, work: work))
@@ -47,12 +37,17 @@ final class FakeControlClock: @unchecked Sendable {
         lock.withLock { idleChecks.append { [weak control] in control?.isIdle ?? true } }
     }
 
+    /// The takeover's work is done when it has no operation, restore or keep-alive turn running.
+    func watch(_ takeover: ControllerTakeover) {
+        lock.withLock { idleChecks.append { [weak takeover] in takeover?.isIdle ?? true } }
+    }
+
     private static let maxRounds = 300
 
-    /// Lets the control's serial queue run to the end: every round is a barrier on the control's actor, one on the main actor
-    /// and another on the control's, so work that hops between the two (a gate, a takeover step) moves on by at least one hop
-    /// per round. Stops when the watched controls were idle for two rounds in a row (a request that waits for a timeout of this
-    /// clock is not idle, so such a pump runs all its rounds, which is quick).
+    /// Lets the actor's work run to the end: every round is a barrier on the control's actor and one on the main actor (the
+    /// status sinks hop there and back), so work that hops between them moves on by at least one hop per round. Stops when the
+    /// watched controls and takeovers were idle for two rounds in a row (a request that waits for a timeout of this clock is not
+    /// idle, so such a pump runs all its rounds, which is quick).
     func pump() async {
         var quiet = 0
         for _ in 0..<Self.maxRounds {
@@ -77,10 +72,7 @@ final class FakeControlClock: @unchecked Sendable {
         let target = now + dt
         await pump()
         while let next = takeNext(upTo: target) {
-            switch next.work {
-            case .control(let work): await work()
-            case .main(let work): await work()
-            }
+            await next.work()
             await pump()
         }
         lock.withLock { current = target }
@@ -183,7 +175,7 @@ final class LightsReadingTests: XCTestCase {
     }
 
     override func tearDown() async throws {
-        control.statusChanged(.disconnected)        // stops the 60 s timer a test started
+        control.statusChanged(active: false)        // stops the 60 s timer a test started
     }
 
     private func makeControl(_ lights: LightsDescription = .bundled) -> EnvisionProControl {
@@ -194,7 +186,7 @@ final class LightsReadingTests: XCTestCase {
     }
 
     private func activate() async {
-        control.statusChanged(.active)
+        control.statusChanged(active: true)
         await clock.advance(0)
     }
 
@@ -233,7 +225,7 @@ final class LightsReadingTests: XCTestCase {
             await clock.advance(5)
             XCTAssertEqual(fake.count(of: 0x6E), 0)
             XCTAssertNil(control.profileSlot)
-            control.statusChanged(.disconnected)
+            control.statusChanged(active: false)
         }
     }
 
@@ -283,7 +275,7 @@ final class LightsReadingTests: XCTestCase {
         control.refreshBattery()                    // the same battery value again: busy goes up and down, nothing else
         await clock.advance(0)
         XCTAssertTrue(log.all[count...].allSatisfy { $0.batteryPercent == 42.0 })
-        control.statusChanged(.disconnected)
+        control.statusChanged(active: false)
         XCTAssertEqual(log.all.last, ControlStatus(batteryPercent: nil, sleepSetting: nil, profileSlot: nil,
                                                     profileReadings: log.all.last?.profileReadings ?? 0, isBusy: false, lastError: nil))
     }
@@ -434,7 +426,7 @@ final class LightsReadingTests: XCTestCase {
         await activate()
         XCTAssertEqual(control.profileSlot, 1)
         control.refreshProfileSoon()                // a press read is waiting
-        control.statusChanged(.asleep)
+        control.statusChanged(active: false)
         XCTAssertNil(control.profileSlot)
         XCTAssertNil(control.batteryPercent)
         let sent = fake.sent.count
@@ -449,7 +441,7 @@ final class LightsReadingTests: XCTestCase {
         control.refreshProfileSoon()
         await clock.advance(0.26)                   // the request is out, unanswered
         XCTAssertEqual(fake.count(of: 0x6E), 2)
-        control.statusChanged(.asleep)
+        control.statusChanged(active: false)
         XCTAssertNil(control.profileSlot)
         await clock.advance(0.5)                    // the answer arrives now
         XCTAssertNil(control.profileSlot)
@@ -459,10 +451,10 @@ final class LightsReadingTests: XCTestCase {
     func testAnAnswerThatArrivesAfterSleepDoesNotSetTheBattery() async {
         // The request is in flight when the controller goes quiet; its answer still resolves the request but sets nothing.
         fake.behaviour[0x0F] = .late(after: 0.2, value: 500)
-        control.statusChanged(.active)
+        control.statusChanged(active: true)
         await clock.advance(0.1)                    // 0x0D, 0x0E answered; the battery request is out
         XCTAssertEqual(fake.properties.last, 0x0F)
-        control.statusChanged(.asleep)
+        control.statusChanged(active: false)
         await clock.advance(0.5)
         XCTAssertNil(control.batteryPercent)
         XCTAssertNil(control.profileSlot)
@@ -492,7 +484,7 @@ final class LightsReadingTests: XCTestCase {
     func testALateReplyAfterATimeoutIsDroppedAndTheNextRequestWaits() async {
         // GET 0x0D gets no answer in time; its answer (1) arrives 0.1 s after the timeout.
         fake.behaviour[0x0D] = .late(after: 0.7, value: 1)
-        control.statusChanged(.active)
+        control.statusChanged(active: true)
         await clock.advance(0.59)
         XCTAssertEqual(fake.properties, [0x0D])
         await clock.advance(0.2)                    // t = 0.79: timed out at 0.6, the late answer came at 0.7
@@ -508,7 +500,7 @@ final class LightsReadingTests: XCTestCase {
 
     func testTheLateReplyIsConsumedNotPassedOn() async {
         fake.behaviour[0x0D] = .silent
-        control.statusChanged(.active)
+        control.statusChanged(active: true)
         await clock.advance(0.7)                    // timed out, draining
         XCTAssertTrue(fake.deliver(FakeBragiController.reply(1)), "a stray reply is taken so nothing else logs it")
         await clock.advance(1)
@@ -520,7 +512,7 @@ final class LightsReadingTests: XCTestCase {
         fake.behaviour[0x0D] = .late(after: 0.8, value: 1)             // sent 0, timed out 0.6, answer 0.8
         fake.behaviour[0x0E] = .late(after: 0.7, value: 1_800_000)     // sent 0.9, timed out 1.5, answer 1.6
         fake.values[0x0F] = 777; fake.values[0x6E] = 2
-        control.statusChanged(.active)
+        control.statusChanged(active: true)
         await clock.advance(3)
         XCTAssertEqual(fake.properties, [0x0D, 0x0E, 0x0F, 0x6E])
         XCTAssertEqual(fake.sent.map(\.at)[0...2].map { ($0 * 10).rounded() / 10 }, [0, 0.9, 1.8])
@@ -563,7 +555,7 @@ final class LightsReadingTests: XCTestCase {
 
     func testAFailedSendStartsNoPause() async {
         fake.behaviour[0x0D] = .failSend
-        control.statusChanged(.active)
+        control.statusChanged(active: true)
         await clock.advance(0.01)
         XCTAssertEqual(fake.properties, [0x0E, 0x0F, 0x6E], "a request that never left is not waited for")
     }

@@ -23,7 +23,7 @@ final class ControllerStatusModelTests: XCTestCase {
     }
 
     override func tearDown() async throws {
-        await control.statusChanged(.disconnected)
+        await control.statusChanged(active: false)
     }
 
     func testTheModelStartsEmptyAndKnowsTheDescription() {
@@ -76,13 +76,13 @@ final class ControllerStatusModelTests: XCTestCase {
 
     func testTheControlsReadsReachTheModel() async {
         fake.values[0x6E] = 2
-        await control.statusChanged(.active)
+        await control.statusChanged(active: true)
         await clock.advance(0)
         XCTAssertEqual(model.batteryPercent, 42.0)
         XCTAssertEqual(model.sleepSetting, .minutes(30))
         XCTAssertEqual(model.profileSlot, 2)
         XCTAssertFalse(model.isBusy)
-        await control.statusChanged(.asleep)
+        await control.statusChanged(active: false)
         await clock.advance(0)
         XCTAssertNil(model.batteryPercent, "cleared when the controller goes quiet")
         XCTAssertNil(model.profileSlot)
@@ -94,7 +94,7 @@ final class ControllerStatusModelTests: XCTestCase {
         let sub = model.$profileSlot.dropFirst().sink { seen.append($0) }
         defer { sub.cancel() }
         fake.values[0x6E] = 2
-        await control.statusChanged(.active)
+        await control.statusChanged(active: true)
         await clock.advance(0)
         await control.refreshPeriodic()             // the same value again
         await clock.advance(0)
@@ -106,7 +106,7 @@ final class ControllerStatusModelTests: XCTestCase {
     func testASleepPresetGoesToTheControl() async {
         let device = FakeCorsairDevice()
         device.attach(to: control)
-        await control.statusChanged(.active)
+        await control.statusChanged(active: true)
         await clock.advance(1)
         device.clearLog()
         model.apply(.minutes(5))
@@ -119,11 +119,93 @@ final class ControllerStatusModelTests: XCTestCase {
 
     func testAProfileReleaseReadsTheSlotSoon() async {
         fake.values[0x6E] = 0
-        await control.statusChanged(.active)
+        await control.statusChanged(active: true)
         await clock.advance(0)
         fake.values[0x6E] = 1
         model.refreshProfileSoon()
         await clock.advance(0.5)
         XCTAssertEqual(model.profileSlot, 1)
+    }
+}
+
+// C1b: what the screens read of the takeover (the menu's "Give back", the hidden sleep control) is a main-actor copy, fed from the
+// takeover on the control's actor through its status sink.
+
+@MainActor
+final class ControllerTakeoverMirrorTests: ControllerTakeoverTestCase {
+    private var model: ControllerStatusModel!
+
+    override func setUp() async throws {
+        try await super.setUp()
+        model = ControllerStatusModel(control: control, takeover: takeover)
+        await settle(0)
+        await activate()
+    }
+
+    func testAChangedControllerShowsGiveBackAndHidesSleepUntilItIsPutBack() async throws {
+        XCTAssertFalse(model.showsGiveBack)
+        XCTAssertFalse(model.isChanged)
+        XCTAssertFalse(model.sleepControlHidden)
+        let lease = try await beginLease()
+        let result = await lease.perform(.softwareMode)
+        XCTAssertTrue(result.isOK)
+        await settle(0)
+        XCTAssertTrue(model.isChanged)
+        XCTAssertTrue(model.showsGiveBack)
+        XCTAssertTrue(model.sleepControlHidden)
+        XCTAssertFalse(model.externallyChanged)
+        let back = await lease.restore()
+        XCTAssertTrue(back.ok)
+        await settle(0)
+        XCTAssertFalse(model.isChanged)
+        XCTAssertFalse(model.showsGiveBack)
+        XCTAssertFalse(model.sleepControlHidden)
+        await lease.end()
+    }
+
+    func testTheFileOfADeadCopyOffersGiveBackUntilTheLaunchRestoreHasRun() async throws {
+        let lease = try await beginLease()
+        _ = await lease.perform(.softwareMode)
+        await lease.end()                                    // ends with the controller changed: restored by the guard
+        await settle(2)
+        // A second change that is left in the file by a copy of this app that died.
+        await deactivate()
+        try writeFile(pid: 555, state: ControllerChangeState(softwareMode: true))
+        takeover = await makeTakeover()
+        model = ControllerStatusModel(control: control, takeover: takeover)
+        await settle(0)
+        XCTAssertTrue(model.showsGiveBack, "the file of a dead process waits to be given back")
+        XCTAssertTrue(model.sleepControlHidden)
+        XCTAssertFalse(model.externallyChanged)
+        await setActive(true)
+        await settle(2)
+        XCTAssertTrue(device.hardwareMode)
+        XCTAssertFalse(model.showsGiveBack, "the launch restore put it back")
+    }
+
+    func testAnotherLiveCopyHidesSleepButOffersNoGiveBack() async throws {
+        alivePids = [777]
+        try writeFile(pid: 777, state: ControllerChangeState(softwareMode: true))
+        takeover = await makeTakeover()
+        model = ControllerStatusModel(control: control, takeover: takeover)
+        await settle(0)
+        XCTAssertTrue(model.externallyChanged)
+        XCTAssertTrue(model.sleepControlHidden)
+        XCTAssertFalse(model.showsGiveBack, "the other copy owns it")
+        model.giveBack()
+        await settle(1)
+        XCTAssertEqual(device.frames.count, 0, "nothing is sent to a controller another copy holds")
+    }
+
+    func testGiveBackFromTheMenuRestoresWhatThisCopyChanged() async throws {
+        let lease = try await beginLease()
+        _ = await lease.perform(.softwareMode)
+        await settle(0)
+        XCTAssertTrue(model.showsGiveBack)
+        model.giveBack()
+        await settle(2)
+        XCTAssertTrue(device.hardwareMode)
+        XCTAssertFalse(model.showsGiveBack)
+        XCTAssertFalse(model.isChanged)
     }
 }

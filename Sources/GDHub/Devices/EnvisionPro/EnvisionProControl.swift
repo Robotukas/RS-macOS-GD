@@ -223,7 +223,7 @@ final class EnvisionProControl {
     var lastError: String? { status.lastError }
 
     // Wiring and settings: set once by the app (or by a test between two awaits), before the control has work, and read on the
-    // actor. They are `nonisolated(unsafe)` so that the main-actor takeover and the app's setup can assign them in plain code.
+    // actor. They are `nonisolated(unsafe)` so that the app's setup (on the main actor) can assign them in plain code.
     /// Sends a 64-byte output report (ID first) on the actor. Returns false if there is no control interface or the send failed.
     nonisolated(unsafe) var send: (@ControlActor ([UInt8]) -> Bool)?
     /// Where the status goes on every change (called on the actor; the receiver hops to its own thread).
@@ -247,15 +247,14 @@ final class EnvisionProControl {
 
     /// Whether background reads (battery, profile slot, the first read after the controller turns on) may go out now. The
     /// takeover says no while a Developer run asked for quiet and while another copy of the app has changed the controller.
-    /// Asked at the moment of the read, so it may look at the in-flight file; the takeover answers from the main actor.
-    nonisolated(unsafe) var readGate: @ControlActor () async -> Bool = { true }
+    /// Asked at the moment of the read, so it may look at the in-flight file; the takeover is on this actor, so it answers in place.
+    nonisolated(unsafe) var readGate: @ControlActor () -> Bool = { true }
     /// Whether the sleep setting may be applied now (no while the controller is changed).
-    nonisolated(unsafe) var applyGate: @ControlActor () async -> Bool = { true }
+    nonisolated(unsafe) var applyGate: @ControlActor () -> Bool = { true }
     /// Called after the controller became active or inactive (the takeover watches for a power cycle).
     nonisolated(unsafe) var onActiveChange: (@ControlActor (Bool) -> Void)?
 
-    // The two values the takeover reads from the main actor in plain code (its Cmd-Q check and its checks before a restore);
-    // behind locks, written only through the functions below.
+    // Two values that the app and the tests read from any thread; behind locks, written only through the functions below.
     private nonisolated let activeFlag = OSAllocatedUnfairLock(initialState: false)
     private nonisolated let linkedFlag = OSAllocatedUnfairLock(initialState: true)
 
@@ -310,14 +309,14 @@ final class EnvisionProControl {
 
     // MARK: Lifecycle
 
-    func statusChanged(_ status: EnvisionProDevice.Status) {
-        let active = status == .active
+    /// The controller became active (`active`) or stopped being active (off, asleep, not linked).
+    func statusChanged(active: Bool) {
         guard active != isActive else { return }
         activeFlag.withLock { $0 = active }
         if active {
             Self.log.info("controller active: reading sleep, battery and profile")
             enqueue { control in
-                guard await control.readsAllowed() else { return }
+                guard control.readsAllowed() else { return }
                 await control.readAll()
             }
             // A real timer on the actor's own queue (not the scheduler): the tests' clock does not drive it, as before.
@@ -353,8 +352,8 @@ final class EnvisionProControl {
     // MARK: Public operations
 
     /// The read gate, with a log line when it says no.
-    private func readsAllowed() async -> Bool {
-        if await readGate() { return true }
+    private func readsAllowed() -> Bool {
+        if readGate() { return true }
         Self.log.info("background read skipped: the controller is held by the takeover or another copy")
         return false
     }
@@ -362,7 +361,7 @@ final class EnvisionProControl {
     func refreshBattery() {
         guard isActive else { return }
         enqueue { control in
-            guard await control.readsAllowed() else { return }
+            guard control.readsAllowed() else { return }
             if let v = await control.getValue(BragiProperty.battery) { control.setBattery(v) }
         }
     }
@@ -371,7 +370,7 @@ final class EnvisionProControl {
     func refreshPeriodic() {
         guard isActive else { return }
         enqueue { control in
-            guard await control.readsAllowed() else { return }
+            guard control.readsAllowed() else { return }
             if let v = await control.getValue(BragiProperty.battery) { control.setBattery(v) }
             await control.readProfile()
         }
@@ -389,7 +388,7 @@ final class EnvisionProControl {
             self.cancelProfileDebounce = nil
             guard self.isActive else { return }
             self.enqueue { control in
-                guard control.isActive, await control.readsAllowed() else { return }
+                guard control.isActive, control.readsAllowed() else { return }
                 let before = control.profileSlot
                 await control.readProfile()
                 if control.isActive, control.profileSlot == before { control.scheduleProfileFollowUp() }
@@ -404,14 +403,14 @@ final class EnvisionProControl {
             self.cancelProfileFollowUp = nil
             guard self.isActive else { return }
             self.enqueue { control in
-                guard await control.readsAllowed() else { return }
+                guard control.readsAllowed() else { return }
                 await control.readProfile()
             }
         }
     }
 
-    func apply(_ setting: SleepSetting) async {
-        guard isActive, await applyGate() else { return }
+    func apply(_ setting: SleepSetting) {
+        guard isActive, applyGate() else { return }
         enqueue { await $0.runApply(setting) }
     }
 
@@ -607,7 +606,7 @@ final class EnvisionProControl {
     private func runApply(_ setting: SleepSetting) async {
         guard isActive else { return }
         // Also covers an apply queued before the takeover began.
-        guard await applyGate() else {
+        guard applyGate() else {
             Self.log.notice("sleep setting not applied: the controller is changed (a Developer run or another copy of the app holds it)")
             return
         }

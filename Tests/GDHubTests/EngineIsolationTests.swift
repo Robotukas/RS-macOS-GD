@@ -2,8 +2,10 @@ import XCTest
 @testable import GDHub
 
 /// The engine must never create an application object or join RunningBoard (engine-agent-plan §3.4): a source scan of
-/// the engine files and the shared files they use. The control channel (`EnvisionProControl`, `ControlActor`) is scanned
-/// too: it moves into the engine in C3 of the controller-in-engine plan, and it already runs on its own actor in the app.
+/// the engine files and the shared files they use. The control channel (`EnvisionProControl`, `ControlActor`), the takeover
+/// guard and what it reads (`ControllerTakeover`, `ControllerInflight`, `ProcessLiveness`, `HardwareDescription`,
+/// `LightsDescription`) are scanned too: they move into the engine in C3 of the controller-in-engine plan, and they already run
+/// on their own actor in the app.
 final class EngineIsolationTests: XCTestCase {
     private static let forbidden = ["import SwiftUI", "import AppKit", "import GameController", "@MainActor",
                                     "NSApplication", "NSApp", "NSWorkspace", "beginActivity", "PadActivity"]
@@ -26,11 +28,18 @@ final class EngineIsolationTests: XCTestCase {
                     "Output/VirtualHID/HIDReportSizer.swift", "Mapping/ControlMapping.swift", "Mapping/MappingStore.swift",
                     "HID/ConsumerKeyMute.swift", "Mapping/MapBlobEncoder.swift", "Mapping/EchoFilter.swift",
                     "Devices/EnvisionPro/EnvisionProReport.swift", "Shared/ControllerStatus.swift", "Shared/GDHubID.swift",
-                    "Devices/EnvisionPro/ControlActor.swift", "Devices/EnvisionPro/EnvisionProControl.swift"] {
+                ] + Self.controllerFiles {
             urls.append(root.appendingPathComponent(rel))
         }
         return urls
     }
+
+    /// The controller's channel and guard, as they will be in the engine (controller-in-engine-plan, C3).
+    private static let controllerFiles = [
+        "Devices/EnvisionPro/ControlActor.swift", "Devices/EnvisionPro/EnvisionProControl.swift",
+        "Devices/EnvisionPro/ControllerTakeover.swift", "Devices/EnvisionPro/ControllerInflight.swift",
+        "Devices/EnvisionPro/ProcessLiveness.swift", "Mapping/HardwareDescription.swift", "Mapping/LightsDescription.swift",
+    ]
 
     func testEngineFilesExistAndAreScanned() {
         let names = Set(files().map(\.lastPathComponent))
@@ -38,7 +47,8 @@ final class EngineIsolationTests: XCTestCase {
                   "ControllerPresence.swift", "PowerObserver.swift", "ThrottleCheck.swift", "MappingWatcher.swift",
                   "DextClient.swift", "VirtualPadSink.swift", "ControlMapping.swift",
                   "ConsumerKeyMute.swift", "MapBlobEncoder.swift", "EchoFilter.swift",
-                  "ControlActor.swift", "EnvisionProControl.swift"] {
+                  "ControlActor.swift", "EnvisionProControl.swift", "ControllerTakeover.swift", "ControllerInflight.swift",
+                  "ProcessLiveness.swift", "HardwareDescription.swift", "LightsDescription.swift"] {
             XCTAssertTrue(names.contains(n), "\(n) is not in the scanned set")
         }
     }
@@ -55,16 +65,18 @@ final class EngineIsolationTests: XCTestCase {
         }
     }
 
-    /// The control channel has no UI state and no main thread in it (the screens read a copy, `ControllerStatusModel`, that its
-    /// status sink feeds). The engine list above bans the main actor's attribute; these are what else would tie it to the app.
+    /// The control channel and the takeover have no UI state and no main thread in them (the screens read a copy,
+    /// `ControllerStatusModel`, that their status sinks feed). The engine list above bans the main actor's attribute; these are what else would tie it to the app.
     func testControlChannelHasNoUIStateAndNoMainThread() throws {
         let extra = ["import Combine", "import SwiftUI", "@Published", "ObservableObject", "RunLoop.main", "DispatchQueue.main",
                      "MainActor", "Timer("]
-        for rel in ["Devices/EnvisionPro/ControlActor.swift", "Devices/EnvisionPro/EnvisionProControl.swift"] {
+        for rel in Self.controllerFiles {
             let url = root.appendingPathComponent(rel)
             let text = try String(contentsOf: url, encoding: .utf8)
             for (i, raw) in text.split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
-                let code = raw.components(separatedBy: "//").first ?? ""
+                // `Timer(` is Foundation's timer; a name that ends in it (`cancelHeartbeatTimer(`) is not.
+                let code = (raw.components(separatedBy: "//").first ?? "")
+                    .replacingOccurrences(of: "[A-Za-z0-9_]Timer\\(", with: "", options: .regularExpression)
                 for token in extra where code.contains(token) {
                     XCTFail("\(url.lastPathComponent):\(i + 1) contains \"\(token)\"")
                 }
@@ -77,5 +89,21 @@ final class EngineIsolationTests: XCTestCase {
         let text = try String(contentsOf: root.appendingPathComponent("Devices/EnvisionPro/ControlActor.swift"), encoding: .utf8)
         let imports = text.split(separator: "\n").filter { $0.hasPrefix("import ") }.map(String.init)
         XCTAssertEqual(imports.sorted(), ["import Dispatch", "import Foundation"])
+    }
+
+    /// The process-liveness helpers (shared by the in-flight file and Developer mode's run marker) import Foundation only.
+    func testProcessLivenessImportsOnlyFoundation() throws {
+        let text = try String(contentsOf: root.appendingPathComponent("Devices/EnvisionPro/ProcessLiveness.swift"), encoding: .utf8)
+        let imports = text.split(separator: "\n").filter { $0.hasPrefix("import ") }.map(String.init)
+        XCTAssertEqual(imports, ["import Foundation"])
+    }
+
+    /// The takeover and its file import Foundation and `os` only: no Combine, no AppKit.
+    func testTakeoverFilesImportOnlyFoundationAndOS() throws {
+        for rel in ["Devices/EnvisionPro/ControllerTakeover.swift", "Devices/EnvisionPro/ControllerInflight.swift"] {
+            let text = try String(contentsOf: root.appendingPathComponent(rel), encoding: .utf8)
+            let imports = text.split(separator: "\n").filter { $0.hasPrefix("import ") }.map(String.init)
+            XCTAssertTrue(Set(imports).isSubset(of: ["import Foundation", "import os"]), "\(rel): \(imports)")
+        }
     }
 }

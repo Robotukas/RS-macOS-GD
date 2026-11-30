@@ -1,11 +1,15 @@
 import Foundation
-import Combine
 import os
 
 // The takeover guard (docs/plans/controller-tests-plan.md, "K1: channel" and the safety rules). A Developer run can ask for
 // named operations on the controller's own channel (software mode, the lights, the key-assignment table); everything the
 // controller is changed by is recorded, in memory and in an in-flight file, and one converging restore puts it all back from
 // any state. The bytes come from the device's hardware description (`HardwareDescription`), never from the caller.
+//
+// This file, `ControllerInflight.swift` and `ProcessLiveness.swift` run on `ControlActor` (controller-in-engine-plan, C1b) and
+// move into the engine process in C3, so they hold no UI object (no Combine, no `@Published`) and no main-thread call. What the
+// screens read goes out as a `TakeoverStatus` through `statusSink`, and what comes in from the app (the Mac's sleep and wake, the
+// menu, a Developer run) is posted to the actor in order.
 
 /// A named operation a lease can ask for. Nothing else can be sent through a lease.
 enum ControllerOp: Equatable {
@@ -140,22 +144,38 @@ struct ControllerRestoreResult: Equatable {
     var frames: [ControllerFrame] = []
 }
 
-/// The one owner of the controller's changes. Created next to the control channel; reached from the Developer session through
-/// `EnvisionProDevice.takeoverForDeveloper`. Every request goes through `EnvisionProControl`'s serial queue.
-@MainActor
-final class ControllerTakeover: ObservableObject {
+/// What the screens show of the takeover: the main-actor mirror (`ControllerStatusModel`) gets a copy through
+/// `ControllerTakeover.statusSink` whenever one of these changes.
+struct TakeoverStatus: Equatable, Sendable {
     /// This copy of the app changed the controller and has not given it back yet.
-    @Published private(set) var isChanged = false
+    var isChanged = false
     /// Another running copy of the app holds the controller changed (its in-flight file names a live process).
-    @Published private(set) var externallyChanged = false
+    var externallyChanged = false
     /// The Controller menu shows "Give the controller back its own settings".
-    @Published private(set) var showsGiveBack = false
+    var showsGiveBack = false
     /// True while the controller is changed (by this copy, or by another running copy, or a dead copy's file waits): the sleep
-    /// setting is hidden everywhere and never applied. The app feeds it to the screens' status model.
-    @Published private(set) var sleepControlHidden = false
+    /// setting is hidden everywhere and never applied.
+    var sleepControlHidden = false
+}
 
-    let control: EnvisionProControl
-    let hardware: HardwareDescription
+/// The one owner of the controller's changes. Created next to the control channel; reached from the Developer session through
+/// `EnvisionProDevice.takeoverForDeveloper`. It runs on the control's actor, like the control, so it asks the control and the
+/// control asks it (the read and apply gates) in plain calls.
+@ControlActor
+final class ControllerTakeover {
+    /// The state as the screens see it; every change goes to `statusSink`.
+    private(set) var status = TakeoverStatus()
+    var isChanged: Bool { status.isChanged }
+    var showsGiveBack: Bool { status.showsGiveBack }
+    var sleepControlHidden: Bool { status.sleepControlHidden }
+    /// Another running copy of the app holds the controller changed (its in-flight file names a live process).
+    private(set) var externallyChanged = false
+    /// Where the status goes on every change (called on the actor; the receiver hops to its own thread). Set once by the app
+    /// before it posts `publishStatus()`.
+    nonisolated(unsafe) var statusSink: (@Sendable (TakeoverStatus) -> Void)?
+
+    nonisolated let control: EnvisionProControl
+    nonisolated let hardware: HardwareDescription
     private(set) var lease: ControllerLease?
     private(set) var state = ControllerChangeState()
     /// Keep-alive frames sent in all, and those a target did not answer.
@@ -163,11 +183,13 @@ final class ControllerTakeover: ObservableObject {
     private(set) var heartbeatsUnanswered = 0
 
     private let store: ControllerInflightStore
-    private let scheduler: MainScheduler
-    private let now: @MainActor () -> TimeInterval
+    private let scheduler: ControlScheduler
+    private let now: @Sendable () -> TimeInterval
     private let pid: Int32
     private let processStart: Double?
-    private let isProcessAlive: (Int32, Double?) -> Bool
+    private let isProcessAlive: @Sendable (Int32, Double?) -> Bool
+    /// Work the takeover has started and not finished (a restore, an op, a keep-alive turn): tests wait for it to be zero.
+    private nonisolated let activity = OSAllocatedUnfairLock(initialState: 0)
     private var weWroteFile = false
     private var wasInactiveWhileChanged = false
     private var restoreTask: Task<ControllerRestoreResult, Never>?
@@ -181,14 +203,15 @@ final class ControllerTakeover: ObservableObject {
 
     private static let log = Logger(subsystem: GDHubID.subsystem, category: "takeover")
 
-    init(control: EnvisionProControl,
+    /// Nonisolated so the app (main actor) can build it. Call `start()` on the actor once the app has wired it.
+    nonisolated init(control: EnvisionProControl,
          hardware: HardwareDescription = .bundled,
          store: ControllerInflightStore = ControllerInflightStore(),
-         scheduler: MainScheduler = .real,
-         now: @escaping @MainActor () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
+         scheduler: ControlScheduler = .real,
+         now: @escaping @Sendable () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
          pid: Int32 = getpid(),
-         processStart: Double? = DevInputPathControl.processStartTime(),
-         isProcessAlive: @escaping (Int32, Double?) -> Bool = { DevInputPathControl.processIsAlive(pid: $0, processStart: $1) }) {
+         processStart: Double? = ProcessLiveness.startTime(),
+         isProcessAlive: @escaping @Sendable (Int32, Double?) -> Bool = { ProcessLiveness.isAlive(pid: $0, processStart: $1) }) {
         self.control = control
         self.hardware = hardware
         self.store = store
@@ -197,15 +220,33 @@ final class ControllerTakeover: ObservableObject {
         self.pid = pid
         self.processStart = processStart
         self.isProcessAlive = isProcessAlive
-        // The control asks from its own actor; the answers need this class's state and the in-flight file, so they come from the
-        // main actor (the control awaits them). The answer to "the controller became active" is hopped in order, as it happened.
-        control.readGate = { [weak self] in await self?.backgroundReadsAllowed() ?? true }
-        control.applyGate = { [weak self] in await self?.sleepApplyAllowed() ?? true }
-        control.onActiveChange = { [weak self] active in
-            DispatchQueue.main.async { MainActor.assumeIsolated { self?.controlActiveChanged(active) } }
-        }
+        // The control and the takeover share the actor: the gates and "the controller became active" are plain calls, made at the
+        // moment the control reads or sends.
+        control.readGate = { [weak self] in self?.backgroundReadsAllowed() ?? true }
+        control.applyGate = { [weak self] in self?.sleepApplyAllowed() ?? true }
+        control.onActiveChange = { [weak self] active in self?.controlActiveChanged(active) }
+    }
+
+    /// Looks at the in-flight file and, when the controller is already on, gives back what a dead copy left changed (launch). The
+    /// app posts it once, right after building the takeover; a test calls it.
+    func start() {
         refreshFile()
         if control.isActive { restoreIfOwed(reason: .launch) }
+    }
+
+    /// Sends the current status to the sink even if it has not changed (the screens' mirror asks once after it hooked in).
+    func publishStatus() { statusSink?(status) }
+
+    /// True when the takeover has no operation, restore or keep-alive turn running (timers that are waiting do not count).
+    nonisolated var isIdle: Bool { activity.withLock { $0 } == 0 }
+
+    /// Runs `body` as a task on the actor and counts it as activity until it is over.
+    private func spawn(_ body: @escaping @ControlActor () async -> Void) {
+        activity.withLock { $0 += 1 }
+        Task { [activity] in
+            await body()
+            activity.withLock { $0 -= 1 }
+        }
     }
 
     // MARK: Hex
@@ -226,9 +267,10 @@ final class ControllerTakeover: ObservableObject {
 
     /// Starts a lease; nil when there is one already, when another copy holds the controller, or when the controller is still
     /// changed from before.
-    func begin(owner: String) -> ControllerLease? {
+    func begin(owner: String, onRestoredEarly: (@Sendable (ControllerRestoreReason, ControllerRestoreResult) -> Void)? = nil) -> ControllerLease? {
         guard beginRefusal == nil else { return nil }
         let l = ControllerLease(owner: owner, takeover: self, startedAt: now())
+        l.onRestoredEarly = onRestoredEarly
         lease = l
         // The copy belongs to the lease: a new lease reads its own.
         state.keyTableCopy = nil
@@ -245,7 +287,7 @@ final class ControllerTakeover: ObservableObject {
         cancelLightRewriteTimer()
         if state.isChanged {
             // The owner left without giving the controller back: do it now.
-            Task { _ = await self.restore(reason: .runEnd) }
+            spawn { _ = await self.restore(reason: .runEnd) }
         } else {
             state.keyTableCopy = nil
             state.keyTableCopyRead = nil
@@ -253,7 +295,7 @@ final class ControllerTakeover: ObservableObject {
         }
     }
 
-    // MARK: Gates the control asks
+    // MARK: Gates the control asks (plain calls: the control is on this actor)
 
     private func backgroundReadsAllowed() -> Bool {
         refreshFile()
@@ -324,17 +366,21 @@ final class ControllerTakeover: ObservableObject {
 
     private func updateHold() {
         let changed = state.isChanged
-        if isChanged != changed { isChanged = changed }
         let fileOfDeadOther = store.exists && !externallyChanged
-        let give = changed || fileOfDeadOther
-        if showsGiveBack != give { showsGiveBack = give }
-        let hidden = changed || externallyChanged || fileOfDeadOther
-        if sleepControlHidden != hidden { sleepControlHidden = hidden }
+        let next = TakeoverStatus(isChanged: changed, externallyChanged: externallyChanged,
+                                  showsGiveBack: changed || fileOfDeadOther,
+                                  sleepControlHidden: changed || externallyChanged || fileOfDeadOther)
+        if next != status {
+            status = next
+            statusSink?(next)
+        }
     }
 
     // MARK: Operations
 
     fileprivate func perform(_ op: ControllerOp, for l: ControllerLease) async -> ControllerOpResult {
+        activity.withLock { $0 += 1 }
+        defer { activity.withLock { $0 -= 1 } }
         let rewriteWasOn = l.lightRewriteEvery != nil
         var out = await performOp(op, for: l)
         if out.status != ControllerOpStatus.noConsent, out.status != ControllerOpStatus.leaseEnded {
@@ -392,7 +438,7 @@ final class ControllerTakeover: ObservableObject {
             out.raw = [r.readBack]
             return out
         default:
-            // The turn is the control's (its actor, one request at a time); what is done in it is this class's, on the main actor.
+            // The turn is the control's (one request at a time); what is done in it is this class's.
             let gone = result(ControllerOpStatus.leaseEnded)
             return await control.runExclusive { [weak self] _ in
                 guard let self else { return gone }
@@ -448,7 +494,7 @@ final class ControllerTakeover: ObservableObject {
             out.status = ex.status
             if ex.isOK, let v = ex.reply?.value {
                 out.value = v
-                await control.noteProfileReading(v)
+                control.noteProfileReading(v)
             }
 
         case .lights(let colors):
@@ -623,28 +669,27 @@ final class ControllerTakeover: ObservableObject {
         if !heartbeatInFlight, control.isActive {
             heartbeatInFlight = true
             let channel = control
-            Task { [weak self] in
-                // The frames go out in the control's turn; they are counted here, on the main actor, when the turn is over.
-                let answers: [(target: UInt8, sent: Bool, replied: Bool)] = await channel.runExclusive(busy: false) { control in
-                    var out: [(target: UInt8, sent: Bool, replied: Bool)] = []
+            spawn { [weak self] in
+                // The frames go out in the control's turn, between its other requests.
+                await channel.runExclusive(busy: false) { control in
                     for target in hb.targets {
                         let ex = await control.exchange(target: target, command: [hb.command])
-                        out.append((target, ex.status != ControllerOpStatus.notSent, ex.reply != nil))
-                    }
-                    return out
-                }
-                guard let self else { return }
-                for a in answers where a.sent {
-                    self.heartbeatsSent += 1
-                    if !a.replied {
-                        self.heartbeatsUnanswered += 1
-                        Self.log.info("takeover: keep-alive to target \(a.target) not answered (not an error)")
+                        self?.noteHeartbeat(target: target, sent: ex.status != ControllerOpStatus.notSent, replied: ex.reply != nil)
                     }
                 }
-                self.heartbeatInFlight = false
+                self?.heartbeatInFlight = false
             }
         }
         updateHeartbeat()
+    }
+
+    private func noteHeartbeat(target: UInt8, sent: Bool, replied: Bool) {
+        guard sent else { return }
+        heartbeatsSent += 1
+        if !replied {
+            heartbeatsUnanswered += 1
+            Self.log.info("takeover: keep-alive to target \(target) not answered (not an error)")
+        }
     }
 
     // MARK: Light rewrite
@@ -672,7 +717,7 @@ final class ControllerTakeover: ObservableObject {
         if !lightRewriteInFlight, control.isActive, l.lastLights != nil {
             lightRewriteInFlight = true
             let channel = control
-            Task { [weak self] in
+            spawn { [weak self] in
                 await channel.runExclusive(busy: false) { _ in
                     await self?.lightRewriteOnItsTurn(lease: l)
                 }
@@ -705,6 +750,8 @@ final class ControllerTakeover: ObservableObject {
     @discardableResult
     func restore(reason: ControllerRestoreReason, keepLights: Bool = false) async -> ControllerRestoreResult {
         if let running = restoreTask { return await running.value }
+        activity.withLock { $0 += 1 }
+        defer { activity.withLock { $0 -= 1 } }
         cancelHeartbeatTimer()
         cancelLightRewriteTimer()
         let task = Task { await self.runRestore(reason: reason, keepLights: keepLights) }
@@ -743,7 +790,7 @@ final class ControllerTakeover: ObservableObject {
         if !r.reason.isOwnerInitiated, let l = lease {
             lease = nil
             l.markEnded()
-            l.onRestoredEarly?(r.reason, r)
+            l.onRestoredEarly?(r.reason, r)         // on this actor: the owner hands it to its own thread
         }
         if r.ok, lease == nil {
             state.keyTableCopy = nil
@@ -885,10 +932,11 @@ final class ControllerTakeover: ObservableObject {
     private func restoreIfOwed(reason: ControllerRestoreReason) {
         refreshFile()
         guard state.isChanged, !externallyChanged, control.isActive else { return }
-        Task { _ = await self.restore(reason: reason) }
+        spawn { _ = await self.restore(reason: reason) }
     }
 
-    /// The Mac is about to sleep: a best-effort restore.
+    /// The Mac is about to sleep: a best-effort restore. The app posts this to the actor from the will-sleep notification, so it
+    /// starts at once and in order with everything else posted.
     func macWillSleep() {
         restoreIfOwed(reason: .macSleep)
     }
@@ -903,7 +951,7 @@ final class ControllerTakeover: ObservableObject {
     func giveBack() {
         refreshFile()
         guard !externallyChanged else { return }
-        Task { _ = await self.restore(reason: .menu) }
+        spawn { _ = await self.restore(reason: .menu) }
     }
 
     /// Cmd-Q: true when a restore must run before the app ends (changed, and the controller can be reached).
@@ -923,8 +971,9 @@ final class ControllerTakeover: ObservableObject {
     }
 }
 
-/// One owner's hold on the controller: consent, the key-table copy, quiet and the keep-alive are per lease.
-@MainActor
+/// One owner's hold on the controller: consent, the key-table copy, quiet and the keep-alive are per lease. It lives on the
+/// control's actor; the owner (Developer mode, on the main actor) reaches it with `await`, in the order it sends.
+@ControlActor
 final class ControllerLease {
     let owner: String
     fileprivate let startedAt: TimeInterval
@@ -947,8 +996,9 @@ final class ControllerLease {
     fileprivate var reportedRewritesSent = 0
     fileprivate var reportedRewritesRefused = 0
     /// Called when the controller was given back for a reason other than the owner's own request (a power cycle, the Mac's
-    /// sleep, the menu item, Cmd-Q): the run ends itself. The lease is over by then.
-    var onRestoredEarly: ((ControllerRestoreReason, ControllerRestoreResult) -> Void)?
+    /// sleep, the menu item, Cmd-Q): the run ends itself. The lease is over by then. Called on the actor, so the owner hands it
+    /// to its own thread; `ControllerTakeover.begin` takes it as an argument for an owner that is not on the actor.
+    var onRestoredEarly: (@Sendable (ControllerRestoreReason, ControllerRestoreResult) -> Void)?
 
     fileprivate init(owner: String, takeover: ControllerTakeover, startedAt: TimeInterval) {
         self.owner = owner; self.takeover = takeover; self.startedAt = startedAt

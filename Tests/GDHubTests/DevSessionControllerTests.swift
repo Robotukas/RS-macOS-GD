@@ -2,7 +2,9 @@ import XCTest
 @testable import GDHub
 
 /// K2, the shell: `DevSession` on a fake controller (the takeover tests' fake channel and clock), in-app mode, a private folder
-/// for templates and reports. Never the owner's data folder.
+/// for templates and reports. Never the owner's data folder. The session is on the main actor and the takeover on the control's
+/// actor, so what a test reads of the takeover or a lease goes through `await` (the helpers below); a call the session made
+/// into the lease is awaited with `session.waitForLeaseCalls()` before the test looks at its effect.
 @MainActor
 final class DevSessionControllerTests: ControllerTakeoverTestCase {
     private var work: URL!
@@ -23,6 +25,43 @@ final class DevSessionControllerTests: ControllerTakeoverTestCase {
         devices = []
         try? FileManager.default.removeItem(at: work)
         try await super.tearDown()
+    }
+
+    // MARK: Reading the takeover from the main actor
+
+    private func expectChanged(_ on: Bool, _ message: String = "", line: UInt = #line) async {
+        let changed = await takeover.isChanged
+        XCTAssertEqual(changed, on, message, line: line)
+    }
+
+    private func expectNoLease(_ message: String = "", line: UInt = #line) async {
+        let lease = await takeover.lease
+        XCTAssertNil(lease, message, line: line)
+    }
+
+    private func currentLease(line: UInt = #line) async throws -> ControllerLease {
+        let lease = await takeover.lease
+        return try XCTUnwrap(lease, line: line)
+    }
+
+    private func beginOther(_ owner: String) async throws -> ControllerLease {
+        let lease = await takeover.begin(owner: owner)
+        return try XCTUnwrap(lease)
+    }
+
+    private func expectConsent(_ lease: ControllerLease, _ on: Bool, _ message: String = "", line: UInt = #line) async {
+        let given = await lease.hasConsent
+        XCTAssertEqual(given, on, message, line: line)
+    }
+
+    /// The base's settle, then every lease call the sessions made so far (they chain on the main actor and each one hops to the
+    /// control's actor), until nothing moves.
+    override func settle(_ seconds: TimeInterval = 1) async {
+        await super.settle(seconds)
+        for _ in 0..<4 {
+            for s in sessions { await s.waitForLeaseCalls() }
+            await super.settle(0)
+        }
     }
 
     // MARK: Fixtures
@@ -78,31 +117,36 @@ final class DevSessionControllerTests: ControllerTakeoverTestCase {
 
     func testStartIsRefusedWithTheGuardsReasonWhileAnotherRunHoldsTheController() async throws {
         let session = try makeSession([consentStep(), askStep(ops: writeOps)])
-        let other = try XCTUnwrap(takeover.begin(owner: "another run"))
+        let other = try await beginOther("another run")
         session.start()
+        await session.waitForStart()
         XCTAssertFalse(session.isRunning)
+        XCTAssertFalse(session.isStarting)
         XCTAssertEqual(session.hint, "Another run already holds the controller")
-        XCTAssertTrue(takeover.lease === other, "the other run keeps its hold")
-        other.end()
+        let holder = await takeover.lease
+        XCTAssertTrue(holder === other, "the other run keeps its hold")
+        await other.end()
 
         // Another copy of the app has changed the controller.
         alivePids = [7777]
         try writeFile(pid: 7777, state: ControllerChangeState(softwareMode: true))
         session.start()
+        await session.waitForStart()
         XCTAssertFalse(session.isRunning)
         XCTAssertEqual(session.hint, "Another copy of GDHub has changed the controller")
-        XCTAssertNil(takeover.lease)
+        await expectNoLease()
         XCTAssertEqual(device.frames.count, 0, "nothing was sent")
     }
 
-    func testAnUnmetMappingRequirementBlocksStartAndNamesWhatToSet() throws {
+    func testAnUnmetMappingRequirementBlocksStartAndNamesWhatToSet() async throws {
         var needy = askStep("needy")
         var req = DevRequires(); req.mapping = ["g1": "y"]; needy.requires = req
         let session = try makeSession([consentStep(), needy, askStep(ops: [DevControllerOpSpec(op: "readMode")])], runnable: false)
         XCTAssertEqual(session.startBlockReason, "Needs G1 → Y: set it in Mapping first (leave Developer mode, press Mapping, pick, Done)")
         session.start()
+        await session.waitForStart()
         XCTAssertFalse(session.isRunning)
-        XCTAssertNil(takeover.lease, "no lease was taken")
+        await expectNoLease("no lease was taken")
     }
 
     // MARK: Consent
@@ -110,32 +154,36 @@ final class DevSessionControllerTests: ControllerTakeoverTestCase {
     func testConsentIsGrantedOnlyByGoOnAndStopSendsNothing() async throws {
         let session = try makeSession([consentStep(), askStep(ops: writeOps)])
         session.start()
+        await session.waitForStart()
         XCTAssertTrue(session.isRunning)
-        let lease = try XCTUnwrap(takeover.lease)
-        XCTAssertFalse(lease.hasConsent)
+        let lease = try await currentLease()
+        await expectConsent(lease, false)
         XCTAssertEqual(session.ask?.isConsent, true)
         XCTAssertEqual(session.ask?.choices, ["Go on", "Stop"])
         XCTAssertTrue(session.usesController)
 
         session.answer("Yes")                   // not one of its buttons
         session.skip()                          // Skip on the consent ask is Stop
-        XCTAssertFalse(lease.hasConsent)
+        await expectConsent(lease, false)
         XCTAssertFalse(session.isRunning)
-        XCTAssertNil(takeover.lease, "the lease is given up when the run ends")
+        await session.waitForLeaseCalls()
+        await expectNoLease("the lease is given up when the run ends")
         await settle()
         XCTAssertEqual(device.frames.count, 0, "nothing was sent to the controller")
         XCTAssertEqual(device.mode, 1)
 
         // Stop (the button) and Esc do the same.
         session.start()
-        let second = try XCTUnwrap(takeover.lease)
+        await session.waitForStart()
+        let second = try await currentLease()
         session.answer("Stop")
-        XCTAssertFalse(second.hasConsent)
+        await expectConsent(second, false)
         XCTAssertFalse(session.isRunning)
         session.start()
-        let third = try XCTUnwrap(takeover.lease)
+        await session.waitForStart()
+        let third = try await currentLease()
         session.stop()
-        XCTAssertFalse(third.hasConsent)
+        await expectConsent(third, false)
         await settle()
         XCTAssertEqual(device.frames.count, 0)
     }
@@ -143,15 +191,17 @@ final class DevSessionControllerTests: ControllerTakeoverTestCase {
     func testGoOnLetsTheOpsThroughAndTheRunEndsWithTheControllerPutBack() async throws {
         let session = try makeSession([consentStep(), askStep(ops: writeOps)])
         session.start()
-        let lease = try XCTUnwrap(takeover.lease)
+        await session.waitForStart()
+        let lease = try await currentLease()
         session.answer("Go on")
-        XCTAssertTrue(lease.hasConsent)
+        await session.waitForLeaseCalls()
+        await expectConsent(lease, true)
         await settle(2)
         XCTAssertTrue(device.trace.contains("set mode 2"), "\(device.trace)")
         XCTAssertTrue(device.trace.contains("write 0"), "\(device.trace)")
         XCTAssertFalse(device.hardwareMode, "the controller is in software mode while the question is open")
         XCTAssertEqual(session.ask?.choices, ["Yes", "No"])
-        XCTAssertTrue(takeover.isChanged)
+        await expectChanged(true)
 
         session.answer("Yes")
         XCTAssertTrue(session.isRestoring, "the report waits for the restore")
@@ -159,8 +209,8 @@ final class DevSessionControllerTests: ControllerTakeoverTestCase {
         await settle(2)
         XCTAssertFalse(session.isRunning)
         XCTAssertTrue(device.hardwareMode)
-        XCTAssertFalse(takeover.isChanged)
-        XCTAssertNil(takeover.lease)
+        await expectChanged(false)
+        await expectNoLease()
         let report = try XCTUnwrap(session.lastReport)
         XCTAssertTrue(report.complete)
         XCTAssertEqual(report.header.controllerChanged, false)
@@ -179,6 +229,7 @@ final class DevSessionControllerTests: ControllerTakeoverTestCase {
         let third = askStep("closed", ops: [DevControllerOpSpec(op: "restore")])
         let session = try makeSession([consentStep(), first, second, third])
         session.start()
+        await session.waitForStart()
         session.answer("Go on")
         await settle(2)
         XCTAssertTrue(device.trace.contains("write 0"), "\(device.trace)")
@@ -189,7 +240,7 @@ final class DevSessionControllerTests: ControllerTakeoverTestCase {
         await settle(2)
         XCTAssertTrue(device.hardwareMode, "the controller has its own mode back")
         XCTAssertNotNil(device.openHandles[0], "and the lights handle is still open (keepLights)")
-        XCTAssertFalse(takeover.isChanged)
+        await expectChanged(false)
         session.answer("Yes")
         await settle(2)
         XCTAssertNil(device.openHandles[0], "the next restore closes it")
@@ -216,6 +267,7 @@ final class DevSessionControllerTests: ControllerTakeoverTestCase {
         device.refuseSoftwareMode = true
         let session = try makeSession([consentStep(), askStep(ops: writeOps), askStep("never")])
         session.start()
+        await session.waitForStart()
         session.answer("Go on")
         await settle(3)
         XCTAssertFalse(session.isRunning)
@@ -226,7 +278,7 @@ final class DevSessionControllerTests: ControllerTakeoverTestCase {
         XCTAssertEqual(report.steps[1].attempts.last?.controller?.count, 1, "the lights were not tried after a refused software mode")
         XCTAssertFalse(device.trace.contains { $0.hasPrefix("write") })
         XCTAssertTrue(device.hardwareMode)
-        XCTAssertFalse(takeover.isChanged)
+        await expectChanged(false)
     }
 
     // MARK: Back
@@ -235,6 +287,7 @@ final class DevSessionControllerTests: ControllerTakeoverTestCase {
         let read = DevControllerOpSpec(op: "readMode")
         let session = try makeSession([consentStep(), askStep("one", ops: writeOps), askStep("two", ops: [read])])
         session.start()
+        await session.waitForStart()
         XCTAssertTrue(session.usesController)
         XCTAssertFalse(session.canGoToPreviousStep, "nothing before the consent ask")
         session.answer("Go on")
@@ -251,7 +304,7 @@ final class DevSessionControllerTests: ControllerTakeoverTestCase {
         XCTAssertEqual(device.count("write 0"), writesBefore + 1, "the lights of that step were set again: \(device.trace)")
         XCTAssertEqual(session.ask?.choices, ["Yes", "No"])
         XCTAssertFalse(device.hardwareMode, "Back put it back, then made step one's changes again")
-        XCTAssertTrue(takeover.isChanged)
+        await expectChanged(true)
         XCTAssertTrue(session.isRunning)
         session.answer("No")
         await settle(2)
@@ -272,22 +325,23 @@ final class DevSessionControllerTests: ControllerTakeoverTestCase {
     func testBackToTheConsentAskKeepsConsentAndStopThereGivesTheControllerBack() async throws {
         let session = try makeSession([consentStep(), askStep("one", ops: writeOps)])
         session.start()
-        let lease = try XCTUnwrap(takeover.lease)
+        await session.waitForStart()
+        let lease = try await currentLease()
         session.answer("Go on")
         await settle(2)
-        XCTAssertTrue(takeover.isChanged)
+        await expectChanged(true)
         session.back()
         await settle(2)
         XCTAssertEqual(session.ask?.isConsent, true, "the question is asked again")
-        XCTAssertTrue(lease.hasConsent, "consent already given stays given")
+        await expectConsent(lease, true, "consent already given stays given")
         XCTAssertTrue(device.hardwareMode, "Back put the controller back before the question came again")
-        XCTAssertFalse(takeover.isChanged)
+        await expectChanged(false)
         session.answer("Stop")
         XCTAssertTrue(session.isRestoring)
         await settle(2)
         XCTAssertFalse(session.isRunning)
         XCTAssertTrue(device.hardwareMode)
-        XCTAssertFalse(takeover.isChanged)
+        await expectChanged(false)
         let report = try XCTUnwrap(session.lastReport)
         XCTAssertFalse(report.complete)
         XCTAssertEqual(report.header.restore?.ok, true)
@@ -299,12 +353,13 @@ final class DevSessionControllerTests: ControllerTakeoverTestCase {
     func testCmdQAfterTheGuardsRestoreWritesTheReportWithItsResultAndNoSecondOne() async throws {
         let session = try makeSession([consentStep(), askStep(ops: writeOps), askStep("later")])
         session.start()
+        await session.waitForStart()
         session.answer("Go on")
         await settle(2)
-        XCTAssertTrue(takeover.isChanged)
+        await expectChanged(true)
         // `applicationShouldTerminate`: the gate restores with the reason `quit`, which ends the run through the lease.
         await takeover.restore(reason: .quit)
-        XCTAssertFalse(session.isRunning, "the run ended synchronously with the restore")
+        XCTAssertFalse(session.isRunning, "the run ended before the restore call returned to the main actor (the lease's hand-over to main is queued ahead of it, and the main queue is FIFO)")
         let files = reportFiles()
         XCTAssertEqual(files.count, 1, "the report is on disk before the app terminates")
         let report = try XCTUnwrap(DevRunReport.decode(try Data(contentsOf: files[0])))
@@ -320,9 +375,10 @@ final class DevSessionControllerTests: ControllerTakeoverTestCase {
     func testCmdQWhenTheRestoreCouldNotFinishWritesTheReportSynchronouslyAsNotConfirmed() async throws {
         let session = try makeSession([consentStep(), askStep(ops: writeOps)])
         session.start()
+        await session.waitForStart()
         session.answer("Go on")
         await settle(2)
-        XCTAssertTrue(takeover.isChanged)
+        await expectChanged(true)
         session.finishForTermination()                 // the 3 s deadline passed: willTerminate with no restore result
         XCTAssertEqual(reportFiles().count, 1, "written before this returns")
         let report = try XCTUnwrap(DevRunReport.decode(try Data(contentsOf: reportFiles()[0])))
@@ -335,13 +391,14 @@ final class DevSessionControllerTests: ControllerTakeoverTestCase {
     func testThePowerCycleOutsideAPowerStepEndsTheRunAndInsideItDoesNot() async throws {
         let session = try makeSession([consentStep(), askStep(ops: writeOps), powerStep(), askStep("after")])
         session.start()
+        await session.waitForStart()
         session.answer("Go on")
         await settle(2)
         XCTAssertEqual(session.ask?.choices, ["Yes", "No"])
         // Outside a power step: the guard restores when the controller is back, and the run ends there.
         device.powerCycle(keyTableSurvives: true)
-        await control.statusChanged(.disconnected)
-        await control.statusChanged(.active)
+        await setActive(false)
+        await setActive(true)
         await settle(2)
         XCTAssertFalse(session.isRunning)
         let report = try XCTUnwrap(session.lastReport)
@@ -352,19 +409,109 @@ final class DevSessionControllerTests: ControllerTakeoverTestCase {
         // Inside a power step: the guard is told, and the controller coming back is not a reason to restore.
         let again = try makeSession([consentStep(), askStep(ops: writeOps), powerStep(), askStep("after")])
         again.start()
+        await again.waitForStart()
         again.answer("Go on")
         await settle(2)
         again.answer("Yes")
         XCTAssertEqual(again.currentStepIndexForTest, 2)
         XCTAssertTrue(again.isDialogueStep)
-        await control.statusChanged(.disconnected)
-        await control.statusChanged(.active)
+        await setActive(false)
+        await setActive(true)
         await settle(2)
         XCTAssertTrue(again.isRunning, "the power cycle in the owner's own step does not end the run")
         XCTAssertFalse(device.hardwareMode, "and nothing was put back behind its back")
         again.stop()
         await settle(2)
         XCTAssertTrue(device.hardwareMode)
+    }
+
+    // MARK: The power step through the session (H6's race, 2026-11-29)
+
+    private func controllerUp(_ d: EnvisionProDevice) {
+        d.interfaceConnected(usagePage: EnvisionProDevice.gamepadUsagePage, productId: EnvisionProDevice.linkedProductId)
+        d.handle(reportID: 6, bytes: GamepadFrame().rawBytes, usagePage: EnvisionProDevice.gamepadUsagePage)
+    }
+
+    private func controllerDown(_ d: EnvisionProDevice) {
+        d.interfaceDisconnected(usagePage: EnvisionProDevice.gamepadUsagePage)
+    }
+
+    /// The run hears that the controller is back before the control channel does (the device's status reaches the session at
+    /// once and the channel a main-queue turn and an actor hop later), so the run's power step ends while the channel still has
+    /// the controller off. That "active" is the end of the owner's own power cycle, not a reason to restore; the next cycle is.
+    /// The order is forced here: the session's lease calls are awaited before the channel is told.
+    func testAPowerStepThatEndsBeforeTheChannelHearsTheControllerIsBackDoesNotRestoreAndTheNextCycleDoes() async throws {
+        let session = try makeSession([consentStep(), askStep(ops: writeOps), powerStep(), askStep("after")])
+        let envision = try XCTUnwrap(devices.last)
+        controllerUp(envision)
+        session.start()
+        await session.waitForStart()
+        session.answer("Go on")
+        await settle(2)
+        session.answer("Yes")
+        await settle(2)
+        XCTAssertEqual(session.currentStepIndexForTest, 2)
+        XCTAssertTrue(session.isDialogueStep, "the power step is open")
+
+        controllerDown(envision)
+        await deactivate()
+        await settle()
+        controllerUp(envision)                         // the run hears it first: its power step ends
+        await session.waitForLeaseCalls()              // and the guard is told the step is over, the channel still has it off
+        XCTAssertEqual(session.currentStepIndexForTest, 3, "the power step ended")
+        await setActive(true)                          // now the channel hears it
+        await settle(2)
+        XCTAssertTrue(session.isRunning, "the owner's own power cycle does not end the run")
+        XCTAssertFalse(device.hardwareMode, "and nothing was put back behind its back")
+        await expectChanged(true)
+
+        // The next cycle is nobody's step: the guard restores and the run ends.
+        controllerDown(envision)
+        await deactivate()
+        await settle()
+        controllerUp(envision)
+        await setActive(true)
+        await settle(2)
+        XCTAssertFalse(session.isRunning)
+        let report = try XCTUnwrap(session.lastReport)
+        XCTAssertFalse(report.complete)
+        XCTAssertTrue(report.notes.contains { $0.contains("the controller was switched off and on") }, "\(report.notes)")
+        XCTAssertEqual(report.header.restore?.ok, true)
+        XCTAssertTrue(device.hardwareMode)
+    }
+
+    // MARK: Starting
+
+    func testAStartWaitsForTheGuardAndANewStartMeanwhileIsRefused() async throws {
+        let session = try makeSession([consentStep(), askStep(ops: writeOps)])
+        session.start()
+        XCTAssertTrue(session.isStarting, "the guard is on its own actor: the answer comes later")
+        XCTAssertEqual(session.hint, "Starting…")
+        XCTAssertFalse(session.canStart)
+        XCTAssertFalse(session.isRunning)
+        session.start()                                // a second click while the first is pending
+        await session.waitForStart()
+        XCTAssertFalse(session.isStarting)
+        XCTAssertTrue(session.isRunning)
+        XCTAssertNil(session.hint)
+        let first = try await currentLease()
+        session.stop()
+        await settle(2)
+        XCTAssertFalse(session.isRunning)
+        await expectNoLease()
+        _ = first
+    }
+
+    /// A session that is shut down while its start is pending gives the lease back at once.
+    func testAStartThatIsOvertakenByShutDownGivesTheLeaseBack() async throws {
+        let session = try makeSession([consentStep(), askStep(ops: writeOps)])
+        session.start()
+        session.shutDown()
+        await session.waitForStart()
+        await settle()
+        XCTAssertFalse(session.isRunning)
+        XCTAssertFalse(session.isStarting)
+        await expectNoLease("the lease taken for the run that never began is ended")
     }
 }
 

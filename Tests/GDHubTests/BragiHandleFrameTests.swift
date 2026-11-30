@@ -102,7 +102,7 @@ final class BragiHandleFrameTests: XCTestCase {
         let c = EnvisionProControl(lights: .empty, scheduler: clock.scheduler)
         c.send = { packet in sent(packet); return true }
         clock.watch(c)
-        c.statusChanged(.active)
+        c.statusChanged(active: true)
         return c
     }
 
@@ -133,7 +133,7 @@ final class BragiHandleFrameTests: XCTestCase {
         let a = await first.value, b = await second.value
         XCTAssertEqual(a.status, EnvisionProControl.Exchange.noReply)
         XCTAssertEqual(b.status, EnvisionProControl.Exchange.noReply)
-        control.statusChanged(.disconnected)
+        control.statusChanged(active: false)
     }
 
     @ControlActor
@@ -155,6 +155,6 @@ final class BragiHandleFrameTests: XCTestCase {
         XCTAssertEqual(sentAt[1].1 - start, 0.9, accuracy: 1e-6)
         await clock.advance(3)
         _ = await first.value; _ = await second.value
-        control.statusChanged(.disconnected)
+        control.statusChanged(active: false)
     }
 }

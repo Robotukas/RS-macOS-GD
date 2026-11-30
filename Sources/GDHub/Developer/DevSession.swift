@@ -129,7 +129,9 @@ final class DevSession: ObservableObject {
     /// Why Start is disabled; nil = it can start.
     @Published private(set) var startBlockReason: String?
 
-    var canStart: Bool { startBlockReason == nil && !isRunning }
+    var canStart: Bool { startBlockReason == nil && !isRunning && !isStarting }
+    /// A run that needs the controller is asking the takeover guard (on its own actor) for a lease; no second start meanwhile.
+    @Published private(set) var isStarting = false
     var selectedEntry: DevTemplateEntry? { templates.first { $0.id == selectedTemplateID } }
     /// Template problems to show in the hint (errors first).
     var templateProblems: [String] { selectedEntry?.problems ?? [] }
@@ -170,6 +172,12 @@ final class DevSession: ObservableObject {
     private var tapsOn = false
     /// The run's hold on the controller's own channel; only a template with controller ops has one.
     private var lease: ControllerLease?
+    /// Every call into the lease (and the start's `begin`) goes through one serial chain: consent, then the next step's ops, then
+    /// the restore and the end reach the controller's actor in the order the run core emitted them. A plain `Task` per call
+    /// would not keep that order.
+    private var leaseTail: Task<Void, Never>?
+    /// The start's lease request, while it is pending (tests wait for it).
+    private var startTask: Task<Void, Never>?
     /// Set when the restore begins: a step's op list that is still being worked through sends nothing more (an op queued after
     /// the restore would change the controller again once it had been given back).
     private var opsCutOff = false
@@ -308,31 +316,72 @@ final class DevSession: ObservableObject {
     // MARK: Controls
 
     func start() {
-        guard !isRunning else { return }
+        guard !isRunning, !isStarting else { return }
         updateStartBlock()
         if let why = startBlockReason { hint = why; return }
         guard let device, let layout = device.layout, let target = selectedTarget,
               let template = selectedEntry?.template else { return }
         // A template that asks the controller for something runs under a lease of the takeover guard. Without one the run does
-        // not start, and the bar says why (another run, another copy, a controller not yet given back).
-        var newLease: ControllerLease?
-        if template.hasControllerOps {
-            guard let takeover = device.takeoverForDeveloper else {
-                hint = "This copy of GDHub has no way to reach the controller's own channel."
-                return
-            }
-            if let why = takeover.beginRefusal { hint = why; return }
-            guard let l = takeover.begin(owner: "developer run") else {
-                hint = takeover.beginRefusal ?? "The controller is not available for this run."
-                return
-            }
-            l.onRestoredEarly = { [weak self] reason, result in
-                MainActor.assumeIsolated {
-                    self?.send(.restoredEarly(reason: DevControllerOps.words(reason), DevControllerRestoreRecord(result)))
+        // not start, and the bar says why (another run, another copy, a controller not yet given back). The guard is on its own
+        // actor, so the answer comes later: the session says "Starting…" and takes no second start meanwhile.
+        guard template.hasControllerOps else {
+            launch(device: device, layout: layout, target: target, template: template, lease: nil)
+            return
+        }
+        guard let takeover = device.takeoverForDeveloper else {
+            hint = "This copy of GDHub has no way to reach the controller's own channel."
+            return
+        }
+        isStarting = true
+        hint = "Starting…"
+        startTask = leaseJob { [weak self] in
+            if let why = await takeover.beginRefusal { self?.startRefused(why); return }
+            let early: @Sendable (ControllerRestoreReason, ControllerRestoreResult) -> Void = { [weak self] reason, result in
+                // On the controller's actor. The main queue is FIFO: this lands before anything the same restore's caller does
+                // next on main (the Cmd-Q gate's reply), so the report is written before the app is let go.
+                let words = DevControllerOps.words(reason)
+                let record = DevControllerRestoreRecord(result)
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated { self?.send(.restoredEarly(reason: words, record)) }
                 }
             }
-            newLease = l
+            guard let l = await takeover.begin(owner: "developer run", onRestoredEarly: early) else {
+                self?.startRefused(await takeover.beginRefusal ?? "The controller is not available for this run.")
+                return
+            }
+            guard let self, !self.closed, !self.isRunning else { await l.end(); self?.isStarting = false; return }
+            self.isStarting = false
+            self.hint = nil
+            self.launch(device: device, layout: layout, target: target, template: template, lease: l)
         }
+    }
+
+    private func startRefused(_ why: String) {
+        isStarting = false
+        hint = why
+    }
+
+    /// Waits for a pending start's lease request (the owner's click returns at once; tests wait here).
+    func waitForStart() async { await startTask?.value }
+
+    /// Runs `work` after every earlier lease job has finished.
+    @discardableResult
+    private func leaseJob(_ work: @escaping @MainActor () async -> Void) -> Task<Void, Never> {
+        let previous = leaseTail
+        let task = Task { @MainActor in
+            await previous?.value
+            await work()
+        }
+        leaseTail = task
+        return task
+    }
+
+    /// Waits until every lease call made so far has reached the controller's actor and come back (tests, and a caller that must
+    /// not go on before the hold is given up).
+    func waitForLeaseCalls() async { await leaseTail?.value }
+
+    /// The rest of a start, once the lease (if the template needs one) is held.
+    private func launch(device: EnvisionProDevice, layout: ControlLayout, target: DevTarget, template: DevTemplate, lease newLease: ControllerLease?) {
         error = nil
         hint = nil
         restoreNote = nil
@@ -372,8 +421,9 @@ final class DevSession: ObservableObject {
 
     /// The run's hold on the controller is over (after the report is written, or when a start was refused).
     private func endLease() {
-        lease?.end()
+        guard let l = lease else { return }
         lease = nil
+        leaseJob { await l.end() }
     }
 
     func pause() { send(.pause) }
@@ -541,11 +591,11 @@ final class DevSession: ObservableObject {
             case .controllerOps(let step, let ops):
                 runControllerOps(step: step, ops: ops)
             case .grantConsent:
-                lease?.grantConsent()
+                if let l = lease { leaseJob { await l.grantConsent() } }
             case .restoreController:
                 restoreController()
             case .setPowerCycleSuspended(let on):
-                lease?.suspendPowerCycleRestore(on)
+                if let l = lease { leaseJob { await l.suspendPowerCycleRestore(on) } }
             case .writeReport(let report, _):
                 write(report)
             case .setHighlights(let h):
@@ -613,7 +663,7 @@ final class DevSession: ObservableObject {
             send(.controllerOpResult(step: step, results: gone, tNs: LatencyMeter.nowNs()))
             return
         }
-        Task { [weak self] in
+        leaseJob { [weak self] in
             var records: [DevControllerOpRecord] = []
             for spec in ops {
                 // The run went on to its restore (the ops deadline, a stop): nothing more goes to the controller.
@@ -639,7 +689,7 @@ final class DevSession: ObservableObject {
             send(.restoreResult(DevControllerRestoreRecord(ok: false, readBack: "not read back", note: "the run no longer holds the controller")))
             return
         }
-        Task { [weak self] in
+        leaseJob { [weak self] in
             let result = await lease.restore(reason: .runEnd)
             self?.send(.restoreResult(DevControllerRestoreRecord(result)))
         }
@@ -647,7 +697,7 @@ final class DevSession: ObservableObject {
 
     private func writePath(_ value: String) {
         if let snap = snapshot {
-            let marker = DevInflightMarker(pid: getpid(), processStart: DevInputPathControl.processStartTime(), snapshot: snap,
+            let marker = DevInflightMarker(pid: getpid(), processStart: ProcessLiveness.startTime(), snapshot: snap,
                                            writtenValue: value, startedAt: DevRunReport.iso(Date()))
             do { try pathControl.writeMarker(marker); markerWritten = true } catch {
                 Self.log.error("could not write the run marker: \(error.localizedDescription, privacy: .public)")

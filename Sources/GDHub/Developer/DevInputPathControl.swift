@@ -118,25 +118,7 @@ struct DevInputPathControl: DevInputPathControlling {
 
     /// A marker is stale when the process that wrote it is gone. A reused pid is told apart by the process start time.
     static func processIsAlive(_ marker: DevInflightMarker) -> Bool {
-        processIsAlive(pid: marker.pid, processStart: marker.processStart)
-    }
-
-    /// The same check for any file that records a pid and its start time (the controller's in-flight file uses it too).
-    static func processIsAlive(pid: Int32, processStart: Double?) -> Bool {
-        guard pid > 0 else { return false }
-        if kill(pid, 0) != 0 && errno != EPERM { return false }
-        if let written = processStart, let now = processStartTime(pid: pid), abs(now - written) > 2 { return false }
-        return true
-    }
-
-    /// Seconds since 1970 at which `pid` started, or nil when unknown.
-    static func processStartTime(pid: Int32 = getpid()) -> Double? {
-        var info = kinfo_proc()
-        var size = MemoryLayout<kinfo_proc>.stride
-        var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
-        guard sysctl(&mib, UInt32(mib.count), &info, &size, nil, 0) == 0, size > 0 else { return nil }
-        let t = info.kp_proc.p_un.__p_starttime
-        return Double(t.tv_sec) + Double(t.tv_usec) / 1e6
+        ProcessLiveness.isAlive(pid: marker.pid, processStart: marker.processStart)
     }
 
     /// At launch: puts the path back after a run that never got to (a crash, a kill). The plan's conditions: the GUI is
