@@ -9,8 +9,10 @@ enum DevPalette {
     static let fail = Color.red
     static let inconclusive = Color(red: 1.0, green: 0.72, blue: 0.2)
     static let skipped = Color.gray
-    /// A record step stored what the receiver sent and judged nothing: grey, like the word "recorded" (mockup v7).
-    static let recorded = Color.gray
+    /// A record step stored what the receiver sent, or a question was answered: the step is done, so green like a pass (owner,
+    /// 2026-11-30: "mark green which ones are done"; mockup v7 had grey). A press step that ran out with no press is amber
+    /// instead (`DevRunCore.noPressRecorded`).
+    static let recorded = Color.green
 
     static func color(for highlight: DevHighlight) -> Color {
         switch highlight {
