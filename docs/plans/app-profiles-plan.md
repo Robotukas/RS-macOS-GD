@@ -35,7 +35,7 @@ Three parts, each ending in something the owner uses; the next starts only on th
 | # | Phase | Title | Exit | Status |
 |---|---|---|---|---|
 | 1 | P0 | Plans, reviews, mockup, the owner's OK | Both plans reviewed and folded in; the owner's answers quoted in "Answers"; mockup approved | ✅ done 2026-11-30 00:37 (the owner: "Apprall": both plans and mockup v1b approved; work through the phases, stop only where the owner's hands are needed, push after each phase) |
-| 2 | P1 | Hardware checks the hold leans on (rows 19, 20); Back fixed in Developer mode (app-only install, today's architecture) | Every control's report and event bit in software mode with the hold's table; the 0 bytes decided; the light's rewrite rule; the rainbow after a give-back; the hardware description corrected | ▶ current: built and unit-tested (1665 Swift + 180 Python tests); installed app-only 2026-11-30 01:07 on driver 24, layout and mapping equal to `pre-p1-1130-0106`. The first row 19 run (08:35, version 1) had too few answers and is not used; the answers fix (all rows 13–20) installed app-only 08:49 from branch `p1-answers` (3cc9335 = 9eff86a + the fix, none of C1/C2), layout and mapping equal to `answers-1130-0848`. **Row 19 done 09:19** ("Results": a colour written once stays; the hold writes it again every 30 s as insurance; the give-back closes the lights). The first row 20 run (09:47) stopped at Paddle outer left and is not used: LT was pulled while the step still waited for hands off, the 10 s with no press was not shown, and done steps were grey. Fixed (a655e82: done steps green, a press step that ran out amber, the 10 s as the ring, a press before Go counted) and installed app-only 10:04 from `p1-answers` (1050f71), layout and mapping equal to `run-fixes-1130-1003`. Row 20 waits for the owner |
+| 2 | P1 | Hardware checks the hold leans on (rows 19, 20); Back fixed in Developer mode (app-only install, today's architecture) | Every control's report and event bit in software mode with the hold's table; the 0 bytes decided; the light's rewrite rule; the rainbow after a give-back; the hardware description corrected | ✅ done 2026-11-30 17:48: built and unit-tested (1665 Swift + 180 Python tests); installed app-only 2026-11-30 01:07 on driver 24, layout and mapping equal to `pre-p1-1130-0106`. The first row 19 run (08:35, version 1) had too few answers and is not used; the answers fix (all rows 13–20) installed app-only 08:49 from branch `p1-answers` (3cc9335 = 9eff86a + the fix, none of C1/C2), layout and mapping equal to `answers-1130-0848`. **Row 19 done 09:19** ("Results": a colour written once stays; the hold writes it again every 30 s as insurance; the give-back closes the lights). The first row 20 run (09:47) stopped at Paddle outer left and is not used: LT was pulled while the step still waited for hands off, the 10 s with no press was not shown, and done steps were grey. Fixed (a655e82: done steps green, a press step that ran out amber, the 10 s as the ring, a press before Go counted) and installed app-only 10:04 from `p1-answers` (1050f71), layout and mapping equal to `run-fixes-1130-1003`. **Row 20 done 17:48** ("Results": every control's report and event bit; the hold's table stays G1–G5 at 1; nine key names added; G5 in own mode open). |
 | — | — | **The move** (`controller-in-engine-plan.md`, C1–C4) | Its own ledger | planned |
 | 3 | P2 | The hold in the engine: the setting, set-up on every "on", the bar colour, the edge reader, the engine's software-mode rules (app-only install) | Tests green with the fake controller; installed; layout and mapping equal to their copies | ▶ built and unit-tested on branch `c3-controller-in-engine` (`48b7620`, on top of the move; 1903 Swift + 180 Python tests; the controller, link and engine suites 5× in a row); waits for rows 19 and 20 (its `HoldParameters`: rewrite every 8 s, G1–G5 at 1, give-back closes the lights) and for the move to be installed and checked. Every install now gives back and sets up again. A key table changed under the hold (neither the first copy nor the hold's own) stops the hold, and the restore writes the first copy back. Bytes 0, 15, 24, 25 would need a raw-byte op if row 20 says they must be 1 |
 | 4 | P3 | The owner lives with the hold (row 21, then a few days of play) | Row 21 passes; the owner's word that games, paddles, G keys, volume and the bar are right with the hold on | planned |
@@ -271,6 +271,33 @@ lights handle (no gain from leaving it open). Open: whether the rainbow can be a
 owner presses Profile once round); the table (G1–G5 at 1, bytes 0, 15, 24, 25) waits for row 20.
 
 The first row 19 run (08:35, version 1) is not used: its questions had "Now" and one other answer only.
+
+**Row 20, `hw-every-control` version 2, 2026-11-30 17:48** (`dev-runs/2026-11-30T17-48-20_engine_hw-every-control.json`;
+complete; `controllerChanged` false; restore ok, read-back mode the controller's own; no in-flight file). Every control
+pressed once in the controller's own mode and once in software mode with G1–G5 at 1 (the hold's table).
+
+| What | Own mode | Software mode, G1–G5 at 1 |
+|---|---|---|
+| D-pad, A B X Y, LB RB, L3 R3, View, Menu, Start, G1–G5 | report 0x06 | the same report 0x06 bits, plus a software event |
+| LT, RT | 10-bit values (bytes 9–11) | the same; no software event |
+| Paddles, SAX | their own bit (byte 14 bits 3–7, byte 15 bit 0) **and** the echo (hat, A, B) | their own bit only: the echo is gone |
+| Profile | (not pressed: it would step the profile) | byte 14 bit 0 and software event 31 (as H4) |
+| G5 pressed twice | the owner saw "Something else" (what is open) | "Nothing happened" |
+
+Software-event bit = key-table index for every control seen: D-pad 1–4, A 5, X 6, Y 7, B 8, LB 9, RB 10, L3 13, R3 14,
+**View 16** (H6's bit 16 is View, not the power button), **Menu 17**, **Paddle outer right 18, inner right 19, inner left
+20, outer left 21, SAX left 22, SAX right 23, Start 24**, G1–G5 26–30, Profile 31. The nine in bold are added to the
+hardware description (`envision-pro-hardware.json`). No control sent bits 0, 15 or 25, and LT and RT (11, 12) send none.
+Start's byte is 0 in the owner's table and Start still shows in report 0x06 in software mode, so the "0 removes it from
+report 0x06" rule of U5 holds for G2–G4 but not for Start.
+
+**Set on the branch (`HoldParameters`):** the hold's table is G1–G5 at 1 and every other byte as read (bytes 0, 15 and 25
+belong to no control). With it every control the hold needs shows in report 0x06 in software mode; the paddles and SAX
+need the App path's composing (no echo), as P2 already does. Open: what G5 did in the controller's own mode.
+
+The first row 20 run (09:47) is not used (LT pulled before Go, the unseen 10 s). In this run LT and RT ran their whole
+20 s after a pull before Go (the step's rest was a frame with the trigger part way down); fixed: the back-at-rest check
+leaves the trigger values out.
 
 ## UI (P6; from the approved mockup)
 
