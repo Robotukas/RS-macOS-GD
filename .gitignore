@@ -24,3 +24,6 @@ scuf-envision/tools/latency/napwatch
 scuf-envision/tools/latency/hops
 scuf-envision/tools/latency/latprobe
 scuf-envision/tools/latency/hidprobe
+
+# Agent worktrees (local only)
+.claude/worktrees/
