@@ -320,19 +320,22 @@
     },
     {
       "controls" : [
-        "profile"
+
       ],
-      "detail" : "Press Profile; the light steps {profileCycle}. Stop when it is {profileStart} again. If it is already {profileStart}, press nothing: this step moves on by itself after 10 s.",
+      "detail" : "GDHub gave the controller back its own settings; it may show a moving rainbow until Profile is pressed. If it already shows your colour, press nothing.",
       "expect" : {
-        "profileBack" : true
+        "choices" : [
+          "Done",
+          "It did not come back",
+          "Not sure"
+        ]
       },
-      "id" : "profile-back",
-      "kind" : "digital",
-      "seconds" : 10,
-      "title" : "Press Profile until the light is {profileStart} again"
+      "id" : "own-colour-back",
+      "kind" : "ask",
+      "title" : "Press Profile until the light shows your own colour, then press Done"
     }
   ],
   "title" : "GDHub holds the controller (P3)",
   "underHold" : true,
-  "version" : 1
+  "version" : 2
 }

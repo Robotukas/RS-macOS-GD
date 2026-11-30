@@ -17,7 +17,7 @@ final class HoldCheckTemplateTests: XCTestCase {
         XCTAssertEqual(DevTemplates.builtInOrder.firstIndex(of: "hold-check"), 20, "row 21")
         XCTAssertEqual(DevTemplates.builtInOrder.last, "hold-check")
         XCTAssertEqual(t.title, "GDHub holds the controller (P3)")
-        XCTAssertEqual(t.version, 1)
+        XCTAssertEqual(t.version, 2)
         XCTAssertEqual(t.underHold, true)
         XCTAssertEqual(t.requires?.hold, true)
         XCTAssertNil(t.paths)
@@ -38,9 +38,9 @@ final class HoldCheckTemplateTests: XCTestCase {
             "power", "power-green",
             "sleep", "sleep-green",
             "fullscreen", "fullscreen-green",
-            "setting-off", "setting-off-bar", "profile-back",
+            "setting-off", "setting-off-bar", "own-colour-back",
         ])
-        XCTAssertEqual(t.steps.map(\.kind), ["ask"] + Array(repeating: "digital", count: 9) + ["power", "ask", "ask", "ask", "ask", "ask", "ask", "ask", "digital"])
+        XCTAssertEqual(t.steps.map(\.kind), ["ask"] + Array(repeating: "digital", count: 9) + ["power", "ask", "ask", "ask", "ask", "ask", "ask", "ask", "ask"])
     }
 
     func testTheTimedQuestionsAndTheirAnswers() throws {
@@ -87,10 +87,14 @@ final class HoldCheckTemplateTests: XCTestCase {
         XCTAssertEqual(answers(off), ["Done", "I could not find it"])
         XCTAssertEqual(answers(try step("setting-off-bar")), ["Nothing, it is off", "A moving rainbow", "Green, my colour", "Something else", "Not sure"])
         let back = try XCTUnwrap(t.steps.last)
-        XCTAssertEqual(back.id, "profile-back")
-        XCTAssertEqual(back.expect?.profileBack, true)
+        XCTAssertEqual(back.id, "own-colour-back")
+        XCTAssertEqual(back.kind, "ask")
+        XCTAssertEqual(back.title, "Press Profile until the light shows your own colour, then press Done")
+        XCTAssertEqual(back.detail, "GDHub gave the controller back its own settings; it may show a moving rainbow until Profile is pressed. If it already shows your colour, press nothing.")
+        XCTAssertEqual(answers(back), ["Done", "It did not come back", "Not sure"])
         XCTAssertNil(back.controller)
-        XCTAssertTrue(back.detail.contains("If it is already \(DevProfileText.startPlaceholder), press nothing: this step moves on by itself after 10 s."), back.detail)
+        XCTAssertNil(back.expect?.profileBack)
+        XCTAssertFalse(t.steps.contains { $0.id == "profile-back" })
     }
 
     func testEveryQuestionHasANothingHappenedAnswerNearTheTop() throws {

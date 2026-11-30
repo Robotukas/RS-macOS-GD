@@ -649,6 +649,13 @@ class HoldCheckSummaryTests(unittest.TestCase):
         self.assertIn("P3 What the bar showed with the setting off, asked: Nothing, it is off.", lines)
         self.assertIn("P3 The Profile step at the end (profile-back): pass: The light is green again after 2 presses.", lines)
 
+    def test_version_2_ends_with_the_own_colour_question(self):
+        steps = [x for x in self.steps() if x["stepId"] != "profile-back"]
+        steps.append(held_step(14, "own-colour-back", "ask", ask("Done"), hold("off", 0, 1, 2)))
+        lines = self.summary(steps)
+        self.assertIn("P3 Own colour back at the end (own-colour-back), asked: Done.", lines)
+        self.assertFalse(any("profile-back" in l for l in lines))
+
     def test_the_holds_status_at_the_start_and_every_change(self):
         lines = self.summary(self.steps())
         self.assertIn("P3 Hold at the start of the run (step bar-lit): held (lapses 0 in the last minute, 0 in all; set-ups 1).", lines)

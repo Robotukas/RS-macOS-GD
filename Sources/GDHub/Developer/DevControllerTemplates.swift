@@ -437,10 +437,13 @@ extension DevBuiltins {
                          "GDHub gives the controller back its own settings.", choices: ["Done", "I could not find it"]))
         steps.append(ask("setting-off-bar", "What does the bar show now?", "The setting is off.",
                          choices: ["Nothing, it is off", "A moving rainbow", "\(green), my colour", "Something else", "Not sure"]))
-        steps += profileBack(profile, restore: false, maybeAlready: true)
+        // Under the hold the app stops reading the profile slot, so there is nothing to count presses against: a plain question.
+        steps.append(ask("own-colour-back", "Press Profile until the light shows your own colour, then press Done",
+                         "GDHub gave the controller back its own settings; it may show a moving rainbow until Profile is pressed. If it already shows your colour, press nothing.",
+                         choices: ["Done", "It did not come back", "Not sure"]))
 
         return DevTemplate(
-            id: "hold-check", version: 1, title: "GDHub holds the controller (P3)",
+            id: "hold-check", version: 2, title: "GDHub holds the controller (P3)",
             notes: "Run it with Controller → Let GDHub run the controller turned on and the bar \(green) (Start says so when it is not). It checks, "
                 + "in this order: the bar stays lit for 2 minutes; each paddle and SAX key reaches the pad as one button; G2, G3 and G4 change "
                 + "the Mac's volume and send nothing to the pad; the hold sets up again after the controller is switched off and on, and after "

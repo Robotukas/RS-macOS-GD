@@ -767,7 +767,10 @@ def summary_p3_hold(by, steps):
     lines.append("P3 Bar still Green after the ten minutes, asked: %s." % answer_text(by.get("fullscreen-green")))
     lines.append("P3 Setting Let GDHub run the controller turned off: %s." % answer_text(by.get("setting-off")))
     lines.append("P3 What the bar showed with the setting off, asked: %s." % answer_text(by.get("setting-off-bar")))
-    lines.append(profile_back_line(by, "P3"))
+    if "own-colour-back" in by:  # version 2; version 1 ended with the Profile step
+        lines.append("P3 Own colour back at the end (own-colour-back), asked: %s." % answer_text(by.get("own-colour-back")))
+    else:
+        lines.append(profile_back_line(by, "P3"))
     lines += hold_lines(steps)
     return lines
 
