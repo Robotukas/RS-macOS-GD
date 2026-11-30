@@ -238,7 +238,7 @@ struct HardwareDescription: Equatable, Decodable {
 }
 
 /// One LED's colour, a byte per channel.
-struct LEDColor: Equatable {
+struct LEDColor: Equatable, Codable, Sendable {
     var r: UInt8
     var g: UInt8
     var b: UInt8

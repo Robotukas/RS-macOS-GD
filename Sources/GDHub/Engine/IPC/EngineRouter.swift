@@ -6,6 +6,8 @@ struct EngineCallContext: Sendable {
     /// What this connection holds; the handler registers a lease or a flag here (see `ConnectionScopedState`).
     var scope: ConnectionScopedState
     var mayChangeController: Bool
+    /// Sends an event to this connection's peer only (the lease's early restore); not after the connection ended. Any thread.
+    var push: @Sendable (EngineEvent) -> Void = { _ in }
 }
 
 /// An operation the engine was asked to run for a peer that may change the controller.
@@ -26,6 +28,8 @@ enum EngineOperationStart: Equatable, Sendable {
 struct EngineOperationOutcome: Equatable, Sendable {
     var ok: Bool
     var detail: String?
+    /// What a lease operation finished with; the router then reports `operationResult` instead of `operationFinished`.
+    var result: EngineLeaseResult? = nil
 }
 
 /// What the engine does with a command. Both methods are called on the router's serial queue, in the order the commands were
@@ -111,7 +115,8 @@ final class EngineRouter: @unchecked Sendable {
         guard let command = try? EngineIPC.decode(EngineCommand.self, from: payload) else {
             return answer(reply, .failure("unsupported command"))
         }
-        let context = EngineCallContext(peer: peer, scope: scope, mayChangeController: mayChangeController)
+        let context = EngineCallContext(peer: peer, scope: scope, mayChangeController: mayChangeController,
+                                        push: { [weak self] event in self?.push(event) })
         switch command {
         case .hello(let version):
             guard version == EngineIPC.version else {
@@ -131,6 +136,18 @@ final class EngineRouter: @unchecked Sendable {
         case .giveBack(let opID):
             operation(EngineOperation(opID: opID, name: "giveBack", deadline: EngineCommand.giveBackDeadline, command: command),
                       context: context, reply: reply)
+        case .leaseOp(let opID, _):
+            operation(EngineOperation(opID: opID, name: "leaseOp", deadline: EngineCommand.leaseOpDeadline, command: command),
+                      context: context, reply: reply)
+        case .leaseRestore(let opID):
+            operation(EngineOperation(opID: opID, name: "leaseRestore", deadline: EngineCommand.leaseRestoreDeadline, command: command),
+                      context: context, reply: reply)
+        case .leaseBegin, .leaseConsent, .leasePowerStepSuspend, .leaseEnd:
+            // Answered like a read (3 s), but only for the peer that may change the controller: a refusal is in words the picker shows.
+            guard context.mayChangeController else {
+                return answer(reply, .failure("not allowed: this app copy may only read the controller"))
+            }
+            read(command, context: context, reply: reply)
         }
     }
 
@@ -170,8 +187,9 @@ final class EngineRouter: @unchecked Sendable {
     private func finish(_ opID: String, _ outcome: EngineOperationOutcome) {
         guard let cancel = inFlight.removeValue(forKey: opID) else { return }         // already finished, or the connection ended
         cancel()
-        guard !ended, let data = try? EngineIPC.encode(EngineEvent.operationFinished(opID: opID, ok: outcome.ok, detail: outcome.detail))
-        else { return }
+        let event: EngineEvent = outcome.result.map { .operationResult(opID: opID, result: $0) }
+            ?? .operationFinished(opID: opID, ok: outcome.ok, detail: outcome.detail)
+        guard !ended, let data = try? EngineIPC.encode(event) else { return }
         emit(data)
     }
 }

@@ -109,9 +109,11 @@ final class EngineService: @unchecked Sendable {
             reader.profileEdge = ProfileReleaseEdge(controlId: profileButton)
             reader.onProfileReleased = { controllerHost?.profileReleased() }
         }
-        let host = EngineLinkHost(instance: instance, handler: EngineControllerHandler(status: statusNow, commands: controllerHost))
+        let host = EngineLinkHost(instance: instance, handler: EngineControllerHandler(status: statusNow, commands: controllerHost, leases: controllerHost))
         // A change the screens show goes to the app as an event at once; the file is written by the same flush.
         ctlPublisher.onSignificantChange = { [weak host] report in host?.broadcast(.controllerStatus(report)) }
+        // C3b: each slot reading goes to the app with its time, for Developer mode (the status above carries only the latest value).
+        controllerHost?.onProfileSlot = { [weak host] slot, tNs in host?.broadcast(.profileSlot(slot: slot, tNs: tNs)) }
         host.onConnectionsChanged = { [weak host] in
             connections.update { $0 = host?.connectionCount ?? 0 }
             ctlPublisher.changed()

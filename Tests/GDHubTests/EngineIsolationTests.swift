@@ -54,7 +54,9 @@ final class EngineIsolationTests: XCTestCase {
                   "EnginePeer.swift", "PeerRequirement.swift", "IPCSupport.swift", "InterfaceFourReader.swift",
                   "EngineControllerStatus.swift",
                   // C3a: the controller side of the engine
-                  "EngineControllerHost.swift", "ConsoleUser.swift", "ProfileReleaseEdge.swift"] {
+                  "EngineControllerHost.swift", "ConsoleUser.swift", "ProfileReleaseEdge.swift",
+                  // C3b: the lease in the engine and what it says over the link
+                  "EngineControllerLease.swift", "EngineLeaseWire.swift"] {
             XCTAssertTrue(names.contains(n), "\(n) is not in the scanned set")
         }
     }
