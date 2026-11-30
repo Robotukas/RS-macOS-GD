@@ -59,16 +59,24 @@
       "controls" : [
 
       ],
-      "detail" : "Software mode with no keep-alive from the app. Leave the controller alone; this waits up to 10 minutes.",
+      "detail" : "Software mode with no keep-alive from the app. Leave the controller alone. Press the answer the moment the lights change. If they stay magenta, you need not press anything: the step moves on by itself after 10 minutes.",
       "expect" : {
         "choices" : [
-          "Now"
+          "They stayed magenta the whole time",
+          "They went back to {profileStart}, my colour, just now",
+          "A moving rainbow started just now",
+          "They went off just now",
+          "They changed to another colour just now",
+          "They blinked and came back just now",
+          "They were not magenta when this step began",
+          "Something else",
+          "Not sure"
         ]
       },
       "id" : "alone",
       "kind" : "ask",
       "seconds" : 600,
-      "title" : "Press Now when the lights stop being magenta"
+      "title" : "Watch the magenta lights for up to 10 minutes"
     },
     {
       "controller" : [
@@ -88,7 +96,11 @@
         "choices" : [
           "Yes, magenta",
           "No, back to its own colour",
-          "No, the lights are off"
+          "No, the lights are off",
+          "No, a moving rainbow",
+          "No, another colour",
+          "Something else",
+          "Not sure"
         ]
       },
       "id" : "after-alone",
@@ -112,16 +124,24 @@
       "controls" : [
 
       ],
-      "detail" : "Software mode with the app's keep-alive every 10 s. This waits 3 minutes.",
+      "detail" : "Software mode with the app's keep-alive every 10 s. Press the answer the moment the lights change. If they stay magenta, you need not press anything: the step moves on by itself after 3 minutes.",
       "expect" : {
         "choices" : [
-          "Now"
+          "They stayed magenta the whole time",
+          "They went back to {profileStart}, my colour, just now",
+          "A moving rainbow started just now",
+          "They went off just now",
+          "They changed to another colour just now",
+          "They blinked and came back just now",
+          "They were not magenta when this step began",
+          "Something else",
+          "Not sure"
         ]
       },
       "id" : "with-keepalive",
       "kind" : "ask",
       "seconds" : 180,
-      "title" : "Press Now if the lights stop being magenta"
+      "title" : "Watch the magenta lights for 3 minutes"
     },
     {
       "controls" : [
@@ -163,7 +183,9 @@
           "No, a moving rainbow",
           "No, still magenta",
           "No, the lights are off",
-          "No, another colour"
+          "No, another colour",
+          "Something else",
+          "Not sure"
         ]
       },
       "id" : "given-back",
@@ -185,5 +207,5 @@
     }
   ],
   "title" : "Controller software mode: how long it lasts (H3)",
-  "version" : 3
+  "version" : 4
 }

@@ -19,7 +19,11 @@
       "detail" : "Nothing was changed on the controller.",
       "expect" : {
         "choices" : [
-          "OK"
+          "OK, nothing changed on the controller",
+          "The controller's light changed",
+          "The controller switched off or disconnected",
+          "Something else",
+          "Not sure"
         ]
       },
       "id" : "read",
@@ -28,5 +32,5 @@
     }
   ],
   "title" : "Controller settings: read only (H1)",
-  "version" : 1
+  "version" : 2
 }
