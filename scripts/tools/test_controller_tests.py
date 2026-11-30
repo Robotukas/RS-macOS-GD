@@ -132,6 +132,36 @@ class ControllerTestsReaderTests(unittest.TestCase):
         self.assertIn("controllerChanged: - (the run did not ask the controller for anything)", out)
         self.assertIn("restore: -", out)
 
+    def test_an_attempt_that_ran_after_a_back_with_a_restore_is_marked(self):
+        r = report()
+        r["steps"][1]["attempts"] = [
+            attempt("recorded", "old", superseded=True, answer="A"),
+            attempt("recorded", "Answered: Green.", answer="Green", afterBackRestore=True, controller=[
+                {"op": "restore", "status": 0, "tMs": 1},
+                {"op": "softwareMode", "status": 0, "tMs": 10}])]
+        code, out, err = run(self.tmp.write("r.json", r))
+        self.assertEqual(code, 0, err)
+        lines = out.splitlines()
+        marked = [l for l in lines if l.startswith("step") and "(after Back: controller put back first)" in l]
+        self.assertEqual(len(marked), 1, marked)
+        self.assertTrue(marked[0].startswith("step 2  software  [ask]  recorded: Answered: Green."), marked[0])
+        self.assertIn("op restore: accepted", out)
+        _, js, _ = run("--json", self.tmp.write("j.json", r))
+        steps = json.loads(js)["steps"]
+        self.assertEqual([s["afterBack"] for s in steps], [False, True, False, False, False])
+
+    def test_an_older_report_or_a_false_key_is_not_marked(self):
+        _, out, _ = run(self.tmp.write("r.json", report()))
+        self.assertNotIn("after Back", out)
+        r = report()
+        r["steps"][0]["attempts"][0]["afterBackRestore"] = False
+        r["steps"][1]["attempts"][0]["afterBackRestore"] = "yes"
+        _, out, _ = run(self.tmp.write("r2.json", r))
+        self.assertNotIn("after Back", out)
+        code, out, _ = run(SAMPLE_OLD)
+        self.assertEqual(code, 0)
+        self.assertNotIn("after Back", out)
+
     def test_the_profile_left_on_another_slot_is_printed_on_a_line_of_its_own(self):
         note = "The controller is on Blue now; it began on Green. Press Profile until it is Green again."
         p = self.tmp.write("r.json", report(notes=[note, "another note"]))
@@ -414,6 +444,18 @@ class SummaryTests(unittest.TestCase):
         self.assertIn("U5 G4, set to 1: consumer (0x11) reports 0, software events 2.", lines)
         self.assertIn("U5 Asked whether the Mac's sound changed on G2, G3, G4 set to 1: No.", lines)
         self.assertIn("U5 Works again after the restore (G4 changes the volume): pass.", lines)
+
+    def test_the_summary_says_which_steps_it_quotes_ran_after_a_back_with_a_restore(self):
+        def rc(sid, **more):
+            return step(0, sid, "record", attempt("recorded", receiver=rec((0,) * 7), consumer=[], softwareEvents=[], **more))
+        steps = [rc("own-mode-g4", afterBackRestore=True), rc("software-g4"), rc("changed-g2", afterBackRestore=True),
+                 rc("changed-g3"), rc("changed-g4"), step(5, "sound", "ask", ask("No")), step(6, "works-again", "digital", attempt("pass"))]
+        lines = self.summary("hw-gkeys-to-app", steps)
+        self.assertEqual(lines[-1], "Steps that ran after a Back that put the controller back first: own-mode-g4, changed-g2. "
+                                    "What is quoted above for them is from that attempt.")
+        self.assertIn("U5 G4, own mode: consumer (0x11) reports 0, software events 0.", lines)
+        plain = self.summary("hw-gkeys-to-app", [rc("own-mode-g4"), rc("software-g4")])
+        self.assertFalse([l for l in plain if "after a Back" in l])
 
     def test_h2_an_answer_given_again_after_going_back_is_the_one_that_counts(self):
         first = ask("Light bar", ops=[{"op": "lights", "status": 0}])

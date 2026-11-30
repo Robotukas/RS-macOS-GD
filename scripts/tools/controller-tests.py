@@ -8,7 +8,9 @@ developer-mode-files.md) and prints what the run found out.
 
 First the header: whether the controller was still changed when the run ended (`controllerChanged`) and what the restore
 found (`restore`: ok, the read-back, the note). Then one block per step: its kind, its verdict, each controller op (the op,
-the controller's status, the value it read, whether a key table reading was accepted, the note), an ask's answer (or that a
+the controller's status, the value it read, whether a key table reading was accepted, the note; a step that ran after a Back
+that put the controller back first, which then starts with a restore and the earlier steps' ops, is marked "(after Back:
+controller put back first)", and so is the summary), an ask's answer (or that a
 timed question ran out), and, for a step that records the receiver, how many receiver reports, software events (0x03) and
 consumer reports (0x11) it kept; a press step that ended because no press reached the app (version 2 of H4 and H6) says so, and
 one whose press showed only as a software event says that. Then, for the built-in templates H1-H6 (hw-read, hw-lights, hw-software-mode,
@@ -38,6 +40,10 @@ STATUS_WORDS = {
     -5: "cannot be done as asked",
 }
 
+
+# What the tool says of an attempt that ran after a Back that put the controller back first (`afterBackRestore` on the attempt;
+# older reports lack the key).
+AFTER_BACK_TEXT = "(after Back: controller put back first)"
 
 # The end-of-run note of a run that left the controller on another profile than it began on (DevRunCore.leftoverProfileNote).
 LEFTOVER_PROFILE_PREFIX = "The controller is on "
@@ -128,6 +134,8 @@ def step_data(step):
         out["timedOut"] = bool(a.get("timedOut"))
     if a.get("pressSource"):
         out["pressSource"] = a.get("pressSource")
+    # Only a real true counts: the key is absent from older reports and from every attempt that did not follow such a Back.
+    out["afterBack"] = a.get("afterBackRestore") is True
     if isinstance(a.get("receiver"), list):
         out["recorded"] = {
             "receiver": count(a, "receiver"),
@@ -400,6 +408,22 @@ def summary_lines(template_id, steps, version=1):
     return []
 
 
+def summary_with_marks(template_id, steps, version=1):
+    """The summary lines of a built-in template, and one more when some step they quote ran after a Back that put the controller
+    back first: the values of that step are from that attempt."""
+    lines = summary_lines(template_id, steps, version)
+    if not lines:
+        return lines
+    marked = []
+    for s in steps:
+        if s.get("afterBack") and s["stepId"] not in marked:
+            marked.append(s["stepId"])
+    if marked:
+        lines.append("Steps that ran after a Back that put the controller back first: %s. What is quoted above for them is from that attempt." %
+                     ", ".join(marked))
+    return lines
+
+
 def report_data(report):
     header = report.get("header") if isinstance(report.get("header"), dict) else {}
     restore = header.get("restore") if isinstance(header.get("restore"), dict) else None
@@ -417,7 +441,7 @@ def report_data(report):
         "templateVersion": version,
         "leftoverProfile": leftover[-1] if leftover else None,
         "notes": [n for n in all_notes if n not in leftover],
-        "summary": summary_lines(template_id, steps, version),
+        "summary": summary_with_marks(template_id, steps, version),
         "steps": steps,
     }
 
@@ -453,6 +477,8 @@ def render(data, path):
         head = "step %s  %s  [%s]  %s" % (s["index"] + 1 if isinstance(s["index"], int) else DASH, s["stepId"], s["kind"], s["verdict"])
         if s["reason"]:
             head += ": %s" % s["reason"]
+        if s.get("afterBack"):
+            head += "  %s" % AFTER_BACK_TEXT
         lines.append(head)
         for op in s["ops"]:
             lines.append("  op %s" % op_line(op))
