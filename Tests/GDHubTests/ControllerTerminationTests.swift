@@ -10,7 +10,7 @@ final class ControllerTerminationTests: ControllerTakeoverTestCase {
 
     override func setUp() async throws {
         try await super.setUp()
-        gate = ControllerTerminationGate(takeover: takeover, scheduler: clock.scheduler, deadline: 3)
+        gate = ControllerTerminationGate(takeover: takeover, scheduler: clock.mainScheduler, deadline: 3)
         replies = []
     }
 
@@ -63,7 +63,7 @@ final class ControllerTerminationTests: ControllerTakeoverTestCase {
         await activate()
         let lease = try beginLease()
         _ = await lease.perform(.softwareMode)
-        control.statusChanged(.disconnected)
+        await control.statusChanged(.disconnected)
         XCTAssertEqual(requestQuit(), .now, "waiting would not help; the file stays")
         XCTAssertTrue(store.exists)
     }
@@ -72,7 +72,7 @@ final class ControllerTerminationTests: ControllerTakeoverTestCase {
         alivePids = [777]
         try writeFile(pid: 777, state: ControllerChangeState(softwareMode: true))
         takeover = makeTakeover()
-        gate = ControllerTerminationGate(takeover: takeover, scheduler: clock.scheduler, deadline: 3)
+        gate = ControllerTerminationGate(takeover: takeover, scheduler: clock.mainScheduler, deadline: 3)
         await activate()
         XCTAssertEqual(requestQuit(), .now)
     }

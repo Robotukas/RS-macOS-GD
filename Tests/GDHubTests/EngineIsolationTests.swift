@@ -2,7 +2,8 @@ import XCTest
 @testable import GDHub
 
 /// The engine must never create an application object or join RunningBoard (engine-agent-plan §3.4): a source scan of
-/// the engine files and the shared files they use.
+/// the engine files and the shared files they use. The control channel (`EnvisionProControl`, `ControlActor`) is scanned
+/// too: it moves into the engine in C3 of the controller-in-engine plan, and it already runs on its own actor in the app.
 final class EngineIsolationTests: XCTestCase {
     private static let forbidden = ["import SwiftUI", "import AppKit", "import GameController", "@MainActor",
                                     "NSApplication", "NSApp", "NSWorkspace", "beginActivity", "PadActivity"]
@@ -24,7 +25,8 @@ final class EngineIsolationTests: XCTestCase {
                     "Output/VirtualHID/DextProtocol.swift", "Output/VirtualHID/DextStatusPoller.swift",
                     "Output/VirtualHID/HIDReportSizer.swift", "Mapping/ControlMapping.swift", "Mapping/MappingStore.swift",
                     "HID/ConsumerKeyMute.swift", "Mapping/MapBlobEncoder.swift", "Mapping/EchoFilter.swift",
-                    "Devices/EnvisionPro/EnvisionProReport.swift", "Shared/ControllerStatus.swift", "Shared/GDHubID.swift"] {
+                    "Devices/EnvisionPro/EnvisionProReport.swift", "Shared/ControllerStatus.swift", "Shared/GDHubID.swift",
+                    "Devices/EnvisionPro/ControlActor.swift", "Devices/EnvisionPro/EnvisionProControl.swift"] {
             urls.append(root.appendingPathComponent(rel))
         }
         return urls
@@ -35,7 +37,8 @@ final class EngineIsolationTests: XCTestCase {
         for n in ["EngineMain.swift", "EngineService.swift", "EngineCore.swift", "GamepadHIDReader.swift",
                   "ControllerPresence.swift", "PowerObserver.swift", "ThrottleCheck.swift", "MappingWatcher.swift",
                   "DextClient.swift", "VirtualPadSink.swift", "ControlMapping.swift",
-                  "ConsumerKeyMute.swift", "MapBlobEncoder.swift", "EchoFilter.swift"] {
+                  "ConsumerKeyMute.swift", "MapBlobEncoder.swift", "EchoFilter.swift",
+                  "ControlActor.swift", "EnvisionProControl.swift"] {
             XCTAssertTrue(names.contains(n), "\(n) is not in the scanned set")
         }
     }
@@ -50,5 +53,29 @@ final class EngineIsolationTests: XCTestCase {
                 }
             }
         }
+    }
+
+    /// The control channel has no UI state and no main thread in it (the screens read a copy, `ControllerStatusModel`, that its
+    /// status sink feeds). The engine list above bans the main actor's attribute; these are what else would tie it to the app.
+    func testControlChannelHasNoUIStateAndNoMainThread() throws {
+        let extra = ["import Combine", "import SwiftUI", "@Published", "ObservableObject", "RunLoop.main", "DispatchQueue.main",
+                     "MainActor", "Timer("]
+        for rel in ["Devices/EnvisionPro/ControlActor.swift", "Devices/EnvisionPro/EnvisionProControl.swift"] {
+            let url = root.appendingPathComponent(rel)
+            let text = try String(contentsOf: url, encoding: .utf8)
+            for (i, raw) in text.split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
+                let code = raw.components(separatedBy: "//").first ?? ""
+                for token in extra where code.contains(token) {
+                    XCTFail("\(url.lastPathComponent):\(i + 1) contains \"\(token)\"")
+                }
+            }
+        }
+    }
+
+    /// `ControlActor.swift` imports nothing but Foundation and Dispatch (it moves into the engine as it is).
+    func testControlActorFileImportsOnlyFoundationAndDispatch() throws {
+        let text = try String(contentsOf: root.appendingPathComponent("Devices/EnvisionPro/ControlActor.swift"), encoding: .utf8)
+        let imports = text.split(separator: "\n").filter { $0.hasPrefix("import ") }.map(String.init)
+        XCTAssertEqual(imports.sorted(), ["import Dispatch", "import Foundation"])
     }
 }

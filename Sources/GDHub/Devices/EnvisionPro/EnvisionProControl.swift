@@ -1,5 +1,4 @@
 import Foundation
-import Combine
 import os
 
 /// Controller sleep setting as the app presents it.
@@ -185,63 +184,94 @@ enum BragiPacket {
     }
 }
 
-/// Delayed work on the main actor, behind a seam so tests drive the control's waits (request timeout, the pause after a
+/// Delayed work on the control's actor, behind a seam so tests drive the control's waits (request timeout, the pause after a
 /// timeout, the press-triggered read) with a clock they advance themselves instead of sleeping. `after` returns a closure
 /// that cancels the work if it has not run yet.
 struct ControlScheduler {
-    var after: @MainActor (_ delay: TimeInterval, _ work: @escaping @MainActor () -> Void) -> () -> Void
+    var after: @ControlActor (_ delay: TimeInterval, _ work: @escaping @ControlActor () -> Void) -> () -> Void
 
-    static let real = ControlScheduler { delay, work in
-        let item = DispatchWorkItem { MainActor.assumeIsolated { work() } }
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: item)
-        return { item.cancel() }
-    }
+    static let real = ControlScheduler { delay, work in ControlActor.after(delay, work) }
 }
 
-/// Serial request/response client and published controller state (battery, sleep timer, active profile slot).
-@MainActor
-final class EnvisionProControl: ObservableObject {
-    @Published private(set) var batteryPercent: Double?
-    @Published private(set) var sleepSetting: SleepSetting?
+/// What the screens show of the control channel. The control hands a copy to its sink (`EnvisionProControl.statusSink`)
+/// whenever one of these changes; it never holds a UI object itself.
+struct ControlStatus: Equatable, Sendable {
+    var batteryPercent: Double?
+    var sleepSetting: SleepSetting?
     /// The controller's active onboard profile slot (0, 1, 2 ... in the order of the lights description's slots); nil while
     /// the controller is not active, before the first read, or when the description has no profile read. A failed read or a
     /// value outside the description's slots keeps the last value.
-    @Published private(set) var profileSlot: Int?
-    @Published private(set) var isBusy = false
-    @Published private(set) var lastError: String?
-    /// True while the controller is changed (by this copy's takeover, or by another running copy): the sleep setting is hidden
-    /// everywhere and never applied. Set by `ControllerTakeover`.
-    @Published private(set) var sleepControlHidden = false
+    var profileSlot: Int?
+    /// Counts every assignment of `profileSlot`, a reading that repeats the value too: Developer mode needs to see a
+    /// repeated reading, which a plain copy of the value would not show.
+    var profileReadings = 0
+    var isBusy = false
+    var lastError: String?
+}
 
-    /// Sends a 64-byte output report (ID first). Returns false if there is no control interface or the send failed.
-    var send: (([UInt8]) -> Bool)?
-    var timeout: TimeInterval = 0.6
-    var batteryRefreshInterval: TimeInterval = 60
+/// Serial request/response client for the controller's control channel, and the controller state it reads (battery, sleep
+/// timer, active profile slot). It runs on `ControlActor` and holds no UI object: the screens read a mirror that the
+/// `statusSink` feeds.
+@ControlActor
+final class EnvisionProControl {
+    /// The state as the screens see it; every change goes to `statusSink`.
+    private(set) var status = ControlStatus()
+    var batteryPercent: Double? { status.batteryPercent }
+    var sleepSetting: SleepSetting? { status.sleepSetting }
+    var profileSlot: Int? { status.profileSlot }
+    var isBusy: Bool { status.isBusy }
+    var lastError: String? { status.lastError }
+
+    // Wiring and settings: set once by the app (or by a test between two awaits), before the control has work, and read on the
+    // actor. They are `nonisolated(unsafe)` so that the main-actor takeover and the app's setup can assign them in plain code.
+    /// Sends a 64-byte output report (ID first) on the actor. Returns false if there is no control interface or the send failed.
+    nonisolated(unsafe) var send: (@ControlActor ([UInt8]) -> Bool)?
+    /// Where the status goes on every change (called on the actor; the receiver hops to its own thread).
+    nonisolated(unsafe) var statusSink: (@Sendable (ControlStatus) -> Void)?
+    nonisolated(unsafe) var timeout: TimeInterval = 0.6
+    nonisolated(unsafe) var batteryRefreshInterval: TimeInterval = 60
     /// After a request times out the next one waits this long, and replies that arrive meanwhile are dropped: a Bragi reply
     /// carries no property id, so a late answer would be credited to the next request.
-    var strayDrain: TimeInterval = 0.3
+    nonisolated(unsafe) var strayDrain: TimeInterval = 0.3
     /// Handle commands (open, write, read, close, probe) wait this long for their answer and, after a timeout, drop replies
     /// for `handleDrain`: a flash write answers slowly, and its late reply must not be credited to the next request.
-    var handleTimeout: TimeInterval = 2
-    var handleDrain: TimeInterval = 1
+    nonisolated(unsafe) var handleTimeout: TimeInterval = 2
+    nonisolated(unsafe) var handleDrain: TimeInterval = 1
     /// How long after a Profile release the slot is read (several releases inside the window give one read).
-    var profilePressDelay: TimeInterval = 0.25
+    nonisolated(unsafe) var profilePressDelay: TimeInterval = 0.25
     /// When the slot has not moved after that read, one more read this long after it.
-    var profileFollowUpDelay: TimeInterval = 1.0
+    nonisolated(unsafe) var profileFollowUpDelay: TimeInterval = 1.0
     /// What the device's lights are (read target and property of the profile slot, the slots themselves).
-    let lights: LightsDescription
+    nonisolated let lights: LightsDescription
     private let scheduler: ControlScheduler
 
     /// Whether background reads (battery, profile slot, the first read after the controller turns on) may go out now. The
     /// takeover says no while a Developer run asked for quiet and while another copy of the app has changed the controller.
-    var readGate: @MainActor () -> Bool = { true }
+    /// Asked at the moment of the read, so it may look at the in-flight file; the takeover answers from the main actor.
+    nonisolated(unsafe) var readGate: @ControlActor () async -> Bool = { true }
     /// Whether the sleep setting may be applied now (no while the controller is changed).
-    var applyGate: @MainActor () -> Bool = { true }
-    /// Whether the control interface that answers is the linked controller's (the app wires this to the HID monitor; true
-    /// where there is only one). Nothing from the takeover is sent while it is false.
-    var channelGate: @MainActor () -> Bool = { true }
+    nonisolated(unsafe) var applyGate: @ControlActor () async -> Bool = { true }
     /// Called after the controller became active or inactive (the takeover watches for a power cycle).
-    var onActiveChange: (@MainActor (Bool) -> Void)?
+    nonisolated(unsafe) var onActiveChange: (@ControlActor (Bool) -> Void)?
+
+    // The two values the takeover reads from the main actor in plain code (its Cmd-Q check and its checks before a restore);
+    // behind locks, written only through the functions below.
+    private nonisolated let activeFlag = OSAllocatedUnfairLock(initialState: false)
+    private nonisolated let linkedFlag = OSAllocatedUnfairLock(initialState: true)
+
+    /// Requests queued or in flight (`enqueue` counts them, the end of each takes it off).
+    private nonisolated let outstanding = OSAllocatedUnfairLock(initialState: 0)
+
+    /// True when no request is queued or in flight. Tests wait for it; nothing in the app does.
+    nonisolated var isIdle: Bool { outstanding.withLock { $0 } == 0 }
+
+    /// True while the controller is active (set by `statusChanged`).
+    nonisolated var isActive: Bool { activeFlag.withLock { $0 } }
+
+    /// Whether the control interface that answers is the linked controller's (the app sets this from the HID monitor's device
+    /// list; true where there is only one). Nothing from the takeover is sent while it is false.
+    nonisolated var channelLinked: Bool { linkedFlag.withLock { $0 } }
+    nonisolated func setChannelLinked(_ linked: Bool) { linkedFlag.withLock { $0 = linked } }
 
     private static let log = Logger(subsystem: "com.interlinked.gdhub", category: "control")
 
@@ -257,8 +287,7 @@ final class EnvisionProControl: ObservableObject {
     private var nextId = 0
     private var chain: Task<Void, Never>?
     private var queuedOps = 0
-    private(set) var isActive = false
-    private var refreshTimer: Timer?
+    private var cancelRefreshTimer: (() -> Void)?
     /// True from a request's timeout until `strayDrain` has passed: replies are dropped and the next request waits.
     private var draining = false
     private var drainWaiters: [CheckedContinuation<Void, Never>] = []
@@ -266,9 +295,17 @@ final class EnvisionProControl: ObservableObject {
     private var cancelProfileDebounce: (() -> Void)?
     private var cancelProfileFollowUp: (() -> Void)?
 
-    init(lights: LightsDescription = .bundled, scheduler: ControlScheduler = .real) {
+    /// Nonisolated so the app (main actor) can build it; it only stores what it is given.
+    nonisolated init(lights: LightsDescription = .bundled, scheduler: ControlScheduler = .real) {
         self.lights = lights
         self.scheduler = scheduler
+    }
+
+    /// Changes the status and hands the new one to the sink, if it differs from the old.
+    private func update(_ change: (inout ControlStatus) -> Void) {
+        let before = status
+        change(&status)
+        if status != before { statusSink?(status) }
     }
 
     // MARK: Lifecycle
@@ -276,27 +313,27 @@ final class EnvisionProControl: ObservableObject {
     func statusChanged(_ status: EnvisionProDevice.Status) {
         let active = status == .active
         guard active != isActive else { return }
-        isActive = active
+        activeFlag.withLock { $0 = active }
         if active {
             Self.log.info("controller active: reading sleep, battery and profile")
             enqueue { control in
-                guard control.readsAllowed else { return }
+                guard await control.readsAllowed() else { return }
                 await control.readAll()
             }
-            let t = Timer(timeInterval: batteryRefreshInterval, repeats: true) { [weak self] _ in
-                DispatchQueue.main.async { MainActor.assumeIsolated { self?.refreshPeriodic() } }
-            }
-            RunLoop.main.add(t, forMode: .common)
-            refreshTimer = t
+            // A real timer on the actor's own queue (not the scheduler): the tests' clock does not drive it, as before.
+            cancelRefreshTimer = ControlActor.every(batteryRefreshInterval) { [weak self] in self?.refreshPeriodic() }
         } else {
-            refreshTimer?.invalidate()
-            refreshTimer = nil
+            cancelRefreshTimer?()
+            cancelRefreshTimer = nil
             cancelProfileDebounce?(); cancelProfileDebounce = nil
             cancelProfileFollowUp?(); cancelProfileFollowUp = nil
-            batteryPercent = nil
-            sleepSetting = nil
-            profileSlot = nil
-            lastError = nil
+            update {
+                $0.batteryPercent = nil
+                $0.sleepSetting = nil
+                $0.profileSlot = nil
+                $0.profileReadings += 1
+                $0.lastError = nil
+            }
             Self.log.info("controller not active: cleared values")
         }
         onActiveChange?(active)
@@ -316,8 +353,8 @@ final class EnvisionProControl: ObservableObject {
     // MARK: Public operations
 
     /// The read gate, with a log line when it says no.
-    private var readsAllowed: Bool {
-        if readGate() { return true }
+    private func readsAllowed() async -> Bool {
+        if await readGate() { return true }
         Self.log.info("background read skipped: the controller is held by the takeover or another copy")
         return false
     }
@@ -325,7 +362,7 @@ final class EnvisionProControl: ObservableObject {
     func refreshBattery() {
         guard isActive else { return }
         enqueue { control in
-            guard control.readsAllowed else { return }
+            guard await control.readsAllowed() else { return }
             if let v = await control.getValue(BragiProperty.battery) { control.setBattery(v) }
         }
     }
@@ -334,7 +371,7 @@ final class EnvisionProControl: ObservableObject {
     func refreshPeriodic() {
         guard isActive else { return }
         enqueue { control in
-            guard control.readsAllowed else { return }
+            guard await control.readsAllowed() else { return }
             if let v = await control.getValue(BragiProperty.battery) { control.setBattery(v) }
             await control.readProfile()
         }
@@ -352,7 +389,7 @@ final class EnvisionProControl: ObservableObject {
             self.cancelProfileDebounce = nil
             guard self.isActive else { return }
             self.enqueue { control in
-                guard control.isActive, control.readsAllowed else { return }
+                guard control.isActive, await control.readsAllowed() else { return }
                 let before = control.profileSlot
                 await control.readProfile()
                 if control.isActive, control.profileSlot == before { control.scheduleProfileFollowUp() }
@@ -367,33 +404,35 @@ final class EnvisionProControl: ObservableObject {
             self.cancelProfileFollowUp = nil
             guard self.isActive else { return }
             self.enqueue { control in
-                guard control.readsAllowed else { return }
+                guard await control.readsAllowed() else { return }
                 await control.readProfile()
             }
         }
     }
 
-    func apply(_ setting: SleepSetting) {
-        guard isActive, applyGate() else { return }
+    func apply(_ setting: SleepSetting) async {
+        guard isActive, await applyGate() else { return }
         enqueue { await $0.runApply(setting) }
     }
 
     // MARK: Serialisation
 
     /// `busy: false` keeps the item out of `isBusy` (the keep-alive must not make a spinner flicker every few seconds).
-    private func enqueue(busy: Bool = true, _ op: @escaping (EnvisionProControl) async -> Void) {
+    private func enqueue(busy: Bool = true, _ op: @escaping @ControlActor (EnvisionProControl) async -> Void) {
         if busy {
             queuedOps += 1
-            isBusy = true
+            update { $0.isBusy = true }
         }
+        outstanding.withLock { $0 += 1 }
         let previous = chain
         chain = Task { [weak self] in
             await previous?.value
             guard let self else { return }
             await op(self)
+            self.outstanding.withLock { $0 -= 1 }
             if busy {
                 self.queuedOps -= 1
-                if self.queuedOps == 0 { self.isBusy = false }
+                if self.queuedOps == 0 { self.update { $0.isBusy = false } }
             }
         }
     }
@@ -450,7 +489,7 @@ final class EnvisionProControl: ObservableObject {
     /// sent while the controller is not active, or when the answering interface is not the linked controller's.
     func exchange(target: UInt8, command: [UInt8]) async -> Exchange {
         let sentBytes = [target] + command
-        guard isActive, channelGate() else { return Exchange(sent: sentBytes, reply: nil, status: Exchange.notSent) }
+        guard isActive, channelLinked else { return Exchange(sent: sentBytes, reply: nil, status: Exchange.notSent) }
         let r = await requestDetailed(target: target, command: command)
         guard r.sent else { return Exchange(sent: sentBytes, reply: nil, status: Exchange.notSent) }
         guard let reply = r.reply else {
@@ -462,7 +501,7 @@ final class EnvisionProControl: ObservableObject {
 
     /// Runs `body` as one item of the serial queue, between the other requests, and returns what it returns. A multi-frame
     /// sequence (close, open, write) is one body, so nothing else is sent in between.
-    func runExclusive<T>(busy: Bool = true, _ body: @escaping @MainActor (EnvisionProControl) async -> T) async -> T {
+    func runExclusive<T>(busy: Bool = true, _ body: @escaping @ControlActor (EnvisionProControl) async -> T) async -> T {
         await withCheckedContinuation { cont in
             enqueue(busy: busy) { control in cont.resume(returning: await body(control)) }
         }
@@ -472,11 +511,7 @@ final class EnvisionProControl: ObservableObject {
     func noteProfileReading(_ raw: UInt32) { setProfileSlot(raw) }
 
     /// The description's profile read (target and property), nil when it has none.
-    var profileReadTarget: (target: UInt8, property: UInt8)? { profileRead }
-
-    func setSleepControlHidden(_ hidden: Bool) {
-        if sleepControlHidden != hidden { sleepControlHidden = hidden }
-    }
+    nonisolated var profileReadTarget: (target: UInt8, property: UInt8)? { profileRead }
 
     private func beginDrain(_ duration: TimeInterval) {
         draining = true
@@ -522,14 +557,14 @@ final class EnvisionProControl: ObservableObject {
             Self.log.error("battery value \(tenths) is out of range; ignored")
             return
         }
-        batteryPercent = Double(tenths) / 10
+        update { $0.batteryPercent = Double(tenths) / 10 }
         Self.log.info("battery \(Double(tenths) / 10, format: .fixed(precision: 1))%")
     }
 
     // MARK: Profile slot
 
     /// The Bragi target and property of the active profile slot, from the lights description; nil when it has none.
-    private var profileRead: (target: UInt8, property: UInt8)? {
+    private nonisolated var profileRead: (target: UInt8, property: UInt8)? {
         guard let p = lights.profile, let t = p.readTarget, let prop = p.readProperty,
               let target = UInt8(exactly: t), let property = UInt8(exactly: prop), !p.slots.isEmpty else { return nil }
         return (target, property)
@@ -549,7 +584,7 @@ final class EnvisionProControl: ObservableObject {
             return
         }
         if profileSlot != slot { Self.log.info("profile slot \(slot)") }
-        profileSlot = slot
+        update { $0.profileSlot = slot; $0.profileReadings += 1 }
     }
 
     // MARK: Sequences
@@ -562,18 +597,17 @@ final class EnvisionProControl: ObservableObject {
         guard isActive else { return }
         if let enabled, let timer {
             let s = SleepSetting.from(enabled: enabled, timerMs: timer)
-            sleepSetting = s
-            lastError = nil
+            update { $0.sleepSetting = s; $0.lastError = nil }
             Self.log.info("sleep enabled=\(enabled) timer=\(timer) ms -> \(s.displayText, privacy: .public)")
         } else {
-            lastError = "Could not read the controller's sleep setting"
+            update { $0.lastError = "Could not read the controller's sleep setting" }
         }
     }
 
     private func runApply(_ setting: SleepSetting) async {
         guard isActive else { return }
         // Also covers an apply queued before the takeover began.
-        guard applyGate() else {
+        guard await applyGate() else {
             Self.log.notice("sleep setting not applied: the controller is changed (a Developer run or another copy of the app holds it)")
             return
         }
@@ -594,7 +628,7 @@ final class EnvisionProControl: ObservableObject {
             Self.log.error("hardware mode NOT restored")
         }
         await readAll()
-        if let failure { lastError = failure }
+        if let failure { update { $0.lastError = failure } }
         if let mode = await getValue(BragiProperty.mode) {
             Self.log.info("mode after apply: \(mode)")
         }

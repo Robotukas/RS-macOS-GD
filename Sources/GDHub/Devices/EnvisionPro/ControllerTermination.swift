@@ -3,19 +3,19 @@ import AppKit
 /// Cmd-Q while the controller is changed (plan rule 6): the app waits for the restore, at most `deadline` seconds, then quits.
 /// If the deadline passes the in-flight file stays and the next launch gives the controller back its settings.
 ///
-/// Pure logic behind a seam: the delegate below hands in the reply closure, the clock is a `ControlScheduler`, so the tests
+/// Pure logic behind a seam: the delegate below hands in the reply closure, the clock is a `MainScheduler`, so the tests
 /// drive both the reply and the deadline miss without an application.
 @MainActor
 final class ControllerTerminationGate {
     enum Decision: Equatable { case now, later }
 
     private let takeover: ControllerTakeover
-    private let scheduler: ControlScheduler
+    private let scheduler: MainScheduler
     let deadline: TimeInterval
     private var cancelDeadline: (() -> Void)?
     private var replied = false
 
-    init(takeover: ControllerTakeover, scheduler: ControlScheduler = .real, deadline: TimeInterval = 3) {
+    init(takeover: ControllerTakeover, scheduler: MainScheduler = .real, deadline: TimeInterval = 3) {
         self.takeover = takeover
         self.scheduler = scheduler
         self.deadline = deadline

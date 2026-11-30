@@ -150,6 +150,9 @@ final class ControllerTakeover: ObservableObject {
     @Published private(set) var externallyChanged = false
     /// The Controller menu shows "Give the controller back its own settings".
     @Published private(set) var showsGiveBack = false
+    /// True while the controller is changed (by this copy, or by another running copy, or a dead copy's file waits): the sleep
+    /// setting is hidden everywhere and never applied. The app feeds it to the screens' status model.
+    @Published private(set) var sleepControlHidden = false
 
     let control: EnvisionProControl
     let hardware: HardwareDescription
@@ -160,7 +163,7 @@ final class ControllerTakeover: ObservableObject {
     private(set) var heartbeatsUnanswered = 0
 
     private let store: ControllerInflightStore
-    private let scheduler: ControlScheduler
+    private let scheduler: MainScheduler
     private let now: @MainActor () -> TimeInterval
     private let pid: Int32
     private let processStart: Double?
@@ -181,7 +184,7 @@ final class ControllerTakeover: ObservableObject {
     init(control: EnvisionProControl,
          hardware: HardwareDescription = .bundled,
          store: ControllerInflightStore = ControllerInflightStore(),
-         scheduler: ControlScheduler = .real,
+         scheduler: MainScheduler = .real,
          now: @escaping @MainActor () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
          pid: Int32 = getpid(),
          processStart: Double? = DevInputPathControl.processStartTime(),
@@ -194,9 +197,13 @@ final class ControllerTakeover: ObservableObject {
         self.pid = pid
         self.processStart = processStart
         self.isProcessAlive = isProcessAlive
-        control.readGate = { [weak self] in self?.backgroundReadsAllowed() ?? true }
-        control.applyGate = { [weak self] in self?.sleepApplyAllowed() ?? true }
-        control.onActiveChange = { [weak self] active in self?.controlActiveChanged(active) }
+        // The control asks from its own actor; the answers need this class's state and the in-flight file, so they come from the
+        // main actor (the control awaits them). The answer to "the controller became active" is hopped in order, as it happened.
+        control.readGate = { [weak self] in await self?.backgroundReadsAllowed() ?? true }
+        control.applyGate = { [weak self] in await self?.sleepApplyAllowed() ?? true }
+        control.onActiveChange = { [weak self] active in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.controlActiveChanged(active) } }
+        }
         refreshFile()
         if control.isActive { restoreIfOwed(reason: .launch) }
     }
@@ -321,7 +328,8 @@ final class ControllerTakeover: ObservableObject {
         let fileOfDeadOther = store.exists && !externallyChanged
         let give = changed || fileOfDeadOther
         if showsGiveBack != give { showsGiveBack = give }
-        control.setSleepControlHidden(changed || externallyChanged || fileOfDeadOther)
+        let hidden = changed || externallyChanged || fileOfDeadOther
+        if sleepControlHidden != hidden { sleepControlHidden = hidden }
     }
 
     // MARK: Operations
@@ -384,15 +392,22 @@ final class ControllerTakeover: ObservableObject {
             out.raw = [r.readBack]
             return out
         default:
+            // The turn is the control's (its actor, one request at a time); what is done in it is this class's, on the main actor.
+            let gone = result(ControllerOpStatus.leaseEnded)
             return await control.runExclusive { [weak self] _ in
-                guard let self else { return result(ControllerOpStatus.leaseEnded) }
-                // The lease may have ended while this waited its turn (a restore ahead of it).
-                guard self.lease === l, !l.isEnded else {
-                    return result(ControllerOpStatus.leaseEnded, "the run no longer holds the controller")
-                }
-                return await self.execute(op, started: started, lease: l)
+                guard let self else { return gone }
+                return await self.executeOnItsTurn(op, started: started, lease: l)
             }
         }
+    }
+
+    private func executeOnItsTurn(_ op: ControllerOp, started: Int, lease l: ControllerLease) async -> ControllerOpResult {
+        // The lease may have ended while this waited its turn (a restore ahead of it).
+        guard lease === l, !l.isEnded else {
+            return ControllerOpResult(op: op.name, sent: "", status: ControllerOpStatus.leaseEnded, tMs: started,
+                                      note: "the run no longer holds the controller")
+        }
+        return await execute(op, started: started, lease: l)
     }
 
     private func execute(_ op: ControllerOp, started: Int, lease l: ControllerLease) async -> ControllerOpResult {
@@ -433,7 +448,7 @@ final class ControllerTakeover: ObservableObject {
             out.status = ex.status
             if ex.isOK, let v = ex.reply?.value {
                 out.value = v
-                control.noteProfileReading(v)
+                await control.noteProfileReading(v)
             }
 
         case .lights(let colors):
@@ -500,14 +515,14 @@ final class ControllerTakeover: ObservableObject {
     }
 
     /// Red of every LED, then green, then blue; a value below `minValue` is raised to it.
-    static func planar(_ colors: [LEDColor], minValue: UInt8) -> [UInt8] {
+    nonisolated static func planar(_ colors: [LEDColor], minValue: UInt8) -> [UInt8] {
         colors.map { max($0.r, minValue) } + colors.map { max($0.g, minValue) } + colors.map { max($0.b, minValue) }
     }
 
     /// A key-table reading is accepted only when it is the table's length and every byte is the description's `keep` or `toApp`
     /// (no byte has a value of its own that is demanded: the controller's table is put back as it was read). Returns the table,
     /// or nil with the reason.
-    static func acceptKeyTable(_ payload: [UInt8], keyTable kt: HardwareDescription.KeyTable) -> (table: [UInt8]?, why: String?) {
+    nonisolated static func acceptKeyTable(_ payload: [UInt8], keyTable kt: HardwareDescription.KeyTable) -> (table: [UInt8]?, why: String?) {
         guard payload.count >= kt.length else { return (nil, "the reply holds \(payload.count) bytes, the table has \(kt.length)") }
         let table = Array(payload.prefix(kt.length))
         if let bad = table.firstIndex(where: { $0 != kt.keep && $0 != kt.toApp }) {
@@ -609,19 +624,24 @@ final class ControllerTakeover: ObservableObject {
             heartbeatInFlight = true
             let channel = control
             Task { [weak self] in
-                await channel.runExclusive(busy: false) { control in
-                    guard let self else { return }
+                // The frames go out in the control's turn; they are counted here, on the main actor, when the turn is over.
+                let answers: [(target: UInt8, sent: Bool, replied: Bool)] = await channel.runExclusive(busy: false) { control in
+                    var out: [(target: UInt8, sent: Bool, replied: Bool)] = []
                     for target in hb.targets {
                         let ex = await control.exchange(target: target, command: [hb.command])
-                        if ex.status == ControllerOpStatus.notSent { continue }
-                        self.heartbeatsSent += 1
-                        if ex.reply == nil {
-                            self.heartbeatsUnanswered += 1
-                            Self.log.info("takeover: keep-alive to target \(target) not answered (not an error)")
-                        }
+                        out.append((target, ex.status != ControllerOpStatus.notSent, ex.reply != nil))
                     }
-                    self.heartbeatInFlight = false
+                    return out
                 }
+                guard let self else { return }
+                for a in answers where a.sent {
+                    self.heartbeatsSent += 1
+                    if !a.replied {
+                        self.heartbeatsUnanswered += 1
+                        Self.log.info("takeover: keep-alive to target \(a.target) not answered (not an error)")
+                    }
+                }
+                self.heartbeatInFlight = false
             }
         }
         updateHeartbeat()
@@ -653,25 +673,29 @@ final class ControllerTakeover: ObservableObject {
             lightRewriteInFlight = true
             let channel = control
             Task { [weak self] in
-                await channel.runExclusive(busy: false) { control in
-                    guard let self else { return }
-                    defer { self.lightRewriteInFlight = false }
-                    // Whatever happened while this waited its turn (a restore, a new colour, the rewrite turned off) decides now.
-                    guard self.lease === l, !l.isEnded, l.lightRewriteEvery != nil, self.state.softwareMode,
-                          let colors = l.lastLights, let lighting = self.hardware.lighting, let targets = self.hardware.targets,
-                          self.state.opened.contains(lighting.handle),
-                          let command = BragiPacket.writeCommand(handle: lighting.handle,
-                                                                 data: Self.planar(colors, minValue: lighting.minValue)) else { return }
-                    let ex = await control.exchange(target: targets.controller, command: command)
-                    if ex.status == ControllerOpStatus.notSent { return }
-                    if ex.isOK { l.lightRewritesSent += 1 } else {
-                        l.lightRewritesRefused += 1
-                        Self.log.info("takeover: light rewrite not accepted (status \(ex.status))")
-                    }
+                await channel.runExclusive(busy: false) { _ in
+                    await self?.lightRewriteOnItsTurn(lease: l)
                 }
+                self?.lightRewriteInFlight = false
             }
         }
         updateLightRewrite()
+    }
+
+    /// The rewrite itself, in the control's turn.
+    private func lightRewriteOnItsTurn(lease l: ControllerLease) async {
+        // Whatever happened while this waited its turn (a restore, a new colour, the rewrite turned off) decides now.
+        guard lease === l, !l.isEnded, l.lightRewriteEvery != nil, state.softwareMode,
+              let colors = l.lastLights, let lighting = hardware.lighting, let targets = hardware.targets,
+              state.opened.contains(lighting.handle),
+              let command = BragiPacket.writeCommand(handle: lighting.handle,
+                                                     data: Self.planar(colors, minValue: lighting.minValue)) else { return }
+        let ex = await control.exchange(target: targets.controller, command: command)
+        if ex.status == ControllerOpStatus.notSent { return }
+        if ex.isOK { l.lightRewritesSent += 1 } else {
+            l.lightRewritesRefused += 1
+            Self.log.info("takeover: light rewrite not accepted (status \(ex.status))")
+        }
     }
 
     // MARK: Restore
@@ -692,7 +716,7 @@ final class ControllerTakeover: ObservableObject {
     }
 
     private func runRestore(reason: ControllerRestoreReason, keepLights: Bool) async -> ControllerRestoreResult {
-        guard control.isActive, control.channelGate() else {
+        guard control.isActive, control.channelLinked else {
             return ControllerRestoreResult(
                 ok: false, readBack: "not read back",
                 note: "The controller is off or not linked, so nothing was sent. It is put back as soon as the controller is on again.",
@@ -885,7 +909,7 @@ final class ControllerTakeover: ObservableObject {
     /// Cmd-Q: true when a restore must run before the app ends (changed, and the controller can be reached).
     var needsRestoreBeforeQuit: Bool {
         refreshFile()
-        return state.isChanged && !externallyChanged && control.isActive && control.channelGate()
+        return state.isChanged && !externallyChanged && control.isActive && control.channelLinked
     }
 
     fileprivate func setPowerCycleSuspended(_ on: Bool, for l: ControllerLease) {

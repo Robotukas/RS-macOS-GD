@@ -5,45 +5,99 @@ import XCTest
 // mute as a live value. Everything runs against fakes: a clock the test advances, a fake controller behind `send`, a fake
 // volume observer, and a throw-away mapping folder. No hardware, no CoreAudio, no sleeping for real time.
 
-/// A clock for `ControlScheduler`: work runs only when the test advances it, in time order (ties in scheduling order).
-@MainActor
-final class FakeControlClock {
-    private struct Item { let id: Int; let at: TimeInterval; let work: @MainActor () -> Void }
-    private(set) var now: TimeInterval = 0
+/// A clock for `ControlScheduler` and `MainScheduler`: work runs only when the test advances it, in time order (ties in
+/// scheduling order). The control's work runs on `ControlActor`, the takeover's on the main actor, so the clock keeps its list
+/// behind a lock and hands each piece of work to the actor it belongs to. It is not tied to either: a test on the main actor
+/// and a test on `ControlActor` use it the same way.
+final class FakeControlClock: @unchecked Sendable {
+    private enum Work {
+        case control(@ControlActor () -> Void)
+        case main(@MainActor () -> Void)
+    }
+    private struct Item { let id: Int; let at: TimeInterval; let work: Work }
+    private let lock = NSLock()
+    private var current: TimeInterval = 0
     private var items: [Item] = []
     private var nextId = 0
+    private var idleChecks: [() -> Bool] = []
+
+    var now: TimeInterval { lock.withLock { current } }
+    var pendingCount: Int { lock.withLock { items.count } }
 
     var scheduler: ControlScheduler {
-        ControlScheduler { [unowned self] delay, work in
-            self.nextId += 1
-            let id = self.nextId
-            self.items.append(Item(id: id, at: self.now + delay, work: work))
-            return { [weak self] in self?.items.removeAll { $0.id == id } }
+        ControlScheduler { [unowned self] delay, work in self.add(delay, .control(work)) }
+    }
+
+    /// For the takeover and the Cmd-Q gate (main actor).
+    var mainScheduler: MainScheduler {
+        MainScheduler { [unowned self] delay, work in self.add(delay, .main(work)) }
+    }
+
+    private func add(_ delay: TimeInterval, _ work: Work) -> () -> Void {
+        let id: Int = lock.withLock {
+            nextId += 1
+            items.append(Item(id: nextId, at: current + delay, work: work))
+            return nextId
+        }
+        return { [weak self] in self?.lock.withLock { self?.items.removeAll { $0.id == id } } }
+    }
+
+    /// The control's work is done when it has no request queued or in flight; `pump` waits for that.
+    func watch(_ control: EnvisionProControl) {
+        lock.withLock { idleChecks.append { [weak control] in control?.isIdle ?? true } }
+    }
+
+    private static let maxRounds = 300
+
+    /// Lets the control's serial queue run to the end: every round is a barrier on the control's actor, one on the main actor
+    /// and another on the control's, so work that hops between the two (a gate, a takeover step) moves on by at least one hop
+    /// per round. Stops when the watched controls were idle for two rounds in a row (a request that waits for a timeout of this
+    /// clock is not idle, so such a pump runs all its rounds, which is quick).
+    func pump() async {
+        var quiet = 0
+        for _ in 0..<Self.maxRounds {
+            await ControlActor.barrier()
+            await MainActor.run {}
+            await ControlActor.barrier()
+            let checks = lock.withLock { idleChecks }
+            if checks.allSatisfy({ $0() }) { quiet += 1; if quiet >= 2 { return } } else { quiet = 0 }
         }
     }
 
-    var pendingCount: Int { items.count }
-
-    /// Lets the control's serial queue run (every hop stays on the main actor).
-    func pump() async { for _ in 0..<60 { await Task.yield() } }
+    private func takeNext(upTo target: TimeInterval) -> Item? {
+        lock.withLock {
+            guard let next = items.filter({ $0.at <= target + 1e-9 }).min(by: { ($0.at, $0.id) < ($1.at, $1.id) }) else { return nil }
+            items.removeAll { $0.id == next.id }
+            current = max(current, next.at)
+            return next
+        }
+    }
 
     func advance(_ dt: TimeInterval) async {
         let target = now + dt
         await pump()
-        while let next = items.filter({ $0.at <= target + 1e-9 }).min(by: { ($0.at, $0.id) < ($1.at, $1.id) }) {
-            items.removeAll { $0.id == next.id }
-            now = max(now, next.at)
-            next.work()
+        while let next = takeNext(upTo: target) {
+            switch next.work {
+            case .control(let work): await work()
+            case .main(let work): await work()
+            }
             await pump()
         }
-        now = target
+        lock.withLock { current = target }
         await pump()
     }
 }
 
+/// The statuses a control handed to its sink, in order (the sink is called on the control's actor; the test reads on its own).
+final class StatusLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var items: [ControlStatus] = []
+    func add(_ s: ControlStatus) { lock.withLock { items.append(s) } }
+    var all: [ControlStatus] { lock.withLock { items } }
+}
+
 /// A controller behind `send`: answers GETs from `values` with `01 01 02 00 <value le32>` (the reply carries no property),
 /// following a per-property script, and notes every request and when it was sent.
-@MainActor
 final class FakeBragiController {
     enum Behaviour: Equatable {
         case answer
@@ -62,6 +116,8 @@ final class FakeBragiController {
     private let clock: FakeControlClock
     private weak var control: EnvisionProControl?
 
+    /// Not tied to an actor: the test reads `sent` and the rest from its own side, between awaits; `receive` and `deliver` run on
+    /// the control's actor, where the control calls them.
     init(clock: FakeControlClock) { self.clock = clock }
 
     var properties: [UInt8] { sent.map(\.property) }
@@ -76,6 +132,7 @@ final class FakeBragiController {
         control.send = { [unowned self] packet in self.receive(packet) }
     }
 
+    @ControlActor
     private func receive(_ packet: [UInt8]) -> Bool {
         guard packet.count == 64, packet[0] == 0x02, packet[1] == BragiTarget.controller, packet[2] == BragiPacket.cmdGet else {
             XCTFail("the fake only answers GETs to the controller"); return false
@@ -107,29 +164,32 @@ final class FakeBragiController {
         return true
     }
 
-    @discardableResult
+    @discardableResult @ControlActor
     func deliver(_ bytes: [UInt8]) -> Bool { control?.handleInputReport(bytes) ?? false }
 }
 
-@MainActor
+/// Runs on `ControlActor`, where the control lives, so the tests read and drive it as they always did; the waits are
+/// `await clock.advance(...)`, which let the actor's queue run.
+@ControlActor
 final class LightsReadingTests: XCTestCase {
     private var clock: FakeControlClock!
     private var fake: FakeBragiController!
     private var control: EnvisionProControl!
 
-    override func setUp() {
+    override func setUp() async throws {
         clock = FakeControlClock()
         fake = FakeBragiController(clock: clock)
         control = makeControl()
     }
 
-    override func tearDown() {
+    override func tearDown() async throws {
         control.statusChanged(.disconnected)        // stops the 60 s timer a test started
     }
 
     private func makeControl(_ lights: LightsDescription = .bundled) -> EnvisionProControl {
         let c = EnvisionProControl(lights: lights, scheduler: clock.scheduler)
         fake.attach(to: c)
+        clock.watch(c)
         return c
     }
 
@@ -140,7 +200,7 @@ final class LightsReadingTests: XCTestCase {
 
     // MARK: the bundled description says what is read
 
-    func testBundledDescriptionNamesTheProfileRead() {
+    func testBundledDescriptionNamesTheProfileRead() async {
         let p = LightsDescription.bundled.profile
         XCTAssertEqual(p?.readTarget, 9)
         XCTAssertEqual(p?.readProperty, 0x6E)
@@ -193,14 +253,39 @@ final class LightsReadingTests: XCTestCase {
 
     /// A Developer run needs a reading that repeats the value too (the light came back to where it was, with nothing between).
     func testEverySuccessfulReadIsPublishedAlsoWhenTheValueRepeats() async {
-        var seen: [Int?] = []
-        let sub = control.$profileSlot.sink { seen.append($0) }
-        defer { sub.cancel() }
+        // The control's status carries a count of the readings, so the screens' copy (`ControllerStatusModel`) can tell a repeated
+        // reading from no reading; it sets the slot, and so tells Developer mode, once per count.
+        let log = StatusLog()
+        control.statusSink = { log.add($0) }
         fake.values[0x6E] = 2
         await activate()
         control.refreshPeriodic()
         await clock.advance(0)
-        XCTAssertEqual(seen.compactMap { $0 }, [2, 2], "the first read on activation and the periodic one, both with the same value")
+        var counts: [Int] = []
+        for s in log.all where s.profileSlot != nil && counts.last != s.profileReadings { counts.append(s.profileReadings) }
+        XCTAssertEqual(counts.count, 2, "the first read on activation and the periodic one, both with the same value")
+        XCTAssertEqual(log.all.last?.profileSlot, 2)
+        XCTAssertEqual(Set(log.all.compactMap(\.profileSlot)), [2])
+    }
+
+    func testTheStatusSinkHearsEveryChangeAndNothingElse() async {
+        let log = StatusLog()
+        control.statusSink = { log.add($0) }
+        await activate()
+        let last = try? XCTUnwrap(log.all.last)
+        XCTAssertEqual(last?.batteryPercent, 42.0)
+        XCTAssertEqual(last?.sleepSetting, .minutes(30))
+        XCTAssertEqual(last?.profileSlot, 0)
+        XCTAssertEqual(last?.isBusy, false, "busy ends with the last request")
+        XCTAssertTrue(log.all.contains { $0.isBusy }, "and it was set while they ran")
+        for (a, b) in zip(log.all, log.all.dropFirst()) { XCTAssertNotEqual(a, b, "a sink call is a change") }
+        let count = log.all.count
+        control.refreshBattery()                    // the same battery value again: busy goes up and down, nothing else
+        await clock.advance(0)
+        XCTAssertTrue(log.all[count...].allSatisfy { $0.batteryPercent == 42.0 })
+        control.statusChanged(.disconnected)
+        XCTAssertEqual(log.all.last, ControlStatus(batteryPercent: nil, sleepSetting: nil, profileSlot: nil,
+                                                    profileReadings: log.all.last?.profileReadings ?? 0, isBusy: false, lastError: nil))
     }
 
     // MARK: the 60 s tick

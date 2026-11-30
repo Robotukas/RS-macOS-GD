@@ -38,6 +38,12 @@ final class HIDMonitor {
     var onDeviceMatched: ((IOHIDDevice, Int) -> Void)?
     var onDeviceRemoved: ((IOHIDDevice) -> Void)?
     var onInputReport: ((IOHIDDevice, UInt32, [UInt8]) -> Void)?
+    /// A Bragi reply (report 0x01 of an interface with the control page) goes here instead of `onInputReport`, called on the
+    /// main thread straight from the IOKit callback with a copy of the bytes. The receiver passes it to the control channel's
+    /// actor. Nil: it takes the `onInputReport` path like any other report.
+    var onControlReply: ((IOHIDDevice, [UInt8]) -> Void)?
+    /// After a device was matched or removed (the list `controlDevice` answers from has changed).
+    var onDevicesChanged: (() -> Void)?
     /// Interfaces on these usage pages deliver reports synchronously from the IOKit callback (which already runs on
     /// the main run loop): the report buffer is passed as is, valid only during the call, with the kernel timestamp
     /// and the callback entry time, both in nanoseconds on the `CLOCK_UPTIME_RAW` timeline. No copy, no `main.async`.
@@ -162,6 +168,13 @@ final class HIDMonitor {
                 let bytes = Array(UnsafeBufferPointer(start: report, count: length))
                 let device = Unmanaged<IOHIDDevice>.fromOpaque(sender).takeUnretainedValue()
                 guard let monitor = ctx.monitor else { return }
+                // The run loop is the main one, so this is the main thread. A reply is not hopped through the main queue: the
+                // receiver gives it to the control's actor directly.
+                if reportID == UInt32(BragiPacket.inputReportID), ctx.info.hasControlChannel,
+                   MainActor.assumeIsolated({ monitor.onControlReply != nil }) {
+                    MainActor.assumeIsolated { monitor.onControlReply?(device, bytes) }
+                    return
+                }
                 DispatchQueue.main.async {
                     MainActor.assumeIsolated { monitor.onInputReport?(device, reportID, bytes) }
                 }
@@ -170,6 +183,7 @@ final class HIDMonitor {
         IOHIDDeviceScheduleWithRunLoop(device, CFRunLoopGetMain(), runLoopMode)
 
         onDeviceMatched?(device, info.usagePage)
+        onDevicesChanged?()
     }
 
     private func handleRemoved(_ device: IOHIDDevice) {
@@ -181,6 +195,7 @@ final class HIDMonitor {
         // Keep the context (and its report buffer) alive: IOKit may still reference
         // it until the device object is released. It is tiny.
         retiredContexts.append(ctx)
+        onDevicesChanged?()
     }
 
     private var retiredContexts: [HIDDeviceContext] = []

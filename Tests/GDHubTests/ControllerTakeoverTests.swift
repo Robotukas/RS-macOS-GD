@@ -37,7 +37,8 @@ final class ControllerTakeoverTests: ControllerTakeoverTestCase {
         XCTAssertEqual(mode.value, 1)
         let profile = await lease.perform(.readProfile)
         XCTAssertEqual(profile.value, 1)
-        XCTAssertEqual(control.profileSlot, 1, "a profile reading of the takeover reaches the app's own value too")
+        let slot = await control.profileSlot
+        XCTAssertEqual(slot, 1, "a profile reading of the takeover reaches the app's own value too")
         XCTAssertFalse(takeover.isChanged)
     }
 
@@ -64,7 +65,7 @@ final class ControllerTakeoverTests: ControllerTakeoverTestCase {
         XCTAssertEqual(device.frames, [[9, 1, 3, 0, 2]], "the fake shows frames without their zero padding")
         XCTAssertEqual(device.mode, 2)
         XCTAssertTrue(takeover.isChanged)
-        XCTAssertTrue(control.sleepControlHidden)
+        XCTAssertTrue(takeover.sleepControlHidden)
         XCTAssertTrue(takeover.showsGiveBack)
     }
 
@@ -73,14 +74,15 @@ final class ControllerTakeoverTests: ControllerTakeoverTestCase {
         let lease = try beginLease()
         XCTAssertFalse(store.exists, "a lease that changed nothing leaves no file")
         // The file is there before the controller answers the first changing frame.
-        var seenBeforeReply = false
+        let seenBeforeReply = Flag()
         let original = control.send
-        control.send = { [unowned self] packet in
-            if packet[2] == BragiPacket.cmdSet, self.store.exists { seenBeforeReply = true }
+        let store = try XCTUnwrap(store)
+        control.send = { packet in
+            if packet[2] == BragiPacket.cmdSet, store.exists { seenBeforeReply.set() }
             return original?(packet) ?? false
         }
         _ = await lease.perform(.softwareMode)
-        XCTAssertTrue(seenBeforeReply)
+        XCTAssertTrue(seenBeforeReply.value)
         let file = try XCTUnwrap(store.read())
         XCTAssertEqual(file.pid, ownPid)
         XCTAssertEqual(file.processStart, 1_000)
@@ -103,7 +105,7 @@ final class ControllerTakeoverTests: ControllerTakeoverTestCase {
         XCTAssertEqual(r.status, 9)
         XCTAssertFalse(takeover.isChanged)
         XCTAssertFalse(store.exists)
-        XCTAssertFalse(control.sleepControlHidden)
+        XCTAssertFalse(takeover.sleepControlHidden)
     }
 
     // MARK: lights
@@ -365,7 +367,7 @@ final class ControllerTakeoverTests: ControllerTakeoverTestCase {
         device.mode = 2
         device.keyTable = ownerTable
         takeover = makeTakeover()
-        control.statusChanged(.active)
+        await control.statusChanged(.active)
         await settle(2)
         XCTAssertEqual(device.keyTable, ownerTable, "the fallback is not written over the controller's table")
         XCTAssertEqual(device.count("write 1"), 0)
@@ -419,7 +421,7 @@ final class ControllerTakeoverTests: ControllerTakeoverTestCase {
         XCTAssertEqual(device.openHandles.count, 0)
         XCTAssertFalse(takeover.isChanged)
         XCTAssertFalse(store.exists)
-        XCTAssertFalse(control.sleepControlHidden)
+        XCTAssertFalse(takeover.sleepControlHidden)
         XCTAssertFalse(lease.isEnded, "an owner's own restore does not end the lease")
     }
 
@@ -582,7 +584,7 @@ final class ControllerTakeoverTests: ControllerTakeoverTestCase {
         XCTAssertTrue(store.exists, "the file stays")
         XCTAssertTrue(takeover.isChanged)
         XCTAssertTrue(takeover.showsGiveBack)
-        XCTAssertTrue(control.sleepControlHidden)
+        XCTAssertTrue(takeover.sleepControlHidden)
     }
 
     func testAFailedRestoreIsTriedAgainWhenTheControllerIsNextActive() async throws {
@@ -596,8 +598,8 @@ final class ControllerTakeoverTests: ControllerTakeoverTestCase {
         device.powerCycle(keyTableSurvives: true)
         var early: ControllerRestoreResult?
         lease.onRestoredEarly = { _, result in early = result }
-        control.statusChanged(.disconnected)
-        control.statusChanged(.active)
+        await control.statusChanged(.disconnected)
+        await control.statusChanged(.active)
         await settle()
         XCTAssertEqual(device.mode, 1)
         XCTAssertFalse(store.exists)
@@ -609,7 +611,7 @@ final class ControllerTakeoverTests: ControllerTakeoverTestCase {
         await activate()
         let lease = try beginLease()
         _ = await lease.perform(.softwareMode)
-        control.statusChanged(.disconnected)
+        await control.statusChanged(.disconnected)
         device.clearLog()
         let r = await lease.restore()
         XCTAssertFalse(r.ok)
@@ -628,9 +630,9 @@ final class ControllerTakeoverTests: ControllerTakeoverTestCase {
         var early: [(ControllerRestoreReason, ControllerRestoreResult)] = []
         lease.onRestoredEarly = { early.append(($0, $1)) }
         device.powerCycle(keyTableSurvives: true)
-        control.statusChanged(.disconnected)
+        await control.statusChanged(.disconnected)
         device.clearLog()
-        control.statusChanged(.active)
+        await control.statusChanged(.active)
         await settle()
         XCTAssertEqual(early.count, 1)
         XCTAssertEqual(early.first?.0, .powerCycle)
@@ -647,8 +649,8 @@ final class ControllerTakeoverTests: ControllerTakeoverTestCase {
         await activate()
         let lease = try beginLease()
         _ = await lease.perform(.readMode)
-        control.statusChanged(.disconnected)
-        control.statusChanged(.active)
+        await control.statusChanged(.disconnected)
+        await control.statusChanged(.active)
         await settle()
         XCTAssertFalse(lease.isEnded)
         XCTAssertEqual(device.count("set mode 1"), 0)
@@ -664,8 +666,8 @@ final class ControllerTakeoverTests: ControllerTakeoverTestCase {
         var early = 0
         lease.onRestoredEarly = { _, _ in early += 1 }
         device.powerCycle(keyTableSurvives: true)
-        control.statusChanged(.disconnected)
-        control.statusChanged(.active)
+        await control.statusChanged(.disconnected)
+        await control.statusChanged(.active)
         await settle(2)
         XCTAssertEqual(early, 0)
         XCTAssertFalse(lease.isEnded)
@@ -695,10 +697,10 @@ final class ControllerTakeoverTests: ControllerTakeoverTestCase {
         var early: [ControllerRestoreReason] = []
         lease.onRestoredEarly = { r, _ in early.append(r) }
         device.powerCycle(keyTableSurvives: true)
-        control.statusChanged(.disconnected)
+        await control.statusChanged(.disconnected)
         lease.suspendPowerCycleRestore(false)
         device.clearLog()
-        control.statusChanged(.active)
+        await control.statusChanged(.active)
         await settle(5)
         XCTAssertEqual(early, [], "the owner's own power cycle")
         XCTAssertFalse(lease.isEnded)
@@ -707,8 +709,8 @@ final class ControllerTakeoverTests: ControllerTakeoverTestCase {
         XCTAssertEqual(seen.table, table(app: [31]), "the run can still read what survived")
 
         device.powerCycle(keyTableSurvives: true)
-        control.statusChanged(.disconnected)
-        control.statusChanged(.active)
+        await control.statusChanged(.disconnected)
+        await control.statusChanged(.active)
         await settle()
         XCTAssertEqual(early, [.powerCycle], "a cycle outside the power step restores as before")
         XCTAssertTrue(lease.isEnded)
@@ -725,8 +727,8 @@ final class ControllerTakeoverTests: ControllerTakeoverTestCase {
         var early: [ControllerRestoreReason] = []
         lease.onRestoredEarly = { r, _ in early.append(r) }
         device.powerCycle(keyTableSurvives: true)
-        control.statusChanged(.disconnected)
-        control.statusChanged(.active)
+        await control.statusChanged(.disconnected)
+        await control.statusChanged(.active)
         await settle()
         XCTAssertEqual(early, [.powerCycle])
     }
@@ -748,11 +750,11 @@ final class ControllerTakeoverTests: ControllerTakeoverTestCase {
         await activate()
         let lease = try beginLease()
         _ = await lease.perform(.softwareMode)
-        control.statusChanged(.disconnected)                // the controller was off when the Mac slept
+        await control.statusChanged(.disconnected)                // the controller was off when the Mac slept
         takeover.macWillSleep()
         await settle()
         XCTAssertTrue(takeover.isChanged)
-        control.statusChanged(.active)                      // and is back on waking
+        await control.statusChanged(.active)                      // and is back on waking
         takeover.macDidWake()
         await settle()
         XCTAssertFalse(takeover.isChanged)
@@ -770,17 +772,17 @@ final class ControllerTakeoverTests: ControllerTakeoverTestCase {
         takeover = makeTakeover()                           // the next launch
         XCTAssertTrue(takeover.isChanged)
         XCTAssertTrue(takeover.showsGiveBack)
-        XCTAssertTrue(control.sleepControlHidden)
+        XCTAssertTrue(takeover.sleepControlHidden)
         XCTAssertEqual(try XCTUnwrap(store.read()).pid, ownPid, "the file is this copy's from now on")
         XCTAssertNil(takeover.begin(owner: "early"), "no new run until the controller is given back")
         XCTAssertEqual(device.frames, [], "nothing is sent while the controller is not active")
-        control.statusChanged(.active)
+        await control.statusChanged(.active)
         await settle(2)
         XCTAssertEqual(device.mode, 1)
         XCTAssertEqual(device.keyTable, copy)
         XCTAssertFalse(store.exists)
         XCTAssertFalse(takeover.isChanged)
-        XCTAssertFalse(control.sleepControlHidden)
+        XCTAssertFalse(takeover.sleepControlHidden)
     }
 
     func testAFileWithThisPidButAnotherStartTimeIsADeadProcessNotThisCopy() async throws {
@@ -789,7 +791,7 @@ final class ControllerTakeoverTests: ControllerTakeoverTestCase {
         device.mode = 2
         takeover = makeTakeover()
         XCTAssertTrue(takeover.isChanged, "the file's state is taken over, not ignored as this copy's own")
-        control.statusChanged(.active)
+        await control.statusChanged(.active)
         await settle(2)
         XCTAssertEqual(device.mode, 1)
         XCTAssertFalse(store.exists)
@@ -803,15 +805,15 @@ final class ControllerTakeoverTests: ControllerTakeoverTestCase {
         takeover = makeTakeover()
         XCTAssertTrue(takeover.externallyChanged)
         XCTAssertFalse(takeover.isChanged, "it is not this copy's change")
-        XCTAssertTrue(control.sleepControlHidden)
+        XCTAssertTrue(takeover.sleepControlHidden)
         XCTAssertFalse(takeover.showsGiveBack, "this copy does not touch another copy's controller")
         XCTAssertNil(takeover.begin(owner: "x"))
-        control.statusChanged(.active)
+        await control.statusChanged(.active)
         await settle(2)
-        control.refreshPeriodic()
-        control.refreshBattery()
-        control.refreshProfileSoon()
-        control.apply(.minutes(5))
+        await control.refreshPeriodic()
+        await control.refreshBattery()
+        await control.refreshProfileSoon()
+        await control.apply(.minutes(5))
         await settle(5)
         XCTAssertEqual(device.frames, [], "no read, no apply: the other copy owns the channel")
         XCTAssertEqual(try XCTUnwrap(store.read()).pid, 777, "its file is left alone")
@@ -824,15 +826,15 @@ final class ControllerTakeoverTests: ControllerTakeoverTestCase {
         alivePids = [777]
         try writeFile(pid: 777, state: ControllerChangeState(softwareMode: true))
         takeover = makeTakeover()
-        control.statusChanged(.active)
+        await control.statusChanged(.active)
         await settle()
         XCTAssertEqual(device.frames, [])
         store.remove()                                      // the other copy gave the controller back
-        control.refreshPeriodic()
+        await control.refreshPeriodic()
         await settle()
         XCTAssertGreaterThan(device.frames.count, 0)
         XCTAssertFalse(takeover.externallyChanged)
-        XCTAssertFalse(control.sleepControlHidden)
+        XCTAssertFalse(takeover.sleepControlHidden)
         XCTAssertNotNil(takeover.begin(owner: "x"))
     }
 
@@ -841,15 +843,15 @@ final class ControllerTakeoverTests: ControllerTakeoverTestCase {
         try writeFile(pid: 777, state: ControllerChangeState(softwareMode: true))
         device.mode = 2
         takeover = makeTakeover()
-        control.statusChanged(.active)
+        await control.statusChanged(.active)
         await settle()
         XCTAssertEqual(device.mode, 2)
         alivePids = []                                      // it crashed
-        control.refreshPeriodic()
+        await control.refreshPeriodic()
         await settle()
         XCTAssertTrue(takeover.isChanged, "its state is adopted")
-        control.statusChanged(.disconnected)
-        control.statusChanged(.active)
+        await control.statusChanged(.disconnected)
+        await control.statusChanged(.active)
         await settle(2)
         XCTAssertEqual(device.mode, 1)
         XCTAssertFalse(store.exists)
@@ -858,10 +860,9 @@ final class ControllerTakeoverTests: ControllerTakeoverTestCase {
     func testTheIdleIdentityInterfaceIsIgnoredForTheRestore() async throws {
         try writeFile(pid: 777, state: ControllerChangeState(softwareMode: true))
         device.mode = 2
-        var linked = false
-        control.channelGate = { linked }                    // only the idle 0x3A09 interface has the control page
+        control.setChannelLinked(false)                     // only the idle 0x3A09 interface has the control page
         takeover = makeTakeover()
-        control.statusChanged(.active)
+        await control.statusChanged(.active)
         await settle(2)
         XCTAssertEqual(device.count("set mode 1"), 0, "nothing goes to the idle identity")
         XCTAssertEqual(device.mode, 2)
@@ -869,9 +870,9 @@ final class ControllerTakeoverTests: ControllerTakeoverTestCase {
         XCTAssertTrue(takeover.isChanged)
         let lease = takeover.begin(owner: "x")
         XCTAssertNil(lease)
-        linked = true                                       // the linked identity's control interface is there
-        control.statusChanged(.disconnected)
-        control.statusChanged(.active)
+        control.setChannelLinked(true)                      // the linked identity's control interface is there
+        await control.statusChanged(.disconnected)
+        await control.statusChanged(.active)
         await settle(2)
         XCTAssertEqual(device.mode, 1)
         XCTAssertFalse(store.exists)
@@ -893,7 +894,7 @@ final class ControllerTakeoverTests: ControllerTakeoverTestCase {
         device.keyTable = table(app: [27, 28, 29])
         device.ignoresHardwareMode = true                   // the launch restore cannot be confirmed
         takeover = makeTakeover()
-        control.statusChanged(.active)
+        await control.statusChanged(.active)
         await settle(2)
         XCTAssertTrue(store.exists)
         XCTAssertTrue(takeover.showsGiveBack)
@@ -911,23 +912,23 @@ final class ControllerTakeoverTests: ControllerTakeoverTestCase {
     func testSleepIsRefusedAndHiddenWhileTheControllerIsChanged() async throws {
         await activate()
         let lease = try beginLease()
-        XCTAssertFalse(control.sleepControlHidden)
+        XCTAssertFalse(takeover.sleepControlHidden)
         _ = await lease.perform(.softwareMode)
-        XCTAssertTrue(control.sleepControlHidden)
+        XCTAssertTrue(takeover.sleepControlHidden)
         device.clearLog()
-        control.apply(.minutes(5))
+        await control.apply(.minutes(5))
         await settle()
         XCTAssertEqual(device.frames, [])
         _ = await lease.restore()
-        XCTAssertFalse(control.sleepControlHidden)
-        control.apply(.minutes(5))
+        XCTAssertFalse(takeover.sleepControlHidden)
+        await control.apply(.minutes(5))
         await settle(2)
         XCTAssertGreaterThan(device.count("set mode 2"), 0, "the sleep setting works again")
     }
 
     func testAnApplyQueuedBeforeTheTakeoverIsRefusedWhenItRuns() async throws {
         await activate()
-        control.apply(.minutes(5))                          // queued, not yet run
+        await control.apply(.minutes(5))                          // queued, not yet run
         alivePids = [777]
         try writeFile(pid: 777, state: ControllerChangeState(softwareMode: true))   // another copy changes the controller
         await settle()
@@ -943,9 +944,8 @@ final class ControllerTakeoverTests: ControllerTakeoverTestCase {
         XCTAssertEqual(device.frames, [], "no keep-alive before software mode")
         _ = await lease.perform(.softwareMode)
         device.clearLog()
-        var busy: [Bool] = []
-        let sub = control.$isBusy.sink { busy.append($0) }
-        defer { sub.cancel() }
+        let busy = StatusLog()
+        control.statusSink = { busy.add($0) }
         await clock.advance(9.5)
         XCTAssertEqual(device.trace, [])
         await clock.advance(1)
@@ -953,7 +953,7 @@ final class ControllerTakeoverTests: ControllerTakeoverTestCase {
         XCTAssertEqual(device.frames, [[8, 0x12], [9, 0x12]])
         await clock.advance(10)
         XCTAssertEqual(device.trace, ["hb 08", "hb 09", "hb 08", "hb 09"])
-        XCTAssertFalse(busy.contains(true), "the keep-alive does not make the busy spinner flicker")
+        XCTAssertFalse(busy.all.contains { $0.isBusy }, "the keep-alive does not make the busy spinner flicker")
         XCTAssertEqual(takeover.heartbeatsSent, 4)
         XCTAssertEqual(takeover.heartbeatsUnanswered, 0)
     }
@@ -963,15 +963,15 @@ final class ControllerTakeoverTests: ControllerTakeoverTestCase {
         let lease = try beginLease()
         _ = await lease.perform(.softwareMode)
         device.answersHeartbeat = false
-        var busy: [Bool] = []
-        let sub = control.$isBusy.sink { busy.append($0) }
-        defer { sub.cancel() }
+        let busy = StatusLog()
+        control.statusSink = { busy.add($0) }
         await clock.advance(15)
         XCTAssertEqual(takeover.heartbeatsSent, 2)
         XCTAssertEqual(takeover.heartbeatsUnanswered, 2)
-        XCTAssertFalse(busy.contains(true))
+        XCTAssertFalse(busy.all.contains { $0.isBusy })
         XCTAssertFalse(lease.isEnded)
-        XCTAssertNil(control.lastError)
+        let lastError = await control.lastError
+        XCTAssertNil(lastError)
         let r = await lease.perform(.readMode)
         XCTAssertTrue(r.isOK, "the lease goes on")
     }
@@ -999,13 +999,13 @@ final class ControllerTakeoverTests: ControllerTakeoverTestCase {
         await activate()
         let lease = try beginLease(consent: false)
         _ = await lease.perform(.quiet(on: true))
-        control.refreshPeriodic()
-        control.refreshBattery()
-        control.refreshProfileSoon()
+        await control.refreshPeriodic()
+        await control.refreshBattery()
+        await control.refreshProfileSoon()
         await settle(3)
         XCTAssertEqual(device.frames, [])
         _ = await lease.perform(.quiet(on: false))
-        control.refreshPeriodic()
+        await control.refreshPeriodic()
         await settle()
         XCTAssertEqual(device.trace, ["get 0f", "get 6e"])
     }
@@ -1015,7 +1015,7 @@ final class ControllerTakeoverTests: ControllerTakeoverTestCase {
         let lease = try beginLease(consent: false)
         _ = await lease.perform(.quiet(on: true))
         lease.end()
-        control.refreshPeriodic()
+        await control.refreshPeriodic()
         await settle()
         XCTAssertEqual(device.trace, ["get 0f", "get 6e"])
     }
@@ -1110,9 +1110,8 @@ final class ControllerTakeoverTests: ControllerTakeoverTestCase {
 
     func testLightRewriteSendsTheLastColoursAgainEveryNSeconds() async throws {
         let lease = try await leaseWithAmber()
-        var busy: [Bool] = []
-        let sub = control.$isBusy.sink { busy.append($0) }
-        defer { sub.cancel() }
+        let busy = StatusLog()
+        control.statusSink = { busy.add($0) }
         let on = await lease.perform(.lightRewrite(every: 12))
         XCTAssertEqual(on.status, 0)
         XCTAssertEqual(on.op, "lightRewrite")
@@ -1129,7 +1128,7 @@ final class ControllerTakeoverTests: ControllerTakeoverTestCase {
         XCTAssertEqual(device.trace, ["write 0", "write 0"])
         XCTAssertEqual(lease.lightRewritesSent, 2)
         XCTAssertEqual(lease.lightRewritesRefused, 0)
-        XCTAssertFalse(busy.contains(true), "a rewrite does not make the busy spinner flicker")
+        XCTAssertFalse(busy.all.contains { $0.isBusy }, "a rewrite does not make the busy spinner flicker")
         let next = await lease.perform(.readMode)
         XCTAssertEqual(next.note, "2 rewrites, 0 refused", "the next op tells the count")
         let again = await lease.perform(.readMode)
@@ -1290,7 +1289,7 @@ final class ControllerTakeoverTests: ControllerTakeoverTestCase {
         XCTAssertFalse(takeover.isChanged)
         XCTAssertFalse(lease.isChanged)
         XCTAssertFalse(store.exists, "the in-flight file is gone")
-        XCTAssertFalse(control.sleepControlHidden)
+        XCTAssertFalse(takeover.sleepControlHidden)
         XCTAssertFalse(r.note?.contains("rainbow") ?? false, "nothing is claimed about the lights: \(r.note ?? "")")
         XCTAssertFalse(lease.isEnded)
     }
@@ -1352,8 +1351,8 @@ final class ControllerTakeoverTests: ControllerTakeoverTestCase {
         _ = await lease.perform(.lights(allColours))
         _ = await lease.perform(.restoreKeepingLights)
         device.powerCycle(keyTableSurvives: true)
-        control.statusChanged(.disconnected)
-        control.statusChanged(.active)
+        await control.statusChanged(.disconnected)
+        await control.statusChanged(.active)
         await settle()
         device.clearLog()
         let r = await lease.perform(.restore)

@@ -177,11 +177,11 @@ final class EnvisionProDevice: ObservableObject, DeviceModule {
     /// `LatencyMeter.nowNs()`), on the main actor. Only observes; set only while a run that records the receiver is going.
     var softwareEventTap: (([UInt8], UInt64) -> Void)?
     /// The release of the lights description's profile button (the learned binding going from active to inactive between two
-    /// reports), on the main actor: the app wires it to `EnvisionProControl.refreshProfileSoon()`. It costs nothing while it
+    /// reports), on the main actor: the app wires it to `ControllerStatusModel.refreshProfileSoon()`, which asks the control (on its own actor). It costs nothing while it
     /// is nil or the description has no profile button, and only looks at reports that differ from the one before.
     var onProfileButtonReleased: (() -> Void)?
     /// The controller's onboard profile slot as the app last read it (nil = unknown), kept here so Developer mode can say what
-    /// it was when a run began. The app wires `EnvisionProControl.profileSlot` to `noteProfileSlot` (every read, also one that
+    /// it was when a run began. The app wires `ControllerStatusModel.profileSlot` (the main-actor copy of the control's slot) to `noteProfileSlot` (every read, also one that
     /// gave the same value). Not published: the screen reads the slot from the control.
     private(set) var lastProfileSlot: Int?
     /// Developer mode: every slot reading with the time it reached the app (ns on `LatencyMeter.nowNs()`), on the main actor.
