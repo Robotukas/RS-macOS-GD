@@ -3,7 +3,6 @@ import XCTest
 
 /// Phase K1: the handle commands of the Bragi channel, byte for byte against the research table
 /// (docs/research/controller-hardware-vs-app.md), and the waits they use.
-@MainActor
 final class BragiHandleFrameTests: XCTestCase {
     /// The frame without its zero padding: `02 <target> <command…>`.
     private func trimmed(_ frame: [UInt8]) -> [UInt8] {
@@ -98,13 +97,16 @@ final class BragiHandleFrameTests: XCTestCase {
 
     // MARK: waits: a handle command waits 2 s and drains 1 s, GET and SET keep 0.6 s and 0.3 s
 
-    private func makeControl(_ clock: FakeControlClock, sent: @escaping ([UInt8]) -> Void) -> EnvisionProControl {
+    @ControlActor
+    private func makeControl(_ clock: FakeControlClock, sent: @escaping @ControlActor ([UInt8]) -> Void) -> EnvisionProControl {
         let c = EnvisionProControl(lights: .empty, scheduler: clock.scheduler)
         c.send = { packet in sent(packet); return true }
+        clock.watch(c)
         c.statusChanged(.active)
         return c
     }
 
+    @ControlActor
     func testHandleCommandWaitsTwoSecondsAndDrainsOneSecond() async {
         let clock = FakeControlClock()
         var sentAt: [(UInt8, TimeInterval)] = []
@@ -112,8 +114,9 @@ final class BragiHandleFrameTests: XCTestCase {
         await clock.advance(5)               // the first read after activation ran, timed out, and drained
         sentAt.removeAll()
         let start = clock.now
-        async let first = control.runExclusive { await $0.exchange(target: 9, command: BragiPacket.closeCommand(handle: 1)) }
-        async let second = control.runExclusive { await $0.exchange(target: 9, command: BragiPacket.getCommand(property: 3)) }
+        // Two tasks on the actor start in the order they were made: the close is queued first.
+        let first = Task { @ControlActor in await control.runExclusive { await $0.exchange(target: 9, command: BragiPacket.closeCommand(handle: 1)) } }
+        let second = Task { @ControlActor in await control.runExclusive { await $0.exchange(target: 9, command: BragiPacket.getCommand(property: 3)) } }
         await clock.advance(1.9)
         XCTAssertEqual(sentAt.count, 1, "still waiting for the close at 1.9 s")
         await clock.advance(0.2)              // 2.1 s: timed out, now draining for 1 s
@@ -127,12 +130,13 @@ final class BragiHandleFrameTests: XCTestCase {
         XCTAssertEqual(sentAt[1].1 - start, 3.0, accuracy: 1e-6)
         XCTAssertEqual(sentAt[0].1 - start, 0, accuracy: 1e-6)
         await clock.advance(5)
-        let a = await first, b = await second
+        let a = await first.value, b = await second.value
         XCTAssertEqual(a.status, EnvisionProControl.Exchange.noReply)
         XCTAssertEqual(b.status, EnvisionProControl.Exchange.noReply)
         control.statusChanged(.disconnected)
     }
 
+    @ControlActor
     func testGetKeepsTheShortWaitAndDrain() async {
         let clock = FakeControlClock()
         var sentAt: [(UInt8, TimeInterval)] = []
@@ -140,8 +144,8 @@ final class BragiHandleFrameTests: XCTestCase {
         await clock.advance(10)
         sentAt.removeAll()
         let start = clock.now
-        async let first = control.runExclusive { await $0.exchange(target: 9, command: BragiPacket.getCommand(property: 3)) }
-        async let second = control.runExclusive { await $0.exchange(target: 9, command: BragiPacket.getCommand(property: 4)) }
+        let first = Task { @ControlActor in await control.runExclusive { await $0.exchange(target: 9, command: BragiPacket.getCommand(property: 3)) } }
+        let second = Task { @ControlActor in await control.runExclusive { await $0.exchange(target: 9, command: BragiPacket.getCommand(property: 4)) } }
         await clock.advance(0.5)
         XCTAssertEqual(sentAt.count, 1)
         await clock.advance(0.2)              // 0.7 s: timed out, draining for 0.3 s
@@ -150,7 +154,7 @@ final class BragiHandleFrameTests: XCTestCase {
         XCTAssertEqual(sentAt.count, 2)
         XCTAssertEqual(sentAt[1].1 - start, 0.9, accuracy: 1e-6)
         await clock.advance(3)
-        _ = await first; _ = await second
+        _ = await first.value; _ = await second.value
         control.statusChanged(.disconnected)
     }
 }

@@ -4,9 +4,9 @@ import XCTest
 /// A controller behind `EnvisionProControl.send` for the takeover tests: answers property GET/SET, the handle commands (open,
 /// close, write, probe, read) and the keep-alive, keeps the mode, the key table and the lighting data, and notes every frame
 /// in a short form (`trace`). The replies are delivered inside `send`, so nothing here needs a timer unless a test makes the
-/// device silent.
-@MainActor
-final class FakeCorsairDevice {
+/// device silent. `send` runs on the control's actor; the test (main actor) reads and sets the fake's state only between its
+/// awaits, never while a request is in flight, so the fake is not tied to either actor.
+final class FakeCorsairDevice: @unchecked Sendable {
     var mode: UInt32 = 1
     var keyTable: [UInt8] = [UInt8](repeating: 1, count: 32)
     private(set) var lighting: [UInt8] = []
@@ -43,12 +43,14 @@ final class FakeCorsairDevice {
 
     var hardwareMode: Bool { mode == 1 }
 
+    @ControlActor
     private func reply(target: UInt8, echo: UInt8, status: UInt8 = 0, payload: [UInt8] = []) {
         var bytes: [UInt8] = [0x01, target == 9 ? 1 : 0, echo, status] + payload
         while bytes.count < 64 { bytes.append(0) }
         _ = control?.handleInputReport(bytes)
     }
 
+    @ControlActor
     private func receive(_ packet: [UInt8]) -> Bool {
         guard packet.count == 64, packet[0] == 0x02 else { XCTFail("bad frame"); return false }
         let target = packet[1]
@@ -131,6 +133,14 @@ final class FakeCorsairDevice {
     }
 }
 
+/// A flag a closure on the control's actor sets and a test on the main actor reads once the awaited work is over.
+final class Flag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var on = false
+    func set() { lock.withLock { on = true } }
+    var value: Bool { lock.withLock { on } }
+}
+
 /// The takeover on a fake controller with a fake clock and a private in-flight file.
 @MainActor
 class ControllerTakeoverTestCase: XCTestCase {
@@ -148,6 +158,7 @@ class ControllerTakeoverTestCase: XCTestCase {
         clock = FakeControlClock()
         device = FakeCorsairDevice()
         control = EnvisionProControl(lights: .bundled, scheduler: clock.scheduler)
+        clock.watch(control)
         device.attach(to: control)
         // Never the owner's folder: a throw-away one under the unit tests' own (`MappingStore.testSupportDirectory`).
         folder = try XCTUnwrap(MappingStore.testSupportDirectory).appendingPathComponent("takeover-\(UUID().uuidString)", isDirectory: true)
@@ -158,12 +169,12 @@ class ControllerTakeoverTestCase: XCTestCase {
     }
 
     override func tearDown() async throws {
-        control.statusChanged(.disconnected)
+        await control.statusChanged(.disconnected)
         try? FileManager.default.removeItem(at: folder)
     }
 
     func makeTakeover(hardware: HardwareDescription = .bundled) -> ControllerTakeover {
-        ControllerTakeover(control: control, hardware: hardware, store: store, scheduler: clock.scheduler,
+        ControllerTakeover(control: control, hardware: hardware, store: store, scheduler: clock.mainScheduler,
                            now: { [clock] in clock!.now }, pid: ownPid, processStart: 1_000,
                            isProcessAlive: { [unowned self] pid, _ in self.alivePids.contains(pid) })
     }
@@ -176,7 +187,7 @@ class ControllerTakeoverTestCase: XCTestCase {
 
     /// The controller turns on; its first reads are done and forgotten.
     func activate() async {
-        control.statusChanged(.active)
+        await control.statusChanged(.active)
         await settle()
         device.clearLog()
     }

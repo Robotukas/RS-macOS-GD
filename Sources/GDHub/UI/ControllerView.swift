@@ -18,7 +18,7 @@ private enum ControllerImages {
 
 struct ControllerView: View {
     @ObservedObject var device: EnvisionProDevice
-    @ObservedObject var control: EnvisionProControl
+    @ObservedObject var control: ControllerStatusModel
     @ObservedObject var hostAudio: HostAudioState
     @StateObject private var menuPresenter = RemapMenuPresenter()
     @AppStorage("controllerViewTab") private var savedTab = ViewTab.all.rawValue
@@ -1651,7 +1651,7 @@ enum DragLog {
 /// Battery and sleep-timer strip under the controller views.
 private struct ControllerStatusStrip: View {
     @ObservedObject var device: EnvisionProDevice
-    @ObservedObject var control: EnvisionProControl
+    @ObservedObject var control: ControllerStatusModel
 
     private var active: Bool { device.status == .active }
 

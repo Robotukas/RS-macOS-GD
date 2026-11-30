@@ -16,6 +16,10 @@ final class AppModel: ObservableObject {
     let guiMode: GUIMode
     /// Corsair "Bragi" control channel: battery readout and sleep timer.
     let control = EnvisionProControl()
+    /// What the screens read of the controller (the control runs on its own actor; this is the main-actor copy).
+    let controllerStatus: ControllerStatusModel
+    /// The control interface the control sends to, handed over from the monitor's device list.
+    private let controlLink = ControlInterfaceLink()
     /// The guard for everything that changes the controller (Developer mode's controller operations): one owner, consent, the
     /// in-flight file and the restore.
     let takeover: ControllerTakeover
@@ -23,6 +27,7 @@ final class AppModel: ObservableObject {
     let hostAudio = HostAudioState()
     private var controlStatusSub: AnyCancellable?
     private var profileSlotSub: AnyCancellable?
+    private var sleepHiddenSub: AnyCancellable?
     /// The volume-key writer of in-app mode (also after a fall-back to in-app). nil while the engine, or another copy, is the owner.
     private var volumeKeys: ConsumerKeyMute?
     private var lifecycleObservers: [NSObjectProtocol] = []
@@ -41,6 +46,7 @@ final class AppModel: ObservableObject {
         modules = [envision]
         monitor = HIDMonitor(matchList: modules.flatMap { $0.matchList })
         takeover = ControllerTakeover(control: control)
+        controllerStatus = ControllerStatusModel(control: control)
 
         monitor.onDeviceMatched = { [weak self] device, page in
             guard let self, let info = self.monitor.info(for: device),
@@ -53,6 +59,9 @@ final class AppModel: ObservableObject {
             guard let self, let route = self.routes.removeValue(forKey: ObjectIdentifier(device)) else { return }
             route.module.interfaceDisconnected(usagePage: route.usagePage)
         }
+        // The linked controller's control interface first: the idle receiver identity has the control page too, and nothing that
+        // changes the controller may go there (the control checks `channelLinked` before every frame of the takeover).
+        monitor.onDevicesChanged = { [weak self] in self?.refreshControlLink() }
         // The gamepad interface (0xFF58, ~1 kHz) is handled synchronously in the HID callback; the Bragi control
         // interface keeps the copying path because its handler can send output reports.
         monitor.synchronousUsagePages = [EnvisionProDevice.gamepadUsagePage]
@@ -61,29 +70,34 @@ final class AppModel: ObservableObject {
         }
         monitor.onInputReport = { [weak self] device, reportID, bytes in
             guard let self, let route = self.routes[ObjectIdentifier(device)] else { return }
-            if reportID == UInt32(BragiPacket.inputReportID),
-               self.monitor.info(for: device)?.hasControlChannel == true,
-               self.control.handleInputReport(bytes) { return }
             route.module.handle(reportID: reportID, bytes: bytes, usagePage: route.usagePage)
         }
-        // The linked controller's control interface first: the idle receiver identity has the control page too, and nothing that
-        // changes the controller may go there (the takeover also checks `channelGate` before every frame).
-        control.send = { [weak self] packet in
-            guard let self, let dev = self.monitor.controlDevice(productId: EnvisionProDevice.linkedProductId) else { return false }
-            return self.monitor.sendOutputReport(device: dev, reportID: BragiPacket.outputReportID, bytes: packet) == kIOReturnSuccess
-        }
-        control.channelGate = { [weak self] in
-            self?.monitor.controlDevice(productId: EnvisionProDevice.linkedProductId, only: true) != nil
-        }
-        // A Profile press just ended: read the slot soon (the controller changes it a moment after the press).
+        // The Bragi replies (report 0x01 of the control interface) go to the control channel on its own actor, one hop with the
+        // copied bytes: the one path for replies. What the control does not take (a late or stray report) is handed on to the
+        // device on the main actor, as it always was, so the raw log keeps showing it.
         let control = control
-        envision.onProfileButtonReleased = { control.refreshProfileSoon() }
+        monitor.onControlReply = { [weak self] device, bytes in
+            ControlActor.post {
+                if control.handleInputReport(bytes) { return }
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated { self?.passOn(device: device, reportID: UInt32(BragiPacket.inputReportID), bytes: bytes) }
+                }
+            }
+        }
+        let link = controlLink
+        control.send = { packet in link.send(packet) }
+        // A Profile press just ended: read the slot soon (the controller changes it a moment after the press).
+        let status = controllerStatus
+        envision.onProfileButtonReleased = { status.refreshProfileSoon() }
         // Every slot reading (also a repeat of the same value) goes to the device, which hands it to a Developer run.
-        profileSlotSub = control.$profileSlot.sink { [weak envision] slot in envision?.noteProfileSlot(slot) }
+        profileSlotSub = status.$profileSlot.sink { [weak envision] slot in envision?.noteProfileSlot(slot) }
+        // Whether the sleep setting is hidden is the takeover's to say.
+        sleepHiddenSub = takeover.$sleepControlHidden.sink { [weak status] hidden in status?.setSleepControlHidden(hidden) }
         hostAudio.start()
-        controlStatusSub = envision.$status.sink { [weak self] status in
-            // $status emits before the property changes; hop so the control sees settled state.
-            DispatchQueue.main.async { MainActor.assumeIsolated { self?.control.statusChanged(status) } }
+        controlStatusSub = envision.$status.sink { status in
+            // $status emits before the property changes; hop so the control sees settled state. The hop to the control's
+            // actor keeps the order of the changes.
+            DispatchQueue.main.async { MainActor.assumeIsolated { ControlActor.post { control.statusChanged(status) } } }
         }
         monitor.start()
         envision.recoverInterruptedEditIfNeeded()
@@ -114,6 +128,19 @@ final class AppModel: ObservableObject {
         if mode == .inApp { wireVirtualPad() }
         // The engine could not start: this session owns the pad itself (E1 fallback).
         driver.onFallbackToInApp = { [weak self] in self?.wireVirtualPad() }
+    }
+
+    /// A report of the control interface that the control channel did not take: on to the module, like any other.
+    private func passOn(device: IOHIDDevice, reportID: UInt32, bytes: [UInt8]) {
+        guard let route = routes[ObjectIdentifier(device)] else { return }
+        route.module.handle(reportID: reportID, bytes: bytes, usagePage: route.usagePage)
+    }
+
+    /// The monitor's device list changed: the control's sender and its "is this the linked controller's interface" check
+    /// follow it (both are read on the control's actor, so they are handed over, not asked for).
+    private func refreshControlLink() {
+        controlLink.set(monitor.controlDevice(productId: EnvisionProDevice.linkedProductId))
+        control.setChannelLinked(monitor.controlDevice(productId: EnvisionProDevice.linkedProductId, only: true) != nil)
     }
 
     /// Feeds the virtual pad from the controller and ties it to the app and system lifecycle (design §5.6).
@@ -174,7 +201,7 @@ struct GDHubApp: App {
             // The app has no editable text field, so ⌘Z is free to undo layout edits (enabled only while editing).
             CommandGroup(replacing: .undoRedo) { UndoCommand(device: model.envision, editor: model.envision.editor) }
             CommandMenu("Layout") { LayoutCommands(device: model.envision, editor: model.envision.editor) }
-            CommandMenu("Controller") { ControllerCommands(control: model.control, takeover: model.takeover) }
+            CommandMenu("Controller") { ControllerCommands(control: model.controllerStatus, takeover: model.takeover) }
             CommandMenu("Driver") { DriverCommands(driver: model.driver, device: model.envision) }
         }
     }
@@ -192,7 +219,7 @@ struct RootView: View {
             }
             .navigationSplitViewColumnWidth(min: 180, ideal: 220)
         } detail: {
-            EnvisionProScreen(device: model.envision, control: model.control, hostAudio: model.hostAudio)
+            EnvisionProScreen(device: model.envision, control: model.controllerStatus, hostAudio: model.hostAudio)
         }
     }
 }
@@ -222,7 +249,7 @@ private struct DeviceRow: View {
 
 private struct EnvisionProScreen: View {
     @ObservedObject var device: EnvisionProDevice
-    @ObservedObject var control: EnvisionProControl
+    @ObservedObject var control: ControllerStatusModel
     @ObservedObject var hostAudio: HostAudioState
     @AppStorage("showInputMonitor") private var showMonitor = true
 
@@ -317,7 +344,7 @@ struct UndoCommand: View {
 
 /// Controller menu: battery readout and the sleep-timer presets (checkmark on the current one).
 struct ControllerCommands: View {
-    @ObservedObject var control: EnvisionProControl
+    @ObservedObject var control: ControllerStatusModel
     @ObservedObject var takeover: ControllerTakeover
 
     var body: some View {
