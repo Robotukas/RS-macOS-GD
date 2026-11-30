@@ -124,6 +124,19 @@ final class EngineIsolationTests: XCTestCase {
         XCTAssertFalse(text.contains("ScheduleWithRunLoop"))
     }
 
+    /// The C2 install of 2026-11-30 crashed the engine at launch: IOKit asserts "Device has already been activated/cancelled"
+    /// when a callback is registered on the device reference the activated manager hands out. Every per-device call goes to
+    /// the reader's own reference (`own`, from IOHIDDeviceCreate), never to the manager's `device`.
+    func testInterfaceFourReaderSchedulesItsOwnDeviceReference() throws {
+        let text = try String(contentsOf: root.appendingPathComponent("Engine/InterfaceFourReader.swift"), encoding: .utf8)
+        XCTAssertTrue(text.contains("IOHIDDeviceCreate(kCFAllocatorDefault, IOHIDDeviceGetService(device))"))
+        for call in ["IOHIDDeviceOpen(", "IOHIDDeviceRegisterInputReportCallback(", "IOHIDDeviceSetDispatchQueue(",
+                     "IOHIDDeviceSetCancelHandler(", "IOHIDDeviceActivate("] {
+            XCTAssertFalse(text.contains(call + "device"), "\(call) on the manager's reference")
+            XCTAssertTrue(text.contains(call + "own"), "\(call) on the reader's own reference")
+        }
+    }
+
     /// C2: the link runs on its own queue and the actor: no main thread, no main run loop, never the pad's queue.
     func testLinkFilesUseNeitherTheMainThreadNorVhidQueue() throws {
         let banned = ["vhidQueue", "RunLoop.main", "DispatchQueue.main", "CFRunLoopGetMain", "MainActor", "dispatchMain"]
