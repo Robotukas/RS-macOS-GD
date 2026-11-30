@@ -2171,7 +2171,8 @@ struct DevRunCore {
         att.answer = text
         att.typed = true
         att.answeredMs = (seconds * 1000 * 10).rounded() / 10
-        att.verdict = .recorded("Typed: \(text).")
+        // The owner's own full stop (or ? or !) is not doubled.
+        att.verdict = .recorded("Typed: \(text)" + (text.last.map { ".!?".contains($0) } == true ? "" : "."))
         att.metrics.detail = "Typed: \(text) (began typing after \(String(format: "%.1f", seconds)) s)"
         append(att, to: idx)
         cur = nil
