@@ -139,7 +139,7 @@ final class DevRequirementCheckTests: XCTestCase {
         XCTAssertEqual(DevRequirementCheck.holdBlock(template: t, hold: held(.off, setting: false), mode: .engine),
                        "Turn on Controller → Let GDHub run the controller first: this test checks that GDHub holds the controller.")
         XCTAssertEqual(DevRequirementCheck.holdBlock(template: t, hold: held(.settingUp), mode: .engine),
-                       "GDHub is still setting up the hold: wait until the bar is Green, then press Start.")
+                       "GDHub is still setting up its hold on the controller: wait a few seconds, then press Start again.")
         XCTAssertEqual(DevRequirementCheck.holdBlock(template: t, hold: held(.off), mode: .engine),
                        "GDHub is not holding the controller yet (it waits for the controller to be on and awake): wait until the bar is Green, then press Start.")
         var paused = held(.paused)
