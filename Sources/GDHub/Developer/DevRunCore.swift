@@ -374,6 +374,11 @@ struct DevRunCore {
         case softwareEvent(hex: String, tNs: UInt64)
         /// The owner's answer to the open ask (one of its buttons).
         case answer(String)
+        /// The owner's own words for the open ask (not the consent ask), typed instead of a button (owner, 2026-11-30: "just
+        /// allow me to type it answer").
+        case typedAnswer(String)
+        /// The owner began typing an answer: a timed question stops counting down, and the time the owner noticed is now.
+        case typingStarted
         /// Answers the open prompt: "Run anyway" for `.runAnyway`, "Re-arm" for `.rearmLatched`.
         case runAnyway
         case cancelSwitch
@@ -648,6 +653,8 @@ struct DevRunCore {
         var rewound = false
         /// An ask step: when the question was put.
         var askStartNs: UInt64 = 0
+        /// When the owner began typing an answer to this ask (the first time); a timed ask does not run out after it.
+        var typingStartNs: UInt64?
         /// A power step: whether the controller has been seen inactive since it began, and when it first was.
         var powerStartNs: UInt64 = 0
         var powerSawInactive = false
@@ -778,6 +785,8 @@ struct DevRunCore {
         case .restoredEarly(let why, let r): onRestoredEarly(why, r, a: &a)
         case .softwareEvent(let hex, let t): onSoftwareEvent(hex: hex, tNs: t, a: &a)
         case .answer(let text): onAnswer(text, a: &a)
+        case .typedAnswer(let text): onTypedAnswer(text, a: &a)
+        case .typingStarted: onTypingStarted()
         case .runAnyway: answerRunAnyway(a: &a)
         case .cancelSwitch: cancelSwitch(a: &a)
         case .rerun(let i, let p): rerun([i], pass: p, a: &a)
@@ -2132,8 +2141,31 @@ struct DevRunCore {
         what + (controllerTouched ? " after going back to it; the controller is given back." : "; nothing was written to the controller.")
     }
 
+    /// The owner began typing: kept once; a timed ask no longer runs out (the owner is answering).
+    private mutating func onTypingStarted() {
+        guard case .step(_, .ask) = state, cur != nil, let r = rs, !r.step.isConsentAsk, cur!.typingStartNs == nil else { return }
+        cur!.typingStartNs = clock
+    }
+
+    /// The owner's own words. The time kept is when typing began (when the owner saw it), not when Return was pressed.
+    private mutating func onTypedAnswer(_ raw: String, a: inout [Action]) {
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard case .step(let idx, .ask) = state, let c = cur, let r = rs, !r.step.isConsentAsk, !text.isEmpty else { return }
+        var att = makeAttempt(c, raw: [])
+        let noticed = c.typingStartNs ?? clock
+        let seconds = noticed >= c.askStartNs ? Double(noticed - c.askStartNs) / 1e9 : 0
+        att.answer = text
+        att.typed = true
+        att.answeredMs = (seconds * 1000 * 10).rounded() / 10
+        att.verdict = .recorded("Typed: \(text).")
+        att.metrics.detail = "Typed: \(text) (began typing after \(String(format: "%.1f", seconds)) s)"
+        append(att, to: idx)
+        cur = nil
+        enterStep(at: pos + 1, a: &a)
+    }
+
     private mutating func tickAsk(now: UInt64, a: inout [Action]) {
-        guard let c = cur, let r = rs, case .step(let idx, .ask) = state, let limit = r.step.askSeconds,
+        guard let c = cur, c.typingStartNs == nil, let r = rs, case .step(let idx, .ask) = state, let limit = r.step.askSeconds,
               now >= c.askStartNs, now - c.askStartNs >= UInt64(limit * 1e9) else { return }
         var att = makeAttempt(c, raw: [])
         let words = "no change in \(limit == limit.rounded() ? String(Int(limit)) : String(limit)) s"
@@ -2655,6 +2687,9 @@ struct DevRunCore {
             case .controller:
                 return ("Talking to the controller…", "", nil, nil)
             case .ask:
+                if c.typingStartNs != nil {
+                    return (r.step.title, "Type what you saw and press Return. The step waits while you type.", nil, nil)
+                }
                 let total = r.step.askSeconds.map { UInt64($0 * 1e9) }
                 return (r.step.title, r.step.detail, total, total == nil ? nil : c.askStartNs)
             case .power:

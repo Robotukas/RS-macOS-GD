@@ -393,6 +393,16 @@ class SummaryTests(unittest.TestCase):
         self.assertIn("U4 Profile step (pressed back to the start colour): pass: back to the start colour.", lines)
         self.assertFalse(any("Did the light change colour" in l for l in lines))
 
+    def test_a_typed_answer_is_marked_with_when_typing_began(self):
+        typed = attempt("recorded", "Typed: Something else: rainbow run.", answer="Something else: rainbow run", answeredMs=4200.0, typed=True)
+        code, out, err = run(self.tmp.write("r.json", of("hw-every-control", [step(0, "own-g5-answer", "ask", typed)])))
+        self.assertEqual(code, 0, err)
+        self.assertIn("  answer: Something else: rainbow run (typed by the owner; began after 4.2 s)", out)
+        data = json.loads(run("--json", self.tmp.write("r2.json", of("hw-every-control", [step(0, "own-g5-answer", "ask", typed)])))[1])
+        self.assertTrue(data["steps"][0]["typed"])
+        self.assertIn("P1 G5 pressed twice, the controller's own mode, asked whether the light or anything else changed: "
+                      "Something else: rainbow run.", data["summary"])
+
     def test_a_press_counted_before_go_is_marked(self):
         early = attempt("recorded", receiver=rec((0,) * 7), earlyPress=True)
         code, out, err = run(self.tmp.write("r.json", of("hw-every-control", [step(0, "own-lt", "record", early)])))

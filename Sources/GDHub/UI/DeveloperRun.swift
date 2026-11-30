@@ -142,6 +142,10 @@ struct DevPadOverlay: Equatable {
 /// Observes the session for the views that draw a run.
 struct DevInstructionBox: View {
     @ObservedObject var session: DevSession
+    /// The owner's own words for the open question, the text box's focus, and the "Something else" the words go with.
+    @State private var typed = ""
+    @FocusState private var typing: Bool
+    @State private var other: String?
 
     var body: some View {
         let tint = session.isGo && !session.isPaused ? Color.green : DevPalette.purple
@@ -161,12 +165,13 @@ struct DevInstructionBox: View {
                 // Back is always there, also for a run that changes the controller: the step it lands on does its ops again
                 // (they are idempotent), and consent already given stays given. Not offered while ops are in flight (the
                 // core ignores it then) nor while the controller is being put back.
+                // While the owner types, the arrows and Esc belong to the text box, not to Back, Skip and Stop.
                 Button { session.back() } label: { Text("↶ " + session.backLabel) }
-                    .keyboardShortcut(.leftArrow, modifiers: [])
+                    .keyboardShortcut(typing ? nil : KeyboardShortcut(.leftArrow, modifiers: []))
                     .disabled(!session.canGoToPreviousStep && !session.isRunning)
                     .help("During a step: redo it; before it starts: previous step (←)")
                 Button { session.skip() } label: { Text("Skip →") }
-                    .keyboardShortcut(.rightArrow, modifiers: [])
+                    .keyboardShortcut(typing ? nil : KeyboardShortcut(.rightArrow, modifiers: []))
                     .help(session.ask?.isConsent == true
                           ? "Same as Stop: the run ends and anything changed on the controller is put back (→)"
                           : "Skip this step; it is marked skipped (→)")
@@ -179,10 +184,12 @@ struct DevInstructionBox: View {
                     .help("Pause for a call or a break and resume from the same step (Space)")
                 }
                 Button { session.stop() } label: { Text("■ Stop") }
-                    .keyboardShortcut(.cancelAction)
+                    .keyboardShortcut(typing ? nil : .cancelAction)
                     .help("End the run now; the table shows the steps done so far (Esc)")
             }
         }
+        // A new question (or none: Back, Skip, the next step) starts with an empty box.
+        .onChange(of: session.ask?.step) { _, _ in clearTyped() }
         .padding(.vertical, 10)
         .padding(.horizontal, 14)
         .background(DevPalette.purpleSoft.opacity(0.9), in: RoundedRectangle(cornerRadius: 10))
@@ -190,17 +197,61 @@ struct DevInstructionBox: View {
         .padding(.horizontal)
     }
 
-    /// One button per answer of the open question (no key shortcuts, no text field); the consent ask has Go on and Stop.
+    /// One button per answer of the open question, and (not on the consent ask) a text box for the owner's own words (owner,
+    /// 2026-11-30: "just allow me to type it answer"). "Something else" opens the box instead of answering: the words go with
+    /// it ("Something else: …"), and Return on an empty box answers "Something else" alone. The consent ask has Go on and Stop.
     @ViewBuilder private var askAnswers: some View {
         if let ask = session.ask {
-            DevFlowLayout(spacing: 8) {
-                ForEach(Array(ask.choices.enumerated()), id: \.offset) { i, choice in
-                    Button(choice) { session.answer(choice) }
+            VStack(alignment: .leading, spacing: 6) {
+                DevFlowLayout(spacing: 8) {
+                    ForEach(Array(ask.choices.enumerated()), id: \.offset) { i, choice in
+                        Button(choice) {
+                            if !ask.isConsent, Self.opensTextBox(choice) {
+                                other = choice
+                                typing = true
+                                session.typingStarted()
+                            } else {
+                                session.answer(choice)
+                            }
+                        }
                         .accessibilityIdentifier("dev.ask.\(i)")
+                    }
+                }
+                if !ask.isConsent {
+                    HStack(spacing: 6) {
+                        TextField(other.map { "\($0): what did you see? Press Return to send" } ?? "Or type what you saw, then press Return",
+                                  text: $typed)
+                            .textFieldStyle(.roundedBorder)
+                            .focused($typing)
+                            .onSubmit { submitTyped() }
+                            .onChange(of: typed) { _, now in if !now.isEmpty { session.typingStarted() } }
+                            .accessibilityIdentifier("dev.ask.typed")
+                        Button("Send") { submitTyped() }
+                            .disabled(typed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && other == nil)
+                    }
                 }
             }
             .padding(.top, 6)
         }
+    }
+
+    /// The buttons that open the text box rather than answer at once.
+    static func opensTextBox(_ choice: String) -> Bool { choice == "Something else" || choice == "Somewhere else" }
+
+    private func submitTyped() {
+        let words = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !words.isEmpty {
+            session.answerTyped(other.map { "\($0): \(words)" } ?? words)
+        } else if let other {
+            session.answer(other)
+        }
+        clearTyped()
+    }
+
+    private func clearTyped() {
+        typed = ""
+        other = nil
+        typing = false
     }
 }
 
