@@ -391,8 +391,11 @@
       "expect" : {
         "choices" : [
           "Nothing happened",
-          "The light changed",
+          "The light changed colour",
+          "The light got dimmer or brighter",
           "The light went off",
+          "The light blinked",
+          "The Mac's sound changed",
           "Something else",
           "Not sure"
         ]
@@ -788,8 +791,11 @@
       "expect" : {
         "choices" : [
           "Nothing happened",
-          "The light changed",
+          "The light changed colour",
+          "The light got dimmer or brighter",
           "The light went off",
+          "The light blinked",
+          "The Mac's sound changed",
           "Something else",
           "Not sure"
         ]
@@ -831,5 +837,5 @@
     }
   ],
   "title" : "Controller keys: every control in software mode (P1)",
-  "version" : 1
+  "version" : 2
 }

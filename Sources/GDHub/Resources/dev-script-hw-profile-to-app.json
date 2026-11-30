@@ -43,9 +43,10 @@
       "detail" : "Only the press just made counts.",
       "expect" : {
         "choices" : [
-          "Changed colour",
           "Nothing happened",
+          "Changed colour",
           "Went off",
+          "Blinked, then stayed the same",
           "A moving rainbow",
           "Something else",
           "Not sure"
@@ -84,9 +85,10 @@
       "detail" : "Only the press just made counts.",
       "expect" : {
         "choices" : [
-          "Changed colour",
           "Nothing happened",
+          "Changed colour",
           "Went off",
+          "Blinked, then stayed the same",
           "A moving rainbow",
           "Something else",
           "Not sure"
@@ -129,9 +131,10 @@
       "detail" : "Only the press just made counts.",
       "expect" : {
         "choices" : [
-          "Changed colour",
           "Nothing happened",
+          "Changed colour",
           "Went off",
+          "Blinked, then stayed the same",
           "A moving rainbow",
           "Something else",
           "Not sure"
@@ -161,5 +164,5 @@
     }
   ],
   "title" : "Controller keys: Profile handed to the app (H4)",
-  "version" : 2
+  "version" : 3
 }
