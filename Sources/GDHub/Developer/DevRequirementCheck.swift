@@ -55,7 +55,8 @@ enum DevRequirementCheck {
         let colour = hold.colourName ?? HoldParameters().barColourName
         switch hold.state {
         case .held: return nil
-        case .settingUp: return "GDHub is still setting up the hold: wait until the bar is \(colour), then press Start."
+        // Not "wait until the bar is Green": a bar the controller keeps dark would make that wait for ever (row 21, 2026-11-30).
+        case .settingUp: return "GDHub is still setting up its hold on the controller: wait a few seconds, then press Start again."
         case .paused, .stopped:
             return (hold.menuLine ?? "GDHub is not holding the controller") + ". Turn Let GDHub run the controller off and on again, then press Start."
         case .off:

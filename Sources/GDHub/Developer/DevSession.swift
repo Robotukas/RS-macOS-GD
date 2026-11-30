@@ -496,6 +496,16 @@ final class DevSession: ObservableObject {
         send(.rerunFailed(pass: pass))
     }
 
+    /// After a stopped run: runs the steps it did not finish and keeps the rest of its results.
+    func continueRun(pass: Int? = nil) {
+        guard !isRunning, finishedWithResults, startBlockReason == nil, !core.usesController else { return }
+        prepareForRerun()
+        send(.continueRun(pass: pass))
+    }
+
+    /// The steps "Continue" would run (empty when there is nothing to continue).
+    func unfinishedSteps(pass: Int? = nil) -> [Int] { core.unfinishedSteps(pass: pass ?? shownPass) }
+
     /// The pass the table and a re-run use: the last, or the App pass when the Driver pass stood down.
     private var shownPass: Int { core.shownPass }
 

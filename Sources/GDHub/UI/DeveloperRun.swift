@@ -183,9 +183,9 @@ struct DevInstructionBox: View {
                     .keyboardShortcut(.space, modifiers: [])
                     .help("Pause for a call or a break and resume from the same step (Space)")
                 }
+                // No key for Stop: an Esc pressed by accident ended a 20-minute run (owner, 2026-11-30).
                 Button { session.stop() } label: { Text("■ Stop") }
-                    .keyboardShortcut(typing ? nil : .cancelAction)
-                    .help("End the run now; the table shows the steps done so far (Esc)")
+                    .help("End the run now; the table shows the steps done so far. A run that does not change the controller can be continued afterwards")
             }
         }
         // A new question (or none: Back, Skip, the next step) starts with an empty box.
@@ -457,6 +457,13 @@ struct DevResultTable: View {
                 let failed = session.failedCount()
                 if failed > 0 && !session.isRunning && !session.usesController {
                     Button("Re-run failed (\(failed))") { session.rerunFailed() }
+                }
+                // A run that was stopped goes on from where it stopped; the results so far stay.
+                let left = session.unfinishedSteps()
+                if let first = left.first, !session.isRunning, !session.usesController {
+                    Button("Continue from step \(first + 1) (\(left.count) left)") { session.continueRun() }
+                        .help("Runs the steps the run did not finish and keeps the results it has")
+                        .accessibilityIdentifier("dev.continue")
                 }
                 Spacer()
             }

@@ -1550,6 +1550,43 @@ final class DevRunCoreControllerTests: XCTestCase {
         XCTAssertFalse(DevInstructionBox.opensTextBox("Not sure"))
     }
 
+    // MARK: Continue after a stop (owner, 2026-11-30: "I pressed ESC accidentally. Why can't I resume?")
+
+    func testAStoppedRunContinuesFromTheStepItStoppedInAndKeepsWhatItHad() {
+        let r = CRig()
+        r.start([R.ask("one", ["A", "Not sure"]), R.ask("two", ["B", "Not sure"]), R.ask("three", ["C", "Not sure"])])
+        r.idle(200)
+        r.send(.answer("A"))
+        r.idle(200)
+        r.send(.stop)                                   // stopped in step two
+        XCTAssertEqual(r.core.state, .finished)
+        XCTAssertEqual(r.core.unfinishedSteps(), [1, 2], "the step it stopped in and the one after")
+        r.send(.continueRun())
+        r.idle(500)
+        XCTAssertEqual(r.core.state, .step(index: 1, phase: .ask))
+        r.send(.answer("B"))
+        r.idle(200)
+        r.send(.answer("C"))
+        r.idle(200)
+        XCTAssertEqual(r.core.state, .finished)
+        XCTAssertEqual(r.attempt(0)?.answer, "A", "the result from before the stop stays")
+        XCTAssertEqual(r.attempt(1)?.answer, "B")
+        XCTAssertEqual(r.attempt(2)?.answer, "C")
+        XCTAssertEqual(r.core.unfinishedSteps(), [], "nothing left to continue")
+        XCTAssertTrue(r.core.notes.contains { $0.hasPrefix("Continued from step 2 (two) after the run was stopped") }, "\(r.core.notes)")
+    }
+
+    func testARunThatChangesTheControllerHasNoContinue() {
+        let r = CRig()
+        r.start([R.consent(), R.ask("q", ["A"], ops: [R.software]), R.ask("later", ["A"])])
+        r.goOn()
+        r.answerOps(step: 1)
+        r.send(.stop)
+        r.send(.restoreResult(CRig.restoredOK))
+        XCTAssertEqual(r.core.state, .finished)
+        XCTAssertEqual(r.core.unfinishedSteps(), [], "no re-run where the controller is changed: consent and software mode would be skipped")
+    }
+
     func testNoPressWithoutTheFieldWaitsForever() {
         let r = CRig()
         r.start([R.press()], recordReceiver: true, keyTable: R.keyTable)

@@ -391,6 +391,9 @@ struct DevRunCore {
         /// After `finished`: run one step again (on the last pass unless `pass` says otherwise).
         case rerun(Int, pass: Int? = nil)
         case rerunFailed(pass: Int? = nil)
+        /// After a run that was stopped: run the steps it did not finish, in order, and merge them into its results (owner,
+        /// 2026-11-30: "I pressed ESC accidentally. Why can't I resume?").
+        case continueRun(pass: Int? = nil)
     }
 
     enum Action: Equatable {
@@ -800,6 +803,11 @@ struct DevRunCore {
         case .cancelSwitch: cancelSwitch(a: &a)
         case .rerun(let i, let p): rerun([i], pass: p, a: &a)
         case .rerunFailed(let p): rerunFailed(pass: p, a: &a)
+        case .continueRun(let p):
+            let left = unfinishedSteps(pass: p)
+            if let first = left.first, let s = setup {
+                rerun(left, pass: p, note: "Continued from step \(first + 1) (\(s.steps[first].step.id)) after the run was stopped; the earlier results of this pass are kept.", a: &a)
+            }
         }
         putPathBackAfterHandOvers(&a)
         refreshOutputs(&a)
@@ -2591,7 +2599,23 @@ struct DevRunCore {
         rerun(idx, pass: p, a: &a)
     }
 
-    private mutating func rerun(_ indices: [Int], pass p: Int?, a: inout [Action]) {
+    /// The steps of a finished pass that a stopped run did not finish: the one it stopped in and every one with no result yet,
+    /// in order. Empty for a run that ended normally, and for a template that changes the controller (no re-run there).
+    func unfinishedSteps(pass p: Int? = nil) -> [Int] {
+        guard state == .finished, let s = setup, !usesController else { return [] }
+        let p = p ?? shownPass
+        guard results.indices.contains(p) else { return [] }
+        return s.steps.indices.filter { i in
+            guard s.steps[i].skipReason == nil else { return false }
+            switch Self.latestVerdict(results[p][i]) {
+            case nil: return true
+            case .invalid(let why)?: return why == "stopped"
+            default: return false
+            }
+        }
+    }
+
+    private mutating func rerun(_ indices: [Int], pass p: Int?, note: String? = nil, a: inout [Action]) {
         guard state == .finished, let s = setup, !indices.isEmpty, !usesController else { return }
         let p = p ?? shownPass
         let valid = indices.filter { s.steps.indices.contains($0) && s.steps[$0].skipReason == nil }
@@ -2604,7 +2628,7 @@ struct DevRunCore {
         resetPassFlags()
         pathEvents = []
         handOverValue = nil
-        notes.append("Re-run of \(valid.map { s.steps[$0].step.id }.joined(separator: ", ")) merged into the earlier results of this pass.")
+        notes.append(note ?? "Re-run of \(valid.map { s.steps[$0].step.id }.joined(separator: ", ")) merged into the earlier results of this pass.")
         rerunStartedAt = s.startedAt.addingTimeInterval(clock >= s.nowNs ? Double(clock - s.nowNs) / 1e9 : 0)
         lastHighlights = nil
         lastInstruction = nil
