@@ -1363,6 +1363,67 @@ final class DevRunCoreControllerTests: XCTestCase {
         XCTAssertEqual(r.attempt(0)?.pressSource, "softwareEvent")
     }
 
+    // MARK: The owner's row 20 run of 2026-11-30 (LT pulled before Go, the unseen 10 s, nothing green)
+
+    func testAPressBeforeGoOnAPressStepCountsOnceTheControlWasSeenAtRest() {
+        let r = CRig()
+        r.start([R.press(noPress: 10)], recordReceiver: true, keyTable: R.keyTable)
+        r.idle(100)                                    // the step is on screen, Profile up: seen at rest
+        XCTAssertFalse(r.core.isGo, "before Go")
+        r.holdProfile(200)                             // the owner presses at once, as the title says
+        XCTAssertEqual(r.core.state, .step(index: 0, phase: .window), "the press counts: Go is the press")
+        r.frame(profile: false)
+        r.idle(1_000)
+        XCTAssertEqual(r.core.state, .finished, "ended early: back at rest")
+        let a = r.attempt(0)
+        XCTAssertEqual(a?.earlyPress, true)
+        XCTAssertNil(a?.timedOut)
+        XCTAssertTrue(a?.metrics.detail.hasSuffix(DevRecorder.earlyPressText) ?? false, a?.metrics.detail ?? "")
+        XCTAssertFalse(DevRunCore.noPressRecorded(r.core.results[0][0], kind: .record), "a press: green")
+    }
+
+    func testAPressCarriedIntoTheStepDoesNotCountBeforeGo() {
+        let r = CRig()
+        r.start([R.press(noPress: 10)], recordReceiver: true, keyTable: R.keyTable)
+        r.holdProfile(600)                             // down from the step's first frame: not seen at rest in the step
+        XCTAssertEqual(r.core.state, .step(index: 0, phase: .ready))
+        XCTAssertFalse(r.core.isGo)
+        r.frame(profile: false)
+        r.untilGo()
+        r.holdProfile(200)
+        XCTAssertEqual(r.core.state, .step(index: 0, phase: .window))
+        r.frame(profile: false)
+        r.idle(1_000)
+        XCTAssertEqual(r.core.state, .finished)
+        XCTAssertNil(r.attempt(0)?.earlyPress, "pressed after Go as before")
+    }
+
+    func testAfterGoTheNoPressTimeIsTheRingAndTheWordsSaySo() throws {
+        let r = CRig()
+        r.start([R.press(noPress: 10)], recordReceiver: true, keyTable: R.keyTable)
+        r.untilGo()
+        r.idle(50)
+        let last = try XCTUnwrap(r.log.compactMap { action -> (String, UInt64?)? in
+            if case .setInstruction(_, let detail, let total, _) = action { return (detail, total) } else { return nil }
+        }.last)
+        XCTAssertTrue(last.0.hasPrefix("Your turn: do it now. If nothing is pressed, this step moves on by itself when the ring runs out (10 s)."), last.0)
+        XCTAssertEqual(last.1, 10_000_000_000, "the ring counts the 10 s")
+        XCTAssertFalse(last.0.contains("Take your time"))
+    }
+
+    func testAPressStepThatRanOutIsAmberAndATimedQuestionIsNot() {
+        let r = CRig()
+        r.start([R.press(noPress: 10), R.ask("q", ["Nothing changed", "Not sure"], seconds: 5)], recordReceiver: true, keyTable: R.keyTable)
+        r.untilGo()
+        r.idle(10_500)
+        XCTAssertEqual(r.core.state, .step(index: 1, phase: .ask))
+        XCTAssertTrue(DevRunCore.noPressRecorded(r.core.results[0][0], kind: .record), "no press: amber")
+        r.idle(6_000)
+        XCTAssertEqual(r.attempt(1)?.timedOut, true)
+        XCTAssertFalse(DevRunCore.noPressRecorded(r.core.results[0][1], kind: .ask), "a question that ran out is a nothing-changed answer: green")
+        XCTAssertEqual(DevPalette.recorded, DevPalette.pass, "a done step is green")
+    }
+
     func testNoPressWithoutTheFieldWaitsForever() {
         let r = CRig()
         r.start([R.press()], recordReceiver: true, keyTable: R.keyTable)
