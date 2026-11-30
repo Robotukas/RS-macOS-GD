@@ -151,6 +151,9 @@ final class EngineIsolationTests: XCTestCase {
             XCTAssertFalse(text.contains(call + "device"), "\(call) on the manager's reference")
             XCTAssertTrue(text.contains(call + "own"), "\(call) on the reader's own reference")
         }
+        // C3: the sender writes to the reference this reader opened.
+        XCTAssertTrue(text.contains("sendDevice.withLock { $0 = own }"))
+        XCTAssertFalse(text.contains("sendDevice.withLock { $0 = device }"))
     }
 
     /// C2: the link runs on its own queue and the actor: no main thread, no main run loop, never the pad's queue.
