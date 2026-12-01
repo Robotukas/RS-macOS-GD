@@ -75,7 +75,7 @@ struct RemapMenuModel: Equatable {
     /// Under the submenu rows of a trigger.
     static let triggerNote = "Keyboard, Media and Mouse: sent when pulled past half."
     /// Under the keyboard and mouse rows while macOS has not been told GDHub may send keys.
-    static let permissionWarning = "Needs your OK in System Settings → Accessibility first. Until then this does nothing."
+    static let permissionWarning = "Needs your OK in \(PostEventPermission.settingsPath) first. Until then this does nothing."
     static let sectionTitle = "Keyboard and mouse"
     /// "Pressing the stick in is L3, with its own menu."
     static func stickNote(for id: String) -> String { "Pressing the stick in is \(id == "left_stick" ? "L3" : "R3"), with its own menu." }
@@ -109,7 +109,7 @@ struct RemapMenuModel: Equatable {
     var reset: Reset?
     /// GDHub ▸ Developer is ticked: the "App drives" tags and footnote show.
     var developer = false
-    /// macOS lets GDHub send keys and mouse (Accessibility); the permission warning shows while it does not.
+    /// macOS lets GDHub send keys and mouse (`PostEventPermission.listName`); the permission warning shows while it does not.
     var keysAllowed = true
     /// What the control sends now (`ControlMapping.effectiveOutput`).
     var current: ControlOutput = .nothing

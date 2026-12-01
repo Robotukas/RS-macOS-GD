@@ -337,7 +337,7 @@ final class ProfileTemplatesTests: XCTestCase {
         let t = try template("keys-mouse-reach")
         XCTAssertNil(DevRequirementCheck.keysBlock(template: t, keysAllowed: true, mode: .engine))
         let denied = try XCTUnwrap(DevRequirementCheck.keysBlock(template: t, keysAllowed: false, mode: .engine))
-        XCTAssertTrue(denied.contains("Privacy & Security → Accessibility"), denied)
+        XCTAssertTrue(denied.contains(PostEventPermission.settingsPath), denied)
         XCTAssertTrue(denied.contains("GDHub"), denied)
         XCTAssertNotNil(DevRequirementCheck.keysBlock(template: t, keysAllowed: true, mode: .inApp), "only the installed app with its engine types and clicks")
         XCTAssertNotNil(DevRequirementCheck.keysBlock(template: t, keysAllowed: true, mode: .displayOnly))

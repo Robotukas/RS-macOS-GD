@@ -131,7 +131,7 @@ struct EngineControllerStatus: Codable, Equatable, Sendable {
     /// a stick choice, so the engine needs macOS's permission to post events.
     var keysNeeded = false
     /// `CGPreflightPostEventAccess()` as the engine last read it (at its start, then every 5 s while `keysNeeded`). While false the engine posts
-    /// nothing, and the screens say so with a button that opens Privacy & Security, Accessibility. An engine without keys never sets it.
+    /// nothing, and the screens say so with a button that opens that list in Privacy & Security (`PostEventPermission.listName`). An engine without keys never sets it.
     var keysAllowed = false
     /// What the app shows of the controller (battery, slot, sleep setting, who changed it).
     var controller = EngineControllerReadout()

@@ -405,7 +405,7 @@ final class OutputPoster: OutputPosting, @unchecked Sendable {
             return allowed && !stopped
         }
         guard fresh, wasAllowed else {
-            return "GDHub is not allowed to type and click yet: turn it on in System Settings, Privacy & Security, Accessibility"
+            return "GDHub is not allowed to type and click yet: turn it on in \(PostEventPermission.settingsPath)"
         }
         queue.async { [self] in
             testGeneration += 1

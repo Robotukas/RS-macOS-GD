@@ -1764,7 +1764,7 @@ private struct ControllerStatusStrip: View {
                 .accessibilityIdentifier("strip.profile")
                 .help(LightColors.profileHelp(description: control.lights, buttonLabel: profileButtonLabel))
             }
-            // Keys and mouse need macOS's OK (Accessibility): one plain line with the button that opens the right page.
+            // Keys and mouse need macOS's OK (`PostEventPermission.listName`): one plain line with the button that opens the right page.
             if control.needsKeysPermission {
                 Divider().frame(height: 18)
                 Text(PostEventPermission.stripText)

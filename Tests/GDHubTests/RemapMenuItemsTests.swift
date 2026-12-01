@@ -134,7 +134,7 @@ final class RemapMenuItemsTests: XCTestCase {
     func testPermissionWarningSitsUnderTheRowsWhileNotAllowed() throws {
         let s = try specs("a", allowed: false)
         XCTAssertEqual(kinds(s), [.header, .submenu, .submenu, .submenu, .submenu, .warning, .separator, .entry])
-        XCTAssertEqual(s[5].title, "Needs your OK in System Settings → Accessibility first. Until then this does nothing.")
+        XCTAssertEqual(s[5].title, "Needs your OK in System Settings → Privacy & Security → \(PostEventPermission.listName) first. Until then this does nothing.")
         XCTAssertFalse(s[5].isEnabled)
         XCTAssertNil(try specs("a", allowed: true).first { $0.kind == .warning })
         // A trigger: its line first, then the warning.

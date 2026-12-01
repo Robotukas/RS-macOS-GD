@@ -229,7 +229,7 @@ extension DevBuiltins {
         steps += place("shadow", "Notepad in Shadow PC", open: "Open Shadow, start Notepad and put the cursor in a new empty document.")
         return DevTemplate(
             id: "keys-mouse-reach", version: 1, title: "Keyboard and mouse: where they reach (K)",
-            notes: "Needs GDHub turned on in System Settings → Privacy & Security → Accessibility (Start says so when it is not). For each place in turn "
+            notes: "Needs GDHub turned on in System Settings → Privacy & Security → Device Control and Data Access (called Accessibility before macOS 27; Start says so when it is not). For each place in turn "
                 + "(TextEdit on the Mac, a text box in a GeForce NOW game with Direct mouse input on, the same with it off, Notepad in Shadow PC) you open "
                 + "it and press Go in GDHub, then click into the place within 5 seconds: the engine then types gdhub, moves the pointer in a square and "
                 + "right-clicks, and you say what came through (nothing, all of it, or each part alone). GDHub sends nothing while its own window is in front, "

@@ -217,13 +217,13 @@ final class DevEngineOpsTests: XCTestCase {
     func testTheRunnerRecordsARefusalWithItsReason() async {
         let engine = FakeEngine()
         engine.testSetAnswer = (false, "this engine does not switch profiles")
-        engine.inputAnswer = (false, "GDHub is not allowed to type and click yet: turn it on in System Settings, Privacy & Security, Accessibility")
+        engine.inputAnswer = (false, "GDHub is not allowed to type and click yet: turn it on in \(PostEventPermission.settingsPath)")
         let a = await DevEngineRunner.perform(testSet, engine: engine, tMs: 0)
         XCTAssertEqual(a.status, DevEngineRunner.refused)
         XCTAssertEqual(a.note, "this engine does not switch profiles")
         let b = await DevEngineRunner.perform(keysTest, engine: engine, tMs: 0)
         XCTAssertEqual(b.status, DevEngineRunner.refused)
-        XCTAssertTrue(b.note?.contains("Accessibility") == true)
+        XCTAssertTrue(b.note?.contains(PostEventPermission.listName) == true)
         XCTAssertTrue(a.statusWords.contains("this engine does not switch profiles"))
     }
 
