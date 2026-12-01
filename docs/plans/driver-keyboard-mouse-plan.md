@@ -233,6 +233,7 @@ None.
   up → which way the page moved), a password box, a GeForce NOW game, Notepad in Shadow. The reader gives seven lines for v3 and
   still reads v1 and v2. Tests 2433 + 202; build check passed. The pointer speeds are tuned from the square's size and the owner's
   play, not before.
+  Installed app-only 2026-12-01 21:57 (driver stays 25; engine steady; data unchanged; keysPath driver).
 
 ## Answers
 
