@@ -624,6 +624,280 @@ final class DextCoreRegistryTests: XCTestCase {
     }
 }
 
+// MARK: - D8: the keyboard and mouse slots
+
+/// Slots 1 and 2 in the registry core: the pad's life cycle without its arbitration words, and never pinned.
+extension DextCoreRegistryTests {
+    private var kbd: UInt32 { UInt32(GDHR_SLOT_KEYBOARD) }
+    private var ptr: UInt32 { UInt32(GDHR_SLOT_POINTER) }
+
+    /// stage -> begin_create -> started for slot `slot`; the test's own references to spec and device are dropped, so only the registry
+    /// holds them. Returns the device pointer (for identity checks only).
+    @discardableResult
+    private func createInput(_ slot: UInt32, gen: UInt64) -> UnsafeMutableRawPointer {
+        let spec = world.newObject(), dev = world.newObject()
+        XCTAssertEqual(gdhr_input_stage(reg, slot, gen, spec, 0x1000 + slot), GDHR_OK)
+        XCTAssertEqual(gdhr_input_begin_create(reg, slot, gen), GDHR_OK)
+        XCTAssertEqual(gdhr_input_started(reg, slot, dev), GDHR_OK)
+        world.release(spec); world.release(dev)
+        return dev
+    }
+
+    /// A pad that the receiver tap drives (LIVE, source TAP) with an accepted mapping, owned by `uc`: the one case where the owner's
+    /// release pins the pad.
+    private func makeLivePad(uc: UnsafeMutableRawPointer, gen: UInt64, crc: UInt32 = 0xABCD) -> UnsafeMutableRawPointer {
+        let pad = createPad(gen: gen)
+        let tap = world.newObject(), queue = world.newObject()
+        XCTAssertEqual(gdhr_register_tap_ex(reg, tap, queue, 1, nil, nil), 0)
+        XCTAssertEqual(gdhr_selftest_begin(reg), 1); gdhr_selftest_finish(reg, 1)
+        XCTAssertEqual(gdhr_set_desired_if_owner(reg, uc, UInt32(GDH_FWD_SHADOW)), GDHR_OK)
+        gdhr_tap_publish(reg, tap, 1, UInt32(GDH_FWD_SHADOW))
+        let blob = [UInt8](repeating: 7, count: 100)
+        XCTAssertEqual(blob.withUnsafeBufferPointer { gdhr_map_publish(reg, uc, $0.baseAddress, 100, 3, 0xABCD) }, GDHR_OK)
+        XCTAssertEqual(gdhr_live_begin(reg, uc), GDHR_OK); XCTAssertEqual(gdhr_live_commit(reg, uc), GDHR_OK)
+        world.release(tap); world.release(queue)
+        _ = crc
+        return pad
+    }
+
+    func testInputSlotsStageStartAndStopForBothSlots() {
+        let (uc, gen) = claimed()
+        for slot in [kbd, ptr] {
+            let spec = world.newObject(), dev = world.newObject()
+            XCTAssertEqual(gdhr_input_state(reg, slot), UInt32(GDHR_IN_NONE))
+            XCTAssertEqual(gdhr_input_stage(reg, slot, gen, spec, 0x77), GDHR_OK)
+            XCTAssertEqual(gdhr_input_state(reg, slot), UInt32(GDHR_IN_STAGED))
+            XCTAssertNil(gdhr_input_copy_spec(reg, slot), "the spec is for the creating device only, not before CREATING")
+            XCTAssertEqual(gdhr_input_begin_create(reg, slot, gen), GDHR_OK)
+            XCTAssertEqual(gdhr_input_state(reg, slot), UInt32(GDHR_IN_CREATING))
+            XCTAssertEqual(gdhr_input_classify(reg, slot, nil, gen), GDHR_CLS_CREATING)
+            let s = gdhr_input_copy_spec(reg, slot)
+            XCTAssertEqual(s, spec)
+            XCTAssertNil(gdhr_input_copy_spec(reg, slot == kbd ? ptr : kbd), "the other slot's spec is not this one's to take")
+            world.release(s!)
+            XCTAssertNil(gdhr_copy_input(reg, slot), "not live yet")
+            XCTAssertEqual(gdhr_input_started(reg, slot, dev), GDHR_OK)
+            XCTAssertEqual(gdhr_input_state(reg, slot), UInt32(GDHR_IN_LIVE))
+            XCTAssertEqual(gdhr_input_classify(reg, slot, dev, gen), GDHR_CLS_LIVE)
+            XCTAssertEqual(world.refCount(dev), 2); XCTAssertEqual(world.refCount(spec), 2)
+            let c = gdhr_copy_input(reg, slot)
+            XCTAssertEqual(c, dev); XCTAssertEqual(world.refCount(dev), 3, "accessors return +1")
+            world.release(c!)
+            // the other slot is not touched by this one
+            XCTAssertEqual(gdhr_input_state(reg, slot == kbd ? ptr : kbd), UInt32(GDHR_IN_NONE))
+            // Stop by itself: a stranger changes nothing, the device itself empties its slot, twice is harmless
+            gdhr_input_stopped(reg, world.newObject())
+            XCTAssertEqual(gdhr_input_state(reg, slot), UInt32(GDHR_IN_LIVE))
+            gdhr_input_stopped(reg, dev)
+            XCTAssertEqual(gdhr_input_state(reg, slot), UInt32(GDHR_IN_NONE))
+            gdhr_input_stopped(reg, dev)
+            XCTAssertNil(gdhr_copy_input(reg, slot))
+            XCTAssertEqual(world.refCount(spec), 1, "the registry dropped the spec"); XCTAssertEqual(world.refCount(dev), 1, "and the device")
+            world.release(spec); world.release(dev)
+        }
+        XCTAssertNil(gdhr_release_owner(reg, uc)); world.release(uc)
+        XCTAssertGreaterThan(world.allRefCounts.filter { $0 == 0 }.count, 3)
+        assertBalanced()
+    }
+
+    func testInputTakeDestroysAndRefusesAStaleGenerationAndBadSlots() {
+        let (uc, gen) = claimed()
+        var rc: Int32 = -1
+        XCTAssertNil(gdhr_input_take(reg, kbd, gen, &rc)); XCTAssertEqual(rc, GDHR_OK, "destroy without create is a successful no-op")
+        let dev = createInput(kbd, gen: gen)
+        XCTAssertNil(gdhr_input_take(reg, kbd, gen + 1, &rc)); XCTAssertEqual(rc, GDHR_E_NOT_OWNER, "a stale client cannot destroy")
+        XCTAssertEqual(gdhr_input_state(reg, kbd), UInt32(GDHR_IN_LIVE), "and the device is untouched")
+        XCTAssertNil(gdhr_input_take(reg, 0, gen, &rc)); XCTAssertEqual(rc, GDHR_E_ARG, "slot 0 is the pad's, not an input slot")
+        XCTAssertNil(gdhr_input_take(reg, 3, gen, &rc)); XCTAssertEqual(rc, GDHR_E_ARG)
+        XCTAssertNil(gdhr_copy_input(reg, 0)); XCTAssertEqual(gdhr_input_state(reg, 7), UInt32(GDHR_IN_NONE))
+        let spec = world.newObject()
+        XCTAssertEqual(gdhr_input_stage(reg, 0, gen, spec, 0), GDHR_E_ARG); XCTAssertEqual(gdhr_input_stage(reg, 3, gen, spec, 0), GDHR_E_ARG)
+        XCTAssertEqual(world.refCount(spec), 1, "a refused stage retains nothing")
+        let taken = gdhr_input_take(reg, kbd, gen, &rc)
+        XCTAssertEqual(taken, dev); XCTAssertEqual(rc, GDHR_OK)
+        XCTAssertEqual(gdhr_input_state(reg, kbd), UInt32(GDHR_IN_NONE))
+        world.release(taken!)                                     // the registry's reference moved to the caller
+        createInput(ptr, gen: gen)
+        world.release(gdhr_input_take(reg, ptr, 0, &rc)!)         // gen 0 takes whatever is there (root Stop)
+        XCTAssertNil(gdhr_input_take(reg, ptr, 0, &rc)); XCTAssertEqual(rc, GDHR_OK)
+        world.release(spec)
+        XCTAssertNil(gdhr_release_owner(reg, uc)); world.release(uc)
+        XCTAssertTrue(world.allRefCounts.allSatisfy { $0 == 0 }, "\(world.allRefCounts)")
+        assertBalanced()
+    }
+
+    func testInputStageRulesAndBothSlotsCreatingAtOnce() {
+        let spec = world.newObject()
+        XCTAssertEqual(gdhr_input_stage(reg, kbd, 1, spec, 0), GDHR_E_NOT_OWNER, "no owner at all")
+        let (uc, gen) = claimed()
+        XCTAssertEqual(gdhr_input_stage(reg, kbd, gen + 1, spec, 0), GDHR_E_NOT_OWNER, "stale generation")
+        XCTAssertEqual(gdhr_input_stage(reg, kbd, 0, spec, 0), GDHR_E_ARG)
+        XCTAssertEqual(gdhr_input_stage(reg, kbd, gen, nil, 0), GDHR_E_ARG)
+        XCTAssertEqual(gdhr_input_begin_create(reg, kbd, gen), GDHR_E_STATE, "create without staging")
+        let kSpec = world.newObject(), pSpec = world.newObject()
+        XCTAssertEqual(gdhr_input_stage(reg, kbd, gen, kSpec, 1), GDHR_OK)
+        XCTAssertEqual(gdhr_input_stage(reg, kbd, gen, kSpec, 1), GDHR_E_BUSY, "a second createDevice while one is staged")
+        XCTAssertEqual(gdhr_input_stage(reg, ptr, gen, pSpec, 2), GDHR_OK, "the mouse stages beside the keyboard")
+        XCTAssertEqual(gdhr_input_begin_create(reg, kbd, gen + 5), GDHR_E_NOT_OWNER)
+        XCTAssertEqual(gdhr_input_state(reg, kbd), UInt32(GDHR_IN_STAGED), "a refused begin changes nothing")
+        // both slots CREATING at once (Create() may return before a device has started)
+        XCTAssertEqual(gdhr_input_begin_create(reg, kbd, gen), GDHR_OK)
+        XCTAssertEqual(gdhr_input_begin_create(reg, kbd, gen), GDHR_E_STATE, "begin twice")
+        XCTAssertEqual(gdhr_input_begin_create(reg, ptr, gen), GDHR_OK, "the mouse may start creating while the keyboard still is")
+        XCTAssertEqual(gdhr_input_state(reg, kbd), UInt32(GDHR_IN_CREATING)); XCTAssertEqual(gdhr_input_state(reg, ptr), UInt32(GDHR_IN_CREATING))
+        XCTAssertEqual(gdhr_input_classify(reg, kbd, nil, gen), GDHR_CLS_CREATING); XCTAssertEqual(gdhr_input_classify(reg, ptr, nil, gen), GDHR_CLS_CREATING)
+        // each device gets its own spec and registers only its own slot, in any order
+        XCTAssertEqual(gdhr_input_copy_spec(reg, kbd), kSpec); world.release(kSpec)
+        XCTAssertEqual(gdhr_input_copy_spec(reg, ptr), pSpec); world.release(pSpec)
+        let kDev = world.newObject(), pDev = world.newObject()
+        XCTAssertEqual(gdhr_input_started(reg, ptr, pDev), GDHR_OK, "the mouse's device starts first")
+        XCTAssertEqual(gdhr_input_state(reg, kbd), UInt32(GDHR_IN_CREATING), "and the keyboard's slot is untouched")
+        XCTAssertEqual(gdhr_input_started(reg, ptr, kDev), GDHR_E_STATE, "a second device cannot register over the mouse")
+        XCTAssertEqual(gdhr_input_started(reg, kbd, kDev), GDHR_OK)
+        XCTAssertEqual(gdhr_copy_input(reg, kbd), kDev); world.release(kDev); XCTAssertEqual(gdhr_copy_input(reg, ptr), pDev); world.release(pDev)
+        XCTAssertEqual(gdhr_input_started(reg, kbd, pDev), GDHR_E_STATE, "a device cannot register over a live slot")
+        XCTAssertEqual(gdhr_input_unstage(reg, kbd, gen), GDHR_OK, "unstage ignores a slot that is not STAGED")
+        XCTAssertEqual(gdhr_input_state(reg, kbd), UInt32(GDHR_IN_LIVE))
+        XCTAssertEqual(gdhr_input_unstage(reg, 3, gen), GDHR_E_ARG)
+        var rc: Int32 = 0
+        // a start for a slot that is not CREATING is refused: NONE, STAGED, and a slot emptied while its device was still starting
+        let late = world.newObject()
+        world.release(gdhr_input_take(reg, ptr, 0, &rc)!)
+        XCTAssertEqual(gdhr_input_started(reg, ptr, late), GDHR_E_STATE, "NONE")
+        XCTAssertNil(gdhr_input_copy_spec(reg, ptr), "and it has no spec to read")
+        XCTAssertEqual(gdhr_input_stage(reg, ptr, gen, pSpec, 2), GDHR_OK)
+        XCTAssertEqual(gdhr_input_started(reg, ptr, late), GDHR_E_STATE, "STAGED, not yet CREATING")
+        XCTAssertEqual(gdhr_input_begin_create(reg, ptr, gen), GDHR_OK)
+        XCTAssertNil(gdhr_input_take(reg, ptr, 0, &rc), "CREATING has no device yet")
+        XCTAssertEqual(gdhr_input_started(reg, ptr, late), GDHR_E_STATE, "emptied while it was still starting")
+        XCTAssertEqual(gdhr_input_started(reg, 0, late), GDHR_E_ARG); XCTAssertEqual(gdhr_input_started(reg, 3, late), GDHR_E_ARG)
+        XCTAssertEqual(world.refCount(late), 1)
+        world.release(gdhr_input_take(reg, kbd, 0, &rc)!)
+        for o in [spec, kSpec, pSpec, late, kDev, pDev] { world.release(o) }
+        XCTAssertNil(gdhr_release_owner(reg, uc)); world.release(uc)
+        XCTAssertTrue(world.allRefCounts.allSatisfy { $0 == 0 }, "\(world.allRefCounts)")
+        assertBalanced()
+    }
+
+    /// The owner goes: the keyboard and mouse are handed back for destruction in the same critical section, and the owner's pad
+    /// is handled exactly as before.
+    func testOwnerReleaseDestroysTheKeyboardAndMouseButAPinnedPadStaysPinned() {
+        let (uc, gen) = claimed()
+        let pad = makeLivePad(uc: uc, gen: gen)
+        let k = createInput(kbd, gen: gen), m = createInput(ptr, gen: gen)
+        var pinned: Int32 = 0
+        var inputs: [UnsafeMutableRawPointer?] = [nil, nil]
+        let left = gdhr_release_owner_all(reg, uc, 100, 1000, &pinned, &inputs)
+        XCTAssertNil(left, "pinned: the pad is not handed back"); XCTAssertEqual(pinned, 1)
+        XCTAssertEqual(inputs[0], k, "the keyboard is handed back, never pinned"); XCTAssertEqual(inputs[1], m, "and so is the mouse")
+        XCTAssertEqual(gdhr_input_state(reg, kbd), UInt32(GDHR_IN_NONE)); XCTAssertEqual(gdhr_input_state(reg, ptr), UInt32(GDHR_IN_NONE))
+        XCTAssertNil(gdhr_copy_input(reg, kbd)); XCTAssertNil(gdhr_copy_input(reg, ptr))
+        // the pad: exactly the pinned state of before D8
+        XCTAssertEqual(gdhr_pad_state(reg), UInt32(GDHR_PAD_LIVE)); XCTAssertTrue(gdhr_pad_is(reg, pad) == 1)
+        XCTAssertEqual(gdhr_pad_source(reg), UInt32(GDHR_SRC_TAP)); XCTAssertEqual(gdhr_desired_state(reg), UInt32(GDH_FWD_LIVE))
+        XCTAssertEqual(gdhr_pad_orphaned(reg), 1); XCTAssertEqual(gdhr_orphan_deadline(reg), 1100)
+        var snap = gdhr_snap(); gdhr_snapshot(reg, &snap)
+        XCTAssertEqual(snap.hasMap, 1, "the mapping stays with the pinned pad"); XCTAssertEqual(snap.ownerPresent, 0)
+        XCTAssertEqual(world.refCount(k), 1, "the registry's reference moved to the caller (no extra retain, nothing dropped)"); XCTAssertEqual(world.refCount(m), 1)
+        world.release(inputs[0]!); world.release(inputs[1]!)
+        XCTAssertEqual(world.refCount(k), 0); XCTAssertEqual(world.refCount(m), 0)
+        assertBalanced()
+    }
+
+    func testOwnerReleaseTakesAnUnpinnedPadAndBothInputsTogether() {
+        let (uc, gen) = claimed()
+        let pad = createPad(gen: gen)
+        let k = createInput(kbd, gen: gen), m = createInput(ptr, gen: gen)
+        var pinned: Int32 = 5
+        let stale1 = world.newObject(), stale2 = world.newObject()
+        var inputs: [UnsafeMutableRawPointer?] = [stale1, stale2]       // stale values must be overwritten
+        let left = gdhr_release_owner_all(reg, uc, 100, 1000, &pinned, &inputs)
+        XCTAssertEqual(left, pad); XCTAssertEqual(pinned, 0)
+        XCTAssertEqual(inputs[0], k); XCTAssertEqual(inputs[1], m)
+        XCTAssertEqual(gdhr_pad_state(reg), UInt32(GDHR_PAD_NONE))
+        for o in [left!, inputs[0]!, inputs[1]!, stale1, stale2, uc] { world.release(o) }
+        // a slot that was empty comes back nil, and a caller that is not the owner takes nothing
+        let uc2 = world.newObject()
+        let g = gdhr_claim_owner(reg, uc2)
+        createInput(ptr, gen: g)
+        var only: [UnsafeMutableRawPointer?] = [world.newObject(), nil]
+        XCTAssertNil(gdhr_release_owner_all(reg, world.newObject(), 0, 0, nil, &only), "not the owner")
+        XCTAssertNil(only[0], "the array is cleared first"); XCTAssertEqual(gdhr_input_state(reg, ptr), UInt32(GDHR_IN_LIVE))
+        XCTAssertNil(gdhr_release_owner_all(reg, uc2, 0, 0, nil, &only))
+        XCTAssertNil(only[0], "no keyboard: nil"); XCTAssertNotNil(only[1])
+        world.release(only[1]!); world.release(uc2)
+        assertBalanced()
+    }
+
+    func testTheOldReleaseFunctionsLeaveInputSlotsAlone() {
+        // gdhr_release_owner and gdhr_release_owner_pin take no array: they cannot hand input devices back, so they leave them (the dext
+        // calls gdhr_release_owner_all, the only one that can). A later release_all still finds them.
+        let (uc, gen) = claimed()
+        let k = createInput(kbd, gen: gen)
+        XCTAssertNil(gdhr_release_owner(reg, uc))
+        XCTAssertEqual(gdhr_input_state(reg, kbd), UInt32(GDHR_IN_LIVE))
+        var rc: Int32 = 0
+        world.release(gdhr_input_take(reg, kbd, 0, &rc)!)
+        _ = k
+        world.release(uc)
+        assertBalanced()
+    }
+
+    /// A slot-1 or slot-2 create or destroy never touches the pad: not its source, its desired state, its mapping, its owner
+    /// bookkeeping or, above all, its orphan state (an old app's createDevice would destroy a pinned pad; the keyboard's must not).
+    func testCreatingAndDestroyingAKeyboardNeverTouchesThePadsOrphanState() {
+        let (uc, gen) = claimed()
+        let pad = makeLivePad(uc: uc, gen: gen)
+        var pinned: Int32 = 0
+        XCTAssertNil(gdhr_release_owner_pin(reg, uc, 100, 1000, &pinned)); XCTAssertEqual(pinned, 1)       // the pad is orphaned and pinned
+        let newUC = world.newObject()
+        let newGen = gdhr_claim_owner(reg, newUC)
+        func padState() -> [UInt64] {
+            var s = gdhr_snap(); gdhr_snapshot(reg, &s)
+            return [UInt64(gdhr_pad_state(reg)), UInt64(gdhr_pad_source(reg)), UInt64(gdhr_desired_state(reg)), UInt64(gdhr_pad_orphaned(reg)),
+                    gdhr_orphan_deadline(reg), UInt64(s.hasMap), UInt64(gdhr_pad_epoch(reg)), UInt64(gdhr_hold(reg)),
+                    gdhr_ctr_get(reg, Int32(GDHR_CTR_ORPHAN_DESTROYS.rawValue)), gdhr_ctr_get(reg, Int32(GDHR_CTR_SOURCE_SWITCHES.rawValue)),
+                    UInt64(gdhr_pad_not_ours(reg, newUC)), UInt64(gdhr_owner_present(reg))]
+        }
+        let before = padState()
+        XCTAssertEqual(before[3], 1, "the pad is orphaned")
+        let k = createInput(kbd, gen: newGen)
+        XCTAssertEqual(padState(), before, "a slot-1 create left every pad word alone")
+        let m = createInput(ptr, gen: newGen)
+        XCTAssertEqual(padState(), before)
+        XCTAssertEqual(gdhr_input_state(reg, kbd), UInt32(GDHR_IN_LIVE))
+        var rc: Int32 = 0
+        world.release(gdhr_input_take(reg, kbd, newGen, &rc)!)
+        XCTAssertEqual(padState(), before, "and so did the destroy")
+        XCTAssertEqual(gdhr_orphan_force_begin(reg), 1, "the orphan is still there for its own timer or an old app's createDevice")
+        // (that begin changed the pad's source and state by design; the point above is that slot 1 did not)
+        _ = (pad, k, m)
+        world.release(gdhr_input_take(reg, ptr, 0, &rc)!)
+        XCTAssertEqual(gdhr_pad_adopt(reg, newGen, 0xABCD), GDHR_OK, "the orphan was still adoptable until the force begin; it is now UC-sourced and INERT")
+        assertBalanced()
+    }
+
+    func testInputDevicesNeverAppearInTheOrphanPath() {
+        // Releasing an owner whose pad is orphaned-and-pinned and who has no input slots returns no input and changes nothing; an input
+        // slot of a new owner is not an orphan, and the orphan finish never sees it.
+        let (uc, gen) = claimed()
+        _ = makeLivePad(uc: uc, gen: gen)
+        var pinned: Int32 = 0
+        _ = gdhr_release_owner_pin(reg, uc, 100, 1000, &pinned)
+        XCTAssertEqual(pinned, 1)
+        let newUC = world.newObject(); let g = gdhr_claim_owner(reg, newUC)
+        createInput(kbd, gen: g)
+        XCTAssertNil(gdhr_orphan_finish(reg), "an owner is present: the plain finish removes nothing")
+        let padGone = gdhr_orphan_force_finish(reg)
+        XCTAssertNotNil(padGone, "the forced finish removes the orphaned PAD")
+        XCTAssertEqual(gdhr_input_state(reg, kbd), UInt32(GDHR_IN_LIVE), "and not the keyboard")
+        world.release(padGone!)
+        var rc: Int32 = 0
+        world.release(gdhr_input_take(reg, kbd, g, &rc)!)
+        assertBalanced()
+    }
+}
+
 final class ManagedFlag: @unchecked Sendable {
     private let l = NSLock(); private var v = false
     var isSet: Bool { l.lock(); defer { l.unlock() }; return v }

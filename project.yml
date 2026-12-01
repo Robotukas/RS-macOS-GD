@@ -63,7 +63,11 @@ targets:
             # T3: the pad is created by the ROOT (Create(root, "GDHubPadProperties")), so its properties sit at root level,
             # next to the user client's. They used to be nested in UserClientProperties.
             GDHubPadProperties: {IOClass: AppleUserHIDDevice, IOUserClass: GDHubVirtualPad}
-            # D8/T11: GDHubKeyboardProperties / GDHubPointerProperties move up the same way
+            # D8: the keyboard (slot 1) and the mouse (slot 2) are created by the root the same way (Create(root, "GDHubKeyboardProperties" |
+            # "GDHubPointerProperties")), both by the one class GDHubVirtualInput. No new personality: these are property tables of this one.
+            # GDHubSlot (an integer) tells the device which of the two it is: it reads it from its own registry properties when it starts.
+            GDHubKeyboardProperties: {IOClass: AppleUserHIDDevice, IOUserClass: GDHubVirtualInput, GDHubSlot: 1}
+            GDHubPointerProperties: {IOClass: AppleUserHIDDevice, IOUserClass: GDHubVirtualInput, GDHubSlot: 2}
             UserClientProperties:
               IOClass: IOUserUserClient
               IOUserClass: GDHubVirtualHIDUserClient

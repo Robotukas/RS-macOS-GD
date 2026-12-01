@@ -15,6 +15,10 @@ public:
     // (rank 1 -> rank 2). `ownerGen` is the generation GDHubClaimOwner returned; a stale one is refused.
     virtual kern_return_t CreatePad(uint64_t ownerGen);
     virtual kern_return_t DestroyPad(uint64_t ownerGen);
+    // D8: the keyboard (slot 1) and the mouse (slot 2), created and destroyed the same way. The device is never pinned: it goes with
+    // its owner. `slot` is GDHUB_SLOT_KEYBOARD or GDHUB_SLOT_POINTER.
+    virtual kern_return_t CreateInput(uint32_t slot, uint64_t ownerGen);
+    virtual kern_return_t DestroyInput(uint32_t slot, uint64_t ownerGen);
     // T7: the 30 s orphan timer (a pinned pad whose owner left). Runs on this service's default queue.
     virtual void OrphanFired(OSAction * action TARGET, uint64_t time) TYPE(IOTimerDispatchSource::TimerOccurred);
 };

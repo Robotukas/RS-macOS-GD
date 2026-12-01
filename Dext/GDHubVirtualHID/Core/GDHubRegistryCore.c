@@ -150,11 +150,21 @@ void *gdhr_release_owner(gdhr *r, void *uc)
     return gdhr_release_owner_pin(r, uc, 0, 0, 0);       /* a caller that does not ask about pinning never pins */
 }
 
+/* The keyboard and mouse slots (D8) are declared below; the owner's release has to empty them in the same critical section. */
+static void *input_take_locked(gdhr *r, uint32_t index, void **specOut);
+
 void *gdhr_release_owner_pin(gdhr *r, void *uc, uint64_t nowTicks, uint64_t orphanTicks, int *pinned)
 {
+    return gdhr_release_owner_all(r, uc, nowTicks, orphanTicks, pinned, 0);
+}
+
+void *gdhr_release_owner_all(gdhr *r, void *uc, uint64_t nowTicks, uint64_t orphanTicks, int *pinned, void *inputs[GDHR_INPUT_SLOTS])
+{
     if (pinned) *pinned = 0;
+    if (inputs) { uint32_t k; for (k = 0; k < GDHR_INPUT_SLOTS; k++) inputs[k] = 0; }
     if (!ready(r)) return 0;
-    void *oldOwner = 0, *pad = 0, *spec = 0;
+    void *oldOwner = 0, *pad = 0, *spec = 0, *inSpec[GDHR_INPUT_SLOTS] = {0, 0};
+    uint32_t i;
     LOCK(r);
     if (r->owner && r->owner == uc) {
         uint64_t gen = r->ownerGen;
@@ -175,9 +185,17 @@ void *gdhr_release_owner_pin(gdhr *r, void *uc, uint64_t nowTicks, uint64_t orph
             map_clear_locked(r);                                 /* and no mapping outlives its owner (T5 rule C) */
             if (r->padState != GDHR_PAD_NONE && r->padGen == gen) pad = take_locked(r, &spec);
         }
+        /* D8: a keyboard or mouse is never pinned, whatever happened to the pad above (pinned, left alone or taken): every input slot
+         * is emptied here. A slot can only belong to this owner (staging needs the current generation), so no generation check. */
+        if (inputs) {
+            for (i = 0; i < GDHR_INPUT_SLOTS; i++) {
+                if (r->input[i].state != GDHR_IN_NONE) inputs[i] = input_take_locked(r, i, &inSpec[i]);
+            }
+        }
     }
     UNLOCK(r);
     rel(r, spec);
+    for (i = 0; i < GDHR_INPUT_SLOTS; i++) rel(r, inSpec[i]);
     rel(r, oldOwner);
     return pad;
 }
@@ -338,6 +356,180 @@ uint32_t gdhr_pad_state(gdhr *r)
     uint32_t s = r->padState;
     UNLOCK(r);
     return s;
+}
+
+/* ------------------------------------------------------------------------------------------------------------- */
+/* Keyboard and mouse slots (D8). The pad's life cycle without its arbitration words. Nothing below reads or writes a pad field. */
+
+/* Driver slot (1 or 2) -> table index (0 or 1), or -1. */
+static inline int input_index(uint32_t slot)
+{
+    return (slot == GDHR_SLOT_KEYBOARD || slot == GDHR_SLOT_POINTER) ? (int)slot - 1 : -1;
+}
+
+/* Empties one slot (lock held). The registry's references move to the caller through *specOut and the return value. */
+static void *input_take_locked(gdhr *r, uint32_t index, void **specOut)
+{
+    gdhr_input_slot *in = &r->input[index];
+    void *dev = in->dev;
+    *specOut = in->spec;
+    in->dev = 0;
+    in->spec = 0;
+    in->specCrc = 0;
+    in->gen = 0;
+    in->state = GDHR_IN_NONE;
+    return dev;
+}
+
+int gdhr_input_stage(gdhr *r, uint32_t slot, uint64_t gen, void *spec, uint32_t specCrc)
+{
+    if (!ready(r)) return GDHR_E_STATE;
+    int ix = input_index(slot);
+    if (ix < 0 || !spec || !gen) return GDHR_E_ARG;
+    int rc;
+    LOCK(r);
+    if (!r->owner || r->ownerGen != gen) rc = GDHR_E_NOT_OWNER;
+    else if (r->input[ix].state != GDHR_IN_NONE) rc = GDHR_E_BUSY;
+    else {
+        r->ops->retain(spec);
+        r->input[ix].spec = spec;
+        r->input[ix].specCrc = specCrc;
+        r->input[ix].gen = gen;
+        r->input[ix].state = GDHR_IN_STAGED;
+        rc = GDHR_OK;
+    }
+    UNLOCK(r);
+    return rc;
+}
+
+int gdhr_input_unstage(gdhr *r, uint32_t slot, uint64_t gen)
+{
+    if (!ready(r)) return GDHR_E_STATE;
+    int ix = input_index(slot);
+    if (ix < 0) return GDHR_E_ARG;
+    void *spec = 0;
+    int rc = GDHR_OK;
+    LOCK(r);
+    if (r->input[ix].state == GDHR_IN_STAGED) {
+        if (r->input[ix].gen != gen) rc = GDHR_E_NOT_OWNER;
+        else { void *none = input_take_locked(r, (uint32_t)ix, &spec); (void)none; }
+    }
+    UNLOCK(r);
+    rel(r, spec);
+    return rc;
+}
+
+int gdhr_input_begin_create(gdhr *r, uint32_t slot, uint64_t gen)
+{
+    if (!ready(r)) return GDHR_E_STATE;
+    int ix = input_index(slot);
+    if (ix < 0) return GDHR_E_ARG;
+    int rc;
+    LOCK(r);
+    if (!r->owner || r->ownerGen != gen || r->input[ix].gen != gen) rc = (r->input[ix].state == GDHR_IN_NONE) ? GDHR_E_STATE : GDHR_E_NOT_OWNER;
+    else if (r->input[ix].state != GDHR_IN_STAGED) rc = GDHR_E_STATE;
+    else { r->input[ix].state = GDHR_IN_CREATING; rc = GDHR_OK; }       /* independent of the other slot */
+    UNLOCK(r);
+    return rc;
+}
+
+void *gdhr_input_copy_spec(gdhr *r, uint32_t slot)
+{
+    void *p = 0;
+    int ix = input_index(slot);
+    if (!ready(r) || ix < 0) return 0;
+    LOCK(r);
+    if (r->input[ix].state == GDHR_IN_CREATING || r->input[ix].state == GDHR_IN_LIVE) {
+        p = r->input[ix].spec;
+        if (p) r->ops->retain(p);
+    }
+    UNLOCK(r);
+    return p;
+}
+
+int gdhr_input_started(gdhr *r, uint32_t slot, void *dev)
+{
+    if (!ready(r) || !dev) return GDHR_E_STATE;
+    int ix = input_index(slot);
+    if (ix < 0) return GDHR_E_ARG;
+    int rc;
+    LOCK(r);
+    if (r->input[ix].state != GDHR_IN_CREATING || r->input[ix].dev) rc = GDHR_E_STATE;
+    else {
+        r->ops->retain(dev);
+        r->input[ix].dev = dev;
+        r->input[ix].state = GDHR_IN_LIVE;
+        rc = GDHR_OK;
+    }
+    UNLOCK(r);
+    return rc;
+}
+
+void gdhr_input_stopped(gdhr *r, void *dev)
+{
+    uint32_t k;
+    void *old = 0, *spec = 0;
+    if (!ready(r) || !dev) return;
+    LOCK(r);
+    for (k = 0; k < GDHR_INPUT_SLOTS && !old; k++) {
+        if (r->input[k].dev && r->input[k].dev == dev) old = input_take_locked(r, k, &spec);
+    }
+    UNLOCK(r);
+    rel(r, spec);
+    rel(r, old);
+}
+
+void *gdhr_input_take(gdhr *r, uint32_t slot, uint64_t gen, int *rc)
+{
+    if (rc) *rc = GDHR_OK;
+    if (!ready(r)) { if (rc) *rc = GDHR_E_STATE; return 0; }
+    int ix = input_index(slot);
+    if (ix < 0) { if (rc) *rc = GDHR_E_ARG; return 0; }
+    void *dev = 0, *spec = 0;
+    LOCK(r);
+    if (r->input[ix].state != GDHR_IN_NONE) {
+        if (gen && r->input[ix].gen != gen) { if (rc) *rc = GDHR_E_NOT_OWNER; }
+        else dev = input_take_locked(r, (uint32_t)ix, &spec);
+    }
+    UNLOCK(r);
+    rel(r, spec);
+    return dev;
+}
+
+int gdhr_input_classify(gdhr *r, uint32_t slot, void *dev, uint64_t gen)
+{
+    if (!ready(r)) return GDHR_CLS_NONE;
+    int ix = input_index(slot);
+    if (ix < 0) return GDHR_CLS_NONE;
+    int cls = GDHR_CLS_NONE;
+    LOCK(r);
+    if (dev && r->input[ix].state == GDHR_IN_LIVE && r->input[ix].dev == dev) cls = GDHR_CLS_LIVE;
+    else if (r->input[ix].state == GDHR_IN_CREATING && r->input[ix].gen == gen && r->ownerGen == gen) cls = GDHR_CLS_CREATING;
+    UNLOCK(r);
+    return cls;
+}
+
+void *gdhr_copy_input(gdhr *r, uint32_t slot)
+{
+    if (!ready(r)) return 0;
+    int ix = input_index(slot);
+    if (ix < 0) return 0;
+    LOCK(r);
+    void *p = r->input[ix].dev;
+    if (p) r->ops->retain(p);
+    UNLOCK(r);
+    return p;
+}
+
+uint32_t gdhr_input_state(gdhr *r, uint32_t slot)
+{
+    if (!ready(r)) return GDHR_IN_NONE;
+    int ix = input_index(slot);
+    if (ix < 0) return GDHR_IN_NONE;
+    LOCK(r);
+    uint32_t st = r->input[ix].state;
+    UNLOCK(r);
+    return st;
 }
 
 /* ------------------------------------------------------------------------------------------------------------- */
@@ -996,4 +1188,27 @@ int gdh_silence_due(int wantLive, int opened, int powered, int silenced, uint32_
      * controller counts as delivering). Frames that arrive but cannot be submitted do not move it. Only a pad the tap drives. */
     return wantLive && opened && powered && !silenced && hold == 0 && padSource == GDHR_SRC_TAP && lastDelivery != 0 &&
            now > lastDelivery && now - lastDelivery > silenceTicks;
+}
+
+/* ------------------------------------------------------------------------------------------------------------- */
+/* D8: the heartbeat watchdog's per-slot rule (see GDHubDextCore.h) */
+
+void gdh_wd_reset(gdh_watchdog *w)
+{
+    uint32_t i;
+    if (!w) return;
+    for (i = 0; i < GDH_WD_SLOTS; i++) __atomic_store_n(&w->neutralised[i], 0u, __ATOMIC_RELAXED);
+}
+
+void gdh_wd_posted(gdh_watchdog *w, uint32_t slot)
+{
+    if (w && slot < GDH_WD_SLOTS) __atomic_store_n(&w->neutralised[slot], 0u, __ATOMIC_RELAXED);
+}
+
+int gdh_wd_due(gdh_watchdog *w, uint32_t slot, int created, uint64_t last, uint64_t now, uint64_t timeoutTicks, uint32_t padSource)
+{
+    if (!w || slot >= GDH_WD_SLOTS || !created || last == 0) return 0;
+    if (now <= last || now - last <= timeoutTicks) return 0;          /* `now > last` also covers a heartbeat that landed after `now` was read */
+    if (slot == 0 && padSource == GDHR_SRC_TAP) return 0;             /* the tap drives the pad: the engine may be silent (plan 6.4) */
+    return __atomic_exchange_n(&w->neutralised[slot], 1u, __ATOMIC_RELAXED) == 0;
 }

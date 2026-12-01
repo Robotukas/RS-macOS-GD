@@ -6,13 +6,18 @@
 // pad->submitInput/postNeutralFrom on the pad found through the registry (+1 for the duration of the call); each input
 // report has one fixed-length buffer whose length is set once. Selectors 9 (INERT only) and 11 (status2) are new.
 //
+// D8: slots 1 and 2 (keyboard, mouse) go through the same selectors with the slot in the spec (createDevice) or in scalar 0 (the rest);
+// each has its own input buffers, its own "created" flag and its own watchdog flag, and is never pinned. They are made by the root
+// (CreateInput/DestroyInput) and posted to as GDHubVirtualInput devices found through the registry.
+//
 // Queue: everything in this file runs on the user client's default queue (rank 1): ExternalMethod, WatchdogFired
 // (the timer is created on the same queue), Stop. The only synchronous calls out are root->CreatePad/DestroyPad (rank 2)
-// and pad->submitInput/postNeutralFrom (rank 4), each wrapped in GDH_SYNC; Terminate is a kernel call, not a queue entry.
+// and pad->submitInput/postNeutralFrom (rank 4), root->CreateInput/DestroyInput (rank 2) and device->postInput/postInputNeutral (rank 5), each wrapped in GDH_SYNC; Terminate is a kernel call, not a queue entry.
 #include "GDHubInternal.h"
 #include "GDHubVirtualHID.h"
 #include "GDHubVirtualHIDUserClient.h"
 #include "GDHubVirtualPad.h"
+#include "GDHubVirtualInput.h"
 
 // The T3 probe (status2 topology flags) will say which queue ExternalMethod, the watchdog and Stop really run on. Until it
 // has, the few fields that more than one of them touch are accessed atomically (relaxed: each is a flag or a counter and
@@ -22,8 +27,10 @@
 
 struct GDHubVirtualHIDUserClient_IVars {
     GDHubVirtualHID * root;                         // provider (retained by DriverKit until Stop), not retained here
-    bool authorized, protocolOK, ownsRoot, neutralised, stopped;
+    bool authorized, protocolOK, ownsRoot, stopped;
     bool padCreated;                                // this client created the pad and has not destroyed it (T3)
+    bool inCreated[GDHUB_SLOT_COUNT];               // D8: this client created that keyboard/mouse slot and has not destroyed it (entry 0 unused)
+    gdh_watchdog wd;                                // D8: one "neutral already sent" flag per slot (core: gdh_wd_due), each cleared by that slot's next post
     uint64_t ownerGen;                              // generation GDHubClaimOwner returned; 0 until hello
     IOLock * lock;                                  // guards outputAction, outputSeq/Count/Drops (D5 writes them from the pad's queue)
     OSData * spec[GDHUB_SLOT_COUNT];                // retained; this client's copy, used on the UC queue only
@@ -32,8 +39,10 @@ struct GDHubVirtualHIDUserClient_IVars {
     IOBufferMemoryDescriptor * inBuf[GDHUB_MAX_INPUT_REPORTS];
     void * inAddr[GDHUB_MAX_INPUT_REPORTS];
     uint32_t inLen[GDHUB_MAX_INPUT_REPORTS];
+    // D8: the same buffer set for each of the keyboard and the mouse (entry 0, the pad's slot, is unused: the pad keeps inBuf above).
+    struct { IOBufferMemoryDescriptor * buf[GDHUB_MAX_INPUT_REPORTS]; void * addr[GDHUB_MAX_INPUT_REPORTS]; uint32_t len[GDHUB_MAX_INPUT_REPORTS]; } slotBuf[GDHUB_SLOT_COUNT];
     OSAction * outputAction;                        // retained completion from registerOutput
-    uint64_t outputSeq, outputCount, outputDrops, postCount, watchdogFires;
+    uint64_t outputSeq, outputCount, outputDrops, postCount, watchdogFires, inputWatchdogFires;
     IODispatchQueue * queue; IOTimerDispatchSource * timer; OSAction * timerAction;
     uint64_t lastActivity, periodTicks, timeoutTicks;
 };
@@ -112,14 +121,14 @@ static kern_return_t sHello(OSObject * target, void * reference, IOUserClientMet
         iv->ownerGen = gen;
     }
     iv->protocolOK = (a->scalarInput[0] == GDHUB_PROTOCOL_VERSION);
-    ASTORE(iv->neutralised, false);
+    gdh_wd_reset(&iv->wd);
     ASTORE(iv->lastActivity, mach_absolute_time());
     a->scalarOutput[0] = GDHUB_PROTOCOL_VERSION;
     a->scalarOutput[1] = GDHUB_DEXT_BUILD;
 #if GDHUB_TAP_DECLINE
-    a->scalarOutput[2] = GDHUB_CAP_PAD | GDHUB_CAP_ROOT_PAD;                       // a decline build has no tap: no CAP_TAP
+    a->scalarOutput[2] = GDHUB_CAP_KEYBOARD | GDHUB_CAP_POINTER | GDHUB_CAP_PAD | GDHUB_CAP_ROOT_PAD;       // a decline build has no tap: no CAP_TAP; it still has the keyboard and the mouse
 #else
-    a->scalarOutput[2] = GDHUB_CAP_PAD | GDHUB_CAP_ROOT_PAD | GDHUB_CAP_TAP | GDHUB_CAP_XLATE | GDHUB_CAP_LIVE;       // capabilities: keyboard and pointer arrive in D8
+    a->scalarOutput[2] = GDHUB_CAP_KEYBOARD | GDHUB_CAP_POINTER | GDHUB_CAP_PAD | GDHUB_CAP_ROOT_PAD | GDHUB_CAP_TAP | GDHUB_CAP_XLATE | GDHUB_CAP_LIVE;       // capabilities
 #endif
     a->scalarOutputCount = 3;
     GDLog("hello: app protocol %llu build %llu, dext protocol %u build %u, protocolOK=%d",
@@ -151,17 +160,27 @@ static kern_return_t structureBytes(IOUserClientMethodArguments * a, const uint8
     return kIOReturnBadArgument;
 }
 
-static void dropInputBuffers(GDHubVirtualHIDUserClient_IVars * iv)
+static void dropBuffers(IOBufferMemoryDescriptor ** buf, void ** addr, uint32_t * lens)
 {
     for (uint32_t i = 0; i < GDHUB_MAX_INPUT_REPORTS; i++) {
-        OSSafeReleaseNULL(iv->inBuf[i]);
-        iv->inAddr[i] = nullptr;
-        iv->inLen[i] = 0;
+        OSSafeReleaseNULL(buf[i]);
+        addr[i] = nullptr;
+        lens[i] = 0;
     }
 }
 
+static void dropInputBuffers(GDHubVirtualHIDUserClient_IVars * iv)
+{
+    dropBuffers(iv->inBuf, iv->inAddr, iv->inLen);
+}
+
+static void dropSlotBuffers(GDHubVirtualHIDUserClient_IVars * iv, uint32_t slot)
+{
+    dropBuffers(iv->slotBuf[slot].buf, iv->slotBuf[slot].addr, iv->slotBuf[slot].len);
+}
+
 // One buffer per input-table entry, each with its length set exactly once, here. A failure leaves nothing behind.
-static kern_return_t buildInputBuffers(GDHubVirtualHIDUserClient_IVars * iv, OSData * spec)
+static kern_return_t buildBuffers(IOBufferMemoryDescriptor ** bufs, void ** addrs, uint32_t * lens, OSData * spec)
 {
     uint32_t count = GDHubSpecInputCount(spec);
     if (count < 1 || count > GDHUB_MAX_INPUT_REPORTS) return kIOReturnBadArgument;
@@ -175,14 +194,24 @@ static kern_return_t buildInputBuffers(GDHubVirtualHIDUserClient_IVars * iv, OSD
         if (kr == kIOReturnSuccess && (!range.address || range.length < len)) kr = kIOReturnError;
         if (kr != kIOReturnSuccess || !b) {
             if (b) b->release();
-            dropInputBuffers(iv);
+            dropBuffers(bufs, addrs, lens);
             return kr != kIOReturnSuccess ? kr : kIOReturnError;
         }
-        iv->inBuf[i] = b;
-        iv->inAddr[i] = (void *)range.address;
-        iv->inLen[i] = len;
+        bufs[i] = b;
+        addrs[i] = (void *)range.address;
+        lens[i] = len;
     }
     return kIOReturnSuccess;
+}
+
+static kern_return_t buildInputBuffers(GDHubVirtualHIDUserClient_IVars * iv, OSData * spec)
+{
+    return buildBuffers(iv->inBuf, iv->inAddr, iv->inLen, spec);
+}
+
+static kern_return_t buildSlotBuffers(GDHubVirtualHIDUserClient_IVars * iv, uint32_t slot, OSData * spec)
+{
+    return buildBuffers(iv->slotBuf[slot].buf, iv->slotBuf[slot].addr, iv->slotBuf[slot].len, spec);
 }
 
 // Forgets the pad this client created: asks the root to destroy it (rank 1 -> 2), then drops the client's own state.
@@ -253,6 +282,123 @@ static kern_return_t postNeutralToPad(GDHubVirtualHIDUserClient * uc, uint32_t r
     return kr;
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// D8: the keyboard (slot 1) and the mouse (slot 2). Never pinned, never adopted, no source arbitration: just create, post, neutral
+// and destroy. Everything here is on the user client's queue and touches no pad state (no padCreated, no orphan, no tap).
+
+static inline bool isInputSlot(uint64_t slot) { return slot == GDHUB_SLOT_KEYBOARD || slot == GDHUB_SLOT_POINTER; }
+
+// Posts the slot's neutral reports (all keys up, buttons up). Used by the postNeutral selector, the watchdog and the destroy.
+static kern_return_t postNeutralToInput(GDHubVirtualHIDUserClient * uc, uint32_t slot, uint32_t reason)
+{
+    if (!ALOAD(uc->ivars->inCreated[slot])) return kIOReturnNotReady;
+    GDHubVirtualInput * dev = GDHubCopyInput(slot);               // +1 for the duration of the call
+    if (!dev) return kIOReturnNotReady;
+    GDH_SYNC(GDHR_RANK_UC, GDHR_RANK_INPUT, GDHubInputQueue(dev), "postInputNeutral");
+    kern_return_t kr = dev->postInputNeutral(reason);
+    dev->release();
+    return kr;
+}
+
+// Forgets the keyboard or mouse this client created: all-up first, then the root destroys it (rank 1 -> 2), then the client's own state
+// goes. If the root call fails the registry slot is emptied directly (a stale generation still empties nothing).
+static void destroyInputSlot(GDHubVirtualHIDUserClient * uc, uint32_t slot)
+{
+    auto iv = uc->ivars;
+    (void)postNeutralToInput(uc, slot, GDHUB_NEUTRAL_RETIRE);     // the result is ignored: there may be no live device
+    if (iv->root && iv->ownerGen) {
+        GDH_SYNC(GDHR_RANK_UC, GDHR_RANK_ROOT, GDHubRootQueue(iv->root), "DestroyInput");
+        kern_return_t kr = iv->root->DestroyInput(slot, iv->ownerGen);
+        if (kr != kIOReturnSuccess) {
+            GDLog("DestroyInput(%u) returned 0x%x: taking the device directly", (unsigned)slot, (unsigned)kr);
+            int rc = 0;
+            GDHubTerminateAndRelease(static_cast<OSObject *>(gdhr_input_take(GDHubReg(), slot, iv->ownerGen, &rc)));
+        }
+    }
+    ASTORE(iv->inCreated[slot], false);
+    dropSlotBuffers(iv, slot);
+    OSSafeReleaseNULL(iv->spec[slot]);
+}
+
+// createDevice for slot 1 or 2 (selectors 1 and 12). Handled BEFORE the pad's orphan path, which must never run for these slots (it
+// would take down a pad the receiver tap is driving): this function reads and writes no pad state. The spec is the app's, staged in
+// the registry for its slot; the root creates the device, whose start reads the spec back. Fixed-length buffers first, so a failure
+// leaves the registry untouched. `bytes` has been validated by GDHubSpecValidate.
+static kern_return_t createInputSlot(GDHubVirtualHIDUserClient * uc, uint32_t slot, const uint8_t * bytes, size_t len)
+{
+    auto iv = uc->ivars;
+    gdhr * reg = GDHubReg();
+    if (!iv->root || !iv->ownerGen) return kIOReturnNotReady;
+    if (ALOAD(iv->inCreated[slot])) {
+        // Still ours, or gone behind our back (the device stopped on its own)? Only a live registry slot means Busy.
+        if (gdhr_input_state(reg, slot) != GDHR_IN_NONE) return kIOReturnBusy;
+        GDLog("createDevice: dropping a stale record of slot %u", (unsigned)slot);
+        ASTORE(iv->inCreated[slot], false);
+        dropSlotBuffers(iv, slot);
+        OSSafeReleaseNULL(iv->spec[slot]);
+    }
+    OSData * spec = OSData::withBytes(bytes, (uint32_t)len);
+    if (!spec) return kIOReturnNoMemory;
+    kern_return_t kr = buildSlotBuffers(iv, slot, spec);
+    if (kr != kIOReturnSuccess) { GDLog("createDevice: slot %u input buffers 0x%x", (unsigned)slot, (unsigned)kr); spec->release(); return kr; }
+    int rc = gdhr_input_stage(reg, slot, iv->ownerGen, static_cast<OSObject *>(spec), GDHubSpecCRC32(spec));
+    if (rc != GDHR_OK) {
+        GDLog("createDevice: slot %u not available (registry %d)", (unsigned)slot, rc);
+        dropSlotBuffers(iv, slot); spec->release();
+        return rc == GDHR_E_BUSY ? kIOReturnBusy : (rc == GDHR_E_NOT_OWNER ? kIOReturnNotPermitted : kIOReturnNotReady);
+    }
+    GDH_SYNC(GDHR_RANK_UC, GDHR_RANK_ROOT, GDHubRootQueue(iv->root), "CreateInput");
+    kr = iv->root->CreateInput(slot, iv->ownerGen);
+    if (kr == kIOReturnSuccess && gdhr_input_state(reg, slot) != GDHR_IN_LIVE) {
+        GDLog("createDevice: slot %u not live when CreateInput returned", (unsigned)slot);      // as for the pad: nothing waits for it here
+        kr = kIOReturnNotReady;
+    }
+    if (kr != kIOReturnSuccess) {
+        GDLog("createDevice: CreateInput(%u) failed 0x%x", (unsigned)slot, (unsigned)kr);
+        // The slot must be empty whenever createDevice reports failure, so the next one cannot find it Busy.
+        gdhr_input_unstage(reg, slot, iv->ownerGen);                // no-op unless the root never took the slot
+        GDHubTerminateAndRelease(static_cast<OSObject *>(gdhr_input_take(reg, slot, iv->ownerGen, &rc)));
+        dropSlotBuffers(iv, slot); spec->release();
+        return kr;
+    }
+    iv->spec[slot] = spec;                                          // keeps the +1 from withBytes
+    gdh_wd_posted(&iv->wd, slot);                                   // a fresh device has had no neutral yet
+    ASTORE(iv->inCreated[slot], true);
+    GDLog("createDevice: slot %u %04x:%04x created", (unsigned)slot,
+          (unsigned)(bytes[GDHUB_SPEC_OFF_VENDOR] | (bytes[GDHUB_SPEC_OFF_VENDOR + 1] << 8)),
+          (unsigned)(bytes[GDHUB_SPEC_OFF_PRODUCT] | (bytes[GDHUB_SPEC_OFF_PRODUCT + 1] << 8)));
+    return kIOReturnSuccess;
+}
+
+// postReport for slot 1 or 2: the report must be exactly one of the spec's input-table entries (as for the pad), is copied into that
+// entry's fixed-length buffer and handed to the device. No allocation, no SetLength, no logging.
+static kern_return_t postToInput(GDHubVirtualHIDUserClient * uc, uint32_t slot, IOUserClientMethodArguments * a)
+{
+    auto iv = uc->ivars;
+    OSData * spec = iv->spec[slot];
+    if (!ALOAD(iv->inCreated[slot]) || !spec) return kIOReturnNotReady;
+    const uint8_t * bytes = nullptr; size_t len = 0; IOMemoryMap * map = nullptr;
+    kern_return_t kr = structureBytes(a, &bytes, &len, &map);
+    if (kr != kIOReturnSuccess) return kIOReturnBadArgument;
+    int idx = (len >= 1 && len <= GDHUB_MAX_REPORT) ? GDHubSpecFindInput(spec, bytes, (uint32_t)len) : -1;
+    if (idx < 0 || (uint32_t)idx >= GDHUB_MAX_INPUT_REPORTS || !iv->slotBuf[slot].buf[idx] || iv->slotBuf[slot].len[idx] != len) {
+        if (map) map->release();
+        return kIOReturnBadArgument;
+    }
+    memcpy(iv->slotBuf[slot].addr[idx], bytes, len);              // the buffer's length was set once, at creation
+    if (map) map->release();
+    GDHubVirtualInput * dev = GDHubCopyInput(slot);               // +1 for the duration of the call; no lock is held after it
+    if (!dev) return kIOReturnNotReady;
+    GDH_SYNC(GDHR_RANK_UC, GDHR_RANK_INPUT, GDHubInputQueue(dev), "postInput");
+    kr = dev->postInput(iv->slotBuf[slot].buf[idx], (uint32_t)len);
+    dev->release();
+    if (kr == kIOReturnSuccess) {
+        ASTORE(iv->lastActivity, mach_absolute_time());
+        gdh_wd_posted(&iv->wd, slot);                             // this slot may be neutralised again after the next silence
+    }
+    return kr;
+}
+
 // Selectors 1 (createDevice) and 12 (createDevice2, T7). `wantAdopt` is selector 12: a live pinned pad with a byte-identical spec
 // becomes this client's (no neutral, no new device, *adopted = 1). Selector 1 knows nothing of adoption: an orphaned pad is
 // destroyed and the create goes ahead. A selector-12 caller whose spec differs gets the orphan destroyed and kIOReturnBusy, and
@@ -269,6 +415,13 @@ static kern_return_t createCommon(OSObject * target, IOUserClientMethodArguments
     kr = GDHubSpecValidate(bytes, len);
     if (kr != kIOReturnSuccess) { if (map) map->release(); return kIOReturnBadArgument; }
     uint32_t slot = bytes[GDHUB_SPEC_OFF_SLOT];
+    if (isInputSlot(slot)) {
+        // D8, BEFORE the pad's orphan path below (GDHubOrphanForceDestroy), which must never run for the keyboard or the mouse. No
+        // adoption for them (adopted stays 0): they are never pinned, so there is never one to adopt.
+        kr = createInputSlot(uc, slot, bytes, len);
+        if (map) map->release();
+        return kr;
+    }
     if (slot != GDHUB_SLOT_PAD) {
         GDLog("createDevice: slot %u is not built yet", slot);
         if (map) map->release();
@@ -388,6 +541,9 @@ static kern_return_t sDestroyDevice(OSObject * target, void * reference, IOUserC
     if (slot == GDHUB_SLOT_PAD && ALOAD(uc->ivars->padCreated)) {
         GDLog("destroyDevice: slot %llu", slot);
         destroyPad(uc);
+    } else if (isInputSlot(slot) && ALOAD(uc->ivars->inCreated[slot])) {
+        GDLog("destroyDevice: slot %llu", slot);
+        destroyInputSlot(uc, (uint32_t)slot);
     }
     return kIOReturnSuccess;
 }
@@ -399,7 +555,7 @@ static kern_return_t sPostReport(OSObject * target, void * reference, IOUserClie
     auto iv = uc->ivars;
     uint64_t slot = a->scalarInput[0];
     if (slot >= GDHUB_SLOT_COUNT) return kIOReturnBadArgument;
-    if (slot != GDHUB_SLOT_PAD) return iv->spec[slot] ? kIOReturnUnsupported : kIOReturnNotReady;   // keyboard / pointer: D8
+    if (slot != GDHUB_SLOT_PAD) return postToInput(uc, (uint32_t)slot, a);                          // keyboard / mouse (D8)
     OSData * spec = iv->spec[GDHUB_SLOT_PAD];
     if (!ALOAD(iv->padCreated) || !spec) return kIOReturnNotReady;
     const uint8_t * bytes = nullptr; size_t len = 0; IOMemoryMap * map = nullptr;
@@ -421,7 +577,7 @@ static kern_return_t sPostReport(OSObject * target, void * reference, IOUserClie
     if (kr == kIOReturnSuccess) {
         ASTORE(iv->postCount, ALOAD(iv->postCount) + 1);          // single writer: the ExternalMethod queue
         ASTORE(iv->lastActivity, mach_absolute_time());
-        ASTORE(iv->neutralised, false);
+        gdh_wd_posted(&iv->wd, GDHUB_SLOT_PAD);
     }
     return kr;
 }
@@ -432,7 +588,12 @@ static kern_return_t sPostNeutral(OSObject * target, void * reference, IOUserCli
     auto uc = OSRequiredCast(GDHubVirtualHIDUserClient, target);
     uint64_t slot = a->scalarInput[0];
     if (slot >= GDHUB_SLOT_COUNT) return kIOReturnBadArgument;
-    if (slot != GDHUB_SLOT_PAD) return kIOReturnNotReady;
+    if (slot != GDHUB_SLOT_PAD) {
+        // The keyboard and the mouse have no tap, no hold and no source: a plain all-up report to this client's own device (D8).
+        kern_return_t kin = postNeutralToInput(uc, (uint32_t)slot, GDHUB_NEUTRAL_UC_REQUEST);
+        if (kin == kIOReturnSuccess) ASTORE(uc->ivars->lastActivity, mach_absolute_time());
+        return kin;
+    }
     gdhr * reg = GDHubReg();
     kern_return_t kr;
     if (gdhr_pad_source(reg) == GDHUB_PADSRC_TAP) {
@@ -458,9 +619,12 @@ static kern_return_t sDevTerminate(OSObject * target, void * reference, IOUserCl
     (void)reference; (void)a;
 #if GDHUB_DEV_TERMINATE
     auto uc = OSRequiredCast(GDHubVirtualHIDUserClient, target);
-    GDLog("devTerminate: pad, then the tap, then Terminate(0) on the root service (DEBUG-only)");
+    GDLog("devTerminate: pad, keyboard and mouse, then the tap, then Terminate(0) on the root service (DEBUG-only)");
     gdhr_set_terminating(GDHubReg());              // a tap that starts from now on declines, so no service keeps the process alive
     if (ALOAD(uc->ivars->padCreated)) destroyPad(uc);
+    for (uint32_t s = GDHUB_SLOT_KEYBOARD; s <= GDHUB_SLOT_POINTER; s++) {      // D8: neutral, then destroy, each (their own devices end the process too)
+        if (ALOAD(uc->ivars->inCreated[s])) destroyInputSlot(uc, s);
+    }
     GDHubTerminateTap();                           // asynchronous; the tap's Stop closes the interface
     kern_return_t kr = uc->ivars->root ? uc->ivars->root->Terminate(0) : kIOReturnNotReady;
     GDLog("devTerminate: Terminate returned 0x%x", (unsigned)kr);
@@ -507,6 +671,9 @@ static kern_return_t sGetStatus(OSObject * target, void * reference, IOUserClien
     auto iv = uc->ivars;
     uint64_t mask = 0;
     if (ALOAD(iv->padCreated) && gdhr_pad_state(GDHubReg()) == GDHR_PAD_LIVE) mask |= (1ull << GDHUB_SLOT_PAD);
+    for (uint32_t s = GDHUB_SLOT_KEYBOARD; s <= GDHUB_SLOT_POINTER; s++) {                  // D8: the keyboard's and the mouse's bits
+        if (ALOAD(iv->inCreated[s]) && gdhr_input_state(GDHubReg(), s) == GDHR_IN_LIVE) mask |= (1ull << s);
+    }
     IOLockLock(iv->lock);
     uint64_t outCount = iv->outputCount, outDrops = iv->outputDrops;
     IOLockUnlock(iv->lock);
@@ -702,6 +869,7 @@ void GDHubVirtualHIDUserClient::free()
         OSSafeReleaseNULL(ivars->outputAction);
         for (uint32_t s = 0; s < GDHUB_SLOT_COUNT; s++) OSSafeReleaseNULL(ivars->spec[s]);
         dropInputBuffers(ivars);
+        for (uint32_t s = 0; s < GDHUB_SLOT_COUNT; s++) dropSlotBuffers(ivars, s);
         if (ivars->lock) { IOLockFree(ivars->lock); ivars->lock = nullptr; }
     }
     IOSafeDeleteNULL(ivars, GDHubVirtualHIDUserClient_IVars, 1);
@@ -751,12 +919,18 @@ kern_return_t IMPL(GDHubVirtualHIDUserClient, Stop)
         // gdhr_release_owner_pin; the check here only avoids the destroy path. Anything else is G5 exactly as before.
         bool pinnedLive = ALOAD(ivars->padCreated) && gdhr_is_live(GDHubReg());
         if (ALOAD(ivars->padCreated) && !pinnedLive) destroyPad(this);
+        // D8: the keyboard and the mouse are never pinned, whatever drives the pad: all-up, then destroyed, each. The release below hands
+        // back any that this client no longer knows about.
+        for (uint32_t s = GDHUB_SLOT_KEYBOARD; s <= GDHUB_SLOT_POINTER; s++) {
+            if (ALOAD(ivars->inCreated[s])) destroyInputSlot(this, s);
+        }
         GDHubReleaseOwner(this);
         if (pinnedLive) ASTORE(ivars->padCreated, false);       // the client no longer has a pad of its own
         ivars->ownsRoot = false;
     }
     for (uint32_t s = 0; s < GDHUB_SLOT_COUNT; s++) OSSafeReleaseNULL(ivars->spec[s]);
     dropInputBuffers(ivars);
+    for (uint32_t s = 0; s < GDHUB_SLOT_COUNT; s++) dropSlotBuffers(ivars, s);
     IOLockLock(ivars->lock);
     OSAction * out = ivars->outputAction;
     ivars->outputAction = nullptr;
@@ -799,14 +973,23 @@ void IMPL(GDHubVirtualHIDUserClient, WatchdogFired)
     uint64_t now = mach_absolute_time();
     uint64_t last = ALOAD(ivars->lastActivity);
     // The heartbeat watchdog guards the engine path (padSource UC). While the tap drives the pad the engine is allowed to be
-    // silent or stopped: it has no effect on a TAP pad (plan 6.4), and the tap has its own silence neutral.
-    if (ALOAD(ivars->padCreated) && !ALOAD(ivars->neutralised) && last != 0 && now - last > ivars->timeoutTicks &&
-        gdhr_pad_source(GDHubReg()) != GDHUB_PADSRC_TAP) {
+    // silent or stopped: it has no effect on a TAP pad (plan 6.4), and the tap has its own silence neutral. The rule, and the flag
+    // that makes it fire once per silence, are the core's (gdh_wd_due: the pad is skipped while padSource is TAP).
+    if (gdh_wd_due(&ivars->wd, GDHUB_SLOT_PAD, ALOAD(ivars->padCreated), last, now, ivars->timeoutTicks, gdhr_pad_source(GDHubReg()))) {
         postNeutralToPad(this, GDHUB_NEUTRAL_WATCHDOG);
-        ASTORE(ivars->neutralised, true);
         ASTORE(ivars->watchdogFires, ALOAD(ivars->watchdogFires) + 1);   // single writer: the watchdog
         GDLog("watchdog: no activity for more than %u ms, neutral reports posted (fires=%llu)",
               (unsigned)GDHUB_WATCHDOG_TIMEOUT_MS, ALOAD(ivars->watchdogFires));
+    }
+    // D8: the keyboard and the mouse get theirs after the same silence WHATEVER drives the pad (no padSource gate): a held key or
+    // button must never outlive a dead engine. Each slot has its own flag, cleared by that slot's next successful post.
+    for (uint32_t s = GDHUB_SLOT_KEYBOARD; s <= GDHUB_SLOT_POINTER; s++) {
+        if (gdh_wd_due(&ivars->wd, s, ALOAD(ivars->inCreated[s]), last, now, ivars->timeoutTicks, 0)) {
+            postNeutralToInput(this, s, GDHUB_NEUTRAL_WATCHDOG);
+            ASTORE(ivars->inputWatchdogFires, ALOAD(ivars->inputWatchdogFires) + 1);
+            GDLog("watchdog: no activity for more than %u ms, slot %u neutral posted (input fires=%llu)",
+                  (unsigned)GDHUB_WATCHDOG_TIMEOUT_MS, (unsigned)s, ALOAD(ivars->inputWatchdogFires));
+        }
     }
     ivars->timer->WakeAtTime(kIOTimerClockMachAbsoluteTime, now + ivars->periodTicks, ivars->periodTicks / 10);
 }

@@ -22,7 +22,7 @@ final class DextSourceRulesTests: XCTestCase {
 
     /// Every synchronous cross-object call in the dext is wrapped in GDH_SYNC (a call site names its ranks).
     func testEveryCrossObjectCallIsWrappedInGDHSync() throws {
-        let calls = try NSRegularExpression(pattern: #"->(CreatePad|DestroyPad|submitInput|postNeutralFrom)\("#)
+        let calls = try NSRegularExpression(pattern: #"->(CreatePad|DestroyPad|submitInput|postNeutralFrom|CreateInput|DestroyInput|postInput|postInputNeutral)\("#)
         var found = 0
         for (name, lines) in try sources(ext: ["cpp"]) {
             for (i, line) in lines.enumerated() {
@@ -33,12 +33,12 @@ final class DextSourceRulesTests: XCTestCase {
                 XCTAssertTrue(window.contains("GDH_SYNC("), "\(name):\(i + 1) calls across objects without GDH_SYNC in the 3 lines before")
             }
         }
-        XCTAssertEqual(found, 8, "UC->root CreatePad and DestroyPad, UC->pad submitInput and postNeutralFrom (two sites: the UC's own pad and the registry's pad), root->pad postNeutralFrom (orphan timer), tap->pad submitInput and postNeutralFrom (T7): exactly these eight")
+        XCTAssertEqual(found, 13, "UC->root CreatePad and DestroyPad, UC->pad submitInput and postNeutralFrom (two sites: the UC's own pad and the registry's pad), root->pad postNeutralFrom (orphan timer), tap->pad submitInput and postNeutralFrom (T7), and D8: UC->root CreateInput and DestroyInput, UC->device postInput and postInputNeutral, root->device postInputNeutral: exactly these thirteen")
     }
 
     /// GDH_SYNC only compiles for calls toward a higher rank.
     func testSyncCallSitesGoTowardAHigherRank() throws {
-        let rank = ["GDHR_RANK_UC": 1, "GDHR_RANK_ROOT": 2, "GDHR_RANK_TAP": 3, "GDHR_RANK_PAD": 4]
+        let rank = ["GDHR_RANK_UC": 1, "GDHR_RANK_ROOT": 2, "GDHR_RANK_TAP": 3, "GDHR_RANK_PAD": 4, "GDHR_RANK_INPUT": 5]
         let re = try NSRegularExpression(pattern: #"GDH_SYNC\((GDHR_RANK_\w+),\s*(GDHR_RANK_\w+),"#)
         var n = 0
         for (name, lines) in try sources(ext: ["cpp"]) {
@@ -49,7 +49,7 @@ final class DextSourceRulesTests: XCTestCase {
                 XCTAssertLessThan(try XCTUnwrap(rank[a]), try XCTUnwrap(rank[b]), "\(name):\(i + 1) \(a) -> \(b)")
             }
         }
-        XCTAssertEqual(n, 8)
+        XCTAssertEqual(n, 13)
     }
 
     /// The registry core and its lock know nothing about DriverKit or the GDHub classes, so no RPC can run under its lock;
@@ -65,7 +65,7 @@ final class DextSourceRulesTests: XCTestCase {
             }
         }
         let wrapper = try XCTUnwrap(sources(ext: ["cpp"]).first { $0.name == "GDHubRegistry.cpp" }).lines.joined(separator: "\n")
-        for banned in ["->CreatePad(", "->DestroyPad(", "->submitInput(", "->postNeutralFrom(", "->ExternalMethod("] {
+        for banned in ["->CreatePad(", "->DestroyPad(", "->submitInput(", "->postNeutralFrom(", "->CreateInput(", "->DestroyInput(", "->postInput(", "->postInputNeutral(", "->ExternalMethod("] {
             XCTAssertFalse(wrapper.contains(banned), "GDHubRegistry.cpp calls \(banned)")
         }
     }
@@ -178,7 +178,10 @@ final class DextSourceRulesTests: XCTestCase {
         }
         let postReport = try body(of: "GDHubVirtualHIDUserClient.cpp", from: "static kern_return_t sPostReport", to: "static kern_return_t sPostNeutral")
         let submit = try body(of: "GDHubVirtualPad.cpp", from: "kern_return_t IMPL(GDHubVirtualPad, submitInput)", to: "// Posts every neutral report")
-        for (what, code) in [("sPostReport", postReport), ("submitInput", submit)] {
+        // D8: the keyboard's and mouse's post, on both sides of the RPC, is as free of allocation and logging as the pad's
+        let postToInput = try body(of: "GDHubVirtualHIDUserClient.cpp", from: "static kern_return_t postToInput", to: "// Selectors 1 (createDevice)")
+        let devicePost = try body(of: "GDHubVirtualInput.cpp", from: "kern_return_t IMPL(GDHubVirtualInput, postInput)", to: "// Every neutral report")
+        for (what, code) in [("sPostReport", postReport), ("submitInput", submit), ("postToInput", postToInput), ("postInput", devicePost)] {
             for banned in ["SetLength", "Create(", "withBytes", "IONew", "IOMalloc", "OSData::", "->retain()"] {
                 XCTAssertFalse(code.contains(banned), "\(what) contains \(banned)")
             }
@@ -187,5 +190,6 @@ final class DextSourceRulesTests: XCTestCase {
         XCTAssertEqual(submit.components(separatedBy: "GDLog(").count - 1, 1)
         XCTAssertTrue(submit.contains("if (gdh_meter_sample("))
         XCTAssertFalse(postReport.contains("GDLog("))
+        XCTAssertFalse(postToInput.contains("GDLog(")); XCTAssertFalse(devicePost.contains("GDLog("))
     }
 }

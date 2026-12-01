@@ -28,6 +28,11 @@
 #define GDHUB_SLOT_KEYBOARD             1
 #define GDHUB_SLOT_POINTER              2
 #define GDHUB_SLOT_COUNT                3
+/* D8a: slots 1 and 2 use the SAME selectors as the pad, with no new selector and no new status field. createDevice (1 or 12) takes a spec whose
+   slot byte is 1 or 2 (12 answers adopted = 0: they are never pinned or adopted); destroyDevice, postReport and postNeutral take the slot in
+   scalar 0 (postReport's structure is one complete report of that spec, with its report ID); getStatus sets bit `slot` of the mask while the
+   device is live. The heartbeat watchdog neutralises each live slot after the same 2000 ms of silence whatever drives the pad. The slots go
+   with their owner: they are destroyed (all-up first) when the owner's client goes. Capability bits 1 and 2 (hello out[2]) say the dext has them. */
 #define GDHUB_CAP_PAD                   1      // hello out[2] bits: 1 << slot
 #define GDHUB_CAP_KEYBOARD              2
 #define GDHUB_CAP_POINTER               4

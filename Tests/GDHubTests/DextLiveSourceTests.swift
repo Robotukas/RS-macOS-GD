@@ -59,13 +59,16 @@ final class DextLiveSourceTests: XCTestCase {
     func testWatchdogDoesNotTouchATapDrivenPadAndStopPinsIt() throws {
         let uc = try text("GDHubVirtualHIDUserClient.cpp")
         let w = try body(uc, from: "void IMPL(GDHubVirtualHIDUserClient, WatchdogFired)")
-        XCTAssertTrue(w.contains("gdhr_pad_source(GDHubReg()) != GDHUB_PADSRC_TAP"))
+        // the rule is the core's (gdh_wd_due, tested in DextWatchdogCoreTests): the pad's call hands it the live source, which skips TAP
+        XCTAssertTrue(w.contains("gdh_wd_due(&ivars->wd, GDHUB_SLOT_PAD,") && w.contains("gdhr_pad_source(GDHubReg())"))
+        let core = try String(contentsOf: repo.appendingPathComponent("Dext/GDHubVirtualHID/Core/GDHubRegistryCore.c"), encoding: .utf8)
+        XCTAssertTrue(core.contains("if (slot == 0 && padSource == GDHR_SRC_TAP) return 0;"), "only slot 0 is skipped while the tap drives the pad")
         let stop = try body(uc, from: "kern_return_t IMPL(GDHubVirtualHIDUserClient, Stop)", to: "kern_return_t GDHubVirtualHIDUserClient::ExternalMethod")
         let pinned = try at(stop, "gdhr_is_live(GDHubReg())"), destroy = try at(stop, "destroyPad(this)"), release = try at(stop, "GDHubReleaseOwner(this)")
         XCTAssertTrue(pinned < destroy && destroy < release)
         XCTAssertTrue(stop.contains("!pinnedLive"), "a LIVE pad is not destroyed with its owner")
         let reg = try text("GDHubRegistry.cpp")
-        XCTAssertTrue(reg.contains("gdhr_release_owner_pin(") && reg.contains("GDHubOrphanArm("))
+        XCTAssertTrue(reg.contains("gdhr_release_owner_all(") && reg.contains("GDHubOrphanArm("), "the owner's release pins the pad and hands the keyboard and mouse back")
     }
 
     func testAdoptionComparesTheBytesBeforeTheRegistryAndBuildsBuffersFirst() throws {
