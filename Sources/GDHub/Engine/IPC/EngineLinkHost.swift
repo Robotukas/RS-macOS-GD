@@ -91,6 +91,14 @@ extension ControllerCommanding {
     func setHold(_ on: Bool, completion: @escaping @Sendable (Bool, String?) -> Void) { completion(false, "this engine has no controller hold") }
 }
 
+/// What the engine does for Developer mode's keys-and-mouse test (`EngineCommand.postTestInput`). `OutputPoster` is the real one.
+protocol InputTesting: AnyObject, Sendable {
+    /// nil: accepted, and `completion(ok, detail)` follows once the test has run (or stopped). Else the refusal in words, and no completion.
+    func runTestInput(completion: @escaping (Bool, String?) -> Void) -> String?
+}
+
+extension OutputPoster: InputTesting {}
+
 /// What the engine does with the app's "editing" level (docs/plans/app-profiles-plan.md, P5): it is held for the connection in `context` and
 /// ends with it. `EditingLevel` is the real one.
 protocol EditingLevelSetting: AnyObject, Sendable {
@@ -119,13 +127,15 @@ final class EngineControllerHandler: EngineCommandHandler {
     private let commands: ControllerCommanding?
     private let leases: ControllerLeasing?
     private let editing: EditingLevelSetting?
+    private let input: InputTesting?
 
     init(status: @escaping () -> EngineControllerStatus, commands: ControllerCommanding? = nil, leases: ControllerLeasing? = nil,
-         editing: EditingLevelSetting? = nil) {
+         editing: EditingLevelSetting? = nil, input: InputTesting? = nil) {
         self.status = status
         self.commands = commands
         self.leases = leases
         self.editing = editing
+        self.input = input
     }
 
     func read(_ command: EngineCommand, context: EngineCallContext, reply: @escaping (EngineReply) -> Void) {
@@ -166,6 +176,13 @@ final class EngineControllerHandler: EngineCommandHandler {
         if case .leaseOp(_, let op)? = operation.command {
             guard let leases else { return .refused("the engine does not hold the controller") }
             leases.leaseOp(op, context: context) { r in finished(EngineOperationOutcome(ok: true, detail: nil, result: r)) }
+            return .accepted
+        }
+        if case .postTestInput? = operation.command {
+            guard let input else { return .refused("this engine does not send keys or mouse") }
+            if let refusal = input.runTestInput(completion: { ok, detail in finished(EngineOperationOutcome(ok: ok, detail: detail)) }) {
+                return .refused(refusal)
+            }
             return .accepted
         }
         if case .leaseRestore? = operation.command {

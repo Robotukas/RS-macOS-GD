@@ -144,6 +144,9 @@ final class EngineRouter: @unchecked Sendable {
         case .holdSetting(let opID, _):
             operation(EngineOperation(opID: opID, name: "holdSetting", deadline: EngineCommand.holdSettingDeadline, command: command),
                       context: context, reply: reply)
+        case .postTestInput(let opID):
+            operation(EngineOperation(opID: opID, name: "postTestInput", deadline: EngineCommand.postTestInputDeadline, command: command),
+                      context: context, reply: reply)
         case .leaseOp(let opID, _):
             operation(EngineOperation(opID: opID, name: "leaseOp", deadline: EngineCommand.leaseOpDeadline, command: command),
                       context: context, reply: reply)

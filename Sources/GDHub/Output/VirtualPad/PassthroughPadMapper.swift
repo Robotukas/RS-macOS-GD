@@ -11,6 +11,8 @@ import Foundation
 ///   arrive as hat directions (D-pad), SAX left / right as buttons 1 / 2 (A / B). The mapper never reads `physicalBits`
 ///   itself (`ControlMapping.isActive` knows the six by their fixed identity bits), so the echo is counted once. A remapped
 ///   one sends its pick by its own bit; the echo it adds is removed from the frame before this runs (`EchoFilter`).
+/// - A control that sends a key, a mouse button or a wheel step (`ControlOutput.key`, `.mouse`, `.wheel`) is in no `sources(of:)` list, so
+///   it feeds the pad nothing; a stick set to the pointer or to keys is left at rest (`ControlMapping.stickOutput`).
 /// - Opposite D-pad directions are both reported here; the report builders cancel them (`GDX_ENC_HAT8`).
 enum PassthroughPadMapper {
     static func padState(_ f: GamepadFrame, _ m: ControlMapping) -> PadState {
@@ -27,9 +29,10 @@ enum PassthroughPadMapper {
             if sources[output]?.contains(where: { m.isActive($0, f) }) == true { b.insert(bit) }
         }
         s.buttons = b
-        // The mapping's y grows downward; PadState's y grows upward.
-        if let p = m.stickPosition("left_stick", f) { s.lx = Double(p.x); s.ly = -Double(p.y) }
-        if let p = m.stickPosition("right_stick", f) { s.rx = Double(p.x); s.ry = -Double(p.y) }
+        // The mapping's y grows downward; PadState's y grows upward. A stick that moves the mouse pointer or presses keys (`.pointer`,
+        // `.stickKeys`) sends nothing to the pad: it stays at rest, and the engine's `OutputRouter` takes its position.
+        if m.stickOutput("left_stick") == nil, let p = m.stickPosition("left_stick", f) { s.lx = Double(p.x); s.ly = -Double(p.y) }
+        if m.stickOutput("right_stick") == nil, let p = m.stickPosition("right_stick", f) { s.rx = Double(p.x); s.ry = -Double(p.y) }
         s.lt = triggerLevel(.lt, sources[.lt] ?? [], f, m)
         s.rt = triggerLevel(.rt, sources[.rt] ?? [], f, m)
         return s

@@ -43,7 +43,7 @@ Three parts, each ending in something the owner uses; the next starts only on th
 | 4 | P3 | The owner lives with the hold (row 21, then a few days of play) | Row 21 passes; the owner's word that games, paddles, G keys, volume and the bar are right with the hold on | ✅ done 2026-12-01: row 21 passed (2026-11-30) and the bar is green (2026-12-01). The days of play move into P7: the owner, 2026-12-01, "Why don't we make profiles, ability to assign keyboard buttons or mouse? After this I will test for couple days and we fix dring gameplay" |
 | 5 | P4 | The app in front, seen from the engine (a measured check), and the profiles model, store, composer and migration | A front-app source that keeps the engine's isolation rules, measured; tests green; "Default" holds the owner's outputs unchanged | built 2026-12-01, not installed: P4a (model, store, composer, migration) ceb94bd; the source (1) measured 2026-12-01 and built with P5 |
 | 6 | P5 | Switching in the engine: Profile, Profile + G1…G5, the app in front, the "Profile held" rule | Tests green; no G-key output and no volume change during a combo | built 2026-12-01 (not installed): `FrontAppWatcher` (window list once a second, utility queue), `ControllerFrameEdges` (short press, Profile + G, the hold's pad mask and mute logic), `ProfileSwitcher` + `EditingLevel` (link command `setEditing`, ends with the connection), `ConsumerKeyMute.setTemporary` (fast path); the "Profile held" timing is measured in row 24 |
-| 7 | K | Keyboard and mouse on controls: the outputs, the engine's event poster, the Accessibility permission, the reach check (row 25) | Tests green; every held key and button let go on every stop; row 25 built | ▶ current |
+| 7 | K | Keyboard and mouse on controls: the outputs, the engine's event poster, the Accessibility permission, the reach check (row 25) | Tests green; every held key and button let go on every stop; row 25 built | ▶ current: the engine side built 2026-12-01 (2119 Swift tests pass, not installed); the UI waits for mockup v5 |
 | 8 | P6 | UI: the profile chip, Profiles mode, the Controller menu, the keyboard and mouse menus (app-only install) | Built from the approved mockups; installed; layout, mapping and profiles equal to their copies | planned |
 | 9 | P7 | Owner runs rows 22–25, then plays for a couple of days; fixes during play | Every step passes; the owner's word that games, paddles, G keys, volume, the bar, profiles, keys and mouse are right | planned |
 | 10 | P8 | Results, docs, HANDOFF | Committed and pushed | planned |
@@ -281,6 +281,22 @@ turbo, layers and long or double presses stay out.
   combination macOS keeps for itself (⌘ Tab, ⌘ Space) can be chosen; a typed key works too (the owner: "pressing a macOS
   system key takes priority. Allow choosing keyboard buttons by selecting them with the mouse."). A stick's label opens
   the stick choice above. Labels show what is sent ("A → ⇧ W", "RT → Left click").
+- **Engine side, built 2026-12-01 (no UI yet):**
+  - Model: `Mapping/KeyChord.swift` (`KeyChord`, `MouseButton`, `WheelStep`, `PointerSpeed`, `StickKeySet`, the key-name table) and four new
+    `ControlOutput` cases beyond `.key`, `.mouse`, `.wheel`: `.pointer(speed)` and `.stickKeys(set)`, **valid only on `left_stick` / `right_stick`**
+    (disk `pointer:slow|medium|fast`, `keys:wasd|arrows`; a stick's default, the pad's stick, is `.nothing`). `ControlMapping.accepts(_:for:)` is
+    the one rule; the sticks are in `stickIDs`, not in `remappableIDs` (the GDHM v1 pin and the 29 stay). A modifier-alone chord is usage 0 with
+    modifiers (`key:7:0+shift`). A chord's modifier keys go down before its key and come up after it, as a keyboard does, so a game that
+    reads the keys themselves sees ⇧ held while W is down.
+  - `MapBlobEncoder.limit` refuses them ("A sends ⇧ W: keys and mouse are sent by GDHub, not the driver"); the Swift mapper leaves such a
+    control, and a stick on the pointer or keys, at rest.
+  - `Engine/Keys/`: `OutputRouter` (on the frame queue, from the frame the pad is given; one bool test while nothing is mapped), `OutputPoster`
+    (own user-interactive queue), `CGEventSink`, `KeyCodes` (ISO: HID 53 § is `kVK_ISO_Section` 0x0A, HID 100 is the ` key 0x32), `StickMath`,
+    `HeldJournal` (`state/held-outputs.json`, written before a key goes down). Media keys are NX_SYSDEFINED events built from CGEvent fields 83,
+    149 and 150 (subtype 8, data1 = key type << 16 | 0xA or 0xB << 8, data2 = -1), checked against `NSEvent` in `CGEventSinkTests`.
+  - The status carries `keysNeeded` and `keysAllowed`; the link has `postTestInput` (row 25's op, an operation with a 30 s deadline); the app has
+    `PostEventPermission` for P6. GDHub in front comes from `FrontAppWatcher.onSelfFrontChange` (a look a second, so up to a second late; Mapping
+    mode and the other editing states set the editing level at once and cover that gap).
 
 ## Templates (each a Developer-mode template; Back always there; every ask lists every outcome)
 
@@ -410,16 +426,24 @@ Mapping; hidden, not greyed; the way out at the top.
     ✓, Move left / right, Remove from this app, Delete. Each is hidden where it cannot apply.
   - "+ Add app" lists the running apps. "Done" is at the top.
 - **Mapping mode** edits the profile shown on the chip.
-- **Controller menu:** "Let GDHub run the controller" ✓, the profile list, and "Give the controller back its own settings".
+- **Controller menu:** "Let GDHub run the controller" ✓, the profile list, "Turn off after ▸", and "Give the controller back its
+  own settings".
 - **Rarely used things move to a Developer menu** (the owner, 2026-12-01: "Re-learn, developed mode, edit layout, sleep
   after should be in place where rarely need to be accessed. We need to add Developer next to Controller and move to
   Developer"; "From the GitHub menu add the Developer which will unhide Developer, Driver, Layout"):
   - GDHub (app menu) ▸ "Developer" ✓, off at first: while off the menu bar is GDHub, Edit, Controller, Window, Help; on, it
     shows Controller, Developer, Driver, Layout.
   - The Developer menu: Developer mode, Edit layout, Learn all (guided), Re-learn a control… (a small mode: click the
-    control), Sleep after ▸.
+    control).
   - Gone from where they were: Re-learn from each control's menu; Edit layout, Learn all and Developer from the toolbar;
-    the Sleep after picker from the status strip and from the Controller menu.
+    the Sleep after picker from the status strip.
+  - **The Controller menu keeps the turn-off timer** as "Turn off after ▸" (Off, 5, 10, 15, 30, 60 min; the row shows the
+    current value) (the owner, 2026-12-01: "In Controller I would add Timer when the controller turns off", "I mean
+    Controller menu next to developer").
+  - **Developer things show only while GDHub ▸ Developer is ticked**, hidden (not greyed) otherwise (the owner: "Any
+    developer stuff must be visible in developer mode"): the Developer, Driver and Layout menus; the input monitor and its
+    button; the label check line; every driver or engine wording ("App drives", "Driven by", driver build notes) in menus,
+    footnotes and hint lines.
 - The bar and the other profile lights on the picture show the profile's colour.
 
 ## Safety rules (they hold in every phase)
@@ -458,7 +482,7 @@ Mapping; hidden, not greyed; the way out at the top.
 
 ## Questions for the owner
 
-- K's mockup `docs/mockups/keyboard-mouse.html` v4 (v1–v3 reviewed 2026-12-01: submenus, the on-screen keyboard, submenus sideways; v4: the Developer menu, the chip's profile actions, folders): OK, or what to change.
+- K's mockup `docs/mockups/keyboard-mouse.html` v4 (v1–v3 reviewed 2026-12-01: submenus, the on-screen keyboard, submenus sideways; v4: the Developer menu, the chip's profile actions, folders; v5: the turn-off timer in the Controller menu, developer things hidden): OK, or what to change.
 - After row 25, if GeForce NOW or Shadow do not see the keys: the driver's own keyboard and mouse (a driver update)?
 
 ## Answers

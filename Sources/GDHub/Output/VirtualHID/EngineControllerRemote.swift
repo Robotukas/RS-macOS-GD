@@ -52,6 +52,26 @@ final class EngineControllerRemote: ControllerRemote, @unchecked Sendable {
         }
     }
 
+    /// Developer mode's row 25 (`keys-mouse-reach`): asks the engine to type `gdhub`, move the pointer in a 200 px square and right-click, 5 s
+    /// from now. `completion(ok, detail)` is called once, from the link's queue: at once with `ok: false` and the reason when the engine refuses
+    /// (the permission is missing, an old engine, a copy that may not change the controller), else when the test has run.
+    func postTestInput(completion: @escaping @Sendable (Bool, String?) -> Void) {
+        let opID = makeOpID()
+        testInputs.update { $0[opID] = completion }
+        link.send(.postTestInput(opID: opID)) { [weak self] reply in
+            guard !reply.ok else { return }          // accepted: the result comes as an event
+            let why = reply.error ?? "no answer"
+            Self.log.notice("link: keys and mouse test refused: \(why, privacy: .public)")
+            self?.finishTestInput(opID: opID, ok: false, detail: why)
+        }
+    }
+
+    private let testInputs = Locked<[String: @Sendable (Bool, String?) -> Void]>([:])
+
+    private func finishTestInput(opID: String, ok: Bool, detail: String?) {
+        if let done = testInputs.update({ $0.removeValue(forKey: opID) }) { done(ok, detail) }
+    }
+
     func refreshProfileSoon() {
         link.send(.refreshProfile) { reply in
             if !reply.ok { Self.log.notice("link: profile refresh refused: \(reply.error ?? "?", privacy: .public)") }
@@ -70,6 +90,7 @@ final class EngineControllerRemote: ControllerRemote, @unchecked Sendable {
 
     /// The result event of an operation: a failure is logged and shown; success needs nothing (the engine's status already says).
     func noteOperationFinished(opID: String, ok: Bool, detail: String?) {
+        if testInputs.get()[opID] != nil { finishTestInput(opID: opID, ok: ok, detail: detail); return }
         guard !ok else { return }
         Self.log.notice("link: operation \(opID, privacy: .public) failed: \(detail ?? "?", privacy: .public)")
         onFailure?(detail.map { "The controller change did not finish: \($0)" } ?? "The controller change did not finish")

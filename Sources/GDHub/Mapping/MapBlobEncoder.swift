@@ -174,7 +174,15 @@ enum MapBlobEncoder {
         guard !mapping.outputs.isEmpty else { return nil }
         func control(_ id: String) -> String { words ? (controlWords[id] ?? id) : id }
         func item(_ o: PadOutput) -> String { words ? o.shortName : label(o) }
-        // A remapped paddle or SAX key first, so that no message below can name one of them by its raw id.
+        // A key, a mouse button, a wheel step or a stick choice first: the driver cannot post keys, so GDHub's own engine drives (the same
+        // way the hold's echo composition forces it). The sticks are checked after the buttons, in the layout's order.
+        for id in ControlMapping.remappableIDs + ControlMapping.stickIDs {
+            let output = mapping.effectiveOutput(id)
+            if let sent = output.inputName {
+                return "\(control(id)) sends \(sent): keys and mouse are sent by GDHub, not the driver"
+            }
+        }
+        // A remapped paddle or SAX key next, so that no message below can name one of them by its raw id.
         for id in ControlMapping.echoKeyIDs {
             let output = mapping.effectiveOutput(id)
             if output != .builtIn {
@@ -216,6 +224,7 @@ enum MapBlobEncoder {
         case .pad(let p): return label(p)
         case .nothing: return "Nothing"
         case .builtIn: return "its built-in function"
+        case .key, .mouse, .wheel, .pointer, .stickKeys: return o.inputName ?? o.string
         }
     }
 

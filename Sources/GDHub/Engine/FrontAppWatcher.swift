@@ -80,8 +80,14 @@ final class FrontAppWatcher: @unchecked Sendable {
     private var timer: DispatchSourceTimer?
     /// The app last reported (queue-confined).
     private var current: FrontApp?
+    /// Whether GDHub itself is the app in front, as of the last look that had an answer (queue-confined).
+    private var selfFront = false
     /// Called on `queue`.
     var onChange: ((FrontApp) -> Void)?
+    /// Called on `queue` when GDHub comes to the front (true) or another app does (false). `onChange` never reports GDHub; keys and mouse use this
+    /// to send nothing while the owner is in GDHub's own window (docs/plans/app-profiles-plan.md, "K"). The first look that finds GDHub in front
+    /// reports it too; one that finds another app reports nothing until GDHub has been in front.
+    var onSelfFrontChange: ((Bool) -> Void)?
 
     /// - Parameter queue: serial; the timer and every call run on it.
     init(listing: WindowListing = CGWindowListing(), resolver: FrontAppResolving = ProcessFrontAppResolver(), queue: DispatchQueue,
@@ -115,7 +121,10 @@ final class FrontAppWatcher: @unchecked Sendable {
 
     /// One look. On `queue` (the timer's; a test calls it through `queue.sync`).
     func poll() {
-        guard let pid = listing.frontWindowOwner(), let app = resolver.app(forPID: pid), !isSelf(app), app != current else { return }
+        guard let pid = listing.frontWindowOwner(), let app = resolver.app(forPID: pid) else { return }
+        let mine = isSelf(app)
+        if mine != selfFront { selfFront = mine; onSelfFrontChange?(mine) }
+        guard !mine, app != current else { return }
         current = app
         onChange?(app)
     }

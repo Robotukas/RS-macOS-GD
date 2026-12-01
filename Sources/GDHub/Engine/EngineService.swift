@@ -22,6 +22,9 @@ final class EngineService: @unchecked Sendable {
     private let sink: VirtualPadSink
     private let core: EngineCore
     private let presence: ControllerPresence
+    /// K: keys and mouse from the controls (docs/plans/app-profiles-plan.md): the poster (its own queue) and the router the frame path calls.
+    private let poster: OutputPoster
+    private let router: OutputRouter
     private let reader: GamepadHIDReader
     private let poller: DextStatusPoller
     private let tapSupervisor: TapSupervisor
@@ -81,8 +84,12 @@ final class EngineService: @unchecked Sendable {
         core = EngineCore(queue: vhidQueue, dext: client, sink: padSink, scheduler: DispatchSinkScheduler(queue: vhidQueue),
                           mapping: profiles.composed(holdEngaged: false), options: options)
         presence = ControllerPresence(queue: vhidQueue)
+        let outputPoster = OutputPoster(sink: CGEventSink(), journal: HeldJournalFile())
+        poster = outputPoster
+        router = OutputRouter(poster: outputPoster)
         reader = GamepadHIDReader(queue: vhidQueue, presence: presence, core: core, stat: stat)
         reader.ring = ring
+        reader.outputRouter = router
         let readerRef = reader
         tapSupervisor.engineFrames = { readerRef.framesSeen }
         let watch = LiveWatch()                                  // T7: the engine's shadow of the driver's output (F6)
@@ -109,6 +116,8 @@ final class EngineService: @unchecked Sendable {
             r.instanceID = instance.description
             r.linkUp = up.get()
             r.connections = connections.get()
+            r.keysNeeded = outputPoster.status.needed
+            r.keysAllowed = outputPoster.status.allowed
             r.interfaceFour = if4.snapshot()
             controllerHost?.statusFill(&r)                      // C3: the control channel's part (holds it, on, console user, battery ...)
             return r
@@ -125,7 +134,8 @@ final class EngineService: @unchecked Sendable {
         }
         // The frame edges (`ControllerFrameEdges`) are wired in `start()`: software mode, the hold's silence of G2-G4's media keys and the switching.
         let host = EngineLinkHost(instance: instance, handler: EngineControllerHandler(status: statusNow, commands: controllerHost, leases: controllerHost,
-                                                                                      editing: switcher.editing))
+                                                                                      editing: switcher.editing, input: outputPoster))
+        outputPoster.onStatusChange = { ctlPublisher.changed() }
         // A change the screens show goes to the app as an event at once; the file is written by the same flush.
         ctlPublisher.onSignificantChange = { [weak host] report in host?.broadcast(.controllerStatus(report)) }
         // C3b: each slot reading goes to the app with its time, for Developer mode (the status above carries only the latest value).
@@ -176,6 +186,7 @@ final class EngineService: @unchecked Sendable {
         presence.onChange = { [weak self] status in
             Self.log.notice("controller: \(status.rawValue, privacy: .public)")
             if status == .active { self?.tapSupervisor.controllerActive() }
+            if status != .active { self?.router.reset(); self?.poster.releaseAll(.controllerGone, wait: false) }      // K: a key is not held by a controller that is gone
             self?.core.controllerStatus(status)
             self?.controllerHost?.presenceChanged(status)          // the control is on while the receiver is active (and interface 4 is there)
         }
@@ -209,7 +220,11 @@ final class EngineService: @unchecked Sendable {
             if change.contains(.profileJump) { self.switcher.profileJump(position: edges.jumpPosition) }
         }
 
+        // K: the poster reads the permission and lets go of what the last run left held; GDHub in front and the editing level stop it.
+        poster.start()
+        switcher.editing.addObserver { [poster] on in poster.setEditing(on) }
         vhidQueue.async { [self] in
+            router.setMapping(core.mapping)
             core.start()
             reader.start()
             presence.startTimer()
@@ -234,11 +249,16 @@ final class EngineService: @unchecked Sendable {
             self?.controllerHost?.frontAppChanged(app.readout)
             self?.switcher.frontAppChanged(app)
         }
+        watcher.onSelfFrontChange = { [weak self] front in self?.poster.setGUIFront(front) }
         watcher.start()
         frontApp = watcher
         controllerHost?.onHoldEngaged = { [weak self] on in
             guard let self else { return }
-            self.vhidQueue.async { self.holdEngaged = on; self.applyMapping() }
+            self.vhidQueue.async {
+                self.holdEngaged = on
+                self.applyMapping()
+                if !on { self.router.reset(); self.poster.releaseAll(.holdEnded, wait: false) }       // K: the hold ended
+            }
         }
         controllerHost?.start()                            // the takeover looks at its in-flight file (a dead copy's restore waits for "on")
         controllerStatus.start()                           // the file exists from here; rewritten on change and every 30 s
@@ -256,7 +276,10 @@ final class EngineService: @unchecked Sendable {
         volumeKeys.start(mapping: profiles.composed(holdEngaged: false))   // the engine is up: switch off the volume of mapped G2-G4
 
         let p = PowerObserver(vhidQueue: vhidQueue,
-                              willSleep: { [weak self] in self?.core.neutral() },
+                              willSleep: { [weak self] in
+                                  self?.router.reset(); self?.poster.releaseAll(.sleep, wait: true)       // K: key-ups before the Mac sleeps
+                                  self?.core.neutral()
+                              },
                               didWake: { [weak self] in
                                   self?.presence.didWake(); self?.tapSupervisor.didWake()
                                   self?.controllerHost?.macDidWake()
@@ -275,6 +298,7 @@ final class EngineService: @unchecked Sendable {
     /// down or takes over again. The files are never touched.
     private func applyMapping() {
         core.setMapping(profiles.composed(holdEngaged: holdEngaged))
+        router.setMapping(core.mapping)                  // K: lets go of what the old mapping held
         tapSupervisor.invalidateMapping()
     }
 
@@ -329,6 +353,7 @@ final class EngineService: @unchecked Sendable {
 
     private func shutdownSequence() -> EngineShutdownSequence {
         EngineShutdownSequence(
+            releaseOutputs: { [self] in poster.shutdown() },
             restoreController: { [self] budget in
                 guard let host = controllerHost else { return }
                 let r = host.restoreBeforeExit(budget: budget)
