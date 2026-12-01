@@ -588,7 +588,7 @@ Mapping; hidden, not greyed; the way out at the top.
 
 ## Questions for the owner
 
-Open: **D8, a keyboard and mouse of GDHub's own driver**, so keys and the mouse reach a GeForce NOW game (it reads only devices in a stream; 2026-12-01 18:12). Row 24 in Shadow will say whether Shadow needs it too.
+Open: **D8, a keyboard and mouse of GDHub's own driver**, so keys and the mouse reach a GeForce NOW game (it reads only devices in a stream; 2026-12-01 18:12). Planned in docs/plans/driver-keyboard-mouse-plan.md (v2, 2026-12-01); waiting for the owner's approval.
 
 ## Answers
 
