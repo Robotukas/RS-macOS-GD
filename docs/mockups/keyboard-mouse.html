@@ -150,17 +150,21 @@ li{margin:4px 0}
 .kmore .ky{margin:0;padding:5px 7px;height:auto;flex:none}
 .menu .it .pk{color:var(--muted);font-size:.78rem;margin-left:10px}
 .menu .it.on.par{color:#fff}
+.menu .it.par.open{background:#3d6fd1;color:#fff}
+.menu .it.par.open .pk,.menu .it.par.open .arr{color:#dce8ff}
+.menu.side{z-index:6;min-width:170px}
 @media (max-width:520px){.try{grid-template-columns:1fr}.menu .it{white-space:normal}.strip .div{display:none}.reach li{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
 <main>
-<p class="small">GDHub · mockup · version 2 · 1 December 2026 · version 1 was reviewed the same day · for "Keyboard and mouse on controls" (plan v5, phase K) · nothing here is built yet</p>
+<p class="small">GDHub · mockup · version 3 · 1 December 2026 · versions 1 and 2 were reviewed the same day · for "Keyboard and mouse on controls" (plan v5, phase K) · nothing here is built yet</p>
 <h1>GDHub Keys and Mouse Mockup</h1>
 <p class="lead">In Mapping mode, any button can now press a key on the keyboard, a media key or a mouse button, and a stick can move the mouse pointer or press W A S D or the arrow keys. What you pick is saved in the profile on the chip, so each app's profile can have its own keys. The screen is drawn from your own saved layout and it works: tap a label or a button for its menu.</p>
 
-<div class="chg"><b>What version 2 changed <span class="tag new">v2</span></b>
-<p class="small">From your review of version 1. Each is marked "v2" on the screen.</p>
+<div class="chg"><b>What versions 2 and 3 changed <span class="tag new">v2</span> <span class="tag new">v3</span></b>
+<p class="small">From your reviews of versions 1 and 2. The version 2 changes are marked "v2" on the screen.</p>
+<p><b>Version 3: the submenus open to the side</b> <span class="tag new">v3</span>, as a separate menu beside the main one, the way a Mac submenu does: Controller ▸, Media ▸, Keyboard ▸, Mouse ▸, and the stick's Mouse pointer ▸. The submenu's first line is level with the line that opened it, that line stays highlighted, and only one submenu is open at a time. It opens on the right, or on the left when there is no room; on a phone, where neither fits, it lies over the main menu, shifted right so the highlighted line still shows. On a computer, pointing at the line opens it; a click or tap does too.</p>
 <ol type="A">
 <li><b>The menu is grouped into submenus</b>: Controller ▸ (the game pad buttons), Media ▸, Keyboard ▸ and Mouse ▸, with Nothing, Reset to default and Re-learn below them. A paddle's or SAX key's "Controller's profile" and G2–G4's built-in volume stay at the top. The submenu that holds the current pick is ticked and shows the pick in grey on its row, for example "Keyboard ▸ ⇧ W".</li>
 <li><b>Media ▸ is new</b>: Volume up, Volume down, Mute, Play/Pause, Next track, Previous track.</li>
@@ -192,8 +196,9 @@ li{margin:4px 0}
     <div class="toolbar" id="toolbar"></div>
   </div>
   <div class="menu" id="menu" style="display:none"></div>
+  <div class="menu side" id="submenu" style="display:none"></div>
 </div>
-<p class="small">Mapping is switched on here. Tap any label or any button on the pictures to open its menu; tap the chip for the profiles. The "▸" lines open underneath (on the Mac too). Tap "Mapping ✓ Done" to see the normal screen. "All" is laid out as on your Mac, so on a phone it scrolls sideways; Front, Back and Sides fit the phone.</p>
+<p class="small">Mapping is switched on here. Tap any label or any button on the pictures to open its menu; tap the chip for the profiles. The "▸" lines open a submenu to the side, as on the Mac; on a phone it lies over part of the main menu. Tap "Mapping ✓ Done" to see the normal screen. "All" is laid out as on your Mac, so on a phone it scrolls sideways; Front, Back and Sides fit the phone.</p>
 <div class="q"><b>Notes</b>
 <ul class="small" style="color:var(--text);margin:0">
 <li>While GDHub's own window is in front, keys and mouse are not sent, so pressing buttons in Mapping mode never types into GDHub.</li>
@@ -394,8 +399,7 @@ li{margin:4px 0}
       var s=STK[id], ptr=s.indexOf('ptr:')===0;
       h+=it(s==='def','data-st="def"',esc(name(id))+'<span class="d">default</span>');
       h+='<div class="sep"></div><div class="hd nwh">Keyboard and mouse <span class="tag new">new</span></div>';
-      h+=it(ptr,'data-a="ptr"','Mouse pointer'+(ptr?'<span class="d">'+s.slice(4).toLowerCase()+'</span>':'')+'<span class="arr">'+(exp==='ptr'?'▾':'▸')+'</span>',' nw par');
-      if(exp==='ptr') SPEEDS.forEach(function(sp){h+=it(s==='ptr:'+sp,'data-st="ptr:'+sp+'"',sp,' nw sub');});
+      h+=it(ptr,'data-a="ptr"','Mouse pointer'+(ptr?'<span class="d">'+s.slice(4).toLowerCase()+'</span>':'')+'<span class="arr">▸</span>',' nw par'+(exp==='ptr'?' open':''));
       h+=it(s==='wasd','data-st="wasd"','W A S D keys',' nw');
       h+=it(s==='arrows','data-st="arrows"','Arrow keys',' nw');
       if(!perm) h+=permWarn();
@@ -406,29 +410,54 @@ li{margin:4px 0}
     }
     var v=VAL[id], note=isSix(id)?(v===BIP?NOTE_BI:NOTE_RM):NOTE[id], cat=catOf(v);
     if(note) h+='<div class="nt">'+esc(note)+'</div>';
-    function item(x,val,extra){ val=val||x; return it(v===val,'data-v="'+esc(val)+'"',esc(x)+(DEF[id]===val?'<span class="d">default</span>':''),extra); }
+    function item(x,val,extra){ return itemFor(id,v,x,val,extra); }
     // The submenu that holds the pick is ticked and shows the pick in grey on its own row.
     function subRow(key,title){ var on=(cat===key);
-      return it(on,'data-a="'+key+'"',title+(on?'<span class="pk">'+esc(outName(v))+'</span>':'')+'<span class="arr">'+(exp===key?'▾':'▸')+'</span>',' nw par'); }
+      return it(on,'data-a="'+key+'"',title+(on?'<span class="pk">'+esc(outName(v))+'</span>':'')+'<span class="arr">▸</span>',' nw par'+(exp===key?' open':'')); }
     if(VOL[id]||isSix(id)) h+=item(DEF[id])+'<div class="sep"></div>';
-    h+=subRow('ctl','Controller');
-    if(exp==='ctl') CTRL.forEach(function(g,gi){ if(gi) h+='<div class="sep in"></div>'; g.forEach(function(x){h+=item(x,x,' sub');}); });
-    h+=subRow('media','Media <span class="tag new">v2</span>');
-    if(exp==='media') MEDIA.forEach(function(x){h+=item(x,'media:'+x,' nw sub');});
-    h+=subRow('kbd','Keyboard');
-    if(exp==='kbd'){
-      if(isKey(v)) h+=it(true,'data-a="kcur"',esc(outName(v)),' nw sub');
-      recentFor(v).forEach(function(r,i){ h+=it(false,'data-kr="'+i+'"',esc(chordText(r)),' nw sub'); });
-      h+='<div class="sep in"></div>'+it(false,'data-a="choose"','Choose on the keyboard… <span class="tag new">v2</span>',' nw sub');
-    }
-    h+=subRow('mouse','Mouse');
-    if(exp==='mouse') MOUSE.forEach(function(x){h+=item(x,'mouse:'+x,' nw sub');});
+    h+=subRow('ctl','Controller')+subRow('media','Media <span class="tag new">v2</span>')+subRow('kbd','Keyboard')+subRow('mouse','Mouse');
     if(c&&c.kind==='trigger') h+='<div class="ft">Keyboard, Media and Mouse: sent when pulled past half.</div>';
     if(!perm) h+=permWarn();
     h+='<div class="sep"></div>'+item('Nothing');
     if(v!==DEF[id]) h+=it(false,'data-a="reset"','Reset to default');
     h+='<div class="sep"></div>'+it(false,'data-a="learn"','Re-learn button…');
     return h;
+  }
+  function itemFor(id,v,x,val,extra){ val=val||x; return it(v===val,'data-v="'+esc(val)+'"',esc(x)+(DEF[id]===val?'<span class="d">default</span>':''),extra); }
+  // A submenu's own panel (v3): what opens beside the main menu.
+  function subHTML(id,key){
+    var h='', SEP='<div class="sep"></div>';
+    if(isStick(id)){ var s=STK[id]; SPEEDS.forEach(function(sp){h+=it(s==='ptr:'+sp,'data-st="ptr:'+sp+'"',sp,' nw');}); return h; }
+    var v=VAL[id];
+    if(key==='ctl') CTRL.forEach(function(g,gi){ if(gi) h+=SEP; g.forEach(function(x){h+=itemFor(id,v,x,x,'');}); });
+    else if(key==='media') MEDIA.forEach(function(x){h+=itemFor(id,v,x,'media:'+x,' nw');});
+    else if(key==='mouse') MOUSE.forEach(function(x){h+=itemFor(id,v,x,'mouse:'+x,' nw');});
+    else if(key==='kbd'){
+      if(isKey(v)) h+=it(true,'data-a="kcur"',esc(outName(v)),' nw');
+      recentFor(v).forEach(function(r,i){ h+=it(false,'data-kr="'+i+'"',esc(chordText(r)),' nw'); });
+      h+=(h?SEP:'')+it(false,'data-a="choose"','Choose on the keyboard… <span class="tag new">v2</span>',' nw');
+    }
+    return h;
+  }
+  function showSub(key){
+    var m=$('menu'), sm=$('submenu');
+    exp=key||null;
+    Array.prototype.forEach.call(m.querySelectorAll('.it.par'),function(r){ r.classList.toggle('open',r.getAttribute('data-a')===exp); });
+    if(!exp||menuKind!=='ctl'){ sm.style.display='none'; return; }
+    sm.innerHTML=subHTML(cur,exp); sm.style.display='block'; sm.scrollTop=0; placeSub();
+  }
+  // Right of the menu; else left of it; else (a phone) over it, shifted right so the highlighted line still shows.
+  function placeSub(){
+    var m=$('menu'), sm=$('submenu'); if(sm.style.display!=='block') return;
+    var row=m.querySelector('.it.par.open'); if(!row){ sm.style.display='none'; return; }
+    var win=$('win').getBoundingClientRect(), mr=m.getBoundingClientRect(), rr=row.getBoundingClientRect();
+    var vw=document.documentElement.clientWidth, vh=window.innerHeight, sw=sm.offsetWidth, sh=sm.offsetHeight, x, y;
+    if(mr.right-3+sw<=vw-6) x=mr.right-3;
+    else if(mr.left+3-sw>=6) x=mr.left+3-sw;
+    else x=Math.max(6,Math.min(vw-sw-6,mr.left+64));
+    y=rr.top-6;                                                      // the first line is level with the parent line
+    if(y+sh>vh-6) y=Math.max(6,vh-6-sh);
+    sm.style.left=(x-win.left)+'px'; sm.style.top=(y-win.top)+'px';
   }
   function place(a){
     var m=$('menu'), win=$('win').getBoundingClientRect();
@@ -444,6 +473,7 @@ li{margin:4px 0}
     var m=$('menu'); m.innerHTML=menuHTML(id); m.style.display='block';
     place(document.querySelector('#stage '+(curEl==='hot'?'.hot':'.lab')+'[data-c="'+id+'"]'));
     m.scrollTop=keepScroll;
+    showSub(exp);
   }
   function openChip(){
     menuKind='chip'; cur=null; exp=null; paint();
@@ -451,7 +481,7 @@ li{margin:4px 0}
     m.innerHTML='<div class="hd">Any other app</div>'+it(true,'data-c1="pick"','<span class="nb">1</span> '+dot('#34c759')+' Default')+'<div class="sep"></div>'+it(false,'data-c1="edit"','Edit profiles…');
     m.style.display='block'; place(document.querySelector('#strip .sc'));
   }
-  function hideMenu(){ $('menu').style.display='none'; cur=null; exp=null; menuKind=null; }
+  function hideMenu(){ $('menu').style.display='none'; $('submenu').style.display='none'; cur=null; exp=null; menuKind=null; }
   function closeMenu(){ hideMenu(); paint(); }
   function closest(t,stop,test){while(t&&t!==stop&&!test(t)) t=t.parentNode; return (t&&t!==stop)?t:null;}
 
@@ -459,12 +489,13 @@ li{margin:4px 0}
     if(!mapping){ hideMenu(); flash='Switch Mapping on first (button below the picture).'; flashCls='hint flash'; paint(); return; }
     var id=t.getAttribute('data-c'); if(menuKind==='ctl'&&cur===id){ closeMenu(); return; }
     exp=null; flash=null; openMenu(id,String(t.className).indexOf('hot')===0?'hot':'lab');});
-  $('menu').addEventListener('click',function(e){e.stopPropagation(); var t=closest(e.target,this,function(n){return n.className&&String(n.className).indexOf('it')===0;}); if(!t) return;
+  function isIt(n){return n.className&&String(n.className).indexOf('it')===0;}
+  function onMenuClick(e){e.stopPropagation(); var t=closest(e.target,this,isIt); if(!t) return;
     var c1=t.getAttribute('data-c1');
     if(c1){ if(c1==='edit'){ flash='Edit profiles… opens Profiles mode, as in the profiles mockup.'; flashCls='hint flash'; } closeMenu(); return; }
     var id=cur, v=t.getAttribute('data-v'), st=t.getAttribute('data-st'), a=t.getAttribute('data-a');
     flash=null;
-    if(a==='ctl'||a==='media'||a==='kbd'||a==='mouse'||a==='ptr'){ exp=(exp===a)?null:a; openMenu(id,curEl); return; }
+    if(a==='ctl'||a==='media'||a==='kbd'||a==='mouse'||a==='ptr'){ showSub(a); return; }   // a click keeps it open, as on the Mac
     if(a==='choose'){ hideMenu(); paint(); openKey(id); return; }
     if(a==='kcur'){ closeMenu(); return; }
     var kr=t.getAttribute('data-kr');
@@ -473,12 +504,20 @@ li{margin:4px 0}
     else if(st){ STK[id]=st; if(st!=='def'&&!perm) noPermFlash(id); }
     else if(a==='reset'){ if(isStick(id)) STK[id]='def'; else { VAL[id]=DEF[id]; delete KC[id]; } }
     else if(a==='learn'){ flash='Re-learn works as today: '+(isStick(id)?'rotate the '+(id==='left_stick'?'left':'right')+' stick slowly through a full circle.':'press '+name(id)+'.'); flashCls='hint flash'; }
-    closeMenu(); });
+    closeMenu(); }
+  $('menu').addEventListener('click',onMenuClick);
+  $('submenu').addEventListener('click',onMenuClick);
+  // On a computer, pointing at a "▸" line opens its submenu, and pointing at another line of the menu closes it.
+  var HOVER=!!(window.matchMedia&&window.matchMedia('(hover: hover) and (pointer: fine)').matches);
+  $('menu').addEventListener('mouseover',function(e){ if(!HOVER||menuKind!=='ctl') return; var t=closest(e.target,this,isIt); if(!t) return;
+    if(String(t.className).indexOf('par')>=0){ var a=t.getAttribute('data-a'); if(a!==exp) showSub(a); } else if(exp) showSub(null); });
+  $('menu').addEventListener('scroll',placeSub);
   $('strip').addEventListener('click',function(e){var t=closest(e.target,this,function(n){return n.getAttribute&&n.getAttribute('data-s');}); if(!t) return; e.stopPropagation();
     var s=t.getAttribute('data-s');
     if(s==='chip'){ if(menuKind==='chip'){ closeMenu(); return; } flash=null; openChip(); return; }
     if(s==='settings'){ hideMenu(); flash='Opens System Settings at Privacy & Security → Accessibility, where you turn GDHub on. (Here: use the switch in part 2.)'; flashCls='hint flash'; paint(); }});
   document.addEventListener('click',function(){ if($('menu').style.display==='block') closeMenu(); });
+  window.addEventListener('scroll',function(){ if($('submenu').style.display==='block') placeSub(); },{passive:true});
   $('tabs').addEventListener('click',function(e){var x=e.target.getAttribute&&e.target.getAttribute('data-t'); if(x){tab=x; hideMenu(); paint(); e.stopPropagation();}});
   $('toolbar').addEventListener('click',function(e){var b=e.target.getAttribute&&e.target.getAttribute('data-b'); if(!b) return; e.stopPropagation(); hideMenu(); flash=null; flashCls='hint flash';
     if(b==='map'){mapping=!mapping;} else if(b==='resetall'){resetAll();}
@@ -587,7 +626,7 @@ li{margin:4px 0}
       var x=TRY[+i]; mapping=true; flash=null; flashCls='hint flash'; hideMenu(); closeKey(); x[2](); paint();
       $('win').scrollIntoView({behavior:'smooth',block:'start'});
       if(x[3]){ var keepExp=exp; setTimeout(function(){ exp=keepExp; showLabel(x[3]); openMenu(x[3],'lab');
-        var m=$('menu'), g=m.querySelector('.it.par[data-a="'+keepExp+'"]'); if(g) m.scrollTop=Math.max(0,g.offsetTop-40); },450); }   // the open submenu in view
+        var m=$('menu'), g=m.querySelector('.it.par[data-a="'+keepExp+'"]'); if(g) m.scrollTop=Math.max(0,g.offsetTop-40); placeSub(); },450); }   // the open submenu in view
       if(x[4]) setTimeout(function(){ openKey(x[4]);
         (x[5]||[]).forEach(function(s){ setTimeout(function(){ if(kw&&kw.id===x[4]){ s[1](); paintKey(); } },s[0]); }); },450); });})();
 
