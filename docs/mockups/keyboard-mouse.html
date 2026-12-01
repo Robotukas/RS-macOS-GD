@@ -62,9 +62,11 @@ p{margin:8px 0}
 .lab.remapped{border-color:var(--accent);background:var(--accent-soft)}
 .lab.remapped .to{color:var(--accent)}
 .lab.none .to{color:var(--off)}
-.lab.two{border-radius:9px;line-height:1.15;padding:1px 8px 2px}
-.lab.two.trailing{text-align:right}
-.lab.two.center{text-align:center}
+.cv .lab svg.ic{position:static}
+.lab .ic{display:inline-block;height:1.05em;width:auto;vertical-align:-0.17em;margin-right:1px}
+.lab .dots{letter-spacing:-.5px;font-size:.82em}
+.menu .pk .ic{display:inline-block;height:1em;width:auto;vertical-align:-0.15em}
+.htag{position:fixed;z-index:30;display:none;max-width:260px;background:#2a2a2d;color:#ececf0;border:1px solid #5a5a62;border-radius:5px;padding:3px 7px;font-size:11.5px;line-height:1.35;box-shadow:0 4px 14px rgba(0,0,0,.5);pointer-events:none}
 .lab.sel,.hot.sel{outline:2px solid var(--new);outline-offset:1px}
 .hot{position:absolute;border-radius:50%;cursor:pointer;border:1px solid transparent}
 .hot:hover{border-color:rgba(255,255,255,.45);background:rgba(255,255,255,.08)}
@@ -215,12 +217,22 @@ li{margin:4px 0}
 </head>
 <body>
 <main>
-<p class="small">GDHub · mockup · version 5 · 1 December 2026 · versions 1 to 4 were reviewed the same day · for "Keyboard and mouse on controls" (plan v5, phase K) · nothing here is built yet</p>
+<p class="small">GDHub · mockup · version 6 · 1 December 2026 · versions 1 to 5 were reviewed the same day · for "Keyboard and mouse on controls" (plan v5, phase K) · nothing here is built yet</p>
 <h1>GDHub Keys and Mouse Mockup</h1>
 <p class="lead">In Mapping mode, any button can now press a key on the keyboard, a media key or a mouse button, and a stick can move the mouse pointer or press W A S D or the arrow keys. What you pick is saved in the profile on the chip, so each app's profile can have its own keys. The screen is drawn from your own saved layout and it works: tap a label or a button for its menu.</p>
 
-<div class="chg"><b>What versions 2 to 5 changed <span class="tag new">v2</span> <span class="tag new">v3</span> <span class="tag new">v4</span> <span class="tag new">v5</span></b>
-<p class="small">From your reviews of versions 1 to 4. The version 2, 4 and 5 changes are marked "v2", "v4" and "v5" on the screen.</p>
+<div class="chg"><b>What versions 2 to 6 changed <span class="tag new">v2</span> <span class="tag new">v3</span> <span class="tag new">v4</span> <span class="tag new">v5</span> <span class="tag new">v6</span></b>
+<p class="small">From your reviews of versions 1 to 5. The version 2, 4 and 5 changes are marked "v2", "v4" and "v5" on the screen.</p>
+<p><b>Version 6: short symbols on the labels, the words in a tooltip</b> <span class="tag new">v6</span></p>
+<ul>
+<li><b>A label shows what is sent as symbols, on one line</b>, after the control's own name:
+  keys as the Mac shows them (A → ⇧W, G1 → ⌘⇥, B → ␣ for Space, ⎋ Esc, ↩ Return, ⌫, ⇥ Tab, F5, ↑ ↓ ← →);
+  the mouse as a small mouse with L, R, M, 4 (Back) or 5 (Forward), and ↑ or ↓ for the wheel;
+  a stick moving the pointer as a small pointer arrow with its speed as ●○○, ●●○ or ●●●; W A S D and the arrow keys as WASD and ↑↓←→;
+  media as a speaker with +, − or a slash, and ⏯ ⏭ ⏮. Game pad picks stay as words ("A → Y"). The two-line labels of version 2 are gone.</li>
+<li><b>The full words are in a tooltip</b> like a Mac help tag: point at a label on a computer, or press and hold it on a phone ("Right stick sends: Mouse pointer, medium speed", "A sends: ⇧ Shift + W"). A tap also writes them in the line next to the toolbar.</li>
+<li><b>The menus keep their full words</b>; only the grey pick on a submenu's row (Keyboard ⇧W ▸) uses the symbols.</li>
+</ul>
 <p><b>Version 5</b> <span class="tag new">v5</span></p>
 <ul>
 <li><b>The Controller menu has the turn-off timer again</b>, in plain words: "Turn off after ▸" (Off, 5, 10, 15, 30 or 60 min, opening to the side, the current one ticked), with the current value in grey on its row. It is no longer in the Developer menu.</li>
@@ -293,7 +305,7 @@ li{margin:4px 0}
 <li>A button that sends a key, a media key or the mouse sends nothing to the game pad.</li>
 <li>A key or mouse button stays down while you hold the button, so a drag works. Everything held is let go when the controller switches off or sleeps, the profile changes, or you change the mapping.</li>
 <li>Wheel up and Wheel down turn one notch on the press, then keep turning while you hold.</li>
-<li>A long pick puts its label on two lines (sticks, and G1 to G5, View and Menu). G1 to G5 sit close together on your layout, so long picks on neighbouring G keys still run into each other; with GDHub ▸ Developer ticked the label check under the picture says so, and Edit layout moves a label. <span class="tag new">v2</span></li>
+<li>Labels show the pick as short symbols on one line; the full words are in the label's tooltip (point at it, or press and hold on a phone). <span class="tag new">v6</span></li>
 </ul></div>
 
 <h3>What this profile sends to the Mac</h3>
@@ -323,6 +335,7 @@ li{margin:4px 0}
 <p class="small">No UI code is written until you say OK.</p></div>
 </main>
 
+<div class="htag" id="tip" role="tooltip"></div>
 <div class="kov" id="sheet"><div class="kwin sheet" id="sheetw" role="dialog" aria-modal="true" style="max-width:360px"></div></div>
 <div class="kov" id="kov"><div class="kwin" id="kwin" role="dialog" aria-modal="true"></div></div>
 
@@ -381,6 +394,44 @@ li{margin:4px 0}
   function isKM(v){return isKey(v)||isMouse(v)||isMedia(v);}
   function outName(v){return isKey(v)?v.slice(4):(isMouse(v)||isMedia(v))?v.slice(6):sh(v);}
   function catOf(v){return isKey(v)?'kbd':isMouse(v)?'mouse':isMedia(v)?'media':ITEMS[v]?'ctl':'';}
+  // ---- v6: what a label shows (symbols) and its tooltip (words) ----
+  var ICON={
+    mouse:'<svg class="ic" viewBox="0 0 10 14" aria-hidden="true"><rect x="1" y="1" width="8" height="12" rx="4" fill="none" stroke="currentColor" stroke-width="1.3"/><line x1="5" y1="1.6" x2="5" y2="5.2" stroke="currentColor" stroke-width="1.1"/></svg>',
+    pointer:'<svg class="ic" viewBox="0 0 10 14" aria-hidden="true"><path d="M1.2 1v10.6l2.8-2.6 2 4.1 1.7-.8-2-4h3.6z" fill="currentColor"/></svg>',
+    speaker:function(extra){ return '<svg class="ic" viewBox="0 0 15 14" aria-hidden="true"><path d="M1 4.8h2.6L7 2v10L3.6 9.2H1z" fill="currentColor"/>'+extra+'</svg>'; }};
+  var SPK={'Volume up':'<path d="M9.2 7h4.6M11.5 4.7v4.6" stroke="currentColor" stroke-width="1.4"/>','Volume down':'<path d="M9.2 7h4.6" stroke="currentColor" stroke-width="1.4"/>',
+    'Mute':'<path d="M1 1.2l12.6 11.6" stroke="currentColor" stroke-width="1.3"/>'};
+  var KSYM={'Space':'␣','Esc':'⎋','Tab':'⇥','↩':'↩','Return':'↩','Enter':'⌤','⌫':'⌫','⌦':'⌦','Caps lock':'⇪','Page Up':'⇞','Page Down':'⇟','Home':'↖','End':'↘','Insert':'Ins'};
+  var KWORD={'Space':'Space','Esc':'Esc','Tab':'Tab','↩':'Return','⌫':'Delete','⌦':'Forward delete','↑':'Up arrow','↓':'Down arrow','←':'Left arrow','→':'Right arrow',
+    '⇧':'⇧ Shift','⌃':'⌃ Control','⌥':'⌥ Option','⌘':'⌘ Command'};
+  var MWORD={ctrl:'⌃ Control',alt:'⌥ Option',shift:'⇧ Shift',meta:'⌘ Command'};
+  var MSYM={'Left click':'L','Right click':'R','Middle click':'M','Back':'4','Forward':'5','Wheel up':'↑','Wheel down':'↓'};
+  var VS='︎';   // keeps ⏯ ⏭ ⏮ as text, not emoji, on a phone
+  var MEDSYM={'Play/Pause':'⏯'+VS,'Next track':'⏭'+VS,'Previous track':'⏮'+VS};
+  function keySym(k){ return esc(KSYM[k]||(k.indexOf('Keypad ')===0?'KP'+k.slice(7):k)); }
+  function chordSym(k){ var p=''; MODS.forEach(function(m){ if(k.m[m[0]]&&m[1]!==k.k) p+=m[1]; }); return p+keySym(k.k); }
+  function chordWords(k){ var p=[]; MODS.forEach(function(m){ if(k.m[m[0]]&&m[1]!==k.k) p.push(MWORD[m[0]]); }); p.push(KWORD[k.k]||k.k); return p.join(' + '); }
+  function symFor(v,id){
+    if(isKey(v)) return KC[id]?chordSym(KC[id]):esc(outName(v));
+    var n=outName(v);
+    if(isMouse(v)) return ICON.mouse+esc(MSYM[n]||n);
+    if(isMedia(v)) return SPK[n]?ICON.speaker(SPK[n]):esc(MEDSYM[n]||n);
+    return esc(sh(v));
+  }
+  function labelSym(id){
+    if(isStick(id)){ var s=STK[id];
+      if(s.indexOf('ptr:')===0){ var sp=s.slice(4); return ICON.pointer+'<span class="dots">'+({Slow:'●○○',Medium:'●●○',Fast:'●●●'}[sp])+'</span>'; }
+      return s==='wasd'?'WASD':'↑↓←→'; }
+    return symFor(VAL[id],id);
+  }
+  function fullText(id){
+    var c=ctl(id), out;
+    if(isStick(id)){ var s=STK[id]; out=s==='def'?name(id)+' (default)':(s.indexOf('ptr:')===0?'Mouse pointer, '+s.slice(4).toLowerCase()+' speed':stickName(s)); }
+    else { var v=VAL[id];
+      out=isKey(v)?(KC[id]?chordWords(KC[id]):outName(v)):(isKM(v)?outName(v):sh(v)+(v===DEF[id]?' (default)':''));
+      if(isKM(v)&&c&&c.kind==='trigger') out+=' (when pulled past half)'; }
+    return name(id)+' sends: '+out;
+  }
   function stickName(s){ if(s.indexOf('ptr:')===0) return 'Mouse pointer ('+s.slice(4).toLowerCase()+')'; return s==='wasd'?'W A S D keys':s==='arrows'?'Arrow keys':''; }
   function chordText(k){ var p=[]; MODS.forEach(function(m){ if(k.m[m[0]]&&m[1]!==k.k) p.push(m[1]); }); p.push(k.k); return p.join(' '); }
   function norm(k){ var m=copy(k.m||{}), key=k.k;            // modifiers alone: the last one is the key (⇧ to run, say)
@@ -413,16 +464,13 @@ li{margin:4px 0}
       var path=(c.labelAnchor==='center')?('M'+lx.toFixed(1)+' '+ly.toFixed(1)+' L'+hx.toFixed(1)+' '+hy.toFixed(1)):('M'+lx.toFixed(1)+' '+ly.toFixed(1)+' H'+hx.toFixed(1)+' V'+hy.toFixed(1));
       svg+='<path d="'+path+'" fill="none" stroke="#8d8d98" stroke-width="1"/>';
       var tr=c.labelAnchor==='leading'?'translate(0,-50%)':(c.labelAnchor==='trailing'?'translate(-100%,-50%)':'translate(-50%,-50%)');
-      var ch, txt, none=false;
-      if(isStick(c.id)){ ch=STK[c.id]!=='def'; txt=stickName(STK[c.id]); }
-      else { var v=VAL[c.id]; ch=(v!==undefined&&v!==DEF[c.id]); txt=ch?outName(v):''; none=(v==='Nothing'); }
-      // A long pick goes on a second line: a stick's (leaning up, clear of L3 or R3 below), and a centred label's, such as
-      // G1 to G5, View and Menu (leaning away from the controller), so it stays clear of its neighbours.
-      var cen=c.labelAnchor==='center', two=ch&&(isStick(c.id)||(cen&&txt.length>2));
-      if(two) tr=cen?tr.replace('-50%)',c.labelY>0.6?'-30%)':(c.labelY<0.1?'-70%)':'-50%)')):tr.replace('-50%)','-60%)');
+      var ch, none=false;
+      if(isStick(c.id)) ch=STK[c.id]!=='def';
+      else { var v=VAL[c.id]; ch=(v!==undefined&&v!==DEF[c.id]); none=(v==='Nothing'); }
+      var two=false, sym=ch?labelSym(c.id):'';                         // v6: one line, the pick as symbols
       var cls='lab'+(ch?(none?' remapped none':' remapped'):'')+(two?' two '+c.labelAnchor:'')+(c.id===cur||c.id===learnId?' sel':'');
-      labs+='<span class="hot'+(c.id===cur?' sel':'')+'" data-c="'+c.id+'" title="'+esc(c.label)+'" style="left:'+(hx-r).toFixed(1)+'px;top:'+(hy-r).toFixed(1)+'px;width:'+(2*r).toFixed(1)+'px;height:'+(2*r).toFixed(1)+'px"></span>';
-      labs+='<span class="'+cls+'" data-c="'+c.id+'" style="left:'+lx.toFixed(1)+'px;top:'+ly.toFixed(1)+'px;transform:'+tr+';font-size:'+fs.toFixed(1)+'px">'+esc(c.label)+(ch?(two?'<br>':' ')+'<span class="to">→ '+esc(txt)+'</span>':'')+'</span>';
+      labs+='<span class="hot'+(c.id===cur?' sel':'')+'" data-c="'+c.id+'" aria-label="'+esc(c.label)+'" style="left:'+(hx-r).toFixed(1)+'px;top:'+(hy-r).toFixed(1)+'px;width:'+(2*r).toFixed(1)+'px;height:'+(2*r).toFixed(1)+'px"></span>';
+      labs+='<span class="'+cls+'" data-c="'+c.id+'" style="left:'+lx.toFixed(1)+'px;top:'+ly.toFixed(1)+'px;transform:'+tr+';font-size:'+fs.toFixed(1)+'px">'+esc(c.label)+(ch?' <span class="to">→ '+sym+'</span>':'')+'</span>';
     });
     return h+svg+'</svg>'+labs+'</div>';
   }
@@ -520,7 +568,7 @@ li{margin:4px 0}
     function item(x,val,extra){ return itemFor(id,v,x,val,extra); }
     // The submenu that holds the pick is ticked and shows the pick in grey on its own row.
     function subRow(key,title){ var on=(cat===key);
-      return it(on,'data-a="'+key+'"',title+(on?'<span class="pk">'+esc(outName(v))+'</span>':'')+'<span class="arr">▸</span>',' nw par'+(exp===key?' open':'')); }
+      return it(on,'data-a="'+key+'"',title+(on?'<span class="pk">'+((isKM(v))?symFor(v,id):esc(outName(v)))+'</span>':'')+'<span class="arr">▸</span>',' nw par'+(exp===key?' open':'')); }
     if(VOL[id]||isSix(id)) h+=item(DEF[id])+'<div class="sep"></div>';
     h+=subRow('ctl','Controller')+subRow('media','Media <span class="tag new">v2</span>')+subRow('kbd','Keyboard')+subRow('mouse','Mouse');
     if(c&&c.kind==='trigger') h+='<div class="ft">Keyboard, Media and Mouse: sent when pulled past half.</div>';
@@ -818,7 +866,7 @@ li{margin:4px 0}
     if(mode){ hideMenu(); flash=(mode==='dev'?'Developer mode':'Edit layout')+' works as today.'; flashCls='hint flash'; paint(); return; }
     if(!mapping){ hideMenu(); flash='Switch Mapping on first (button below the picture).'; flashCls='hint flash'; paint(); return; }
     var id=t.getAttribute('data-c'); if(menuKind==='ctl'&&cur===id){ closeMenu(); return; }
-    exp=null; flash=null; openMenu(id,String(t.className).indexOf('hot')===0?'hot':'lab');});
+    hideTip(); exp=null; flash=fullText(id); flashCls='hint flash'; openMenu(id,String(t.className).indexOf('hot')===0?'hot':'lab');});
   function isIt(n){return n.className&&String(n.className).indexOf('it')===0;}
   function onMenuClick(e){e.stopPropagation();
     var sw=closest(e.target,this,function(n){return n.getAttribute&&n.getAttribute('data-pc');});
@@ -849,14 +897,28 @@ li{margin:4px 0}
   $('menu').addEventListener('click',onMenuClick);
   $('submenu').addEventListener('click',onMenuClick); $('submenu').addEventListener('mouseover',onMenuHover); $('submenu').addEventListener('scroll',placeAll);
   // On a computer, pointing at a "▸" line opens its submenu, and pointing at another line of the menu closes it.
-  var HOVER=!!(window.matchMedia&&window.matchMedia('(hover: hover) and (pointer: fine)').matches);
-  function onMenuHover(e){ if(!HOVER||!menuKind) return; var t=closest(e.target,this,isIt); if(!t) return; var L=levelOf(this);
+  function hov(){ return !!(window.matchMedia&&window.matchMedia('(hover: hover) and (pointer: fine)').matches); }   // asked each time
+  function onMenuHover(e){ if(!hov()||!menuKind) return; var t=closest(e.target,this,isIt); if(!t) return; var L=levelOf(this);
     if(String(t.className).indexOf(' par')>=0){ var a=t.getAttribute('data-a'); if(a!==CASC[L]) openCasc(L+1,a); } else if(CASC[L]) openCasc(L+1,null); }
   $('menu').addEventListener('mouseover',onMenuHover);
   $('menu').addEventListener('scroll',placeSub);
+  // v6: the help tag. Point at a label (computer) or press and hold it (phone).
+  var tipT=null, tipHeld=false;
+  function showTip(el){ var tp=$('tip'); tp.textContent=fullText(el.getAttribute('data-c')); tp.style.display='block';
+    var r=el.getBoundingClientRect(), vw=document.documentElement.clientWidth, x=Math.max(6,Math.min(r.left,vw-tp.offsetWidth-6)), y=r.bottom+5;
+    if(y+tp.offsetHeight>window.innerHeight-6) y=r.top-tp.offsetHeight-5; tp.style.left=x+'px'; tp.style.top=y+'px'; }
+  function hideTip(){ clearTimeout(tipT); $('tip').style.display='none'; }
+  function labAt(e){ return closest(e.target,$('stage'),function(n){return n.getAttribute&&n.getAttribute('data-c');}); }
+  $('stage').addEventListener('mouseover',function(e){ if(!hov()) return; var el=labAt(e); if(!el) return; clearTimeout(tipT); tipT=setTimeout(function(){ if(document.body.contains(el)) showTip(el); },500); });
+  $('stage').addEventListener('mouseout',function(e){ if(hov()&&labAt(e)) hideTip(); });
+  $('stage').addEventListener('touchstart',function(e){ var el=labAt(e); if(!el) return; tipHeld=false; clearTimeout(tipT); tipT=setTimeout(function(){ tipHeld=true; showTip(el); },500); },{passive:true});
+  $('stage').addEventListener('touchmove',function(){ clearTimeout(tipT); },{passive:true});
+  $('stage').addEventListener('touchend',function(e){ clearTimeout(tipT); if(tipHeld){ e.preventDefault(); setTimeout(hideTip,2500); } });
+  $('stage').addEventListener('contextmenu',function(e){ if(labAt(e)) e.preventDefault(); });
+  window.addEventListener('scroll',function(){ if(!tipHeld) hideTip(); },{passive:true});
   $('mbar').addEventListener('click',function(e){ var t=closest(e.target,this,function(n){return n.getAttribute&&n.getAttribute('data-mb');}); if(!t) return; e.stopPropagation();
     var n=t.getAttribute('data-mb'); if(mbOpen===n){ closeMenu(); return; } flash=null; openMb(n); });
-  $('mbar').addEventListener('mouseover',function(e){ if(!HOVER||!mbOpen) return; var t=closest(e.target,this,function(n){return n.getAttribute&&n.getAttribute('data-mb');}); if(t&&t.getAttribute('data-mb')!==mbOpen) openMb(t.getAttribute('data-mb')); });
+  $('mbar').addEventListener('mouseover',function(e){ if(!hov()||!mbOpen) return; var t=closest(e.target,this,function(n){return n.getAttribute&&n.getAttribute('data-mb');}); if(t&&t.getAttribute('data-mb')!==mbOpen) openMb(t.getAttribute('data-mb')); });
   $('profs').addEventListener('click',function(e){
     var tk=closest(e.target,this,function(n){return n.getAttribute&&n.getAttribute('data-tk');});
     if(tk){ e.stopPropagation(); var k2=tk.getAttribute('data-tk'), f2=tk.getAttribute('data-f'), i2=tk.getAttribute('data-i');
