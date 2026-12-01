@@ -9,10 +9,13 @@ protocol ControllerRemote: AnyObject, Sendable {
     func refreshProfileSoon()
     /// "Let GDHub run the controller": on or off.
     func setHold(_ on: Bool)
+    /// The profile chip's menu and "Edit mapping": switch to this profile now (the engine writes only its state file).
+    func selectProfile(id: String)
 }
 
 extension ControllerRemote {
     func setHold(_ on: Bool) {}
+    func selectProfile(id: String) {}
 }
 
 /// What the screens read of the controller: battery, sleep setting, active profile slot, busy, the last error, whether the
@@ -176,6 +179,13 @@ final class ControllerStatusModel: ObservableObject {
     func setHold(_ on: Bool) {
         guard holdSettingAvailable else { return }
         remote?.setHold(on)
+    }
+
+    /// The profile chip's menu, "Edit mapping" and a deleted profile's replacement: asks the engine to switch to profile `id` now. Engine mode only
+    /// (the app follows what the engine says; it never decides which profile is active).
+    func selectProfile(id: String) {
+        guard holdSettingAvailable else { return }
+        remote?.selectProfile(id: id)
     }
 
     /// The menu's "Give the controller back its own settings".

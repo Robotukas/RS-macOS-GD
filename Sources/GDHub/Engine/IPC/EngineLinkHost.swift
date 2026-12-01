@@ -105,6 +105,12 @@ protocol EditingLevelSetting: AnyObject, Sendable {
     func setEditing(_ on: Bool, context: EngineCallContext)
 }
 
+/// What the engine does when the app asks for a profile (`EngineCommand.selectProfile`). `ProfileSwitcher` is the real one.
+protocol ProfileSelecting: AnyObject, Sendable {
+    /// nil = taken (the switch itself follows on the switcher's queue); else the refusal in words.
+    func selectProfile(id: String) -> String?
+}
+
 /// What the engine does with Developer mode's test profiles (`EngineCommand.setTestProfiles`): the set is held for the connection in `context` and
 /// ends with it. `EngineProfiles` is the real one.
 protocol TestProfileSetting: AnyObject, Sendable {
@@ -136,15 +142,18 @@ final class EngineControllerHandler: EngineCommandHandler {
     private let editing: EditingLevelSetting?
     private let input: InputTesting?
     private let testProfiles: TestProfileSetting?
+    private let selecting: ProfileSelecting?
 
     init(status: @escaping () -> EngineControllerStatus, commands: ControllerCommanding? = nil, leases: ControllerLeasing? = nil,
-         editing: EditingLevelSetting? = nil, input: InputTesting? = nil, testProfiles: TestProfileSetting? = nil) {
+         editing: EditingLevelSetting? = nil, input: InputTesting? = nil, testProfiles: TestProfileSetting? = nil,
+         selecting: ProfileSelecting? = nil) {
         self.status = status
         self.commands = commands
         self.leases = leases
         self.editing = editing
         self.input = input
         self.testProfiles = testProfiles
+        self.selecting = selecting
     }
 
     func read(_ command: EngineCommand, context: EngineCallContext, reply: @escaping (EngineReply) -> Void) {
@@ -162,6 +171,9 @@ final class EngineControllerHandler: EngineCommandHandler {
         case .setTestProfiles(let on, let app):
             guard let testProfiles else { return reply(.failure("this engine does not switch profiles")) }
             reply(Self.answer(testProfiles.setTestProfiles(on: on, app: app, context: context)))
+        case .selectProfile(let id):
+            guard let selecting else { return reply(.failure("this engine does not switch profiles")) }
+            reply(Self.answer(selecting.selectProfile(id: id)))
         case .leaseBegin(let owner):
             guard let leases else { return reply(.failure("the engine does not hold the controller")) }
             leases.leaseBegin(owner: owner, context: context) { refusal in reply(Self.answer(refusal)) }
