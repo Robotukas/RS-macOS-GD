@@ -42,35 +42,41 @@ struct ModeGate: Equatable {
     var displayOnly = false
     /// "Re-learn a control…" is on (picking the control, learning it, or showing what was learned).
     var relearning = false
+    /// Profiles mode ("Edit profiles…" in the profile chip's menu) is on: the profiles and their folders are edited in place of the controller's pictures.
+    var profiling = false
 
     /// Something is open that must not have its profile switched under it: Mapping, a learn, Re-learn, Edit layout or Developer mode. The app tells the
     /// engine (`EngineControllerRemote.setEditing`), which switches nothing while it is set.
-    var editingLevel: Bool { isEditing || devOn || remapping || relearning || learning != .none }
+    var editingLevel: Bool { isEditing || devOn || remapping || relearning || profiling || learning != .none }
 
     // MARK: Which mode may begin
 
-    var canBeginRemapping: Bool { !isEditing && !devOn && !displayOnly && !relearning }
+    var canBeginRemapping: Bool { !isEditing && !devOn && !displayOnly && !relearning && !profiling }
 
     /// Enabled state of the toolbar's Mapping button: it must stay usable to switch Mapping off ("Mapping ✓ Done").
     var mappingButtonEnabled: Bool { remapping || canBeginRemapping }
 
-    var canBeginEditing: Bool { !devOn && !remapping && !relearning }
+    var canBeginEditing: Bool { !devOn && !remapping && !relearning && !profiling }
 
-    var canBeginDeveloper: Bool { !devOn && !isEditing && !remapping && !relearning }
+    var canBeginDeveloper: Bool { !devOn && !isEditing && !remapping && !relearning && !profiling }
 
     /// A guided or single learn may start (and "Re-learn…" in the menu is enabled).
     var canLearn: Bool { !devOn && !displayOnly }
 
     /// Enabled state of "Learn all (guided)": disabled while a guided learn is running and while Re-learn is on.
-    var learnAllEnabled: Bool { canLearn && learning != .guided && !relearning }
+    var learnAllEnabled: Bool { canLearn && learning != .guided && !relearning && !profiling }
 
     /// "Re-learn a control…" may begin (Mapping is switched off by it).
-    var canBeginRelearn: Bool { canLearn && !isEditing && learning == .none && !relearning }
+    var canBeginRelearn: Bool { canLearn && !isEditing && learning == .none && !relearning && !profiling }
+
+    /// Profiles mode may begin: not while the layout is edited, Developer mode, Re-learn or a learn is on, and not in a display-only copy (it writes the
+    /// profiles file). Mapping is ended by it (as Re-learn ends it).
+    var canBeginProfiles: Bool { !isEditing && !devOn && !relearning && learning == .none && !displayOnly && !profiling }
 
     // MARK: Clicks
 
     func clickAction(on target: ClickTarget) -> ClickAction {
-        if devOn { return .none }
+        if devOn || profiling { return .none }
         // Re-learn: a click picks the control to learn, unless a learn is running (it keeps going until it ends or is cancelled).
         if relearning { return learning == .none && !displayOnly ? .startLearn : .none }
         if isEditing { return target == .label ? .selectLabel : .none }

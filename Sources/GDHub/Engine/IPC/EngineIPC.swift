@@ -96,6 +96,11 @@ enum EngineCommand: Codable, Equatable, Sendable {
     /// the connection that set it, only from the installed app. Additive: an older engine answers "unsupported command" and the protocol version
     /// stays 1.
     case setTestProfiles(on: Bool, app: String?)
+    /// The profile chip's menu, "Edit mapping" and a deleted profile's replacement (docs/plans/app-profiles-plan.md, "UI (P6)"): switch to profile `id` now,
+    /// as a press of Profile + G would. The engine writes only its state file (`state/profiles-state.json`), never the profiles file. Not held by the
+    /// editing level (the owner asked for it). Refused for an id that names no profile. Answered at once like a read; only from the installed app.
+    /// Additive: an older engine answers "unsupported command" and the protocol version stays 1.
+    case selectProfile(id: String)
 
     // Developer mode's controller lease (C3b). The lease lives in the engine, on `ControlActor`, bound to the connection that began it;
     // every command below changes (or may change) the controller, so only the installed app is let through (`EnginePeerPolicy`).
@@ -118,7 +123,7 @@ enum EngineCommand: Codable, Equatable, Sendable {
     var kind: Kind {
         switch self {
         case .hello: return .hello
-        case .readStatus, .refreshProfile, .setEditing, .setTestProfiles: return .read
+        case .readStatus, .refreshProfile, .setEditing, .setTestProfiles, .selectProfile: return .read
         case .controllerOp, .applySleep, .giveBack, .holdSetting, .leaseOp, .leaseRestore, .postTestInput: return .operation
         case .leaseBegin, .leaseConsent, .leasePowerStepSuspend, .leaseEnd: return .lease
         }

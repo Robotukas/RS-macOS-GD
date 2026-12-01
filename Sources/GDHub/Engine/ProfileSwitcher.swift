@@ -119,6 +119,18 @@ final class ProfileSwitcher: @unchecked Sendable {
         }
     }
 
+    /// The app asked for profile `id` (the chip's menu, "Edit mapping"): switches now, whatever the editing level, and remembers it as the one last used in the
+    /// app in front's list when the profile is in that list (any thread; `ProfileSelecting`).
+    func select(profileID id: String) {
+        queue.async { [self] in
+            guard profiles.profilesFile.profile(id: id) != nil else { return }
+            let list = currentList()
+            hasEntered = true
+            enteredKey = list.appKey                                 // the list stays the one entered, so leaving the editing level does not undo the pick
+            profiles.select(id: id, appKey: list.profiles.contains(id) ? list.appKey : nil)
+        }
+    }
+
     /// Waits until everything asked so far has run (tests).
     func waitUntilIdle() { queue.sync {} }
 
@@ -144,5 +156,14 @@ final class ProfileSwitcher: @unchecked Sendable {
         enteredKey = list.appKey
         guard let id = ProfileSwitching.entering(list, lastUsed: profiles.lastUsed) else { return }
         profiles.select(id: id, appKey: list.appKey)
+    }
+}
+
+extension ProfileSwitcher: ProfileSelecting {
+    /// Refuses an id the engine does not know (a stale menu); the switch itself runs on the switcher's queue.
+    func selectProfile(id: String) -> String? {
+        guard profiles.profilesFile.profile(id: id) != nil else { return "no such profile" }
+        select(profileID: id)
+        return nil
     }
 }

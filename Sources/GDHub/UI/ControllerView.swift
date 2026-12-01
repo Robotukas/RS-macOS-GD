@@ -21,8 +21,16 @@ struct ControllerView: View {
     @ObservedObject var control: ControllerStatusModel
     @ObservedObject var hostAudio: HostAudioState
     @StateObject private var menuPresenter = RemapMenuPresenter()
+    @StateObject private var profiles: ProfilesController
     @AppStorage("controllerViewTab") private var savedTab = ViewTab.all.rawValue
     @AppStorage(DeveloperSetting.key) private var developer = false
+
+    init(device: EnvisionProDevice, control: ControllerStatusModel, hostAudio: HostAudioState) {
+        self.device = device
+        self.control = control
+        self.hostAudio = hostAudio
+        _profiles = StateObject(wrappedValue: ProfilesController(device: device, control: control))
+    }
 
     var body: some View {
         if let layout = device.layout {
@@ -46,6 +54,11 @@ struct ControllerView: View {
                     })
                         .layoutPriority(2)
                 }
+                // Profiles mode (Edit profiles…): the folders and the profiles take the place of the pictures.
+                if device.isEditingProfiles {
+                    ProfilesModeView(controller: profiles)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
                 // One scale factor for all four views: each gets a width proportional to its image,
                 // so resizing the window grows or shrinks every view by the same amount.
                 DevObserved(session: device.dev) { dev in
@@ -117,6 +130,7 @@ struct ControllerView: View {
                 }
                 .frame(minHeight: device.dev == nil ? 0 : 140, maxHeight: .infinity)
                 }
+                }
                 // The label check line is for developers (GDHub ▸ Developer).
                 if developer { ZoneOverlapLine(device: device) }
                 if let dev = device.dev, dev.finishedWithResults || !dev.rows.isEmpty {
@@ -124,9 +138,9 @@ struct ControllerView: View {
                         .layoutPriority(1)
                 }
                 if !device.editor.isEditing && device.learn == nil && device.dev == nil {
-                    ControllerStatusStrip(device: device, control: control)
+                    ControllerStatusStrip(device: device, control: control, profiles: profiles)
                 }
-                LayoutToolbar(device: device, editor: device.editor, needsKeysOK: control.needsKeysPermission)
+                LayoutToolbar(device: device, editor: device.editor, profiles: profiles, needsKeysOK: control.needsKeysPermission)
                 if device.dev == nil {
                     HStack(alignment: .top, spacing: 16) {
                         LearnToolbar(device: device)
@@ -140,6 +154,7 @@ struct ControllerView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .padding(.top, 8)
+            .sheet(item: $profiles.sheet) { ProfileSheetView(controller: profiles, sheet: $0) }
         } else {
             VStack(spacing: 8) {
                 Image(systemName: "exclamationmark.triangle").font(.largeTitle)
@@ -1376,6 +1391,7 @@ private struct LearnToolbar: View {
 private struct LayoutToolbar: View {
     @ObservedObject var device: EnvisionProDevice
     @ObservedObject var editor: LayoutEditor
+    @ObservedObject var profiles: ProfilesController
     /// A control sends keys or the mouse and macOS has not been told it may: the hint line points at the status strip.
     let needsKeysOK: Bool
 
@@ -1463,6 +1479,8 @@ private struct LayoutToolbar: View {
                 }
                 if let dev = device.dev {
                     DevToolbarHint(session: dev)
+                } else if device.isEditingProfiles {
+                    ProfilesHintLine(controller: profiles)
                 } else {
                     RemapHintLine(device: device, needsKeysOK: needsKeysOK)
                 }
@@ -1555,6 +1573,11 @@ private struct ModeBar: View {
                 bar(title: "Click the control to re-learn", detail: "") {
                     Button("Cancel") { device.endRelearn() }.accessibilityIdentifier("modebar.relearnCancel")
                 }
+            }
+        } else if device.isEditingProfiles {
+            bar(title: "Profiles", detail: "Folders on the left; what is in the selected one on the right.") {
+                Button("Done") { device.endProfiles() }.buttonStyle(.borderedProminent).help("Leave Profiles")
+                    .accessibilityIdentifier("modebar.profilesDone")
             }
         }
     }
@@ -1689,8 +1712,12 @@ enum DragLog {
 private struct ControllerStatusStrip: View {
     @ObservedObject var device: EnvisionProDevice
     @ObservedObject var control: ControllerStatusModel
+    @ObservedObject var profiles: ProfilesController
 
     private var active: Bool { device.status == .active }
+
+    /// The profile chip replaces the onboard-profile display while the engine holds the controller and says which profile is active (hidden otherwise).
+    private var showsChip: Bool { profiles.chipAvailable }
 
     /// The onboard profile; nil (so the item is hidden, not greyed) when the slot is unknown or the controller is not active.
     private var profileDisplay: ProfileDisplay? {
@@ -1718,7 +1745,12 @@ private struct ControllerStatusStrip: View {
             Label(control.batteryPercent.map { "\(Int($0.rounded()))%" } ?? "--", systemImage: batteryIcon)
                 .monospacedDigit()
                 .help("Controller battery")
-            if let profile = profileDisplay {
+            if showsChip {
+                Divider().frame(height: 18)
+                ProfileChipView(controller: profiles)
+            }
+            // The onboard profile as before; with the hold on the chip's dot is the bar's colour, so the second display would only repeat it.
+            if let profile = profileDisplay, !(showsChip && control.hold.isOn) {
                 Divider().frame(height: 18)
                 HStack(spacing: 6) {
                     if let c = profile.color {

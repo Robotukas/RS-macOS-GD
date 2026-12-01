@@ -30,6 +30,17 @@ final class EngineControllerRemote: ControllerRemote, @unchecked Sendable {
         operation(.holdSetting(opID: makeOpID(), on: on), what: "setting")
     }
 
+    /// The profile chip's menu, "Edit mapping" and a deleted profile's replacement: the engine switches to profile `id` now and writes only its state
+    /// file. A refusal (an older engine, an id it does not know, a copy that may not change the controller) is logged and passed to `onFailure`.
+    func selectProfile(id: String) {
+        link.send(.selectProfile(id: id)) { [weak self] reply in
+            guard !reply.ok else { return }
+            let why = reply.error ?? "no answer"
+            Self.log.notice("link: profile not switched: \(why, privacy: .public)")
+            self?.onFailure?("The engine did not switch the profile: \(why)")
+        }
+    }
+
     /// The "editing" level (docs/plans/app-profiles-plan.md, P5): what this copy last asked for, so a change goes over the link once and a new
     /// connection can say it again.
     private let editing = Locked(false)

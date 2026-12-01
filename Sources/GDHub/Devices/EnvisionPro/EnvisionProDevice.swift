@@ -221,7 +221,8 @@ final class EnvisionProDevice: ObservableObject, DeviceModule {
     /// The mapping file as it is: the learned bindings are the shared ones. Its own `outputs` stay as the file has them (the migration's
     /// source); the profiles hold the outputs that count.
     private var sharedMapping: ControlMapping
-    private var profiles: ProfilesFile
+    /// The profiles file as this copy has it (the screens' chip and Profiles mode read it; edits go through `editProfiles`).
+    @Published private(set) var profiles: ProfilesFile
     /// The active profile's id (the engine's status says it; before it does, the engine's state file's, else the default profile).
     private var activeProfileID: String?
     private var mappingWatcher: MappingWatcher?
@@ -445,7 +446,38 @@ final class EnvisionProDevice: ObservableObject, DeviceModule {
     var modeGate: ModeGate {
         ModeGate(isEditing: editor.isEditing, devOn: dev != nil, remapping: isRemapping,
                  learning: learn.map { $0.mode == .guided ? .guided : .single } ?? .none,
-                 displayOnly: displayOnly, relearning: isRelearning)
+                 displayOnly: displayOnly, relearning: isRelearning, profiling: isEditingProfiles)
+    }
+
+    /// Profiles mode (the chip's "Edit profiles…") is on: the picture gives way to the folders and the profiles.
+    @Published private(set) var isEditingProfiles = false
+
+    /// Switches Profiles mode on (it switches Mapping off first). Refused while Edit layout, Developer mode, Re-learn or a learn is on, and in a
+    /// display-only copy.
+    @discardableResult
+    func beginProfiles() -> Bool {
+        guard modeGate.canBeginProfiles else { return false }
+        endRemapping()
+        isEditingProfiles = true
+        return true
+    }
+
+    func endProfiles() {
+        if isEditingProfiles { isEditingProfiles = false }
+    }
+
+    /// Changes the profiles file: `change` edits a copy and says whether it did anything; a changed copy is saved (`ProfilesStore.save` keeps the
+    /// backup), kept, and the mapping shown follows the active profile. A switch of profile never comes here (the engine keeps that in its state
+    /// file). A display-only copy changes nothing.
+    @discardableResult
+    func editProfiles(_ change: (inout ProfilesFile) -> Bool) -> Bool {
+        guard !displayOnly else { return false }
+        var f = profiles
+        guard change(&f), f != profiles else { return false }
+        profilesStore.save(f)
+        profiles = f
+        showComposed()
+        return true
     }
 
     /// Switches "Re-learn a control…" on (it switches Mapping off first). Refused while Developer mode or Edit layout is on, while a
