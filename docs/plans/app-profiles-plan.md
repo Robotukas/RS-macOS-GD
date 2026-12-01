@@ -496,6 +496,10 @@ keyboard does. This confirms output-layer §1's finding. Row 25 v1's "All of it"
 game stream: the log of that time is gone (GFN started a new log at 17:41), and a right-click menu came up, which a game
 would not show. **The way on is a keyboard and mouse of GDHub's own driver (driverkit-dext-design D8)**: a device GeForce
 NOW reads like a real one (it does not filter out virtual HID keyboards). A driver update: the owner's word first.
+The owner on that (18:15): **"we don want to have driver for each app, we want to have driver works with all apps rather
+specific"**. D8 fits it: one keyboard and mouse device in GDHub's existing driver, read by every app as a real one (apps
+that take macOS events get its presses as events, apps that read devices see it as a device), so the plan for D8 is that
+every key and mouse output goes through it, in place of posted events, for all apps alike; nothing per app.
 
 ## UI (P6; from the approved mockup)
 
