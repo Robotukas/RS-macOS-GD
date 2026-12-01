@@ -858,3 +858,188 @@ class EveryControlSummaryTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# ---- Rows 22 to 25: profiles (P7) and keys and mouse (K) ---------------------------------------------------------------
+
+def engine_of(template_id, steps):
+    """A run of rows 22-25: no controller op, so the header has no controllerChanged and no restore."""
+    r = of(template_id, steps)
+    del r["header"]["controllerChanged"]
+    del r["header"]["restore"]
+    return r
+
+
+def eng(op, status=0, note=None):
+    d = {"op": op, "status": status, "tMs": 12}
+    if note:
+        d["note"] = note
+    return d
+
+
+class ProfilesSummaryTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Temp()
+        self.addCleanup(self.tmp.dir.cleanup)
+
+    def read(self, template_id, steps):
+        code, out, err = run("--json", self.tmp.write("r.json", engine_of(template_id, steps)))
+        self.assertEqual(code, 0, err)
+        return json.loads(out)
+
+    def summary(self, template_id, steps):
+        return self.read(template_id, steps)["summary"]
+
+    # Row 22
+
+    def switch_steps(self):
+        return [
+            step(0, "start", "ask", ask("Red", ms=4000.0, ops=[eng("testSet")])),
+            step(1, "b-red", "digital", attempt("pass", "B: down 1 and up 1 times (needs 1).")),
+            step(2, "step-1", "digital", attempt("pass", "Nothing was expected on the pad; 80 pad reports, 0 changed.")),
+            step(3, "bar-1", "ask", ask("Changed to Blue")),
+            step(4, "b-blue", "digital", attempt("pass", "A: down 1 and up 1 times (needs 1).")),
+            step(5, "step-2", "digital", attempt("pass")),
+            step(6, "bar-2", "ask", ask("Nothing changed: it is the colour it was")),
+            step(7, "step-3", "digital", attempt("pass")),
+            step(8, "bar-3", "ask", ask("Changed to Red")),
+            step(9, "jump-3", "digital", attempt("fail", "unexpected change on G3")),
+            step(10, "bar-jump-3", "ask", ask("Changed to White")),
+            step(11, "jump-2", "digital", attempt("pass")),
+            step(12, "bar-jump-2", "ask", ask("Changed to Blue")),
+            step(13, "jump-1", "digital", attempt("pass")),
+            step(14, "bar-jump-1", "ask", ask("Changed to Red")),
+            step(15, "jump-4", "digital", attempt("pass")),
+            step(16, "bar-jump-4", "ask", ask("Nothing changed: it is the colour it was")),
+            step(17, "end", "ask", ask("My own colour is back", ops=[eng("testSetEnd")])),
+        ]
+
+    def test_row_22_quotes_every_press_and_every_answer_with_what_the_plan_expects(self):
+        lines = self.summary("profiles-switch", self.switch_steps())
+        self.assertIn("P7 Test profiles put in (start): testSet: done; bar, asked: Red (Red first).", lines)
+        self.assertIn("P7 B pressed in Red, judged on the pad (b-red): pass: B: down 1 and up 1 times (needs 1) (B).", lines)
+        self.assertIn("P7 Profile, short press 1 (step-1): pass: Nothing was expected on the pad; 80 pad reports, 0 changed; "
+                      "bar after it, asked (bar-1): Changed to Blue (steps to Blue).", lines)
+        self.assertIn("P7 B pressed in Blue, judged on the pad (b-blue): pass: A: down 1 and up 1 times (needs 1) (A: Blue sends B as A).", lines)
+        self.assertIn("P7 Profile, short press 2 (step-2): pass; bar after it, asked (bar-2): Nothing changed: it is the colour it was (steps to White).", lines)
+        self.assertIn("P7 Profile, short press 3 (step-3): pass; bar after it, asked (bar-3): Changed to Red (wraps round to Red).", lines)
+        self.assertIn("P7 Profile + G3 (jump-3): fail: unexpected change on G3; bar after it, asked (bar-jump-3): Changed to White (jumps to White).", lines)
+        self.assertIn("P7 Profile + G4 (jump-4): pass; bar after it, asked (bar-jump-4): Nothing changed: it is the colour it was "
+                      "(nothing: there is no fourth profile).", lines)
+        self.assertIn("P7 Test profiles put back (end): testSetEnd: done; bar, asked: My own colour is back (the owner's own colour).", lines)
+        self.assertEqual(len(lines), 11)
+        self.assertTrue(all(l.startswith("P7 ") for l in lines))
+
+    def test_a_refused_test_set_and_a_missing_step_are_said(self):
+        steps = [step(0, "start", "ask", ask("Green, my own colour: the test profiles did not start", ops=[eng("testSet", 1, "this engine does not switch profiles")]))]
+        lines = self.summary("profiles-switch", steps)
+        self.assertIn("P7 Test profiles put in (start): testSet: refused or not answered (this engine does not switch profiles); "
+                      "bar, asked: Green, my own colour: the test profiles did not start (Red first).", lines)
+        self.assertIn("P7 Profile, short press 1 (step-1): step not in the file.", lines)
+        self.assertIn("P7 B pressed in Red, judged on the pad (b-red): step not in the file (B).", lines)
+        self.assertIn("P7 Test profiles put back (end): step not in the file; bar, asked: step not in the file (the owner's own colour).", lines)
+
+    def test_a_question_that_ran_out_and_a_typed_answer(self):
+        steps = self.switch_steps()
+        steps[3] = step(3, "bar-1", "ask", ask(timed_out=True))
+        typed = ask("It flashed white then went blue")
+        typed["typed"] = True
+        steps[6] = step(6, "bar-2", "ask", typed)
+        data = self.read("profiles-switch", steps)
+        lines = data["summary"]
+        self.assertIn("none, the question ran out of time", " ".join(lines))
+        self.assertIn("It flashed white then went blue", " ".join(lines))
+        self.assertTrue(next(s for s in data["steps"] if s["stepId"] == "bar-2")["typed"])
+
+    def test_no_controller_op_so_the_header_says_so(self):
+        code, out, err = run(self.tmp.write("r.json", engine_of("profiles-switch", self.switch_steps())))
+        self.assertEqual(code, 0, err)
+        self.assertIn("controllerChanged: - (the run did not ask the controller for anything)", out)
+        self.assertIn("restore: -", out)
+        self.assertIn("  op testSet: accepted", out)
+        self.assertIn("what the run found out:", out)
+        self.assertNotIn("P1", out)
+        self.assertNotIn("P3", out)
+
+    # Row 23
+
+    def test_row_23_the_front_app_steps(self):
+        steps = [
+            step(0, "start", "ask", ask("Red", ops=[eng("testSet")])),
+            step(1, "b-red", "digital", attempt("pass")),
+            step(2, "finder", "ask", ask("Changed to Blue")),
+            step(3, "b-blue", "digital", attempt("pass")),
+            step(4, "finder-step", "digital", attempt("pass")),
+            step(5, "bar-finder-step", "ask", ask("Changed to White")),
+            step(6, "other", "ask", ask("Changed to Red")),
+            step(7, "finder-again", "ask", ask("Changed to Blue")),
+            step(8, "end", "ask", ask("My own colour is back", ops=[eng("testSetEnd")])),
+        ]
+        lines = self.summary("profiles-front-app", steps)
+        self.assertIn("P7 Test profiles put in (start): testSet: done; bar, asked: Red (Red: every app but Finder).", lines)
+        self.assertIn("P7 Finder in front (finder), bar asked: Changed to Blue (Blue, Finder's first).", lines)
+        self.assertIn("P7 Profile, short press in Finder (finder-step): pass; bar after it, asked (bar-finder-step): Changed to White "
+                      "(steps to White, Finder's second).", lines)
+        self.assertIn("P7 Another app in front (other), bar asked: Changed to Red (Red).", lines)
+        self.assertIn("P7 Finder in front again (finder-again), bar asked: Changed to Blue (White: the profile last used there).", lines)
+        self.assertEqual(len(lines), 8)
+
+    # Row 24
+
+    def test_row_24_the_combos_the_sound_and_the_keys_alone(self):
+        steps = [
+            step(0, "start", "ask", ask("Red", ops=[eng("testSet")])),
+            step(1, "combos", "digital", attempt("pass", "The volume stayed as it was, as it should (0 key reports 10).")),
+            step(2, "bar", "ask", ask("Changed to Blue")),
+            step(3, "sound", "ask", ask("Nothing: the sound did not change and no volume display showed")),
+            step(4, "volume-g2", "digital", attempt("skipped", "needs G2 at its built-in function")),
+            step(5, "volume-g3", "digital", attempt("pass", "The volume went up.")),
+            step(6, "end", "ask", ask("My own colour is back", ops=[eng("testSetEnd")])),
+        ]
+        lines = self.summary("profiles-combo-fast", steps)
+        self.assertIn("P7 Profile + G2, ten fast combos (combos): pass: The volume stayed as it was, as it should (0 key reports 10) "
+                      "(the volume must not move, the pad must get nothing).", lines)
+        self.assertIn("P7 Bar after the combos, asked (bar): Changed to Blue (Blue: Profile + G2 jumps to the second).", lines)
+        self.assertIn("P7 What the owner heard and saw of the sound (sound), asked: Nothing: the sound did not change and no volume display showed.", lines)
+        self.assertIn("P7 G2 alone afterwards (volume-g2): skipped: needs G2 at its built-in function (the sound goes down again).", lines)
+        self.assertIn("P7 G3 alone afterwards (volume-g3): pass: The volume went up (the sound goes up again).", lines)
+        self.assertEqual(len(lines), 7)
+
+    # Row 25
+
+    def reach_steps(self):
+        a = "All of it: gdhub typed, the pointer moved in a square, a right-click menu"
+        return [
+            step(0, "open-mac", "ask", ask("Go: it is open and I will click into it now")),
+            step(1, "reach-mac", "ask", ask(a, ms=9000.0, ops=[eng("postTestInput", 0, "typed gdhub, moved the pointer in a 200 px square, right-clicked")])),
+            step(2, "open-gfn-on", "ask", ask("Go: it is open and I will click into it now")),
+            step(3, "reach-gfn-on", "ask", ask("Nothing happened", ops=[eng("postTestInput", 0, "typed gdhub, moved the pointer in a 200 px square, right-clicked")])),
+            step(4, "open-gfn-off", "ask", ask("I could not open it")),
+            step(5, "reach-gfn-off", "ask", ask("The place was not ready / I could not open it",
+                                                  ops=[eng("postTestInput", 1, "GDHub was in front after the 5 s, so nothing was sent")])),
+        ]
+
+    def test_row_25_one_line_for_each_place_with_the_engines_test_and_the_answer(self):
+        lines = self.summary("keys-mouse-reach", self.reach_steps())
+        self.assertIn("K TextEdit on the Mac: opened, asked (open-mac): Go: it is open and I will click into it now; the engine's test: postTestInput: done "
+                      "(typed gdhub, moved the pointer in a 200 px square, right-clicked); what came through, asked (reach-mac): "
+                      "All of it: gdhub typed, the pointer moved in a square, a right-click menu.", lines)
+        self.assertIn("K GeForce NOW, Direct mouse input ON: opened, asked (open-gfn-on): Go: it is open and I will click into it now; the engine's test: "
+                      "postTestInput: done (typed gdhub, moved the pointer in a 200 px square, right-clicked); what came through, asked (reach-gfn-on): "
+                      "Nothing happened.", lines)
+        self.assertIn("K GeForce NOW, Direct mouse input OFF: opened, asked (open-gfn-off): I could not open it; the engine's test: postTestInput: "
+                      "refused or not answered (GDHub was in front after the 5 s, so nothing was sent); what came through, asked (reach-gfn-off): "
+                      "The place was not ready / I could not open it.", lines)
+        self.assertIn("K Notepad in Shadow PC: step not in the file.", lines)
+        self.assertEqual(len(lines), 4)
+        self.assertTrue(all(l.startswith("K ") for l in lines))
+
+    def test_row_25_a_test_the_engine_never_ran_says_so(self):
+        steps = [step(0, "open-mac", "ask", ask("Go: it is open and I will click into it now")), step(1, "reach-mac", "ask", ask("Not sure"))]
+        lines = self.summary("keys-mouse-reach", steps)
+        self.assertIn("K TextEdit on the Mac: opened, asked (open-mac): Go: it is open and I will click into it now; the engine's test: "
+                      "postTestInput: not run; what came through, asked (reach-mac): Not sure.", lines)
+
+    def test_other_templates_get_no_such_lines(self):
+        lines = self.summary("hw-lights", [step(0, "x", "ask", ask("A"))])
+        self.assertFalse(any(l.startswith(("P7", "K ")) for l in lines))

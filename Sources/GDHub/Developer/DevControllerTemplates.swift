@@ -84,7 +84,7 @@ extension DevBuiltins {
     }
 
     private static let planNote = "Plan: docs/plans/controller-tests-plan.md"
-    private static let profilesPlanNote = "Plan: docs/plans/app-profiles-plan.md"
+    static let profilesPlanNote = "Plan: docs/plans/app-profiles-plan.md"
 
     // MARK: H1
 

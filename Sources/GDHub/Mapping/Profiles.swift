@@ -38,12 +38,17 @@ struct Profile: Equatable, Sendable, Codable {
     /// valid, never an entry equal to the control's default. Stored as `ControlOutput.string`, so every output the mapping can say
     /// (and the ones keyboard and mouse add later) goes through the same text.
     var outputs: [String: ControlOutput]
+    /// The folder the profile sits in (`ProfilesFile.folders`); nil = at the top level. The engine ignores it. An id that names no folder reads as
+    /// the top level (`ProfilesFile` fixes it when it is made).
+    var folder: String?
 
-    init(id: String = UUID().uuidString, name: String, colour: String = ProfileColours.green, outputs: [String: ControlOutput] = [:]) {
+    init(id: String = UUID().uuidString, name: String, colour: String = ProfileColours.green, outputs: [String: ControlOutput] = [:],
+         folder: String? = nil) {
         self.id = id
         self.name = name
         self.colour = ProfileColours.normalised(colour) ?? ProfileColours.green
         self.outputs = Self.normalised(outputs)
+        self.folder = folder
     }
 
     /// The outputs as the mapping would keep them (`ControlMapping.setOutput` drops what it cannot hold).
@@ -56,7 +61,7 @@ struct Profile: Equatable, Sendable, Codable {
     /// What the engine reports and the screens show of it.
     var readout: ProfileReadout { ProfileReadout(id: id, name: name, colour: colour) }
 
-    private enum CodingKeys: String, CodingKey { case id, name, colour, outputs }
+    private enum CodingKeys: String, CodingKey { case id, name, colour, outputs, folder }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -77,6 +82,7 @@ struct Profile: Equatable, Sendable, Codable {
             }
         }
         outputs = Self.normalised(found)
+        folder = ((try? c.decodeIfPresent(String.self, forKey: .folder)) ?? nil).flatMap { $0.isEmpty ? nil : $0 }
     }
 
     func encode(to encoder: Encoder) throws {
@@ -85,6 +91,7 @@ struct Profile: Equatable, Sendable, Codable {
         try c.encode(name, forKey: .name)
         try c.encode(colour, forKey: .colour)
         try c.encode(outputs.mapValues(\.string), forKey: .outputs)
+        try c.encodeIfPresent(folder, forKey: .folder)         // left out at the top level: a file without folders keeps its bytes
     }
 }
 
@@ -128,10 +135,75 @@ struct FrontAppReadout: Codable, Equatable, Sendable {
     var name: String?
 }
 
+/// A folder of the profiles library (docs/plans/app-profiles-plan.md, "UI": folders and subfolders, any depth). The engine ignores folders: they
+/// only organise the screens' list.
+struct ProfileFolder: Codable, Equatable, Sendable {
+    var id: String
+    var name: String
+    /// The folder it sits in; nil = at the top level.
+    var parent: String?
+
+    init(id: String = UUID().uuidString, name: String, parent: String? = nil) {
+        self.id = id
+        self.name = name
+        self.parent = parent
+    }
+
+    private enum CodingKeys: String, CodingKey { case id, name, parent }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let id = try c.decode(String.self, forKey: .id)
+        guard !id.isEmpty else { throw DecodingError.dataCorruptedError(forKey: .id, in: c, debugDescription: "a folder has an empty id") }
+        self.id = id
+        name = (try? c.decodeIfPresent(String.self, forKey: .name)) ?? "Folder"
+        parent = ((try? c.decodeIfPresent(String.self, forKey: .parent)) ?? nil).flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(name, forKey: .name)
+        try c.encodeIfPresent(parent, forKey: .parent)
+    }
+}
+
+/// One thing in a folder (or at the top level), for the library's list.
+enum ProfileTreeItem: Equatable, Sendable {
+    case folder(ProfileFolder)
+    case app(ProfileApp)
+    case profile(Profile)
+}
+
 /// One app with its own list of profiles (position 1, 2, 3 ... is what Profile + G1...G5 jumps to).
 struct ProfileApp: Codable, Equatable, Sendable {
     var match: AppMatch
     var profiles: [String]
+    /// The folder the app's entry sits in (`ProfilesFile.folders`: the library holds games and profiles alike); nil = at the top level. The engine
+    /// ignores it. An id that names no folder reads as the top level.
+    var folder: String?
+
+    init(match: AppMatch, profiles: [String], folder: String? = nil) {
+        self.match = match
+        self.profiles = profiles
+        self.folder = folder
+    }
+
+    private enum CodingKeys: String, CodingKey { case match, profiles, folder }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        match = try c.decode(AppMatch.self, forKey: .match)
+        profiles = try c.decode([String].self, forKey: .profiles)
+        folder = ((try? c.decodeIfPresent(String.self, forKey: .folder)) ?? nil).flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(match, forKey: .match)
+        try c.encode(profiles, forKey: .profiles)
+        try c.encodeIfPresent(folder, forKey: .folder)         // left out at the top level: a file without folders keeps its bytes
+    }
 
     /// What the state file calls this app (`ProfilesState.lastUsed`): its bundle id, else its path.
     var key: String { match.bundleID ?? match.path ?? match.name ?? "" }
@@ -145,11 +217,15 @@ struct ProfilesFile: Equatable, Sendable, Codable {
     var apps: [ProfileApp]
     /// The profiles of every app that has no entry in `apps`.
     var otherApps: [String]
+    /// The library's folders (the owner, 2026-12-01: "allow to organise profiles with Folder and subfolder structure"). Additive: a file without
+    /// them has every profile at the top level.
+    var folders: [ProfileFolder]
 
-    init(profiles: [Profile], apps: [ProfileApp] = [], otherApps: [String]) {
+    init(profiles: [Profile], apps: [ProfileApp] = [], otherApps: [String], folders: [ProfileFolder] = []) {
         self.profiles = profiles
         self.apps = apps
         self.otherApps = otherApps
+        self.folders = folders
         normalise()
     }
 
@@ -176,6 +252,100 @@ struct ProfilesFile: Equatable, Sendable, Codable {
         return true
     }
 
+    // MARK: Folders (the library's tree; the engine ignores them)
+
+    func folder(id: String?) -> ProfileFolder? { id.flatMap { id in folders.first { $0.id == id } } }
+
+    /// The folders directly in `parent` (nil = the top level), in file order.
+    func folders(in parent: String?) -> [ProfileFolder] { folders.filter { $0.parent == parent } }
+
+    /// The profiles directly in `folder` (nil = the top level), in file order.
+    func profiles(in folder: String?) -> [Profile] { profiles.filter { $0.folder == folder } }
+
+    /// The apps' entries directly in `folder` (nil = the top level), in file order.
+    func apps(in folder: String?) -> [ProfileApp] { apps.filter { $0.folder == folder } }
+
+    /// What is directly in `folder` (nil = the top level), in order: its subfolders first, then its apps, then its profiles, each in file order.
+    func children(of folder: String?) -> [ProfileTreeItem] {
+        folders(in: folder).map(ProfileTreeItem.folder) + apps(in: folder).map(ProfileTreeItem.app) + profiles(in: folder).map(ProfileTreeItem.profile)
+    }
+
+    /// The folders from the top level down to `id` (empty for the top level or an id that names none).
+    func path(to id: String?) -> [ProfileFolder] {
+        var out: [ProfileFolder] = []
+        var at = folder(id: id)
+        while let f = at, out.count <= folders.count {
+            out.insert(f, at: 0)
+            at = folder(id: f.parent)
+        }
+        return out
+    }
+
+    /// True when `id` is `ancestor` or sits somewhere below it.
+    func isInside(_ id: String?, of ancestor: String) -> Bool { path(to: id).contains { $0.id == ancestor } }
+
+    /// Makes a folder in `parent` (nil = the top level); nil when `parent` names no folder or the name is empty. `id` is for tests.
+    @discardableResult
+    mutating func createFolder(name: String, in parent: String? = nil, id: String = UUID().uuidString) -> ProfileFolder? {
+        let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty, !id.isEmpty, folder(id: id) == nil else { return nil }
+        if let parent, folder(id: parent) == nil { return nil }
+        let f = ProfileFolder(id: id, name: clean, parent: parent)
+        folders.append(f)
+        return f
+    }
+
+    /// False when there is no such folder or the name is empty.
+    @discardableResult
+    mutating func renameFolder(id: String, to name: String) -> Bool {
+        let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty, let i = folders.firstIndex(where: { $0.id == id }) else { return false }
+        folders[i].name = clean
+        return true
+    }
+
+    /// Moves a folder (with everything in it) into `parent` (nil = the top level). False when either names no folder, or `parent` is the folder
+    /// itself or inside it (a folder cannot go into its own subfolder).
+    @discardableResult
+    mutating func moveFolder(id: String, to parent: String?) -> Bool {
+        guard let i = folders.firstIndex(where: { $0.id == id }) else { return false }
+        if let parent {
+            guard folder(id: parent) != nil, !isInside(parent, of: id) else { return false }
+        }
+        folders[i].parent = parent
+        return true
+    }
+
+    /// Takes a folder away. What is in it (its subfolders, its apps and its profiles) moves up into the folder's parent; no profile is deleted. False when
+    /// there is no such folder.
+    @discardableResult
+    mutating func deleteFolder(id: String) -> Bool {
+        guard let gone = folder(id: id) else { return false }
+        for i in folders.indices where folders[i].parent == id { folders[i].parent = gone.parent }
+        for i in profiles.indices where profiles[i].folder == id { profiles[i].folder = gone.parent }
+        for i in apps.indices where apps[i].folder == id { apps[i].folder = gone.parent }
+        folders.removeAll { $0.id == id }
+        return true
+    }
+
+    /// Puts the entry of the app with `key` (`ProfileApp.key`) in `folder` (nil = the top level). False when there is no such app or folder.
+    @discardableResult
+    mutating func moveApp(key: String, to folder: String?) -> Bool {
+        guard let i = apps.firstIndex(where: { $0.key == key }) else { return false }
+        if let folder, self.folder(id: folder) == nil { return false }
+        apps[i].folder = folder
+        return true
+    }
+
+    /// Puts a profile in `folder` (nil = the top level). False when there is no such profile or folder.
+    @discardableResult
+    mutating func moveProfile(id: String, to folder: String?) -> Bool {
+        guard let i = profiles.firstIndex(where: { $0.id == id }) else { return false }
+        if let folder, self.folder(id: folder) == nil { return false }
+        profiles[i].folder = folder
+        return true
+    }
+
     /// Keeps the file consistent: no duplicate ids, lists that name only existing profiles, no app with an empty list, and a
     /// non-empty `otherApps` (the first profile when it names none).
     private mutating func normalise() {
@@ -189,9 +359,36 @@ struct ProfilesFile: Equatable, Sendable, Codable {
         }
         otherApps = otherApps.filter { ids.contains($0) }
         if otherApps.isEmpty, let first = profiles.first { otherApps = [first.id] }
+        normaliseFolders()
     }
 
-    private enum CodingKeys: String, CodingKey { case schema, profiles, apps, otherApps }
+    /// Folders: no duplicate or empty ids, a parent that names no folder reads as the top level, a folder that is its own ancestor (a loop in a
+    /// file written by hand) goes to the top level, and a profile in a folder that is not there is at the top level.
+    private mutating func normaliseFolders() {
+        var seen = Set<String>()
+        folders = folders.filter { !$0.id.isEmpty && seen.insert($0.id).inserted }
+        let known = Set(folders.map(\.id))
+        for i in folders.indices {
+            if let p = folders[i].parent, p == folders[i].id || !known.contains(p) { folders[i].parent = nil }
+        }
+        for i in folders.indices {                              // a loop: walk up; more steps than folders means one
+            var steps = 0
+            var at = folders[i].parent
+            while let id = at, steps <= folders.count {
+                at = folders.first { $0.id == id }?.parent
+                steps += 1
+            }
+            if at != nil { folders[i].parent = nil }
+        }
+        for i in profiles.indices {
+            if let f = profiles[i].folder, !known.contains(f) { profiles[i].folder = nil }
+        }
+        for i in apps.indices {
+            if let f = apps[i].folder, !known.contains(f) { apps[i].folder = nil }
+        }
+    }
+
+    private enum CodingKeys: String, CodingKey { case schema, profiles, apps, otherApps, folders }
 
     /// A file with no profile, or from a schema this build does not know, cannot be read: the engine keeps the last good one and the
     /// app does not write over it.
@@ -209,8 +406,14 @@ struct ProfilesFile: Equatable, Sendable, Codable {
         guard !found.isEmpty else {
             throw DecodingError.dataCorruptedError(forKey: .profiles, in: c, debugDescription: "the profiles file has no profile")
         }
+        var folders: [ProfileFolder] = []
+        if var list = try? c.nestedUnkeyedContainer(forKey: .folders) {
+            while !list.isAtEnd {
+                if let f = try? list.decode(ProfileFolder.self) { folders.append(f) } else { _ = try? list.decode(DiscardedValue.self) }
+            }
+        }
         self.init(profiles: found, apps: (try? c.decodeIfPresent([ProfileApp].self, forKey: .apps)) ?? [],
-                  otherApps: (try? c.decodeIfPresent([String].self, forKey: .otherApps)) ?? [])
+                  otherApps: (try? c.decodeIfPresent([String].self, forKey: .otherApps)) ?? [], folders: folders)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -219,6 +422,7 @@ struct ProfilesFile: Equatable, Sendable, Codable {
         try c.encode(profiles, forKey: .profiles)
         try c.encode(apps, forKey: .apps)
         try c.encode(otherApps, forKey: .otherApps)
+        if !folders.isEmpty { try c.encode(folders, forKey: .folders) }          // left out when there are none: an older file keeps its bytes
     }
 
     /// Steps over one array element that could not be read, so the rest of the list still is.

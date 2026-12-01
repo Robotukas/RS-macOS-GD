@@ -110,7 +110,8 @@ final class DevSession: ObservableObject {
     @Published private(set) var canGoToPreviousStep = false
     /// The question on screen (its buttons, whether it is the consent ask, its limit); nil while no question is open.
     @Published private(set) var ask: DevRunCore.AskInfo?
-    /// The run changes the controller (its template has controller ops): no re-run and no "Re-run failed" after it (Back stays).
+    /// The run changes the controller (its template has controller ops) or holds the engine's test profiles or keys test: no re-run and no
+    /// "Re-run failed" after it (Back stays).
     @Published private(set) var usesController = false
     /// The step on hand takes no pause (ops in flight, a question, the power step).
     @Published private(set) var isDialogueStep = false
@@ -182,6 +183,8 @@ final class DevSession: ObservableObject {
     /// Set when the restore begins: a step's op list that is still being worked through sends nothing more (an op queued after
     /// the restore would change the controller again once it had been given back).
     private var opsCutOff = false
+    /// The run began the engine's test profiles (`testSet`) and has not ended them (`testSetEnd`, the run's end).
+    private var testSetOn = false
     /// Where templates are read from and reports go; nil = the support folder (tests pass their own).
     private let templateFolder: URL?
     private let reportDirectory: URL?
@@ -211,6 +214,9 @@ final class DevSession: ObservableObject {
                     self?.send(.hold(DevHoldStatus(hold)))
                     self?.updateStartBlock()
                 }
+            }.store(in: &subscriptions)
+            device.$keysAllowed.removeDuplicates().sink { [weak self] _ in
+                MainActor.assumeIsolated { self?.updateStartBlock() }
             }.store(in: &subscriptions)
             device.$status.removeDuplicates().sink { [weak self] status in
                 MainActor.assumeIsolated { self?.send(.controllerActive(status == .active)) }
@@ -244,6 +250,7 @@ final class DevSession: ObservableObject {
     /// Switches the mode off for good: stops a run (report written, path restored), closes the reader.
     func shutDown() {
         if core.isRunning { send(.stop) }
+        endTestSetIfHeld()
         closed = true
         pumpTask?.cancel()
         matchedTask?.cancel()
@@ -329,6 +336,8 @@ final class DevSession: ObservableObject {
         }
         guard let device, let layout = device.layout else { return "No controller layout loaded" }
         if let why = DevRequirementCheck.holdBlock(template: template, hold: device.hold, mode: driver.mode) { return why }
+        if let why = DevRequirementCheck.engineBlock(template: template, mode: driver.mode, linked: device.developerEngine != nil) { return why }
+        if let why = DevRequirementCheck.keysBlock(template: template, keysAllowed: device.keysAllowed, mode: driver.mode) { return why }
         if template.hasControllerOps {
             if let why = Self.controllerChannelBlock(mode: driver.mode, hasTakeover: device.takeoverForDeveloper != nil,
                                                      leases: device.developerLeaseSource) { return why }
@@ -450,6 +459,7 @@ final class DevSession: ObservableObject {
         }
         setup = s
         lease = newLease
+        testSetOn = false
         newLease?.markRunStart(atNs: now)               // engine mode: an op's tMs counts from the run's t0
         opsCutOff = false
         feedCurrentInputs()
@@ -484,21 +494,21 @@ final class DevSession: ObservableObject {
 
     /// Runs one finished step again, on the path of its pass (the last pass unless `pass` says otherwise).
     func rerun(index: Int, pass: Int? = nil) {
-        guard !isRunning, finishedWithResults, startBlockReason == nil, !core.usesController else { return }
+        guard !isRunning, finishedWithResults, startBlockReason == nil, !core.rerunBlocked else { return }
         prepareForRerun()
         send(.rerun(index, pass: pass))
     }
 
     /// Runs every step that ended red or amber again.
     func rerunFailed(pass: Int? = nil) {
-        guard !isRunning, finishedWithResults, startBlockReason == nil, !core.usesController else { return }
+        guard !isRunning, finishedWithResults, startBlockReason == nil, !core.rerunBlocked else { return }
         prepareForRerun()
         send(.rerunFailed(pass: pass))
     }
 
     /// After a stopped run: runs the steps it did not finish and keeps the rest of its results.
     func continueRun(pass: Int? = nil) {
-        guard !isRunning, finishedWithResults, startBlockReason == nil, !core.usesController else { return }
+        guard !isRunning, finishedWithResults, startBlockReason == nil, !core.rerunBlocked else { return }
         prepareForRerun()
         send(.continueRun(pass: pass))
     }
@@ -715,28 +725,59 @@ final class DevSession: ObservableObject {
     /// be accepted and was not ends the list there (the rest would act on a controller that is not as the template expects).
     private func runControllerOps(step: Int, ops: [DevControllerOpSpec]) {
         let hardware = device?.takeoverForDeveloper?.hardware ?? .bundled       // engine mode: the same bundled description
-        guard let lease else {
+        let lease = self.lease
+        let engine = engineOps
+        // Asks of the engine (the test profiles, the keys test) need no lease; the controller's own ops do.
+        if lease == nil, !ops.contains(where: \.isEngineOp) {
             let gone = ops.map { DevControllerOpRecord(op: $0.op, status: ControllerOpStatus.leaseEnded, note: "the run does not hold the controller") }
             send(.controllerOpResult(step: step, results: gone, tNs: LatencyMeter.nowNs()))
             return
         }
+        let startNs = setup?.t0Ns ?? LatencyMeter.nowNs()
         leaseJob { [weak self] in
             var records: [DevControllerOpRecord] = []
             for spec in ops {
                 // The run went on to its restore (the ops deadline, a stop): nothing more goes to the controller.
                 if self?.opsCutOff ?? true { break }
-                let built = DevControllerOps.operation(for: spec, hardware: hardware)
                 let record: DevControllerOpRecord
-                if let op = built.op {
-                    record = DevControllerOpRecord(await lease.perform(op))
+                if spec.isEngineOp {
+                    let tMs = Int((LatencyMeter.nowNs() &- startNs) / 1_000_000)
+                    record = await DevEngineRunner.perform(spec, engine: engine, tMs: tMs)
+                    if record.status == ControllerOpStatus.ok {
+                        if spec.op == "testSet" {
+                            self?.testSetOn = true
+                            // The run was stopped while the engine was taking the set: nobody will ask for its end any more.
+                            if self?.isRunning == false { self?.endTestSetIfHeld() }
+                        } else if spec.op == "testSetEnd" {
+                            self?.testSetOn = false
+                        }
+                    }
+                } else if let lease {
+                    let built = DevControllerOps.operation(for: spec, hardware: hardware)
+                    if let op = built.op {
+                        record = DevControllerOpRecord(await lease.perform(op))
+                    } else {
+                        record = DevControllerOps.invalidRecord(spec, why: built.why ?? "")
+                    }
                 } else {
-                    record = DevControllerOps.invalidRecord(spec, why: built.why ?? "")
+                    record = DevControllerOpRecord(op: spec.op, status: ControllerOpStatus.leaseEnded, note: "the run does not hold the controller")
                 }
                 records.append(record)
                 if spec.failed(record) { break }
             }
             self?.send(.controllerOpResult(step: step, results: records, tNs: LatencyMeter.nowNs()))
         }
+    }
+
+    /// Where the engine's asks go: the link to the engine in engine mode, else nowhere.
+    private var engineOps: DevEngineOps? { driver.mode == .engine ? device?.developerEngine : nil }
+
+    /// The run is over (or the mode is closed): the engine puts the owner's profiles back now if the run held the test set. The set also ends with
+    /// the link's connection and, after a crash, at the engine's next start, so this is the prompt end, not the only one.
+    private func endTestSetIfHeld() {
+        guard testSetOn else { return }
+        testSetOn = false
+        engineOps?.setTestProfiles(on: false, app: nil) { _, _ in }
     }
 
     /// The run is over: give the controller back its own settings, then tell the core what the read-back found.
@@ -799,6 +840,7 @@ final class DevSession: ObservableObject {
     }
 
     private func runEnded() {
+        endTestSetIfHeld()
         pumpTask?.cancel()
         generation += 1
         device?.frameTap = nil
@@ -838,7 +880,7 @@ final class DevSession: ObservableObject {
         let canPrev = core.canGoToPreviousStep
         if canGoToPreviousStep != canPrev { canGoToPreviousStep = canPrev }
         if ask != core.currentAsk { ask = core.currentAsk }
-        if usesController != core.usesController { usesController = core.usesController }
+        if usesController != core.rerunBlocked { usesController = core.rerunBlocked }
         if isDialogueStep != core.isDialogueStep { isDialogueStep = core.isDialogueStep }
         if isRestoring != core.isRestoring { isRestoring = core.isRestoring }
         let newChips = buildChips()

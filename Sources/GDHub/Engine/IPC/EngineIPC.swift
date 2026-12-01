@@ -90,6 +90,12 @@ enum EngineCommand: Codable, Equatable, Sendable {
     /// over 6 s): answered "accepted" at once, the result comes as `operationFinished`; refused with a reason in words when the permission is
     /// missing. Only from the installed app. Additive: an older engine answers "unsupported command" and the protocol version stays 1.
     case postTestInput(opID: String)
+    /// Developer mode's rows 22-24 (docs/plans/app-profiles-plan.md, "Templates"): the engine holds a set of test profiles for the run (Red, Blue,
+    /// White; with `app`, a bundle id, that app has its own list) and composes from it instead of from the owner's profiles; off, or when the
+    /// connection ends, everything is put back. The owner's profiles file is never written. A level like `setEditing`: answered at once, ends with
+    /// the connection that set it, only from the installed app. Additive: an older engine answers "unsupported command" and the protocol version
+    /// stays 1.
+    case setTestProfiles(on: Bool, app: String?)
 
     // Developer mode's controller lease (C3b). The lease lives in the engine, on `ControlActor`, bound to the connection that began it;
     // every command below changes (or may change) the controller, so only the installed app is let through (`EnginePeerPolicy`).
@@ -112,7 +118,7 @@ enum EngineCommand: Codable, Equatable, Sendable {
     var kind: Kind {
         switch self {
         case .hello: return .hello
-        case .readStatus, .refreshProfile, .setEditing: return .read
+        case .readStatus, .refreshProfile, .setEditing, .setTestProfiles: return .read
         case .controllerOp, .applySleep, .giveBack, .holdSetting, .leaseOp, .leaseRestore, .postTestInput: return .operation
         case .leaseBegin, .leaseConsent, .leasePowerStepSuspend, .leaseEnd: return .lease
         }

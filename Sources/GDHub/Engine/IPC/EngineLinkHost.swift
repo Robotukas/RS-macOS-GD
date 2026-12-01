@@ -105,6 +105,13 @@ protocol EditingLevelSetting: AnyObject, Sendable {
     func setEditing(_ on: Bool, context: EngineCallContext)
 }
 
+/// What the engine does with Developer mode's test profiles (`EngineCommand.setTestProfiles`): the set is held for the connection in `context` and
+/// ends with it. `EngineProfiles` is the real one.
+protocol TestProfileSetting: AnyObject, Sendable {
+    /// nil = done; else the refusal in words.
+    func setTestProfiles(on: Bool, app: String?, context: EngineCallContext) -> String?
+}
+
 /// What the engine's controller side does for Developer mode's lease (controller-in-engine-plan, C3b). Like `ControllerCommanding`: each
 /// method returns at once, the work runs on `ControlActor` in the order of the calls (the router's order for one connection), and the
 /// completion follows from there. The lease belongs to the connection in `context` (`context.scope`): when that ends, the lease ends with
@@ -128,14 +135,16 @@ final class EngineControllerHandler: EngineCommandHandler {
     private let leases: ControllerLeasing?
     private let editing: EditingLevelSetting?
     private let input: InputTesting?
+    private let testProfiles: TestProfileSetting?
 
     init(status: @escaping () -> EngineControllerStatus, commands: ControllerCommanding? = nil, leases: ControllerLeasing? = nil,
-         editing: EditingLevelSetting? = nil, input: InputTesting? = nil) {
+         editing: EditingLevelSetting? = nil, input: InputTesting? = nil, testProfiles: TestProfileSetting? = nil) {
         self.status = status
         self.commands = commands
         self.leases = leases
         self.editing = editing
         self.input = input
+        self.testProfiles = testProfiles
     }
 
     func read(_ command: EngineCommand, context: EngineCallContext, reply: @escaping (EngineReply) -> Void) {
@@ -150,6 +159,9 @@ final class EngineControllerHandler: EngineCommandHandler {
             guard let editing else { return reply(.failure("this engine does not switch profiles")) }
             editing.setEditing(on, context: context)
             reply(EngineReply(ok: true))
+        case .setTestProfiles(let on, let app):
+            guard let testProfiles else { return reply(.failure("this engine does not switch profiles")) }
+            reply(Self.answer(testProfiles.setTestProfiles(on: on, app: app, context: context)))
         case .leaseBegin(let owner):
             guard let leases else { return reply(.failure("the engine does not hold the controller")) }
             leases.leaseBegin(owner: owner, context: context) { refusal in reply(Self.answer(refusal)) }

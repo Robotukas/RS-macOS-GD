@@ -12,10 +12,10 @@ final class HoldCheckTemplateTests: XCTestCase {
 
     private func answers(_ s: DevStep) -> [String]? { s.expect?.choices?.answers(lights: .bundled) }
 
-    func testRow21IsLastInThePickerAndValidates() throws {
+    func testRow21IsTheTwentyFirstInThePickerAndValidates() throws {
         let t = try row21()
         XCTAssertEqual(DevTemplates.builtInOrder.firstIndex(of: "hold-check"), 20, "row 21")
-        XCTAssertEqual(DevTemplates.builtInOrder.last, "hold-check")
+        XCTAssertEqual(DevTemplates.builtInOrder.prefix(21).last, "hold-check", "rows 22-25 (profiles, keys) follow it")
         XCTAssertEqual(t.title, "GDHub holds the controller (P3)")
         XCTAssertEqual(t.version, 3)
         XCTAssertEqual(t.underHold, true)

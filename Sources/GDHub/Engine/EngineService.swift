@@ -134,7 +134,8 @@ final class EngineService: @unchecked Sendable {
         }
         // The frame edges (`ControllerFrameEdges`) are wired in `start()`: software mode, the hold's silence of G2-G4's media keys and the switching.
         let host = EngineLinkHost(instance: instance, handler: EngineControllerHandler(status: statusNow, commands: controllerHost, leases: controllerHost,
-                                                                                      editing: switcher.editing, input: outputPoster))
+                                                                                      editing: switcher.editing, input: outputPoster,
+                                                                                      testProfiles: profiles))
         outputPoster.onStatusChange = { ctlPublisher.changed() }
         // A change the screens show goes to the app as an event at once; the file is written by the same flush.
         ctlPublisher.onSignificantChange = { [weak host] report in host?.broadcast(.controllerStatus(report)) }

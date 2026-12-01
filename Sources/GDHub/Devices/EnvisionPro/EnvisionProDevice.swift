@@ -195,6 +195,12 @@ final class EnvisionProDevice: ObservableObject, DeviceModule {
     /// `noteHold`). Empty (off, setting off) in in-app mode. Developer mode reads it: a template with `requires.hold` is refused in the
     /// picker until the hold is on and held, and a run of a template with `underHold` records it at every step's start and end.
     @Published private(set) var hold = HoldReadout()
+    /// Whether macOS lets the engine post keyboard and mouse events (Accessibility), as the app's mirror of the engine status has it
+    /// (`ControllerStatusModel.keysAllowed`; the app wires it to `noteKeysAllowed`). false in in-app mode and before the engine says. Developer mode
+    /// reads it: a template with `requires.keys` (row 25) is refused in the picker until it is true.
+    @Published private(set) var keysAllowed = false
+    /// Engine mode: what a Developer run asks of the engine besides the controller's channel (the test profiles, the keys test); the app sets it.
+    var developerEngine: DevEngineOps?
     /// Developer mode needs the driver manager (input path, engine pid, tap status); the app sets it at launch.
     var driverForDeveloper: DriverManager?
     /// Developer mode asks the controller's own channel only through this guard (one owner, consent, one restore); the app sets
@@ -721,6 +727,11 @@ final class EnvisionProDevice: ObservableObject, DeviceModule {
     /// A new reading of the engine's hold status (from the status mirror), on the main actor.
     func noteHold(_ readout: HoldReadout) {
         if hold != readout { hold = readout }
+    }
+
+    /// A new reading of whether the engine may post keys and mouse events (from the status mirror), on the main actor.
+    func noteKeysAllowed(_ allowed: Bool) {
+        if keysAllowed != allowed { keysAllowed = allowed }
     }
 
     /// Engine mode: the status the engine reports keeps `lastProfileSlot` true; a Developer run is told each reading, with the engine's

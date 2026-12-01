@@ -64,6 +64,8 @@ final class EngineIsolationTests: XCTestCase {
                   "Profiles.swift", "ProfilesStore.swift", "ProfileComposer.swift", "EngineProfiles.swift", "FileValueWatcher.swift",
                   // P4b, P5: the app in front, and switching
                   "FrontAppWatcher.swift", "ProfileSwitching.swift", "ProfileSwitcher.swift",
+                  // Developer mode's test profiles (rows 22-24): the set and its marker file
+                  "TestProfileSet.swift",
                   // K: keys and mouse from the controls (Engine/Keys/, scanned with the rest of Engine/) and the chord model they share
                   "KeyChord.swift", "KeyCodes.swift", "OutputEventSink.swift", "CGEventSink.swift", "StickMath.swift", "HeldJournal.swift",
                   "OutputPoster.swift", "OutputRouter.swift"] {

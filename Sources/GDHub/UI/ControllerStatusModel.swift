@@ -49,6 +49,10 @@ final class ControllerStatusModel: ObservableObject {
     @Published private(set) var profile: ProfileReadout?
     /// The app the engine sees in front (bundle id and name): no view shows it yet. nil in in-app mode and before the engine says.
     @Published private(set) var frontApp: FrontAppReadout?
+    /// Keys and mouse (docs/plans/app-profiles-plan.md, "K"): some control sends a key or a mouse button (`keysNeeded`), and whether macOS lets the
+    /// engine post them (`keysAllowed`, Accessibility). false in in-app mode and before the engine says. Developer mode's row 25 reads `keysAllowed`.
+    @Published private(set) var keysNeeded = false
+    @Published private(set) var keysAllowed = false
     /// The Controller menu shows "Let GDHub run the controller": only where the engine holds the controller and this copy may change it
     /// (hidden in in-app and display-only modes).
     var holdSettingAvailable: Bool { remote != nil && control == nil && canChange }
@@ -131,6 +135,12 @@ final class ControllerStatusModel: ObservableObject {
         if frontApp != r.frontApp { frontApp = r.frontApp }
     }
 
+    /// What the engine says of keys and mouse: needed by the mapping in force, and allowed by macOS.
+    func receive(keysNeeded needed: Bool, allowed: Bool) {
+        if keysNeeded != needed { keysNeeded = needed }
+        if keysAllowed != allowed { keysAllowed = allowed }
+    }
+
     func setSleepControlHidden(_ hidden: Bool) {
         if sleepControlHidden != hidden { sleepControlHidden = hidden }
     }
@@ -205,6 +215,7 @@ final class EngineControllerFeed {
         guard now() - r.updatedAt <= Self.staleAfter else { return clear() }
         showing = true
         model.receive(r.controller)
+        model.receive(keysNeeded: r.keysNeeded, allowed: r.keysAllowed)
     }
 
     /// Re-judges the last report against the clock (nothing arrives when the engine is gone).
@@ -216,5 +227,6 @@ final class EngineControllerFeed {
     private func clear() {
         showing = false
         model.receive(EngineControllerReadout())
+        model.receive(keysNeeded: false, allowed: false)
     }
 }

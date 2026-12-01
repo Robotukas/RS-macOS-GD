@@ -290,8 +290,10 @@ struct DevTemplateRequires: Codable, Equatable {
     /// true = the engine's controller-hold ("Let GDHub run the controller") is on and holding: the picker refuses the template with a
     /// plain reason until it is (app-profiles plan, row 21). Read from the app's mirror of the engine status.
     var hold: Bool?
-    init() {}
-    init(hold: Bool?) { self.hold = hold }
+    /// true = the engine may post keyboard and mouse events (macOS's Accessibility permission, `keysAllowed` in the engine status): the picker
+    /// refuses the template with a plain reason until it does (row 25). Left out of the file when nil.
+    var keys: Bool?
+    init(hold: Bool? = nil, keys: Bool? = nil) { self.hold = hold; self.keys = keys }
 }
 
 struct DevStep: Codable, Equatable {
@@ -349,8 +351,11 @@ struct DevStep: Codable, Equatable {
     /// The consent ask: only an ask step can be one.
     var isConsentAsk: Bool { devKind == .ask && consent == true }
 
-    /// The step asks the controller for something (it has at least one op).
-    var hasControllerOps: Bool { !(controller ?? []).isEmpty }
+    /// The step asks the controller's own channel for something (it has at least one op that is not an ask of the engine).
+    var hasControllerOps: Bool { (controller ?? []).contains { !$0.isEngineOp } }
+
+    /// The step asks the background engine for something that is not about the controller (the test profiles, the keys test).
+    var hasEngineOps: Bool { (controller ?? []).contains(where: \.isEngineOp) }
 
     /// A timed ask's length in seconds (1...`DevTemplate.askMaxSeconds`); nil for every other step and for a question without a limit.
     var askSeconds: Double? {
@@ -481,6 +486,10 @@ struct DevTemplate: Codable, Equatable {
     /// True when any step asks the controller for something. Such a template runs under the takeover guard (a lease, the
     /// consent ask, one restore at the end); it has no re-run after the run and no `paths` (Back stays: the ops of the step it lands on are done again).
     var hasControllerOps: Bool { steps.contains { $0.hasControllerOps } }
+
+    /// True when any step asks the engine for the test profiles or the keys test: the run needs the background engine and its link. It takes no
+    /// lease and changes nothing on the controller.
+    var hasEngineOps: Bool { steps.contains { $0.hasEngineOps } }
 
     /// Whether the step at `index` stores receiver frames.
     func recordsReceiver(stepAt index: Int) -> Bool {

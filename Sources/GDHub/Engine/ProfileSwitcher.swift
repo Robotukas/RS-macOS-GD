@@ -71,7 +71,25 @@ final class ProfileSwitcher: @unchecked Sendable {
             guard !on else { return }
             self?.queue.async { self?.enterFrontList() }               // what waited while editing
         }
+        // Developer mode's rows 22-24: a test set begun starts the lists again (the first profile of the app in front's list of the set); a set
+        // ended leaves the owner's profile as it was put back (nothing is entered again, so a profile the owner chose by hand stays).
+        profiles.onTestSetChange = { [weak self] began in
+            self?.queue.async {
+                guard let self else { return }
+                if began {
+                    self.hasEntered = false
+                    self.enterFrontList()
+                } else {
+                    self.hasEntered = self.frontApp != nil
+                    self.enteredKey = self.frontApp != nil ? self.currentList().appKey : nil
+                }
+            }
+        }
     }
+
+    /// The app's editing level stops a switch, except while a test set is held: the Developer run that holds it is the editing level, and it is
+    /// the very thing that has to switch (rows 22-24 are Developer-mode templates).
+    private var blocked: Bool { editing.isSet && !profiles.testSetHeld }
 
     /// The app in front is now `app` (any thread).
     func frontAppChanged(_ app: FrontApp) {
@@ -84,7 +102,7 @@ final class ProfileSwitcher: @unchecked Sendable {
     /// Profile was pressed and let go with no G key between: the next profile of the app in front (any thread).
     func profileStep() {
         queue.async { [self] in
-            guard !editing.isSet else { return }
+            guard !blocked else { return }
             let list = currentList()
             guard let id = ProfileSwitching.next(after: profiles.activeProfile.id, in: list.profiles) else { return }
             switchTo(id, in: list)
@@ -94,7 +112,7 @@ final class ProfileSwitcher: @unchecked Sendable {
     /// Profile + G`position` (1...5): that place in the app in front's list; an empty place does nothing (any thread).
     func profileJump(position: Int) {
         queue.async { [self] in
-            guard !editing.isSet else { return }
+            guard !blocked else { return }
             let list = currentList()
             guard let id = ProfileSwitching.profile(atPosition: position, in: list.profiles) else { return }
             switchTo(id, in: list)
@@ -119,7 +137,7 @@ final class ProfileSwitcher: @unchecked Sendable {
     /// The front app is in another list than the one last entered: start on the profile that list gives (the one last used there, else its
     /// first). The same list again changes nothing: a profile chosen by hand stays while the owner moves between apps that share it.
     private func enterFrontList() {
-        guard !editing.isSet, frontApp != nil else { return }
+        guard !blocked, frontApp != nil else { return }
         let list = currentList()
         if hasEntered, enteredKey == list.appKey { return }
         hasEntered = true
