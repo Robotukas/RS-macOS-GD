@@ -1,6 +1,8 @@
 # App profiles per game: the engine holds the controller and switches the app's own profiles
 
-Status: **plan v4 (2026-11-29), reviewed twice, approved 2026-11-30 ("Apprall").**
+Status: **plan v5 (2026-12-01): v4 approved 2026-11-30 ("Apprall"); v5 adds phase K, keyboard and mouse on controls,
+at the owner's word, and moves the days of play into P7.** K's menus need the owner's OK on mockup
+`docs/mockups/keyboard-mouse.html` before their UI code.
 - v1 was made from the controller tests' answers (U1–U6, `docs/research/controller-hardware-vs-app.md`, "Questions for
   this controller") and a read-only map of the code.
 - v2 folded in an independent review of v1 (16 findings).
@@ -30,7 +32,7 @@ Three parts, each ending in something the owner uses; the next starts only on th
 - **The move** (the other plan, C1–C4).
 - **The hold** (P2–P3): the engine keeps the controller in software mode with the bar in one colour, and the owner plays
   with it for a few days.
-- **The profiles** (P4–P8).
+- **The profiles** (P4–P8), with **keyboard and mouse on controls** (K, added 2026-12-01).
 
 | # | Phase | Title | Exit | Status |
 |---|---|---|---|---|
@@ -38,12 +40,13 @@ Three parts, each ending in something the owner uses; the next starts only on th
 | 2 | P1 | Hardware checks the hold leans on (rows 19, 20); Back fixed in Developer mode (app-only install, today's architecture) | Every control's report and event bit in software mode with the hold's table; the 0 bytes decided; the light's rewrite rule; the rainbow after a give-back; the hardware description corrected | ✅ done 2026-11-30 17:48: built and unit-tested (1665 Swift + 180 Python tests); installed app-only 2026-11-30 01:07 on driver 24, layout and mapping equal to `pre-p1-1130-0106`. The first row 19 run (08:35, version 1) had too few answers and is not used; the answers fix (all rows 13–20) installed app-only 08:49 from branch `p1-answers` (3cc9335 = 9eff86a + the fix, none of C1/C2), layout and mapping equal to `answers-1130-0848`. **Row 19 done 09:19** ("Results": a colour written once stays; the hold writes it again every 30 s as insurance; the give-back closes the lights). The first row 20 run (09:47) stopped at Paddle outer left and is not used: LT was pulled while the step still waited for hands off, the 10 s with no press was not shown, and done steps were grey. Fixed (a655e82: done steps green, a press step that ran out amber, the 10 s as the ring, a press before Go counted) and installed app-only 10:04 from `p1-answers` (1050f71), layout and mapping equal to `run-fixes-1130-1003`. **Row 20 done 17:48** ("Results": every control's report and event bit; the hold's table stays G1–G5 at 1; nine key names added; G5 in own mode turns the bar off and on). |
 | — | — | **The move** (`controller-in-engine-plan.md`, C1–C4) | Its own ledger | C1, C2 ✅; C3 ✅ (rows 13, 16, 17, 18 passed 18:36–18:41 through the engine); the SIGTERM restore is seen at the first install with the hold on; C4 docs planned |
 | 3 | P2 | The hold in the engine: the setting, set-up on every "on", the bar colour, the edge reader, the engine's software-mode rules (app-only install) | Tests green with the fake controller; installed; layout and mapping equal to their copies | ✅ done 2026-11-30 18:45: built, tested (1934 Swift + 190 Python), installed with C3 (ad0eb14, main) on driver 24, layout and mapping equal to their copies; HoldParameters from rows 19 and 20 (the colour again every 30 s as insurance, the give-back closes the lights, the table G1–G5 at 1); the setting "Let GDHub run the controller" off until the owner turns it on; nothing changed on the controller |
-| 4 | P3 | The owner lives with the hold (row 21, then a few days of play) | Row 21 passes; the owner's word that games, paddles, G keys, volume and the bar are right with the hold on | ▶ current: row 21 passed (2026-11-30) and the bar is green (2026-12-01); the owner plays for a few days with the setting on |
-| 5 | P4 | The app in front, seen from the engine (a measured check), and the profiles model, store, composer and migration | A front-app source that keeps the engine's isolation rules, measured; tests green; "Default" holds the owner's outputs unchanged | planned |
+| 4 | P3 | The owner lives with the hold (row 21, then a few days of play) | Row 21 passes; the owner's word that games, paddles, G keys, volume and the bar are right with the hold on | ✅ done 2026-12-01: row 21 passed (2026-11-30) and the bar is green (2026-12-01). The days of play move into P7: the owner, 2026-12-01, "Why don't we make profiles, ability to assign keyboard buttons or mouse? After this I will test for couple days and we fix dring gameplay" |
+| 5 | P4 | The app in front, seen from the engine (a measured check), and the profiles model, store, composer and migration | A front-app source that keeps the engine's isolation rules, measured; tests green; "Default" holds the owner's outputs unchanged | ▶ current |
 | 6 | P5 | Switching in the engine: Profile, Profile + G1…G5, the app in front, the "Profile held" rule | Tests green; no G-key output and no volume change during a combo | planned |
-| 7 | P6 | UI: the profile chip, Profiles mode, the Controller menu (app-only install) | Built from the approved mockup; installed; layout, mapping and profiles equal to their copies | planned |
-| 8 | P7 | Owner runs rows 22–24 | Every step passes; the owner's profiles and mapping left as they were | planned |
-| 9 | P8 | Results, docs, HANDOFF | Committed and pushed | planned |
+| 7 | K | Keyboard and mouse on controls: the outputs, the engine's event poster, the Accessibility permission, the reach check (row 25) | Tests green; every held key and button let go on every stop; row 25 built | planned |
+| 8 | P6 | UI: the profile chip, Profiles mode, the Controller menu, the keyboard and mouse menus (app-only install) | Built from the approved mockups; installed; layout, mapping and profiles equal to their copies | planned |
+| 9 | P7 | Owner runs rows 22–25, then plays for a couple of days; fixes during play | Every step passes; the owner's word that games, paddles, G keys, volume, the bar, profiles, keys and mouse are right | planned |
+| 10 | P8 | Results, docs, HANDOFF | Committed and pushed | planned |
 
 App-only installs throughout (`scripts/build-xcode.sh --no-open --release --same-build`, which also reinstalls the engine
 agent, then `open /Applications/GDHub.app`); driver build 24, `Dext/`, `Shared/` and project.yml's driver block untouched.
@@ -222,6 +225,47 @@ The engine has everything locally: the edge reader, report 0x06, `ConsumerKeyMut
     volume itself (CoreAudio). That is exact but loses the Mac's volume display, and it needs the owner's word.
 - **Profile is reserved** while the hold is on: Mapping mode hides it (hidden, not greyed).
 
+### K: keyboard and mouse on controls (added 2026-12-01)
+
+The owner, 2026-12-01: "Why don't we make profiles, ability to assign keyboard buttons or mouse? After this I will test
+for couple days and we fix dring gameplay". This was "Mac functions on keys", listed under "Not in this plan" as the next
+feature. The design is the subset of `output-layer-plan.md` §3 (route R2, `CGEventSink`) that a control's menu needs; macros,
+turbo, layers and long or double presses stay out.
+
+- **What a control can send** (`ControlOutput` gains three cases; profiles store them like any other output):
+  - `.key(KeyChord)`: one key plus any of ⇧ ⌃ ⌥ ⌘. Stored as the HID usage (page 7, or page 12 for media keys) and the
+    modifier set, on disk `key:<usage>` with `+shift`, `+control`, `+option`, `+command`; shown by the key's name in the
+    current keyboard layout (`UCKeyTranslate`; this Mac's layout is British ISO, so the § and ` keys are checked).
+  - `.mouse(MouseButton)`: left, right, middle, back, forward. A held control holds the button, so a drag works.
+  - `.wheel(WheelStep)`: up or down, one notch on the press, then repeated while held.
+  - Sticks (not remappable today) get a choice of their own: the game pad's stick (as today), **Mouse pointer** (slow,
+    medium or fast), **W A S D keys** or **Arrow keys** (from output-layer §3.5: pointer inner dead zone 0.08, curve m², the
+    fraction of a pixel carried over; the four keys at 0.35 with a 0.15 dead zone).
+  - Triggers send their key or button when pulled past half and let go below 0.45.
+- **A control that sends a key or mouse button sends nothing to the pad.** `MapBlobEncoder.limit` refuses such a mapping
+  (the driver cannot post keys), so the App path drives, as it does under the hold.
+- **The poster:** CGEvents from a `.hidSystemState` source, posted at the HID tap, tagged in `kCGEventSourceUserData`;
+  mouse moves carry their deltas (`kCGMouseEventDeltaX/Y`), and a held button moves as a drag.
+  - In the engine, on its own serial queue, if posting keeps the engine out of RunningBoard's tracking (engine-agent plan
+    R12; measured on the first install with `runningboardd`'s identity capture and the engine meter). If it does not, a
+    small helper (`GDHub --poster`, a second LaunchAgent) posts, and the engine sends it the events over XPC.
+  - **Every held key and button is let go** when the controller goes off or sleeps, the profile switches, the mapping
+    changes, the hold ends, the engine stops, and at the engine's next start after a crash (a small journal of what is
+    held, in `state/`).
+  - **Nothing is posted while GDHub itself is in front**, so a press in Mapping mode never types or clicks in GDHub.
+- **Permission:** posting needs GDHub turned on in System Settings → Privacy & Security → Accessibility
+  (`CGPreflightPostEventAccess`; the app asks with `CGRequestPostEventAccess` when the first key or mouse output is picked).
+  The app is signed with the team identity, so the grant lasts across builds. Until it is granted those controls do
+  nothing, and the menu and the status strip say why, with a button that opens the right page.
+- **Where it may not reach:** GeForce NOW reads the keyboard and mouse straight from the devices while "Direct mouse
+  input" is on (output-layer §1, NVIDIA a_id 4868), so posted events probably do not reach a GFN stream then; Shadow is not
+  known. Row 25 asks in each place. If a place does not see them, the fix is a keyboard and mouse of GDHub's own driver
+  (driverkit-dext-design D8): a driver update, which needs the owner's word first (safety rule 5).
+- **UI** (in P6, from mockup `docs/mockups/keyboard-mouse.html`): the control's Mapping menu gains "Keyboard key…" (a
+  small window: press the key, with ⇧ ⌃ ⌥ ⌘ if wanted; Use or Cancel) and "Mouse ▸" (Left click, Right click, Middle
+  click, Back, Forward, Wheel up, Wheel down); a stick's label opens the stick choice above. Labels show what is sent
+  ("A → ⇧ W", "RT → Left click").
+
 ## Templates (each a Developer-mode template; Back always there; every ask lists every outcome)
 
 **Answers rule (owner, 2026-11-30):** every ask lists every outcome the owner could see, in plain words: a "nothing
@@ -239,6 +283,7 @@ template tests check row 21. The first row 19 run (2026-11-30 08:35, version 1: 
 | 22 | `profiles-switch` | Profiles: Profile and Profile + G1…G5 | P7 | A test set of three profiles (red, blue, white; B on A in one): short presses step and wrap; Profile + G1…G3 jump; the bar and the pad follow |
 | 23 | `profiles-front-app` | Profiles: the app in front | P7 | The test set bound to Finder: the owner switches to Finder and back; the bar and the pad follow |
 | 24 | `profiles-combo-fast` | Profiles: Profile + G2 as fast as you can | P7 | Ten fast Profile + G2 combos: the volume does not move, and the pad gets nothing from G2 |
+| 25 | `keys-mouse-reach` | Keyboard and mouse: where they reach | K, P7 | The owner opens each place in turn (TextEdit on the Mac, a text box in a GeForce NOW game with "Direct mouse input" on and off, Notepad in Shadow); 5 s after Go GDHub types `gdhub`, moves the pointer in a square and right-clicks; the owner answers what came through, every outcome listed |
 
 **Templates built (P1):** row 19 `hw-light-rewrite`, built, version 2 (with the guard's `lightRewrite` op and the `restore` option
 `keepLights`; version 2 has the answers rule above); row 20 `hw-every-control`, built, version 2 (the G5 question's answers). Both are read by `scripts/tools/controller-tests.py` (lines labelled P1).
@@ -358,7 +403,8 @@ Mapping; hidden, not greyed; the way out at the top.
    - tests use their own folder;
    - test profiles are put back after a run and after a crash.
 4. Before every install, the layout, mapping and profiles files are copied and compared after the relaunch.
-5. No driver change, no `Dext/` or `Shared/` edit; no disassembly; no sudo. The engine's isolation rules stay.
+5. No driver change, no `Dext/` or `Shared/` edit; no disassembly; no sudo. The engine's isolation rules stay. (K's
+   driver keyboard and mouse, D8, only on the owner's word after row 25.)
 6. One holder of the controller at a time; the hold gives way to every Developer run except those built to run under it.
 7. Every hands-on check is a saved template (rows 19–24), run from the picker, named by number and title.
 
@@ -380,7 +426,8 @@ Mapping; hidden, not greyed; the way out at the top.
 
 ## Questions for the owner
 
-None open. P4's front-app check may bring one.
+- K's mockup `docs/mockups/keyboard-mouse.html`: OK, or what to change (sent 2026-12-01).
+- After row 25, if GeForce NOW or Shadow do not see the keys: the driver's own keyboard and mouse (a driver update)?
 
 ## Answers
 
@@ -394,10 +441,14 @@ The owner, 2026-11-29 (question dialog, after plan v2 and mockup v1 were sent):
 
 2026-11-30 00:37, after both plans and mockup v1b were sent for approval: **"Apprall"** (approve all; work through the phases, stop only where the owner's hands are needed).
 
+2026-12-01 10:20, after the bar showed green under the hold: **"Why don't we make profiles, ability to assign keyboard
+buttons or mouse? After this I will test for couple days and we fix dring gameplay"** (v5: phase K added; the days of play
+move into P7).
+
 ## Not in this plan
 
 - Per-game detection inside GeForce NOW, Shadow or Wine.
-- Mac functions on keys (the next feature after this one).
+- Macros, turbo, layers, long and double presses (output-layer P4).
 - Lights other than the bar (U1: indexes 1–8 show nothing).
 - Effects or animation.
 - Onboard profile writes; U7.
