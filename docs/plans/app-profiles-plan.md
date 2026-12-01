@@ -494,8 +494,7 @@ Mapping; hidden, not greyed; the way out at the top.
 
 ## Questions for the owner
 
-- K's mockup `docs/mockups/keyboard-mouse.html` v4 (v1–v3 reviewed 2026-12-01: submenus, the on-screen keyboard, submenus sideways; v4: the Developer menu, the chip's profile actions, folders; v5: the turn-off timer in the Controller menu, developer things hidden; v6: symbols on the labels, words in tooltips; v7: G1–G5 symbol only, mouse drawings; v8: the left folder panel): OK, or what to change.
-- After row 25, if GeForce NOW or Shadow do not see the keys: the driver's own keyboard and mouse (a driver update)?
+None open. Row 25 may bring one (the driver's own keyboard and mouse if GeForce NOW or Shadow do not see the keys).
 
 ## Answers
 
@@ -512,6 +511,11 @@ The owner, 2026-11-29 (question dialog, after plan v2 and mockup v1 were sent):
 2026-12-01 10:20, after the bar showed green under the hold: **"Why don't we make profiles, ability to assign keyboard
 buttons or mouse? After this I will test for couple days and we fix dring gameplay"** (v5: phase K added; the days of play
 move into P7).
+
+2026-12-01 11:51, after mockup `docs/mockups/keyboard-mouse.html` v8 (v1–v7 reviewed the same morning: submenus, the
+on-screen keyboard, sideways submenus, the Developer menu and GDHub ▸ Developer, the chip's profile actions, folders, the
+turn-off timer in the Controller menu, developer things hidden, symbols on the labels with tooltips, G1–G5 symbol only,
+mouse drawings, the left folder panel): **"OK"**. P6 builds from v8.
 
 ## Not in this plan
 
