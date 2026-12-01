@@ -12,7 +12,9 @@
      GDHub's own window and "Where keys and mouse reach" from docs/plans/app-profiles-plan.md, section "K: keyboard and
      mouse on controls" (plan v5). Version 2: the submenus (Controller, Media, Keyboard, Mouse) and the on-screen keyboard
      you click come from the owner's review of version 1 (1 December 2026); the keyboard is drawn as this Mac's British ISO
-     layout. Nothing here is built yet. -->
+     layout. Version 4: the menu bar and its menus as the app draws them today (Sources/GDHub/App.swift: LayoutCommands,
+     ControllerCommands; Sources/GDHub/UI/DriverCommands.swift, engine mode, shortened), the Sleep after presets from
+     SleepSetting.presets, and the moves from the owner's review of version 3. Nothing here is built yet. -->
 <style>
 :root{--bg:#141416;--panel:#1c1c1f;--line:#34343a;--text:#ececf0;--muted:#9a9aa6;--accent:#ff8a1f;--accent-soft:#3a2a17;
 --chip:#2a2a2f;--warn:#e8b339;--new:#4c9dff;--new-soft:#16283f;--off:#8a8a94;--menu:#2b2b30;
@@ -153,17 +155,76 @@ li{margin:4px 0}
 .menu .it.par.open{background:#3d6fd1;color:#fff}
 .menu .it.par.open .pk,.menu .it.par.open .arr{color:#dce8ff}
 .menu.side{z-index:6;min-width:170px}
-@media (max-width:520px){.try{grid-template-columns:1fr}.menu .it{white-space:normal}.strip .div{display:none}.reach li{grid-template-columns:1fr}}
+.menu .it.dg{color:#ff8a8a}
+.sws{display:flex;flex-wrap:wrap;gap:8px;padding:6px 9px;max-width:190px}
+.sw{width:22px;height:22px;border-radius:50%;cursor:pointer;border:1px solid rgba(255,255,255,.25)}
+.sw.on{outline:2px solid #fff;outline-offset:2px}
+.winbody.pmode .tabs,.winbody.pmode .scroll,.winbody.pmode .ovl{display:none}
+.profs{display:none}
+.winbody.pmode .profs{display:block}
+.prow{padding:8px 4px 6px;border-bottom:1px solid var(--line)}
+.prow .rl{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin-bottom:5px;padding:0 4px}
+.prow .rn2{font-weight:700;font-size:.86rem;cursor:pointer}
+.prow .rn2.fix{cursor:default}
+.prow .rs{font-size:.74rem;color:var(--muted)}
+.chiprow{display:flex;flex-wrap:nowrap;gap:6px;overflow-x:auto;padding:2px 4px 6px;-webkit-overflow-scrolling:touch}
+.pc{flex:none;display:inline-flex;align-items:center;gap:6px;padding:4px 11px 4px 5px;border-radius:999px;background:var(--chip);border:1px solid #45454d;font-size:.84rem;cursor:pointer;white-space:nowrap;user-select:none}
+.pc:hover{border-color:#7a7a86}
+.pc .nbd{width:20px;height:20px;border-radius:50%;background:#101012;display:grid;place-items:center;font-size:.72rem;font-weight:700;color:var(--muted)}
+.pc.act{border-color:var(--new);background:var(--new-soft)}
+.pc.sel{outline:2px solid var(--new);outline-offset:1px}
+.pc.plus{padding:4px 13px;color:var(--muted);font-weight:700}
+.addapp{padding:10px 6px 2px}
+.sheet .kt{margin-bottom:4px}
+.lib{padding:6px 2px 8px;border-bottom:1px solid var(--line)}
+.lib .lh{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:0 4px 6px}
+.lib .lh b{flex:1;font-size:.9rem}
+.tr{display:flex;align-items:center;gap:6px;padding:3px 6px;border-radius:6px;font-size:.86rem;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tr:hover{background:#26262c}
+.tr.sel{background:var(--new-soft);outline:1px solid var(--new)}
+.tr .tri{width:14px;flex:none;color:var(--muted);text-align:center;font-size:.72rem}
+.tr .fi{flex:none;display:inline-flex}
+.tr.fo{font-weight:600}
+.tr .cnt{color:var(--muted);font-size:.74rem;font-weight:400}
+.sheet select{width:100%;background:#2c2c31;color:var(--text);border:1px solid #55555e;border-radius:7px;padding:5px 8px;font-size:.9rem;margin:2px 0 6px}
+.sheet .lbl2{font-size:.78rem;color:var(--muted)}
+.sheet input{width:100%;background:#101012;color:var(--text);border:1px solid #55555e;border-radius:7px;padding:6px 9px;font-size:.95rem;font-family:inherit;margin:6px 0}
+.btn.red{background:#5a1f1f;border-color:#ff6b6b;color:#ffd6d6;font-weight:700}
+.mbar{display:flex;flex-wrap:wrap;align-items:center;gap:2px;background:rgba(10,10,12,.6);padding:3px 8px;font-size:.82rem;color:#e9e9ee;border-radius:12px 12px 0 0;border-bottom:1px solid var(--line)}
+.mbi{padding:1px 9px;border-radius:5px;cursor:pointer;white-space:nowrap;user-select:none;-webkit-user-select:none}
+.mbi.ap{font-weight:700}
+.mbi.nwm{color:#9cc4ff}
+.mbi.on{background:#3d6fd1;color:#fff}
+.menu .tx{padding:3px 9px 3px 26px;color:var(--muted);font-size:.8rem;white-space:normal;line-height:1.35}
+.menu .tx.dis{color:#6f6f78}
+.modebar{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin:0 6px 10px;padding:7px 10px;border:1px solid var(--new);background:var(--new-soft);border-radius:9px;font-size:.84rem}
+.modebar .sp{flex:1 1 150px;color:#cfe0ff;font-size:.8rem}
+.modebar.lrn{border-color:var(--warn);background:#2a2516}
+.modebar.lrn .sp{color:#ffe0a3}
+.modebar .btn.mk{border-style:dashed;color:var(--muted)}
+.stage.relearn .lab{border-style:dashed;border-color:var(--warn)}
+@media (max-width:520px){.mbar{font-size:.74rem;padding:3px 4px}.mbi{padding:1px 6px}.try{grid-template-columns:1fr}.menu .it{white-space:normal}.strip .div{display:none}.reach li{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
 <main>
-<p class="small">GDHub · mockup · version 3 · 1 December 2026 · versions 1 and 2 were reviewed the same day · for "Keyboard and mouse on controls" (plan v5, phase K) · nothing here is built yet</p>
+<p class="small">GDHub · mockup · version 4 · 1 December 2026 · versions 1 to 3 were reviewed the same day · for "Keyboard and mouse on controls" (plan v5, phase K) · nothing here is built yet</p>
 <h1>GDHub Keys and Mouse Mockup</h1>
 <p class="lead">In Mapping mode, any button can now press a key on the keyboard, a media key or a mouse button, and a stick can move the mouse pointer or press W A S D or the arrow keys. What you pick is saved in the profile on the chip, so each app's profile can have its own keys. The screen is drawn from your own saved layout and it works: tap a label or a button for its menu.</p>
 
-<div class="chg"><b>What versions 2 and 3 changed <span class="tag new">v2</span> <span class="tag new">v3</span></b>
-<p class="small">From your reviews of versions 1 and 2. The version 2 changes are marked "v2" on the screen.</p>
+<div class="chg"><b>What versions 2, 3 and 4 changed <span class="tag new">v2</span> <span class="tag new">v3</span> <span class="tag new">v4</span></b>
+<p class="small">From your reviews of versions 1 to 3. The version 2 and 4 changes are marked "v2" and "v4" on the screen.</p>
+<p><b>Version 4: what you rarely need moves out of sight</b> <span class="tag new">v4</span></p>
+<ul>
+<li><b>GDHub menu ▸ Developer</b> (a tick, off at first) shows three more menus in the menu bar, after Controller: <b>Developer, Driver, Layout</b>. Untick it and they are hidden again. While it is off the menu bar is GDHub, Edit, Controller, Window, Help.</li>
+<li><b>The new Developer menu</b>: Developer mode (ticked while on), Edit layout, Learn all (guided), Re-learn a control…, and Sleep after ▸ (Off, 5, 10, 15, 30 or 60 min; it opens to the side).</li>
+<li><b>Learn all (guided) moved there too</b>: it is the same kind of rarely used learn as Re-learn. Say so if you want it kept in the toolbar.</li>
+<li><b>Re-learn a control…</b> puts the window in a small mode: the bar at the top says "Click the control to re-learn", then "Learning A: press A on the controller…", with Back and Cancel.</li>
+<li><b>The profile chip's menu adds and deletes profiles</b>: the app's profiles (numbered, the current one ticked), then New profile… (a copy of the current one with the next free colour; it asks for a name), Rename "Default"…, Colour ▸, Delete "Default"… (it asks first; it is not shown when that is the only profile left), then Edit profiles….</li>
+<li><b>Edit profiles… opens Profiles mode</b>, as in the approved profiles mockup: Done at the top, one row of profile chips per app with "+" at the end, a menu on each chip, and + Add app. New and Delete work there too.</li>
+<li><b>Folders for profiles</b>: Profiles mode starts with a Library, a tree of folders and subfolders (any depth) with the profiles inside, and New folder and New profile at its top. A folder's menu: New subfolder…, New profile here…, Rename…, Move to ▸, Delete folder… (its profiles and subfolders move up; no profile is deleted). A profile's menu there: Rename…, Colour ▸, Edit mapping, Move to folder ▸, Add to app ▸, Delete profile…. The "+" of an app row follows the folders sideways (Racing ▸ Sim ▸ F1 wheel-feel), and New profile… asks for a folder too. The chip and the app rows still show names only.</li>
+<li><b>Gone from where they were</b>: Re-learn from every control's menu (the menus now end at Reset to default); Edit layout, Learn all (guided) and Developer from the toolbar, which keeps Mapping and Reset all remaps; the Sleep after picker from the status strip; Sleep after from the Controller menu. The Driver and Layout menus keep what they have.</li>
+</ul>
 <p><b>Version 3: the submenus open to the side</b> <span class="tag new">v3</span>, as a separate menu beside the main one, the way a Mac submenu does: Controller ▸, Media ▸, Keyboard ▸, Mouse ▸, and the stick's Mouse pointer ▸. The submenu's first line is level with the line that opened it, that line stays highlighted, and only one submenu is open at a time. It opens on the right, or on the left when there is no room; on a phone, where neither fits, it lies over the main menu, shifted right so the highlighted line still shows. On a computer, pointing at the line opens it; a click or tap does too.</p>
 <ol type="A">
 <li><b>The menu is grouped into submenus</b>: Controller ▸ (the game pad buttons), Media ▸, Keyboard ▸ and Mouse ▸, with Nothing, Reset to default and Re-learn below them. A paddle's or SAX key's "Controller's profile" and G2–G4's built-in volume stay at the top. The submenu that holds the current pick is ticked and shows the pick in grey on its row, for example "Keyboard ▸ ⇧ W".</li>
@@ -183,22 +244,27 @@ li{margin:4px 0}
 <li><b>LT and RT</b> send their key, media key or mouse button when pulled past half.</li>
 <li><b>The permission</b>: until GDHub is on in System Settings → Privacy &amp; Security → Accessibility, a line in the status strip says so, with "Open Settings", and the menu shows a short warning.</li>
 <li><b>GDHub's own window</b>: while it is in front, keys and mouse are not sent.</li>
+<li><b>GDHub ▸ Developer</b> shows the Developer, Driver and Layout menus; hidden until you tick it. <span class="tag new">v4</span></li>
+<li><b>The Developer menu</b> holds Developer mode, Edit layout, Learn all (guided), Re-learn a control… and Sleep after ▸. <span class="tag new">v4</span></li>
 </ol></div>
 
 <h2>1 · Mapping mode</h2>
 <div class="win" id="win">
+  <div class="mbar" id="mbar" aria-label="Menu bar"></div>
   <div class="winbar"><span class="dot"></span><span class="dot"></span><span class="dot"></span>&nbsp; SCUF Envision Pro</div>
   <div class="winbody">
+    <div class="modebar" id="modebar" style="display:none"></div>
     <div class="strip" id="strip"></div>
     <div class="tabs"><div class="seg" id="tabs"></div></div>
     <div class="scroll"><div class="stage" id="stage"></div></div>
     <div class="ovl" id="ovl"></div>
+    <div class="profs" id="profs"></div>
     <div class="toolbar" id="toolbar"></div>
   </div>
   <div class="menu" id="menu" style="display:none"></div>
   <div class="menu side" id="submenu" style="display:none"></div>
 </div>
-<p class="small">Mapping is switched on here. Tap any label or any button on the pictures to open its menu; tap the chip for the profiles. The "▸" lines open a submenu to the side, as on the Mac; on a phone it lies over part of the main menu. Tap "Mapping ✓ Done" to see the normal screen. "All" is laid out as on your Mac, so on a phone it scrolls sideways; Front, Back and Sides fit the phone.</p>
+<p class="small">The menu bar at the top works: tap a menu to open it; GDHub ▸ Developer shows the Developer, Driver and Layout menus. Mapping is switched on here. Tap any label or any button on the pictures to open its menu; tap the chip for the profiles. The "▸" lines open a submenu to the side, as on the Mac; on a phone it lies over part of the main menu. Tap "Mapping ✓ Done" to see the normal screen. "All" is laid out as on your Mac, so on a phone it scrolls sideways; Front, Back and Sides fit the phone.</p>
 <div class="q"><b>Notes</b>
 <ul class="small" style="color:var(--text);margin:0">
 <li>While GDHub's own window is in front, keys and mouse are not sent, so pressing buttons in Mapping mode never types into GDHub.</li>
@@ -235,6 +301,7 @@ li{margin:4px 0}
 <p class="small">No UI code is written until you say OK.</p></div>
 </main>
 
+<div class="kov" id="sheet"><div class="kwin sheet" id="sheetw" role="dialog" aria-modal="true" style="max-width:360px"></div></div>
 <div class="kov" id="kov"><div class="kwin" id="kwin" role="dialog" aria-modal="true"></div></div>
 
 <script>
@@ -261,6 +328,20 @@ li{margin:4px 0}
   var SPEEDS=['Slow','Medium','Fast'];
   var MODS=[['ctrl','⌃'],['alt','⌥'],['shift','⇧'],['meta','⌘']];          // the Mac's order in a shortcut
   var VAL={}, KC={}, STK={}, perm=true, tab='all', cur=null, curEl='lab', menuKind=null, exp=null, mapping=true, flash=null, flashCls='hint flash', kw=null, kmsg='';
+  var devMenus=false, mode=null, learnId=null, learned=false, sleep='15 min', mbOpen=null;          // v4
+  // v4: profiles, as in the approved profiles mockup (one list per app; "Any other app" for the rest).
+  var COL=[['Red','#ff4f4f'],['Orange','#ff9a2e'],['Yellow','#ffd60a'],['Green','#34c759'],['Cyan','#30c8d8'],['Blue','#3d8bff'],['Purple','#a66bff'],['White','#f4f4f8']];
+  var RUNNING=['GeForce NOW','Shadow PC','Steam','Safari'];
+  var PR, ROWS, OTHER, ACTIVE, FRONT, pn, PM=null, SH=null, FOLD, OPEN, fn;
+  function freshProfiles(){ PR={def:{name:'Default',col:'#34c759',vol:true},paddles:{name:'Paddles as buttons',col:'#f4f4f8',vol:true},
+      racing:{name:'Racing',col:'#ff4f4f',vol:true},shooter:{name:'Shooter',col:'#3d8bff',vol:true}};
+    PR.f1wf={name:'F1 wheel-feel',col:'#ffd60a',vol:true}; PR.kart={name:'Kart',col:'#ff9a2e',vol:true};
+    FOLD={f1:{name:'Racing',parent:null},f2:{name:'Sim',parent:'f1'},f3:{name:'Arcade',parent:'f1'},f4:{name:'Shooters',parent:null},f5:{name:'Tactical',parent:'f4'}};
+    PR.racing.folder='f1'; PR.f1wf.folder='f2'; PR.kart.folder='f3'; PR.shooter.folder='f5';
+    OPEN={f1:1,f2:1,f3:1,f4:1,f5:1}; fn=6;
+    ROWS=[{app:'GeForce NOW',ids:['racing','shooter']}]; OTHER=['def','paddles']; ACTIVE='def'; FRONT='*'; pn=1; }
+  freshProfiles();
+  var SLEEPS=['Off','5 min','10 min','15 min','30 min','60 min'];                                        // SleepSetting.presets
   var RECENT=[{k:'E',m:{}},{k:'R',m:{}},{k:'Tab',m:{}},{k:'Esc',m:{}},{k:'1',m:{}}];   // keys used lately (an example list)
 
   function $(id){return document.getElementById(id);}
@@ -316,7 +397,7 @@ li{margin:4px 0}
       // G1 to G5, View and Menu (leaning away from the controller), so it stays clear of its neighbours.
       var cen=c.labelAnchor==='center', two=ch&&(isStick(c.id)||(cen&&txt.length>2));
       if(two) tr=cen?tr.replace('-50%)',c.labelY>0.6?'-30%)':(c.labelY<0.1?'-70%)':'-50%)')):tr.replace('-50%)','-60%)');
-      var cls='lab'+(ch?(none?' remapped none':' remapped'):'')+(two?' two '+c.labelAnchor:'')+(c.id===cur?' sel':'');
+      var cls='lab'+(ch?(none?' remapped none':' remapped'):'')+(two?' two '+c.labelAnchor:'')+(c.id===cur||c.id===learnId?' sel':'');
       labs+='<span class="hot'+(c.id===cur?' sel':'')+'" data-c="'+c.id+'" title="'+esc(c.label)+'" style="left:'+(hx-r).toFixed(1)+'px;top:'+(hy-r).toFixed(1)+'px;width:'+(2*r).toFixed(1)+'px;height:'+(2*r).toFixed(1)+'px"></span>';
       labs+='<span class="'+cls+'" data-c="'+c.id+'" style="left:'+lx.toFixed(1)+'px;top:'+ly.toFixed(1)+'px;transform:'+tr+';font-size:'+fs.toFixed(1)+'px">'+esc(c.label)+(ch?(two?'<br>':' ')+'<span class="to">→ '+esc(txt)+'</span>':'')+'</span>';
     });
@@ -324,12 +405,16 @@ li{margin:4px 0}
   }
   function hintState(){
     if(flash) return [flash,flashCls];
+    if(mode==='dev') return ['Developer mode, as today.','hint'];
+    if(mode==='edit') return ['Edit layout, as today.','hint'];
+    if(mode==='relearn') return [learnId?'':'Click a label or a button on the picture.','hint'];
+    if(mode==='profiles') return ['Click a folder, a profile or a chip for its menu; the triangles open and close folders. Click an app\'s name to remove the app.','hint'];
     if(!perm&&anyKM()) return ['Keys and mouse do nothing yet: GDHub needs your OK (the line at the top).','hint warn'];
     return [mapping?'Mapping: click a label or a button to choose what it sends.':'Live view. Switch Mapping on to change what a button sends.','hint'];
   }
   function paintStrip(){
     var h='<span class="bat" title="Controller battery">'+batteryIcon()+'86%</span><span class="div"></span>';
-    h+='<span class="sc" data-s="chip" title="Profile in use: click for the profiles of the app in front">'+glowDot('#34c759')+'Default <span class="ap">· Any other app</span> <span class="ap">▾</span></span>';
+    h+='<span class="sc" data-s="chip" title="Profile in use: click for the profiles of the app in front">'+glowDot(PR[ACTIVE].col)+esc(PR[ACTIVE].name)+' <span class="ap">· '+esc(appLabel(FRONT))+'</span> <span class="ap">▾</span></span>';
     if(mapping) h+='<span class="mapnote">Mapping changes the profile on the chip <span class="tag new">new</span></span>';
     if(!perm) h+='<div class="perm"><span>Keys and mouse need your OK: System Settings → Privacy &amp; Security → Accessibility → GDHub on. <span class="tag new">new</span></span><span class="btn" data-s="settings">Open Settings</span></div>';
     $('strip').innerHTML=h;
@@ -342,19 +427,18 @@ li{margin:4px 0}
       if(tab==='front') h='<div class="vrow">'+canvas('front',Math.min(avail,620))+'</div>';
       else if(tab==='back') h='<div class="vrow">'+canvas('back',Math.min(avail,620))+'</div>';
       else h='<div class="vrow">'+canvas('sideLeft',Math.min(avail/2,300))+canvas('sideRight',Math.min(avail/2,300))+'</div>'; }
-    st.innerHTML=h; st.className='stage'+(mapping?' mapping':'');
+    st.innerHTML=h; st.className='stage'+(mapping?' mapping':'')+(mode==='relearn'?' relearn':'');
     var th=''; [['all','All'],['front','Front'],['back','Back'],['sides','Sides']].forEach(function(x){th+='<span class="tab'+(x[0]===tab?' on':'')+'" data-t="'+x[0]+'">'+x[1]+'</span>';});
     $('tabs').innerHTML=th;
     // Toolbar as in v7b: a mode that cannot be used now is not shown; Reset all remaps only while Mapping is on and something is remapped.
+    // v4: Edit layout, Learn all (guided) and Developer moved to the Developer menu; in a mode, its way out is at the top.
     var tb='';
-    if(!mapping) tb+='<span class="btn" data-b="edit">Edit layout</span>';
-    tb+='<span class="btn'+(mapping?' on':'')+'" data-b="map">'+(mapping?'Mapping ✓ Done':'Mapping')+'</span>';
-    tb+='<span class="btn" data-b="learnall">Learn all (guided)</span>';
-    if(!mapping) tb+='<span class="btn" data-b="dev">Developer</span>';
+    if(!mode) tb+='<span class="btn'+(mapping?' on':'')+'" data-b="map">'+(mapping?'Mapping ✓ Done':'Mapping')+'</span>';
     if(mapping&&anyRemap()) tb+='<span class="btn" data-b="resetall">Reset all remaps</span>';
     var hs=hintState(); tb+='<span class="'+hs[1]+'" id="hint">'+esc(hs[0])+'</span>';
     $('toolbar').innerHTML=tb;
-    paintStrip(); paintSends(); paintPerm(); setTimeout(checkOverlap,0);
+    document.querySelector('#win .winbody').classList.toggle('pmode',mode==='profiles'); if(mode==='profiles') paintProfs();
+    paintMbar(); paintMode(); paintStrip(); paintSends(); paintPerm(); setTimeout(checkOverlap,0);
   }
   function checkOverlap(){
     var probs=[];
@@ -405,7 +489,6 @@ li{margin:4px 0}
       if(!perm) h+=permWarn();
       h+='<div class="ft">Pressing the stick in is '+(id==='left_stick'?'L3':'R3')+', with its own menu.</div>';
       if(s!=='def') h+='<div class="sep"></div>'+it(false,'data-a="reset"','Reset to default');
-      h+='<div class="sep"></div>'+it(false,'data-a="learn"','Re-learn stick…');
       return h;
     }
     var v=VAL[id], note=isSix(id)?(v===BIP?NOTE_BI:NOTE_RM):NOTE[id], cat=catOf(v);
@@ -420,8 +503,62 @@ li{margin:4px 0}
     if(!perm) h+=permWarn();
     h+='<div class="sep"></div>'+item('Nothing');
     if(v!==DEF[id]) h+=it(false,'data-a="reset"','Reset to default');
-    h+='<div class="sep"></div>'+it(false,'data-a="learn"','Re-learn button…');
     return h;
+  }
+  // ---- v4: the menu bar ----
+  function mbItems(){ return devMenus?['GDHub','Edit','Controller','Developer','Driver','Layout','Window','Help']:['GDHub','Edit','Controller','Window','Help']; }
+  function paintMbar(){ var h=''; mbItems().forEach(function(n){ h+='<span class="mbi'+(n==='GDHub'?' ap':'')+(n==='Developer'?' nwm':'')+(mbOpen===n?' on':'')+'" data-mb="'+n+'">'+n+'</span>'; }); $('mbar').innerHTML=h; }
+  function tx(s,dis){return '<div class="tx'+(dis?' dis':'')+'">'+s+'</div>';}
+  function mbHTML(n){
+    var S='<div class="sep"></div>', T=function(x){return it(false,'data-mi="today"',x);};
+    if(n==='GDHub') return T('About GDHub')+S+it(devMenus,'data-mi="devmenus"','Developer <span class="tag new">v4</span>',' nw')+'<div class="ft">Shows the Developer, Driver and Layout menus.</div>'+S+T('Settings…')+S+T('Hide GDHub')+T('Quit GDHub');
+    if(n==='Edit') return T('Undo')+S+T('Cut')+T('Copy')+T('Paste')+T('Select All');
+    if(n==='Controller') return tx('Battery: 86%')+tx('Profile: Default · Any other app')+S+it(true,'data-mi="today"','Let GDHub run the controller')+S+T('Give the controller back its own settings')+'<div class="ft">Sleep after is now in the Developer menu. <span class="tag new">v4</span></div>';
+    if(n==='Developer') return it(mode==='dev','data-mi="devmode"','Developer mode',' nw')+S+it(mode==='edit','data-mi="edit"','Edit layout',' nw')+it(false,'data-mi="learnall"','Learn all (guided)',' nw')+it(mode==='relearn','data-mi="relearn"','Re-learn a control…',' nw')+S
+      +it(false,'data-a="sleep"','Sleep after<span class="pk">'+esc(sleep)+'</span><span class="arr">▸</span>',' nw par'+(exp==='sleep'?' open':''));
+    if(n==='Driver') return tx('Background engine: running')+tx('Controller driven by: App')+tx('Controller: connected')
+      +it(false,'data-a="drv"','Controller driven by<span class="arr">▸</span>',' par'+(exp==='drv'?' open':''))+tx('Pad is controlled by the background engine')+T('Restart engine')+T('Uninstall background engine (relaunch to apply)')+S
+      +tx('Driver: installed')+S+tx('Publish virtual pad when the controller is connected',1)+tx('Publish virtual pad',1)+tx('Unpublish virtual pad',1)+tx('Test pattern',1)+tx('Restart driver (dev)',1)+S+T('Reveal in Finder')
+      +'<div class="ft">A short copy of today\'s Driver menu; nothing in it changes.</div>';
+    if(n==='Layout'){ var h=it(false,'data-mi="edit"',mode==='edit'?'Done (lock layout)':'Edit layout')+T('Cancel editing')+it(false,'data-a="restore"','Restore layout from backup<span class="arr">▸</span>',' par'+(exp==='restore'?' open':''))+S+T('Select all labels')+T('Deselect all')+S;
+      ['Left edges','Right edges','Centres (vertical line)','Top edges','Bottom edges','Centres (same row)','Distribute vertically','Distribute horizontally'].forEach(function(a){h+=T('Align: '+a);});
+      return h+S+T('Remove point')+T('Close outline')+T('Cancel outline')+'<div class="ft">As today; nothing in it changes.</div>'; }
+    if(n==='Window') return T('Minimize')+T('Zoom')+S+T('Bring All to Front');
+    return T('GDHub Help');
+  }
+  function mbSubHTML(key){
+    var h='';
+    if(key==='sleep') SLEEPS.forEach(function(s){ h+=it(sleep===s,'data-sl="'+s+'"',s,' nw'); });
+    else if(key==='drv') ['App','App, with driver check','Driver'].forEach(function(x){ h+=it(x==='App','data-mi="today"',x); });
+    else if(key==='restore') h=tx('Your layout backups, newest first, as today');
+    return h;
+  }
+  function openMb(n){
+    hideMenu(); menuKind='mb'; mbOpen=n; paint();
+    var m=$('menu'); m.innerHTML=mbHTML(n); m.style.display='block'; m.scrollTop=0;
+    place(document.querySelector('#mbar [data-mb="'+n+'"]'));
+  }
+  function doMb(mi,sl,label){
+    if(sl){ sleep=sl; flash='Sleep after: '+sl+'.'; }
+    else if(mi==='devmenus'){ devMenus=!devMenus; flash=devMenus?'The Developer, Driver and Layout menus are in the menu bar.':'The Developer, Driver and Layout menus are hidden.'; }
+    else if(mi==='devmode'){ mode=(mode==='dev')?null:'dev'; learnId=null; if(mode) mapping=false; }
+    else if(mi==='edit'){ mode=(mode==='edit')?null:'edit'; learnId=null; if(mode) mapping=false; }
+    else if(mi==='relearn'){ mode='relearn'; learnId=null; learned=false; mapping=false; }
+    else if(mi==='learnall'){ flash='Learn all (guided) works as today: it asks for each control in turn.'; }
+    else flash=label+' works as today.';
+    flashCls='hint flash'; closeMenu();
+  }
+  function paintMode(){
+    var b=$('modebar'), h='', lrn=false;
+    if(mode==='dev') h='<b>Developer mode</b><span class="sp">The template picker and the run panel show here, as today.</span><span class="btn on" data-m="done">Developer ✓ Done</span>';
+    else if(mode==='profiles') h='<b>Profiles</b> <span class="tag new">v4</span><span class="sp">The library of folders and profiles, then one row per app. "+" adds a profile to an app.</span><span class="btn on" data-m="done">Done</span>';
+    else if(mode==='edit') h='<b>Edit layout</b><span class="sp">Drag labels and points, as today.</span><span class="btn on" data-m="done">Done (lock layout)</span>';
+    else if(mode==='relearn'){ lrn=!!learnId;
+      if(!learnId) h='<b>Click the control to re-learn</b><span class="sp"></span><span class="btn" data-m="done">Cancel</span>';
+      else if(learned) h='<b>'+esc(name(learnId))+' learned.</b><span class="sp"></span><span class="btn" data-m="back">Re-learn another</span><span class="btn on" data-m="done">Done</span>';
+      else h='<b>Learning '+esc(name(learnId))+':</b><span class="sp">'+(isStick(learnId)?'rotate it slowly through a full circle at the edge, then let go…':'press '+esc(name(learnId))+' on the controller…')+'</span>'
+        +'<span class="btn" data-m="back">Back</span><span class="btn" data-m="done">Cancel</span><span class="btn mk" data-m="press" title="Mockup only">Mockup: done on the controller</span>'; }
+    b.className='modebar'+(lrn&&!learned?' lrn':''); b.innerHTML=h; b.style.display=h?'flex':'none';
   }
   function itemFor(id,v,x,val,extra){ val=val||x; return it(v===val,'data-v="'+esc(val)+'"',esc(x)+(DEF[id]===val?'<span class="d">default</span>':''),extra); }
   // A submenu's own panel (v3): what opens beside the main menu.
@@ -439,26 +576,47 @@ li{margin:4px 0}
     }
     return h;
   }
-  function showSub(key){
-    var m=$('menu'), sm=$('submenu');
-    exp=key||null;
-    Array.prototype.forEach.call(m.querySelectorAll('.it.par'),function(r){ r.classList.toggle('open',r.getAttribute('data-a')===exp); });
-    if(!exp||menuKind!=='ctl'){ sm.style.display='none'; return; }
-    sm.innerHTML=subHTML(cur,exp); sm.style.display='block'; sm.scrollTop=0; placeSub();
+  // Sideways menus, any depth (v3, v4): panel 0 is the menu, panel L the submenu opened from a "▸" line of panel L-1.
+  var CASC=[];
+  function panel(L){ if(L===0) return $('menu'); var id=L===1?'submenu':'sub'+L, el=$(id);
+    if(!el){ el=document.createElement('div'); el.className='menu side'; el.id=id; el.style.display='none'; el.style.zIndex=5+L; $('win').appendChild(el);
+      el.addEventListener('click',onMenuClick); el.addEventListener('mouseover',onMenuHover); el.addEventListener('scroll',placeAll); }
+    return el; }
+  function levelOf(el){ if(el===$('menu')) return 0; if(el.id==='submenu') return 1; return +el.id.slice(3); }
+  function closeFrom(L){ for(var i=Math.max(L,1);i<12;i++){ var el=$(i===1?'submenu':'sub'+i); if(el) el.style.display='none'; } CASC.length=Math.max(0,L-1); }
+  function subFor(key){
+    var k=key.split(':'), f=k[1]||null;
+    if(k[0]==='mvf'||k[0]==='mvp'||k[0]==='pick') return treeSub(k[0],f);
+    if(key==='apps'){ var h=''; ROWS.map(function(x){return x.app;}).concat(['*']).forEach(function(r){ h+=it(listFor(r).indexOf(PM.i)>=0,'data-tv="addto" data-r="'+esc(r)+'"',esc(appLabel(r))); }); return h; }
+    if(key==='pcol') return swatchHTML((menuKind==='pchip'||menuKind==='lib')&&PM?PM.i:ACTIVE);
+    if(menuKind==='mb') return mbSubHTML(key);
+    return subHTML(cur,key);
   }
-  // Right of the menu; else left of it; else (a phone) over it, shifted right so the highlighted line still shows.
-  function placeSub(){
-    var m=$('menu'), sm=$('submenu'); if(sm.style.display!=='block') return;
+  function openCasc(L,key){
+    var par=panel(L-1);
+    if(L===1) exp=key||null;
+    Array.prototype.forEach.call(par.querySelectorAll('.it.par'),function(r){ r.classList.toggle('open',r.getAttribute('data-a')===key); });
+    closeFrom(L);
+    if(!key||!menuKind) return;
+    CASC[L-1]=key;
+    var p=panel(L); p.innerHTML=subFor(key); p.style.display='block'; p.scrollTop=0; placeLevel(L);
+  }
+  function showSub(key){ openCasc(1,key); }
+  // Right of its parent; else left of it; else (a phone) over it, shifted right so the highlighted line still shows.
+  function placeLevel(L){
+    var m=panel(L-1), sm=panel(L); if(sm.style.display!=='block') return;
     var row=m.querySelector('.it.par.open'); if(!row){ sm.style.display='none'; return; }
     var win=$('win').getBoundingClientRect(), mr=m.getBoundingClientRect(), rr=row.getBoundingClientRect();
     var vw=document.documentElement.clientWidth, vh=window.innerHeight, sw=sm.offsetWidth, sh=sm.offsetHeight, x, y;
     if(mr.right-3+sw<=vw-6) x=mr.right-3;
     else if(mr.left+3-sw>=6) x=mr.left+3-sw;
-    else x=Math.max(6,Math.min(vw-sw-6,mr.left+64));
+    else x=Math.max(6,Math.min(vw-sw-6,mr.left+(L>1?40:64)));
     y=rr.top-6;                                                      // the first line is level with the parent line
     if(y+sh>vh-6) y=Math.max(6,vh-6-sh);
     sm.style.left=(x-win.left)+'px'; sm.style.top=(y-win.top)+'px';
   }
+  function placeAll(){ for(var L=1;L<12;L++){ var el=$(L===1?'submenu':'sub'+L); if(!el||el.style.display!=='block') break; placeLevel(L); } }
+  var placeSub=placeAll;
   function place(a){
     var m=$('menu'), win=$('win').getBoundingClientRect();
     if(!a){m.style.left='8px'; m.style.top='40px'; return;}
@@ -475,27 +633,180 @@ li{margin:4px 0}
     m.scrollTop=keepScroll;
     showSub(exp);
   }
+  // ---- v4: profiles ----
+  function appLabel(r){return r==='*'?'Any other app':r;}
+  function rowOf(app){for(var i=0;i<ROWS.length;i++) if(ROWS[i].app===app) return ROWS[i]; return null;}
+  function listFor(r){return r==='*'?OTHER:(rowOf(r)?rowOf(r).ids:[]);}
+  function allLists(){return [OTHER].concat(ROWS.map(function(x){return x.ids;}));}
+  function aloneAnywhere(id){var ls=allLists(); for(var i=0;i<ls.length;i++) if(ls[i].length===1&&ls[i][0]===id) return true; return false;}
+  function colName(c){for(var i=0;i<COL.length;i++) if(COL[i][1]===c) return COL[i][0]; return 'Custom';}
+  function nextCol(){ var used={}; Object.keys(PR).forEach(function(k){used[PR[k].col]=1;}); for(var i=0;i<COL.length;i++) if(!used[COL[i][1]]) return COL[i][1]; return COL[Object.keys(PR).length%COL.length][1]; }
+  function nextName(){ var n=Object.keys(PR).length+1, names={}; Object.keys(PR).forEach(function(k){names[PR[k].name]=1;}); while(names['Profile '+n]) n++; return 'Profile '+n; }
+  function newProfile(r,from,nm,folder){ var id='n'+(pn++), src=PR[from]||PR[ACTIVE]; PR[id]={name:nm,col:nextCol(),vol:src.vol,folder:folder||null}; if(r) listFor(r).push(id); return id; }
+  // ---- folders (v4): any depth; a profile is in one folder or at the top level ----
+  var FICON='<svg width="15" height="12" viewBox="0 0 15 12" aria-hidden="true"><path d="M1 2.5A1.5 1.5 0 0 1 2.5 1h3l1.5 1.5h5.5A1.5 1.5 0 0 1 14 4v5.5A1.5 1.5 0 0 1 12.5 11h-10A1.5 1.5 0 0 1 1 9.5z" fill="#5aa0ff"/></svg>';
+  function subFolders(f){ return Object.keys(FOLD).filter(function(k){return FOLD[k].parent===(f||null);}).sort(function(a,b){return FOLD[a].name.localeCompare(FOLD[b].name);}); }
+  function profsIn(f){ return Object.keys(PR).filter(function(k){return (PR[k].folder||null)===(f||null);}); }
+  function isUnder(f,anc){ while(f){ if(f===anc) return true; f=FOLD[f].parent; } return false; }
+  function hasProfDeep(f){ return profsIn(f).length>0||subFolders(f).some(hasProfDeep); }
+  function folderPath(f){ var p=[]; while(f){ p.unshift(FOLD[f].name); f=FOLD[f].parent; } return p.join(' ▸ '); }
+  function folderOptions(sel){ var h='<option value="">Top level</option>'; (function walk(f,d){ subFolders(f).forEach(function(k){ h+='<option value="'+k+'"'+(k===sel?' selected':'')+'>'+'\u00a0\u00a0\u00a0'.repeat(d)+esc(FOLD[k].name)+'</option>'; walk(k,d+1); }); })(null,1); return h; }
+  // A folder tree as sideways menus. kind: mvf (move a folder), mvp (move a profile), pick (add a profile to an app row).
+  function treeSub(kind,f){
+    var S='<div class="sep"></div>', h='', here=(kind==='mvf')?FOLD[PM.f].parent:(kind==='mvp'?(PR[PM.i].folder||null):undefined);
+    if(kind!=='pick'){ h+=it(here===(f||null),'data-tv="'+kind+'" data-f="'+(f||'')+'"',f?'In "'+esc(FOLD[f].name)+'"':'Top level'); }
+    var subs=subFolders(f).filter(function(k){ return kind==='mvf'?!isUnder(k,PM.f):(kind==='pick'?hasProfDeep(k):true); });
+    if(subs.length&&h) h+=S;
+    subs.forEach(function(k){
+      var deeper=kind==='pick'?true:subFolders(k).filter(function(x){return kind!=='mvf'||!isUnder(x,PM.f);}).length>0;
+      if(deeper) h+=it(false,'data-a="'+kind+':'+k+'"','<span class="fi">'+FICON+'</span> '+esc(FOLD[k].name)+'<span class="arr">▸</span>',' par');
+      else h+=it(here===k,'data-tv="'+kind+'" data-f="'+k+'"','<span class="fi">'+FICON+'</span> '+esc(FOLD[k].name));
+    });
+    if(kind==='pick'){ var l=listFor(PM.r), ps=profsIn(f).filter(function(i){return l.indexOf(i)<0;});
+      if(ps.length&&subs.length) h+=S; ps.forEach(function(i){ h+=it(false,'data-tv="pick" data-i="'+i+'"',dot(PR[i].col)+' '+esc(PR[i].name)); });
+      if(!h) h=tx('Every profile here is already in '+esc(appLabel(PM.r))); }
+    return h;
+  }
+  function deleteProfile(id){ delete PR[id]; allLists().forEach(function(l){ var i=l.indexOf(id); if(i>=0) l.splice(i,1); });
+    if(ACTIVE===id){ var l=listFor(FRONT); ACTIVE=l[0]; } if(PM&&PM.i===id) PM=null; }
+  function chipMenuHTML(){
+    var l=listFor(FRONT), p=PR[ACTIVE], q='"'+esc(p.name)+'"', S='<div class="sep"></div>', h='<div class="hd">'+esc(appLabel(FRONT))+'</div>';
+    l.forEach(function(id,i){ h+=it(id===ACTIVE,'data-pa="pick" data-i="'+id+'"','<span class="nb">'+(i+1)+'</span> '+dot(PR[id].col)+' '+esc(PR[id].name)); });
+    h+=S+it(false,'data-pa="new" data-r="'+esc(FRONT)+'"','New profile… <span class="tag new">v4</span>',' nw');
+    h+=it(false,'data-pa="ren" data-i="'+ACTIVE+'"','Rename '+q+'…',' nw');
+    h+=it(false,'data-a="pcol"','Colour<span class="pk">'+colName(p.col)+'</span><span class="arr">▸</span>',' nw par'+(exp==='pcol'?' open':''));
+    if(!aloneAnywhere(ACTIVE)) h+=it(false,'data-pa="del" data-i="'+ACTIVE+'"','Delete '+q+'… <span class="tag new">v4</span>',' dg');
+    return h+S+it(false,'data-pa="edit"','Edit profiles…');
+  }
+  function swatchHTML(id){ var h='<div class="sws">'; COL.forEach(function(c){ h+='<span class="sw'+(PR[id].col===c[1]?' on':'')+'" style="background:'+c[1]+'" title="'+c[0]+'" data-pc="'+c[1]+'"></span>'; }); return h+'</div>'; }
   function openChip(){
     menuKind='chip'; cur=null; exp=null; paint();
-    var m=$('menu');
-    m.innerHTML='<div class="hd">Any other app</div>'+it(true,'data-c1="pick"','<span class="nb">1</span> '+dot('#34c759')+' Default')+'<div class="sep"></div>'+it(false,'data-c1="edit"','Edit profiles…');
-    m.style.display='block'; place(document.querySelector('#strip .sc'));
+    var m=$('menu'); m.innerHTML=chipMenuHTML(); m.style.display='block'; m.scrollTop=0; place(document.querySelector('#strip .sc'));
   }
-  function hideMenu(){ $('menu').style.display='none'; $('submenu').style.display='none'; cur=null; exp=null; menuKind=null; }
+  // Profiles mode (from the approved profiles mockup): a row of chips per app, "Any other app" last.
+  function pchipHTML(r,id,pos){ var p=PR[id], act=(id===ACTIVE&&r===FRONT), sel=(PM&&PM.r===r&&PM.i===id&&menuKind==='pchip');
+    return '<span class="pc'+(act?' act':'')+(sel?' sel':'')+'" data-pk="chip" data-r="'+esc(r)+'" data-i="'+id+'"><span class="nbd">'+pos+'</span>'+dot(p.col)+esc(p.name)+'</span>'; }
+  function prowHTML(r,sub){ var h='<div class="prow"><div class="rl"><span class="rn2'+(r==='*'?' fix':'')+'"'+(r==='*'?'':' data-pk="rowlab" data-r="'+esc(r)+'"')+'>'+esc(appLabel(r))+'</span>'+(sub?'<span class="rs">'+sub+'</span>':'')+'</div><div class="chiprow">';
+    listFor(r).forEach(function(id,i){ h+=pchipHTML(r,id,i+1); });
+    return h+'<span class="pc plus" data-pk="plus" data-r="'+esc(r)+'" title="Add a profile to '+esc(appLabel(r))+'">+</span></div></div>'; }
+  function libHTML(){
+    var h='<div class="lib"><div class="lh"><b>Library</b> <span class="tag new">v4</span><span class="btn" data-tk="nfold">New folder</span><span class="btn" data-tk="nprof">New profile</span></div>';
+    (function walk(f,d){
+      subFolders(f).forEach(function(k){ var op=!!OPEN[k], n=profsIn(k).length+subFolders(k).length, sel=(menuKind==='fold'&&PM&&PM.f===k);
+        h+='<div class="tr fo'+(sel?' sel':'')+'" style="padding-left:'+(6+d*16)+'px" data-tk="fold" data-f="'+k+'"><span class="tri" data-tk="tog" data-f="'+k+'">'+(op?'▾':'▸')+'</span><span class="fi">'+FICON+'</span>'+esc(FOLD[k].name)+(op?'':' <span class="cnt">('+n+')</span>')+'</div>';
+        if(op) walk(k,d+1); });
+      profsIn(f).forEach(function(i){ var sel=(menuKind==='lib'&&PM&&PM.i===i);
+        h+='<div class="tr'+(sel?' sel':'')+'" style="padding-left:'+(6+d*16)+'px" data-tk="prof" data-i="'+i+'"><span class="tri"></span>'+dot(PR[i].col)+' '+esc(PR[i].name)+'</div>'; });
+    })(null,0);
+    return h+'</div>';
+  }
+  function paintProfs(){
+    var h=libHTML(); ROWS.forEach(function(x){ h+=prowHTML(x.app,''); }); h+=prowHTML('*','used for every app that has no list of its own');
+    $('profs').innerHTML=h+'<div class="addapp"><span class="btn" data-pk="addapp">+ Add app</span></div>';
+  }
+  function pmenuHTML(){
+    var S='<div class="sep"></div>', h='';
+    if(menuKind==='pchip'){ var r=PM.r, id=PM.i, p=PR[id], l=listFor(r), pos=l.indexOf(id), a=' data-r="'+esc(r)+'" data-i="'+id+'"';
+      h='<div class="hd">'+esc(p.name)+' · '+esc(appLabel(r))+'</div>'+it(false,'data-pa="ren"'+a,'Rename')
+        +it(false,'data-a="pcol"','Colour<span class="pk">'+colName(p.col)+'</span><span class="arr">▸</span>',' par'+(exp==='pcol'?' open':''))
+        +it(false,'data-pa="map"'+a,'Edit mapping')+'<div class="nt">Opens Mapping mode on this profile</div>'+it(p.vol,'data-pa="vol"'+a,'G2–G4 change the volume')+S;
+      if(pos>0) h+=it(false,'data-pa="left"'+a,'Move left');
+      if(pos<l.length-1) h+=it(false,'data-pa="right"'+a,'Move right');
+      if(l.length>1) h+=it(false,'data-pa="rem"'+a,'Remove from this app');
+      if(!aloneAnywhere(id)) h+=it(false,'data-pa="del"'+a,'Delete profile',' dg');
+      return h; }
+    if(menuKind==='plus') return '<div class="hd">Add a profile to '+esc(appLabel(PM.r))+'</div>'+treeSub('pick',null)+S+it(false,'data-pa="new" data-r="'+esc(PM.r)+'"','New profile…');
+    if(menuKind==='fold'){ var f=PM.f, af=' data-f="'+f+'"';
+      return '<div class="hd">'+esc(FOLD[f].name)+'</div>'+it(false,'data-pa="nsub"'+af,'New subfolder…')+it(false,'data-pa="nhere"'+af,'New profile here…')+it(false,'data-pa="rfold"'+af,'Rename…')
+        +it(false,'data-a="mvf:"','Move to<span class="arr">▸</span>',' par')+S+it(false,'data-pa="dfold"'+af,'Delete folder…',' dg'); }
+    if(menuKind==='lib'){ var li=PM.i, lp=PR[li], ai=' data-i="'+li+'"';
+      h='<div class="hd">'+esc(lp.name)+'</div>'+it(false,'data-pa="ren"'+ai,'Rename…')
+        +it(false,'data-a="pcol"','Colour<span class="pk">'+colName(lp.col)+'</span><span class="arr">▸</span>',' par')
+        +it(false,'data-pa="lmap"'+ai,'Edit mapping')
+        +it(false,'data-a="mvp:"','Move to folder<span class="pk">'+esc(lp.folder?FOLD[lp.folder].name:'Top level')+'</span><span class="arr">▸</span>',' par')
+        +it(false,'data-a="apps"','Add to app<span class="arr">▸</span>',' par');
+      if(!aloneAnywhere(li)) h+=S+it(false,'data-pa="del"'+ai,'Delete profile…',' dg');
+      return h; }
+    if(menuKind==='addapp'){ var any=''; RUNNING.forEach(function(x){ if(!rowOf(x)) any+=it(false,'data-pa="addit" data-r="'+esc(x)+'"',esc(x)); });
+      return '<div class="hd">Running apps</div>'+(any?any+'<div class="ft">Apps already in the list are not shown. A new app gets a copy of Default.</div>':tx('Every running app is already in the list')); }
+    if(menuKind==='rowlab') return '<div class="hd">'+esc(PM.r)+'</div>'+it(false,'data-pa="rmapp" data-r="'+esc(PM.r)+'"','Remove app',' dg')+'<div class="nt">Its profiles stay; the app then uses "Any other app".</div>';
+    return h;
+  }
+  function openP(kind,pm,anchor){ hideMenu(); menuKind=kind; PM=pm; paint(); var m=$('menu'); m.innerHTML=pmenuHTML(); m.style.display='block'; m.scrollTop=0; place(anchor()); }
+  function reopen(){ // the menu stays open after a change that keeps it (Move, the volume tick, a colour)
+    if(menuKind==='chip') openChip(); else if(menuKind==='lib'&&PR[PM.i]) openP('lib',PM,function(){return document.querySelector('#profs .tr[data-i="'+PM.i+'"]');}); else if(menuKind==='pchip'&&PR[PM.i]) openP('pchip',PM,function(){return document.querySelector('#profs .pc[data-r="'+PM.r.replace(/"/g,'\\"')+'"][data-i="'+PM.i+'"]');}); else closeMenu(); }
+  // The small sheets: New profile, Rename, Delete.
+  function openSheet(s){ SH=s; hideMenu(); paint(); var p=s.i?PR[s.i]:null, h;
+    if(s.kind==='new') h='<div class="kt">New profile</div><p class="kp">A copy of "'+esc(PR[s.from].name)+'", with the next free colour'+(s.r?', added to '+esc(appLabel(s.r)):'')+'.</p><span class="lbl2">Name</span><input id="shIn" maxlength="30" value="'+esc(nextName())+'"><span class="lbl2">Folder</span><select id="shFold">'+folderOptions(s.folder)+'</select><div class="kbtns"><span class="btn" data-sh="cancel">Cancel</span><span class="btn go" data-sh="ok">Create</span></div>';
+    else if(s.kind==='ren') h='<div class="kt">Rename "'+esc(p.name)+'"</div><input id="shIn" maxlength="30" value="'+esc(p.name)+'"><div class="kbtns"><span class="btn" data-sh="cancel">Cancel</span><span class="btn go" data-sh="ok">Rename</span></div>';
+    else if(s.kind==='nfold') h='<div class="kt">New folder</div><p class="kp">'+(s.parent?'Inside "'+esc(FOLD[s.parent].name)+'".':'At the top level of the library.')+'</p><input id="shIn" maxlength="30" value="New folder"><div class="kbtns"><span class="btn" data-sh="cancel">Cancel</span><span class="btn go" data-sh="ok">Create</span></div>';
+    else if(s.kind==='rfold') h='<div class="kt">Rename folder "'+esc(FOLD[s.f].name)+'"</div><input id="shIn" maxlength="30" value="'+esc(FOLD[s.f].name)+'"><div class="kbtns"><span class="btn" data-sh="cancel">Cancel</span><span class="btn go" data-sh="ok">Rename</span></div>';
+    else if(s.kind==='dfold') h='<div class="kt">Delete folder "'+esc(FOLD[s.f].name)+'"?</div><p class="kp">Its profiles and subfolders move up to the folder it was in.</p><div class="kbtns"><span class="btn" data-sh="cancel">Cancel</span><span class="btn red" data-sh="ok">Delete</span></div>';
+    else h='<div class="kt">Delete "'+esc(p.name)+'"?</div><p class="kp">It is removed from every app that uses it. A copy is kept in the profile backups.</p><div class="kbtns"><span class="btn" data-sh="cancel">Cancel</span><span class="btn red" data-sh="ok">Delete</span></div>';
+    $('sheetw').innerHTML=h; $('sheet').style.display='flex'; var inp=$('shIn'); if(inp){ inp.focus(); inp.select(); } }
+  function closeSheet(){ SH=null; $('sheet').style.display='none'; }
+  function sheetOK(){ var s=SH, inp=$('shIn'), nm=inp?inp.value.trim():''; if(inp&&!nm){ inp.focus(); return; }
+    if(s.kind==='new'){ var fsel=$('shFold'), fo=fsel&&fsel.value?fsel.value:null, id=newProfile(s.r,s.from,nm,fo); if(fo) OPEN[fo]=1;
+      if(s.r&&s.r===FRONT) ACTIVE=id; flash='"'+nm+'" made'+(fo?' in '+folderPath(fo):'')+(s.r?', added to '+appLabel(s.r):'')+(s.r&&s.r===FRONT?', and in use now (the chip shows it).':'.'); }
+    else if(s.kind==='nfold'){ var nf='f'+(fn++); FOLD[nf]={name:nm,parent:s.parent||null}; OPEN[nf]=1; if(s.parent) OPEN[s.parent]=1; flash='Folder "'+nm+'" made.'; }
+    else if(s.kind==='rfold'){ FOLD[s.f].name=nm; flash='Folder renamed to "'+nm+'".'; }
+    else if(s.kind==='dfold'){ var up=FOLD[s.f].parent, fnm=FOLD[s.f].name;
+      Object.keys(FOLD).forEach(function(k){ if(FOLD[k].parent===s.f) FOLD[k].parent=up; }); Object.keys(PR).forEach(function(k){ if(PR[k].folder===s.f) PR[k].folder=up; });
+      delete FOLD[s.f]; flash='Folder "'+fnm+'" deleted; what was in it moved up to '+(up?'"'+FOLD[up].name+'"':'the top level')+'.'; }
+    else if(s.kind==='ren'){ PR[s.i].name=nm; flash='Renamed to "'+nm+'".'; }
+    else { var nm2=PR[s.i].name, was=(ACTIVE===s.i); deleteProfile(s.i); flash='"'+nm2+'" deleted.'+(was?' The chip is back on '+PR[ACTIVE].name+', '+appLabel(FRONT)+'\'s first profile.':''); }
+    flashCls='hint flash'; closeSheet(); paint(); }
+  var t0f=null;
+  function doProf(pa,r,i){
+    if(pa==='pick'){ ACTIVE=i; flash=PR[i].name+' is in use.'; flashCls='hint flash'; closeMenu(); return; }
+    if(pa==='new'){ var fr=(r===FRONT?ACTIVE:listFor(r)[0]||ACTIVE); openSheet({kind:'new',r:r,from:fr,folder:PR[fr].folder||null}); return; }
+    var f=t0f;
+    if(pa==='nsub'){ openSheet({kind:'nfold',parent:f}); return; }
+    if(pa==='nhere'){ openSheet({kind:'new',r:null,from:ACTIVE,folder:f}); return; }
+    if(pa==='rfold'){ openSheet({kind:'rfold',f:f}); return; }
+    if(pa==='dfold'){ openSheet({kind:'dfold',f:f}); return; }
+    if(pa==='lmap'){ ACTIVE=i; mode=null; mapping=true; flash='Mapping now changes '+PR[i].name+'.'; flashCls='hint flash'; closeMenu(); return; }
+    if(pa==='ren'){ openSheet({kind:'ren',i:i}); return; }
+    if(pa==='del'){ openSheet({kind:'del',i:i}); return; }
+    if(pa==='edit'){ mode='profiles'; mapping=false; learnId=null; PM=null; closeMenu(); return; }
+    if(pa==='map'){ FRONT=r; ACTIVE=i; mode=null; mapping=true; flash='Mapping now changes '+PR[i].name+' ('+appLabel(r)+').'; flashCls='hint flash'; closeMenu(); return; }
+    var l=listFor(r), pos=l.indexOf(i);
+    if(pa==='vol'){ PR[i].vol=!PR[i].vol; reopen(); return; }
+    if(pa==='left'||pa==='right'){ var j=pa==='left'?pos-1:pos+1; l.splice(pos,1); l.splice(j,0,i); reopen(); return; }
+    if(pa==='rem'){ l.splice(pos,1); if(ACTIVE===i&&FRONT===r) ACTIVE=l[0]; closeMenu(); return; }
+    if(pa==='use'){ listFor(r).push(i); closeMenu(); return; }
+    if(pa==='addit'){ var nid='n'+(pn++); PR[nid]={name:'Default',col:'#34c759',vol:true}; ROWS.push({app:r,ids:[nid]}); flash=r+' added, with a copy of Default.'; flashCls='hint flash'; closeMenu(); return; }
+    if(pa==='rmapp'){ ROWS=ROWS.filter(function(x){return x.app!==r;}); if(FRONT===r){ FRONT='*'; ACTIVE=OTHER[0]; } flash=r+' removed. It now uses "Any other app".'; flashCls='hint flash'; closeMenu(); return; }
+  }
+  function hideMenu(){ $('menu').style.display='none'; closeFrom(1); cur=null; exp=null; menuKind=null; mbOpen=null; PM=null; }
   function closeMenu(){ hideMenu(); paint(); }
   function closest(t,stop,test){while(t&&t!==stop&&!test(t)) t=t.parentNode; return (t&&t!==stop)?t:null;}
 
   $('stage').addEventListener('click',function(e){var t=closest(e.target,this,function(n){return n.getAttribute&&n.getAttribute('data-c');}); if(!t) return; e.stopPropagation();
+    if(mode==='relearn'){ hideMenu(); if(!learnId){ learnId=t.getAttribute('data-c'); learned=false; flash=null; } paint(); return; }   // v4: the click starts its learn
+    if(mode){ hideMenu(); flash=(mode==='dev'?'Developer mode':'Edit layout')+' works as today.'; flashCls='hint flash'; paint(); return; }
     if(!mapping){ hideMenu(); flash='Switch Mapping on first (button below the picture).'; flashCls='hint flash'; paint(); return; }
     var id=t.getAttribute('data-c'); if(menuKind==='ctl'&&cur===id){ closeMenu(); return; }
     exp=null; flash=null; openMenu(id,String(t.className).indexOf('hot')===0?'hot':'lab');});
   function isIt(n){return n.className&&String(n.className).indexOf('it')===0;}
-  function onMenuClick(e){e.stopPropagation(); var t=closest(e.target,this,isIt); if(!t) return;
-    var c1=t.getAttribute('data-c1');
-    if(c1){ if(c1==='edit'){ flash='Edit profiles… opens Profiles mode, as in the profiles mockup.'; flashCls='hint flash'; } closeMenu(); return; }
+  function onMenuClick(e){e.stopPropagation();
+    var sw=closest(e.target,this,function(n){return n.getAttribute&&n.getAttribute('data-pc');});
+    if(sw){ var pid=((menuKind==='pchip'||menuKind==='lib')&&PM)?PM.i:ACTIVE; PR[pid].col=sw.getAttribute('data-pc'); var k=exp; reopen(); showSub(k); return; }
+    var t=closest(e.target,this,isIt); if(!t) return;
+    var pa=t.getAttribute('data-pa'); if(pa){ t0f=t.getAttribute('data-f'); doProf(pa,t.getAttribute('data-r'),t.getAttribute('data-i')); return; }
+    var tv=t.getAttribute('data-tv');
+    if(tv){ var tf=t.getAttribute('data-f')||null;
+      if(tv==='mvf'){ FOLD[PM.f].parent=tf; if(tf) OPEN[tf]=1; flash='Folder "'+FOLD[PM.f].name+'" moved to '+(tf?folderPath(tf):'the top level')+'.'; }
+      else if(tv==='mvp'){ PR[PM.i].folder=tf; if(tf) OPEN[tf]=1; flash='"'+PR[PM.i].name+'" moved to '+(tf?folderPath(tf):'the top level')+'.'; }
+      else if(tv==='pick'){ var pi=t.getAttribute('data-i'); listFor(PM.r).push(pi); flash='"'+PR[pi].name+'" added to '+appLabel(PM.r)+'.'; }
+      else if(tv==='addto'){ var ar=t.getAttribute('data-r'), al=listFor(ar); if(al.indexOf(PM.i)<0){ al.push(PM.i); flash='"'+PR[PM.i].name+'" added to '+appLabel(ar)+'.'; } else flash='"'+PR[PM.i].name+'" is already in '+appLabel(ar)+'.'; }
+      flashCls='hint flash'; closeMenu(); return; }
+    var c1=t.getAttribute('data-c1'), mi=t.getAttribute('data-mi'), sl=t.getAttribute('data-sl');
+    if(mi||sl){ doMb(mi,sl,t.textContent); return; }
+    if(c1){ closeMenu(); return; }
     var id=cur, v=t.getAttribute('data-v'), st=t.getAttribute('data-st'), a=t.getAttribute('data-a');
     flash=null;
-    if(a==='ctl'||a==='media'||a==='kbd'||a==='mouse'||a==='ptr'){ showSub(a); return; }   // a click keeps it open, as on the Mac
+    if(String(t.className).indexOf(' par')>=0&&a){ openCasc(levelOf(this)+1,a); return; }   // a click keeps it open, as on the Mac
     if(a==='choose'){ hideMenu(); paint(); openKey(id); return; }
     if(a==='kcur'){ closeMenu(); return; }
     var kr=t.getAttribute('data-kr');
@@ -503,29 +814,50 @@ li{margin:4px 0}
     if(v){ VAL[id]=v; if(!isKey(v)) delete KC[id]; if(isKM(v)&&!perm) noPermFlash(id); }
     else if(st){ STK[id]=st; if(st!=='def'&&!perm) noPermFlash(id); }
     else if(a==='reset'){ if(isStick(id)) STK[id]='def'; else { VAL[id]=DEF[id]; delete KC[id]; } }
-    else if(a==='learn'){ flash='Re-learn works as today: '+(isStick(id)?'rotate the '+(id==='left_stick'?'left':'right')+' stick slowly through a full circle.':'press '+name(id)+'.'); flashCls='hint flash'; }
     closeMenu(); }
   $('menu').addEventListener('click',onMenuClick);
-  $('submenu').addEventListener('click',onMenuClick);
+  $('submenu').addEventListener('click',onMenuClick); $('submenu').addEventListener('mouseover',onMenuHover); $('submenu').addEventListener('scroll',placeAll);
   // On a computer, pointing at a "▸" line opens its submenu, and pointing at another line of the menu closes it.
   var HOVER=!!(window.matchMedia&&window.matchMedia('(hover: hover) and (pointer: fine)').matches);
-  $('menu').addEventListener('mouseover',function(e){ if(!HOVER||menuKind!=='ctl') return; var t=closest(e.target,this,isIt); if(!t) return;
-    if(String(t.className).indexOf('par')>=0){ var a=t.getAttribute('data-a'); if(a!==exp) showSub(a); } else if(exp) showSub(null); });
+  function onMenuHover(e){ if(!HOVER||!menuKind) return; var t=closest(e.target,this,isIt); if(!t) return; var L=levelOf(this);
+    if(String(t.className).indexOf(' par')>=0){ var a=t.getAttribute('data-a'); if(a!==CASC[L]) openCasc(L+1,a); } else if(CASC[L]) openCasc(L+1,null); }
+  $('menu').addEventListener('mouseover',onMenuHover);
   $('menu').addEventListener('scroll',placeSub);
+  $('mbar').addEventListener('click',function(e){ var t=closest(e.target,this,function(n){return n.getAttribute&&n.getAttribute('data-mb');}); if(!t) return; e.stopPropagation();
+    var n=t.getAttribute('data-mb'); if(mbOpen===n){ closeMenu(); return; } flash=null; openMb(n); });
+  $('mbar').addEventListener('mouseover',function(e){ if(!HOVER||!mbOpen) return; var t=closest(e.target,this,function(n){return n.getAttribute&&n.getAttribute('data-mb');}); if(t&&t.getAttribute('data-mb')!==mbOpen) openMb(t.getAttribute('data-mb')); });
+  $('profs').addEventListener('click',function(e){
+    var tk=closest(e.target,this,function(n){return n.getAttribute&&n.getAttribute('data-tk');});
+    if(tk){ e.stopPropagation(); var k2=tk.getAttribute('data-tk'), f2=tk.getAttribute('data-f'), i2=tk.getAttribute('data-i');
+      if(k2==='tog'){ hideMenu(); if(OPEN[f2]) delete OPEN[f2]; else OPEN[f2]=1; paint(); }
+      else if(k2==='nfold') openSheet({kind:'nfold',parent:null});
+      else if(k2==='nprof') openSheet({kind:'new',r:null,from:ACTIVE,folder:null});
+      else if(k2==='fold'){ if(menuKind==='fold'&&PM&&PM.f===f2){ closeMenu(); return; } flash=null; openP('fold',{f:f2},function(){return document.querySelector('#profs .tr[data-f="'+f2+'"]');}); }
+      else if(k2==='prof'){ if(menuKind==='lib'&&PM&&PM.i===i2){ closeMenu(); return; } flash=null; openP('lib',{i:i2},function(){return document.querySelector('#profs .tr[data-i="'+i2+'"]');}); }
+      return; }
+    var t=closest(e.target,this,function(n){return n.getAttribute&&n.getAttribute('data-pk');}); if(!t) return; e.stopPropagation();
+    var k=t.getAttribute('data-pk'), r=t.getAttribute('data-r'), i=t.getAttribute('data-i');
+    if(k==='chip'){ if(menuKind==='pchip'&&PM&&PM.r===r&&PM.i===i){ closeMenu(); return; } flash=null;
+      openP('pchip',{r:r,i:i},function(){return document.querySelector('#profs .pc[data-r="'+r.replace(/"/g,'\\"')+'"][data-i="'+i+'"]');}); }
+    else openP(k,{r:r},function(){ return k==='addapp'?document.querySelector('#profs [data-pk="addapp"]'):document.querySelector('#profs [data-pk="'+k+'"][data-r="'+r.replace(/"/g,'\\"')+'"]'); }); });
+  $('sheet').addEventListener('click',function(e){ e.stopPropagation(); var x=e.target.getAttribute&&e.target.getAttribute('data-sh'); if(x==='cancel') closeSheet(); else if(x==='ok') sheetOK(); });
+  $('sheet').addEventListener('keydown',function(e){ if(e.key==='Enter') sheetOK(); else if(e.key==='Escape') closeSheet(); });
+  $('modebar').addEventListener('click',function(e){ var x=e.target.getAttribute&&e.target.getAttribute('data-m'); if(!x) return; e.stopPropagation(); hideMenu(); flash=null;
+    if(x==='done'){ mode=null; learnId=null; learned=false; } else if(x==='back'){ learnId=null; learned=false; } else if(x==='press'){ learned=true; }
+    paint(); });
   $('strip').addEventListener('click',function(e){var t=closest(e.target,this,function(n){return n.getAttribute&&n.getAttribute('data-s');}); if(!t) return; e.stopPropagation();
     var s=t.getAttribute('data-s');
     if(s==='chip'){ if(menuKind==='chip'){ closeMenu(); return; } flash=null; openChip(); return; }
     if(s==='settings'){ hideMenu(); flash='Opens System Settings at Privacy & Security → Accessibility, where you turn GDHub on. (Here: use the switch in part 2.)'; flashCls='hint flash'; paint(); }});
   document.addEventListener('click',function(){ if($('menu').style.display==='block') closeMenu(); });
-  window.addEventListener('scroll',function(){ if($('submenu').style.display==='block') placeSub(); },{passive:true});
+  window.addEventListener('scroll',function(){ placeAll(); },{passive:true});
   $('tabs').addEventListener('click',function(e){var x=e.target.getAttribute&&e.target.getAttribute('data-t'); if(x){tab=x; hideMenu(); paint(); e.stopPropagation();}});
   $('toolbar').addEventListener('click',function(e){var b=e.target.getAttribute&&e.target.getAttribute('data-b'); if(!b) return; e.stopPropagation(); hideMenu(); flash=null; flashCls='hint flash';
     if(b==='map'){mapping=!mapping;} else if(b==='resetall'){resetAll();}
-    else if(b==='dev'){flash='Developer mode works as today.';} else if(b==='edit'){flash='Edit layout works as today.';} else if(b==='learnall'){flash='Learn all (guided) works as today.';}
     paint();});
   $('permSeg').addEventListener('click',function(e){var p=e.target.getAttribute&&e.target.getAttribute('data-p'); if(p===null||p===undefined) return; e.stopPropagation();
     perm=(p==='1'); flash=null; if($('menu').style.display==='block'&&menuKind==='ctl') openMenu(cur,curEl); else paint(); });
-  window.addEventListener('resize',function(){ if(menuKind==='ctl') openMenu(cur,curEl); else { hideMenu(); paint(); } });
+  window.addEventListener('resize',function(){ if(menuKind==='ctl') openMenu(cur,curEl); else if(menuKind==='mb') openMb(mbOpen); else if(menuKind==='chip'||menuKind==='pchip') reopen(); else { hideMenu(); paint(); } });
 
   // ---- the keyboard window: this Mac's keyboard (British ISO), clicked with the mouse ----
   // Each key: [cap, name, width in quarter keys, row]. 15 keys wide = 60 quarters. Return is placed on its own (rows 3 and 4).
@@ -619,16 +951,27 @@ li{margin:4px 0}
     ['Right stick moves the mouse','The right stick\'s menu with Mouse pointer open at Medium; the label reads "Right stick → Mouse pointer (medium)".',function(){setup('none'); STK.right_stick='ptr:Medium'; tab='all'; exp='ptr';},'right_stick'],
     ['No permission yet','The line in the status strip with "Open Settings", and the warning in A\'s menu.',function(){setup('start'); perm=false; tab='front';},'a'],
     ['The first example','A → ⇧ W, RT → Left click, Paddle outer left → Space, Right stick → Mouse pointer (medium), on All.',function(){setup('start'); perm=true; tab='all';}],
-    ['Reset all','Nothing sends a key, a media key or the mouse, and the permission is given.',function(){setup('none'); perm=true; tab='all';}]
+    ['Reset all','Nothing sends a key, a media key or the mouse, and the permission is given.',function(){setup('none'); perm=true; tab='all';}],
+    ['Add and delete a profile','The chip\'s menu. In a moment "New profile…" asks for a name: tap Create and the new profile is on the chip. Then open the chip again and pick Delete "…"…: it asks first, and the chip goes back to Default, the first profile.',function(){setup('start'); freshProfiles(); tab='front';},'chip',null,null,
+      [[1400,function(){ openSheet({kind:'new',r:FRONT,from:ACTIVE}); }]]],
+    ['Edit profiles…','The chip\'s Edit profiles… opens Profiles mode: a row per app, "+" adds a profile, a chip\'s menu has Rename, Colour, Edit mapping, Move, Remove and Delete profile; Done at the top.',function(){setup('start'); freshProfiles(); mode='profiles'; mapping=false;}],
+    ['Organise profiles in folders','Profiles mode: the Library with Racing (Sim, Arcade) and Shooters (Tactical). GeForce NOW\'s "+" opens Racing ▸ Sim ▸ F1 wheel-feel to the side. Click a folder\'s name for New subfolder…, Move to ▸ or Delete folder…; a profile\'s for Move to folder ▸ and Add to app ▸.',function(){setup('start'); freshProfiles(); mode='profiles'; mapping=false;},null,null,null,
+      [[500,function(){ openP('plus',{r:'GeForce NOW'},function(){return document.querySelector('#profs [data-pk="plus"][data-r="GeForce NOW"]');}); }],[1000,function(){ openCasc(1,'pick:f1'); }],[1500,function(){ openCasc(2,'pick:f2'); }]]],
+    ['Show the Developer menus','GDHub ▸ Developer is ticked: the menu bar gets Developer, Driver and Layout after Controller, and the Developer menu opens. Tap GDHub ▸ Developer again to hide them.',function(){setup('start'); devMenus=true; tab='front';},'mb:Developer'],
+    ['Re-learn A from the Developer menu','Developer ▸ Re-learn a control…, then a click on A: the bar at the top says "Learning A: press A on the controller…", with Back and Cancel.',function(){setup('start'); devMenus=true; tab='front';},'mb:Developer',null,null,
+      [[1200,function(){ hideMenu(); mode='relearn'; mapping=false; learnId=null; learned=false; }],[2200,function(){ learnId='a'; }]]]
   ];
   (function(){var h=''; TRY.forEach(function(x,i){h+='<span class="btn" data-try="'+i+'">'+esc(x[0])+'</span><div>'+esc(x[1])+'</div>';}); var el=$('try'); el.innerHTML=h;
     el.addEventListener('click',function(e){var i=e.target.getAttribute&&e.target.getAttribute('data-try'); if(i===null||i===undefined) return; e.stopPropagation();
-      var x=TRY[+i]; mapping=true; flash=null; flashCls='hint flash'; hideMenu(); closeKey(); x[2](); paint();
+      closeSheet(); var x=TRY[+i]; mapping=true; mode=null; learnId=null; learned=false; flash=null; flashCls='hint flash'; hideMenu(); closeKey(); x[2](); paint();
       $('win').scrollIntoView({behavior:'smooth',block:'start'});
-      if(x[3]){ var keepExp=exp; setTimeout(function(){ exp=keepExp; showLabel(x[3]); openMenu(x[3],'lab');
+      if(x[3]==='chip'){ setTimeout(function(){ openChip(); },450); }
+      else if(x[3]&&x[3].indexOf('mb:')===0){ setTimeout(function(){ openMb(x[3].slice(3)); },450); }
+      else if(x[3]){ var keepExp=exp; setTimeout(function(){ exp=keepExp; showLabel(x[3]); openMenu(x[3],'lab');
         var m=$('menu'), g=m.querySelector('.it.par[data-a="'+keepExp+'"]'); if(g) m.scrollTop=Math.max(0,g.offsetTop-40); placeSub(); },450); }   // the open submenu in view
       if(x[4]) setTimeout(function(){ openKey(x[4]);
-        (x[5]||[]).forEach(function(s){ setTimeout(function(){ if(kw&&kw.id===x[4]){ s[1](); paintKey(); } },s[0]); }); },450); });})();
+        (x[5]||[]).forEach(function(s){ setTimeout(function(){ if(kw&&kw.id===x[4]){ s[1](); paintKey(); } },s[0]); }); },450);
+      (x[6]||[]).forEach(function(s){ setTimeout(function(){ s[1](); if(!menuKind&&!SH) paint(); },s[0]); }); });})();
 
   setup('start'); paint();
 })();
