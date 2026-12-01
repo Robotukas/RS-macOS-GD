@@ -66,10 +66,18 @@ final class EngineControllerRemote: ControllerRemote, @unchecked Sendable {
     /// Developer mode's row 24 (`keys-mouse-reach`): asks the engine to type `gdhub`, move the pointer in a 200 px square and right-click, 5 s
     /// from now. `completion(ok, detail)` is called once, from the link's queue: at once with `ok: false` and the reason when the engine refuses
     /// (the permission is missing, an old engine, a copy that may not change the controller), else when the test has run.
-    func postTestInput(completion: @escaping @Sendable (Bool, String?) -> Void) {
+    func postTestInput(completion: @escaping @Sendable (Bool, String?) -> Void) { postTest(completion: completion) { .postTestInput(opID: $0) } }
+
+    /// Row 24 version 3: after 5 s the engine types HID usages 0x35, space and 0x64. Answered like `postTestInput`.
+    func postTestKeys(completion: @escaping @Sendable (Bool, String?) -> Void) { postTest(completion: completion) { .postTestKeys(opID: $0) } }
+
+    /// Row 24 version 3: after 5 s the engine turns the wheel 5 steps up. Answered like `postTestInput`.
+    func postTestWheel(completion: @escaping @Sendable (Bool, String?) -> Void) { postTest(completion: completion) { .postTestWheel(opID: $0) } }
+
+    private func postTest(completion: @escaping @Sendable (Bool, String?) -> Void, command: (String) -> EngineCommand) {
         let opID = makeOpID()
         testInputs.update { $0[opID] = completion }
-        link.send(.postTestInput(opID: opID)) { [weak self] reply in
+        link.send(command(opID)) { [weak self] reply in
             guard !reply.ok else { return }          // accepted: the result comes as an event
             let why = reply.error ?? "no answer"
             Self.log.notice("link: keys and mouse test refused: \(why, privacy: .public)")

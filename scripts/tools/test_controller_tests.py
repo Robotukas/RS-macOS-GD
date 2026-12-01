@@ -1049,6 +1049,51 @@ class ProfilesSummaryTests(unittest.TestCase):
             "(typed gdhub); what came through, asked (reach-gfn): " + a + ".",
             "K Notepad in Shadow PC: step not in the file."])
 
+    def test_row_25_version_3_has_a_line_for_each_place_and_question(self):
+        a = "All of it: gdhub typed, the pointer moved in a square, a right-click menu"
+        go = "Go: it is open and I will click into it now"
+        steps = [
+            step(0, "open-mac", "ask", ask(go)),
+            step(1, "reach-mac", "ask", ask(a, ops=[eng("postTestInput", 0, "typed gdhub, moved the pointer in a 200 px square, right-clicked")])),
+            step(2, "size-mac", "ask", ask("About the size of a large coin or a matchbox")),
+            step(3, "open-keys", "ask", ask(go)),
+            step(4, "reach-keys", "ask", ask("` space §", ops=[eng("postTestKeys", 0, "typed the keys at usage 0x35, a space and usage 0x64")])),
+            step(5, "open-wheel", "ask", ask(go)),
+            step(6, "reach-wheel", "ask", ask("Towards the bottom", ops=[eng("postTestWheel", 0, "turned the wheel 5 steps up, 100 ms apart")])),
+            step(7, "open-password", "ask", ask(go)),
+            step(8, "reach-password", "ask", ask("Five dots", ops=[eng("postTestInput", 0, "typed gdhub")])),
+            step(9, "open-gfn", "ask", ask("I could not open it")),
+            step(10, "reach-gfn", "ask", ask("Not sure", ops=[eng("postTestInput", 1, "GDHub was in front after the 5 s, so nothing was sent")])),
+        ]
+        r = engine_of("keys-mouse-reach", steps)
+        r["header"]["templateVersion"] = 3
+        code, out, err = run("--json", self.tmp.write("r3.json", r))
+        self.assertEqual(code, 0, err)
+        lines = json.loads(out)["summary"]
+        self.assertEqual(lines, [
+            "K TextEdit on the Mac: opened, asked (open-mac): " + go + "; the engine's test: postTestInput: done (typed gdhub, moved the pointer in a "
+            "200 px square, right-clicked); what came through, asked (reach-mac): " + a + ".",
+            "K TextEdit on the Mac, how big the pointer's square was, asked (size-mac): About the size of a large coin or a matchbox "
+            "(200 px of movement; the size tells how to scale the pointer speeds).",
+            "K TextEdit again, the keys by position: opened, asked (open-keys): " + go + "; the engine's test: postTestKeys: done (typed the keys at "
+            "usage 0x35, a space and usage 0x64); what appeared, asked (reach-keys): ` space §.",
+            "K a long page, the wheel: opened, asked (open-wheel): " + go + "; the engine's test: postTestWheel: done (turned the wheel 5 steps up, "
+            "100 ms apart); which way the page moved, asked (reach-wheel): Towards the bottom.",
+            "K a password box: opened, asked (open-password): " + go + "; the engine's test: postTestInput: done (typed gdhub); what appeared in the "
+            "password box, asked (reach-password): Five dots.",
+            "K a text box in a GeForce NOW game: opened, asked (open-gfn): I could not open it; the engine's test: postTestInput: refused or not "
+            "answered (GDHub was in front after the 5 s, so nothing was sent); what came through, asked (reach-gfn): Not sure.",
+            "K Notepad in Shadow PC: step not in the file."])
+
+    def test_row_25_version_3_with_nothing_asked_says_so_for_every_line(self):
+        r = engine_of("keys-mouse-reach", [])
+        r["header"]["templateVersion"] = 3
+        code, out, err = run("--json", self.tmp.write("r3e.json", r))
+        self.assertEqual(code, 0, err)
+        lines = json.loads(out)["summary"]
+        self.assertEqual(len(lines), 7)
+        self.assertTrue(all(l.startswith("K ") and "step not in the file" in l for l in lines), lines)
+
     def test_row_25_a_test_the_engine_never_ran_says_so(self):
         steps = [step(0, "open-mac", "ask", ask("Go: it is open and I will click into it now")), step(1, "reach-mac", "ask", ask("Not sure"))]
         lines = self.summary("keys-mouse-reach", steps)

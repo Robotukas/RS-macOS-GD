@@ -95,11 +95,16 @@ extension ControllerCommanding {
 protocol InputTesting: AnyObject, Sendable {
     /// nil: accepted, and `completion(ok, detail)` follows once the test has run (or stopped). Else the refusal in words, and no completion.
     func runTestInput(completion: @escaping (Bool, String?) -> Void) -> String?
+    /// `EngineCommand.postTestKeys` and `.postTestWheel`: the same, for the position keys and for the wheel.
+    func runTestKeys(completion: @escaping (Bool, String?) -> Void) -> String?
+    func runTestWheel(completion: @escaping (Bool, String?) -> Void) -> String?
     /// `EngineCommand.holdTestKey`: holds F18 for `seconds`, then lets go. nil: the key is down; else the refusal in words.
     func holdTestKey(seconds: Double) -> String?
 }
 
 extension InputTesting {
+    func runTestKeys(completion: @escaping (Bool, String?) -> Void) -> String? { "this engine does not type test keys" }
+    func runTestWheel(completion: @escaping (Bool, String?) -> Void) -> String? { "this engine does not turn a test wheel" }
     func holdTestKey(seconds: Double) -> String? { "this engine does not hold a test key" }
 }
 
@@ -214,6 +219,20 @@ final class EngineControllerHandler: EngineCommandHandler {
         if case .postTestInput? = operation.command {
             guard let input else { return .refused("this engine does not send keys or mouse") }
             if let refusal = input.runTestInput(completion: { ok, detail in finished(EngineOperationOutcome(ok: ok, detail: detail)) }) {
+                return .refused(refusal)
+            }
+            return .accepted
+        }
+        if case .postTestKeys? = operation.command {
+            guard let input else { return .refused("this engine does not send keys or mouse") }
+            if let refusal = input.runTestKeys(completion: { ok, detail in finished(EngineOperationOutcome(ok: ok, detail: detail)) }) {
+                return .refused(refusal)
+            }
+            return .accepted
+        }
+        if case .postTestWheel? = operation.command {
+            guard let input else { return .refused("this engine does not send keys or mouse") }
+            if let refusal = input.runTestWheel(completion: { ok, detail in finished(EngineOperationOutcome(ok: ok, detail: detail)) }) {
                 return .refused(refusal)
             }
             return .accepted

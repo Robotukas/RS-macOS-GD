@@ -26,8 +26,9 @@ final class ProfileTemplatesTests: XCTestCase {
         XCTAssertEqual(DevBuiltins.generate(layout: layout).map(\.id), DevTemplates.builtInOrder)
         for id in rows {
             let t = try template(id)
-            // Row 24 is version 2: version 1 asked for a GeForce NOW setting the Mac app does not have.
-            XCTAssertEqual(t.version, id == "keys-mouse-reach" ? 2 : 1, id)
+            // Row 24 is version 3: version 1 asked for a GeForce NOW setting the Mac app does not have; version 3 runs through the driver's
+            // keyboard and mouse and adds the square's size, the position keys, the wheel and a password box.
+            XCTAssertEqual(t.version, id == "keys-mouse-reach" ? 3 : 1, id)
             XCTAssertEqual(t.validation(layout: layout).errors, [], id)
             XCTAssertEqual(t.validation(layout: layout).warnings, [], id)
             XCTAssertNil(t.paths, id)
@@ -130,20 +131,64 @@ final class ProfileTemplatesTests: XCTestCase {
 
     func testRow24OneOpenStepAndOneResultStepForEachPlace() throws {
         let t = try template("keys-mouse-reach")
-        XCTAssertEqual(t.version, 2, "version 1 asked for a GeForce NOW setting the Mac app does not have")
-        XCTAssertEqual(t.steps.map(\.id), ["open-mac", "reach-mac", "open-gfn", "reach-gfn", "open-shadow", "reach-shadow"])
-        XCTAssertEqual(t.steps.map(\.kind), Array(repeating: "ask", count: 6))
-        for key in ["mac", "gfn", "shadow"] {
+        XCTAssertEqual(t.version, 3)
+        XCTAssertEqual(t.steps.map(\.id), ["open-mac", "reach-mac", "size-mac", "open-keys", "reach-keys", "open-wheel", "reach-wheel",
+                                           "open-password", "reach-password", "open-gfn", "reach-gfn", "open-shadow", "reach-shadow"])
+        XCTAssertEqual(t.steps.map(\.kind), Array(repeating: "ask", count: 13))
+        let ops = ["mac": "postTestInput", "keys": "postTestKeys", "wheel": "postTestWheel", "password": "postTestInput",
+                   "gfn": "postTestInput", "shadow": "postTestInput"]
+        for (key, op) in ops {
             XCTAssertNil(try step(t, "open-\(key)").controller, "the owner opens the place first and answers Go")
-            XCTAssertEqual(try step(t, "reach-\(key)").controller, [DevControllerOpSpec(op: "postTestInput")], "then the run asks the engine")
+            XCTAssertEqual(try step(t, "reach-\(key)").controller, [DevControllerOpSpec(op: op)], "then the run asks the engine: \(key)")
             XCTAssertEqual(answers(try step(t, "open-\(key)")), ["Go: it is open and I will click into it now", "I could not open it", "Something else", "Not sure"])
         }
+        XCTAssertNil(try step(t, "size-mac").controller, "the size question asks the engine for nothing")
         XCTAssertEqual(try step(t, "open-mac").title, "Open TextEdit on the Mac")
         XCTAssertEqual(try step(t, "open-gfn").title, "Open a text box in a GeForce NOW game")
         XCTAssertFalse(t.notes.contains("Direct mouse") || t.steps.contains { $0.title.contains("Direct mouse") || $0.detail.contains("Direct mouse") },
                        "GeForce NOW for the Mac has no Direct mouse input setting")
         XCTAssertEqual(try step(t, "open-shadow").title, "Open Notepad in Shadow PC")
         XCTAssertEqual(try step(t, "reach-shadow").title, "What came through in Notepad in Shadow PC?")
+        XCTAssertTrue(t.notes.contains("driver"), "version 3 says it runs through GDHub's own keyboard and mouse")
+        XCTAssertTrue(t.notes.contains("About 6 minutes"))
+        XCTAssertTrue(try step(t, "reach-password").detail.contains("do not"), "the square and the right-click do not matter in the password box")
+        XCTAssertTrue(try step(t, "open-keys").detail.contains("same document"))
+    }
+
+    func testRow24Version3Questions() throws {
+        let t = try template("keys-mouse-reach")
+        XCTAssertEqual(try step(t, "size-mac").title, "How big was the square the pointer drew?")
+        XCTAssertEqual(answers(try step(t, "size-mac")), ["It did not move", "Tiny (smaller than a coin)", "About the size of a large coin or a matchbox",
+                                                           "About a quarter of the screen or more", "It moved but not in a square", "Something else", "Not sure"])
+        XCTAssertEqual(try step(t, "reach-keys").title, "What appeared?")
+        XCTAssertEqual(answers(try step(t, "reach-keys")), ["Nothing", "§ space `", "` space §", "Two other characters (type them below)",
+                                                             "Only one character", "Something else", "Not sure"])
+        XCTAssertEqual(try step(t, "reach-wheel").title, "Which way did the page move?")
+        XCTAssertEqual(answers(try step(t, "reach-wheel")), ["It did not move", "Towards the top (as a mouse wheel rolled up)", "Towards the bottom",
+                                                              "Something else", "Not sure"])
+        XCTAssertEqual(try step(t, "reach-password").title, "What appeared in the password box?")
+        XCTAssertEqual(answers(try step(t, "reach-password")), ["Nothing", "Five dots", "Some dots, fewer or more than five", "Something else", "Not sure"])
+        for key in ["mac", "gfn", "shadow", "password"] {
+            XCTAssertEqual(try step(t, "reach-\(key)").controller, [DevControllerOpSpec(op: "postTestInput")], key)
+        }
+        for key in ["mac", "gfn", "shadow"] { XCTAssertEqual(answers(try step(t, "reach-\(key)")), DevBuiltins.reachAnswers, key) }
+    }
+
+    func testTheKeysTestOpsAreEngineOpsWhoseRefusalIsAnAnswer() {
+        for op in ["postTestKeys", "postTestWheel"] {
+            let spec = DevControllerOpSpec(op: op)
+            XCTAssertTrue(spec.isEngineOp, op)
+            XCTAssertFalse(spec.changesController, op)
+            XCTAssertFalse(spec.mustBeAccepted, op)
+            XCTAssertTrue(DevControllerOpSpec.knownOps.contains(op), op)
+            var s = DevStep(id: "a", kind: .ask, title: "q")
+            var e = DevExpect(); e.choices = .list(["Yes"]); s.expect = e
+            s.controller = [spec]
+            XCTAssertEqual(DevTemplate(id: "t", title: "t", underHold: true, steps: [s]).validation(layout: layout).errors, [], op)
+        }
+        XCTAssertNotNil(DevRunCore.engineWorking([DevControllerOpSpec(op: "postTestKeys")]))
+        XCTAssertNotEqual(DevRunCore.engineWorking([DevControllerOpSpec(op: "postTestWheel")])?.title,
+                          DevRunCore.engineWorking([DevControllerOpSpec(op: "postTestInput")])?.title)
     }
 
     func testRow25EveryOutcomeIsAnAnswerInPlainWords() throws {
@@ -160,6 +205,7 @@ final class ProfileTemplatesTests: XCTestCase {
         for key in ["mac", "gfn", "shadow"] {
             XCTAssertEqual(answers(try step(t, "reach-\(key)")), want, key)
         }
+        XCTAssertEqual(DevBuiltins.reachAnswers, want)
         // "Nothing happened" first, then all of it, then each part alone and in pairs: the three parts make eight outcomes in all.
         XCTAssertEqual(want.first, "Nothing happened")
         XCTAssertEqual(Set(want.prefix(8)).count, 8)
@@ -188,14 +234,15 @@ final class ProfileTemplatesTests: XCTestCase {
                 XCTAssertTrue(answers(s)?.first?.hasPrefix("Nothing changed") == true, "\(id) \(s.id)")
             }
         }
-        for s in try template("keys-mouse-reach").steps where s.id.hasPrefix("reach-") {
-            XCTAssertEqual(answers(s)?.first, "Nothing happened", s.id)
+        for s in try template("keys-mouse-reach").steps where s.id.hasPrefix("reach-") || s.id.hasPrefix("size-") {
+            let first = answers(s)?.first
+            XCTAssertTrue(first == "Nothing happened" || first == "Nothing" || first == "It did not move", "\(s.id): \(first ?? "-")")
         }
     }
 
     /// Nothing is named by an internal id in what the owner reads: no step id, control id, op name or file name in a title, detail or answer.
     func testNothingIsNamedByAnInternalId() throws {
-        let idWords = ["gdhub-test", "profiles-switch", "profiles-front-app", "keys-mouse-reach", "testSet", "postTestInput",
+        let idWords = ["gdhub-test", "profiles-switch", "profiles-front-app", "keys-mouse-reach", "testSet", "postTestInput", "postTestKeys", "postTestWheel",
                         "hold-check", "g2_", "paddle_", "dpad_", "underHold", "requires", "keysAllowed", "bundleID", "com.apple.finder"]
         for id in rows {
             let t = try template(id)

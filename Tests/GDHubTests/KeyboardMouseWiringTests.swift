@@ -146,6 +146,17 @@ final class KeysTestInputLinkTests: XCTestCase {
             pending.update { $0.append(completion) }
             return nil
         }
+        let kinds = Locked<[String]>([])
+        func runTestKeys(completion: @escaping (Bool, String?) -> Void) -> String? {
+            kinds.update { $0.append("keys") }
+            pending.update { $0.append(completion) }
+            return nil
+        }
+        func runTestWheel(completion: @escaping (Bool, String?) -> Void) -> String? {
+            kinds.update { $0.append("wheel") }
+            pending.update { $0.append(completion) }
+            return nil
+        }
     }
 
     private let hostQueue = DispatchQueue(label: "test.keys.host")
@@ -184,6 +195,32 @@ final class KeysTestInputLinkTests: XCTestCase {
         settle()
         XCTAssertEqual(result.get()?.0, true)
         XCTAssertEqual(result.get()?.1, "typed gdhub, moved the pointer in a 200 px square, right-clicked")
+    }
+
+    func testTheKeysAndWheelTestsComeBackLikeTheInputTest() {
+        connect(input: input)
+        let keys = Locked<(Bool, String?)?>(nil), wheel = Locked<(Bool, String?)?>(nil)
+        remote.postTestKeys { ok, d in keys.update { $0 = (ok, d) } }
+        remote.postTestWheel { ok, d in wheel.update { $0 = (ok, d) } }
+        settle()
+        XCTAssertEqual(input.kinds.get(), ["keys", "wheel"])
+        XCTAssertNil(keys.get()); XCTAssertNil(wheel.get())
+        input.pending.get()[1](true, "turned the wheel")
+        input.pending.get()[0](true, "typed the keys")
+        settle()
+        XCTAssertEqual(keys.get()?.1, "typed the keys")
+        XCTAssertEqual(wheel.get()?.1, "turned the wheel")
+    }
+
+    func testTheKeysAndWheelTestsAreRefusedByACopyThatMayNotChangeTheController() {
+        connect(path: "/tmp/build/GDHub.app/Contents/MacOS/GDHub", input: input)
+        let a = Locked<(Bool, String?)?>(nil), b = Locked<(Bool, String?)?>(nil)
+        remote.postTestKeys { ok, d in a.update { $0 = (ok, d) } }
+        remote.postTestWheel { ok, d in b.update { $0 = (ok, d) } }
+        settle()
+        XCTAssertEqual(a.get()?.0, false); XCTAssertEqual(b.get()?.0, false)
+        XCTAssertTrue(a.get()?.1?.contains("not allowed") == true)
+        XCTAssertEqual(input.kinds.get(), [])
     }
 
     func testAMissingPermissionComesBackAsARefusalWithItsReason() {

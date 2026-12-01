@@ -794,7 +794,7 @@ def summary_p3_hold(by, steps):
 #
 # Rows 22-23 (and the retired profiles-combo-fast, row 24 until 2026-12-01, whose old runs still read) run under the hold with the engine's test set
 # of three profiles (Red, Blue, White; Blue sends B as A); keys-mouse-reach (row 24) asks the engine to type
-# `gdhub`, move the pointer in a square and right-click, in each place the owner opened. No controller op is made, so the header says
+# `gdhub`, move the pointer in a square and right-click, in each place the owner opened (version 3 adds postTestKeys and postTestWheel). No controller op is made, so the header says
 # `controllerChanged: -` for all of them; the engine's asks (`testSet`, `testSetEnd`, `postTestInput`) are ops with their own record (status 0 =
 # done, 1 = the engine refused or did not answer, and the reason in the note). The summary quotes what the file holds, with what the plan
 # expects in brackets so the line can be read on its own; it does not judge.
@@ -890,7 +890,36 @@ REACH_PLACES_V1 = (("mac", "TextEdit on the Mac"),
                    ("shadow", "Notepad in Shadow PC"))
 
 
+def reach_line(by, key, name, op, what="what came through"):
+    """One place: the open answer, the engine's op result, what came through (or the specific question's answer)."""
+    opened, reach = by.get("open-%s" % key), by.get("reach-%s" % key)
+    if opened is None and reach is None:
+        return "K %s: step not in the file." % name
+    return "K %s: opened, asked (open-%s): %s; the engine's test: %s; %s, asked (reach-%s): %s." % (
+        name, key, answer_text(opened), engine_op_text(reach, op), what, key, answer_text(reach))
+
+
+def summary_k_reach_v3(by):
+    """Version 3 (through the driver's keyboard and mouse): TextEdit with the size of the pointer's square, the two keys whose characters depend on
+    the keyboard type, the wheel's direction, a password box, then GeForce NOW and Notepad in Shadow."""
+    lines = [reach_line(by, "mac", "TextEdit on the Mac", "postTestInput")]
+    size = by.get("size-mac")
+    if size is None:
+        lines.append("K TextEdit on the Mac, the size of the pointer's square: step not in the file.")
+    else:
+        lines.append("K TextEdit on the Mac, how big the pointer's square was, asked (size-mac): %s (200 px of movement; the size tells how to scale "
+                     "the pointer speeds)." % answer_text(size))
+    lines.append(reach_line(by, "keys", "TextEdit again, the keys by position", "postTestKeys", "what appeared"))
+    lines.append(reach_line(by, "wheel", "a long page, the wheel", "postTestWheel", "which way the page moved"))
+    lines.append(reach_line(by, "password", "a password box", "postTestInput", "what appeared in the password box"))
+    lines.append(reach_line(by, "gfn", "a text box in a GeForce NOW game", "postTestInput"))
+    lines.append(reach_line(by, "shadow", "Notepad in Shadow PC", "postTestInput"))
+    return lines
+
+
 def summary_k_reach(by, version=2):
+    if version >= 3:
+        return summary_k_reach_v3(by)
     lines = []
     for key, name in (REACH_PLACES_V1 if version < 2 else REACH_PLACES):
         opened, reach = by.get("open-%s" % key), by.get("reach-%s" % key)

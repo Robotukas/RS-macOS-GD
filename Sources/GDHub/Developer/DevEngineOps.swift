@@ -11,12 +11,18 @@ protocol DevEngineOps: AnyObject, Sendable {
     /// After 5 s the engine types `gdhub`, moves the pointer in a square and right-clicks. `completion` is called once, when it has run (or at once
     /// with the reason when the engine will not).
     func postTestInput(completion: @escaping @Sendable (Bool, String?) -> Void)
+    /// After 5 s the engine types HID usage 0x35, a space and usage 0x64 (keys whose characters depend on the keyboard type).
+    func postTestKeys(completion: @escaping @Sendable (Bool, String?) -> Void)
+    /// After 5 s the engine turns the wheel 5 steps up, 100 ms apart.
+    func postTestWheel(completion: @escaping @Sendable (Bool, String?) -> Void)
     /// Developer ▸ "Hold a test key for 10 s": the engine holds F18 for `seconds`, then lets go. `completion` is called once, when the key is down
     /// (or at once with the reason).
     func holdTestKey(seconds: Double, completion: @escaping @Sendable (Bool, String?) -> Void)
 }
 
 extension DevEngineOps {
+    func postTestKeys(completion: @escaping @Sendable (Bool, String?) -> Void) { completion(false, "not supported") }
+    func postTestWheel(completion: @escaping @Sendable (Bool, String?) -> Void) { completion(false, "not supported") }
     func holdTestKey(seconds: Double, completion: @escaping @Sendable (Bool, String?) -> Void) { completion(false, "not supported") }
 }
 
@@ -44,6 +50,8 @@ enum DevEngineRunner {
             case "testSet": engine.setTestProfiles(on: true, app: spec.app, completion: finish)
             case "testSetEnd": engine.setTestProfiles(on: false, app: nil, completion: finish)
             case "postTestInput": engine.postTestInput(completion: finish)
+            case "postTestKeys": engine.postTestKeys(completion: finish)
+            case "postTestWheel": engine.postTestWheel(completion: finish)
             default: finish(false, "unknown engine op \(spec.op)")
             }
             DispatchQueue.global().asyncAfter(deadline: .now() + deadline) { finish(false, "the engine did not answer in \(Int(deadline)) s") }

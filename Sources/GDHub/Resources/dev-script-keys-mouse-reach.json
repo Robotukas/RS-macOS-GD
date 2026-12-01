@@ -1,6 +1,6 @@
 {
   "id" : "keys-mouse-reach",
-  "notes" : "Needs GDHub turned on in System Settings → Privacy & Security → Device Control and Data Access (called Accessibility before macOS 27; Start says so when it is not). For each place in turn (TextEdit on the Mac, a text box in a GeForce NOW game, Notepad in Shadow PC) you open it and press Go in GDHub, then click into the place within 5 seconds: the engine then types gdhub, moves the pointer in a square and right-clicks, and you say what came through (nothing, all of it, or each part alone). GDHub sends nothing while its own window is in front, so click into the place; nothing is changed on the controller or in your profiles. If a place does not see the keys, the way on is a keyboard and mouse of GDHub's own driver, which is a driver update and needs your word first. About 4 minutes. Plan: docs/plans/app-profiles-plan.md (K, row 24).",
+  "notes" : "Runs through GDHub's own keyboard and mouse in the driver, the way every key and mouse output goes out now. It still needs the keys to be allowed (Start says so when they are not). For each place in turn (TextEdit on the Mac, twice; a long page; a password box; a text box in a GeForce NOW game; Notepad in Shadow PC) you open it and press Go in GDHub, then click into it within 5 seconds: the engine then types, moves the pointer or turns the wheel, and you say what came through. TextEdit also tells how big the pointer's square looked and which characters the two position-dependent keys made; the long page tells which way the wheel moved; the password box tells whether typing gets in. GDHub sends nothing while its own window is in front, so click into the place; nothing is changed on the controller or in your profiles. About 6 minutes. Plan: docs/plans/app-profiles-plan.md (K, row 24).",
   "requires" : {
     "keys" : true
   },
@@ -57,7 +57,149 @@
       "controls" : [
 
       ],
-      "detail" : "Start a game in GeForce NOW and bring up a place where you can type, such as a chat or a name box. Then press Go below and, within 5 seconds, click into it. After that leave the keyboard and the mouse alone until the question comes.",
+      "detail" : "The pointer was moved 200 pixels a side. How far that looks on screen shows how GDHub's pointer speeds should be scaled.",
+      "expect" : {
+        "choices" : [
+          "It did not move",
+          "Tiny (smaller than a coin)",
+          "About the size of a large coin or a matchbox",
+          "About a quarter of the screen or more",
+          "It moved but not in a square",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "size-mac",
+      "kind" : "ask",
+      "title" : "How big was the square the pointer drew?"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Use the same document: put the cursor at the end, on a new line. Then press Go below and, within 5 seconds, click into it. After that leave the keyboard and the mouse alone until the question comes.",
+      "expect" : {
+        "choices" : [
+          "Go: it is open and I will click into it now",
+          "I could not open it",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "open-keys",
+      "kind" : "ask",
+      "title" : "Open TextEdit again"
+    },
+    {
+      "controller" : [
+        {
+          "op" : "postTestKeys"
+        }
+      ],
+      "controls" : [
+
+      ],
+      "detail" : "GDHub typed three keys, 5 seconds after Go: the key left of 1, a space, and the key next to the left Shift. Which characters they make depends on the keyboard type macOS thinks the keyboard has.",
+      "expect" : {
+        "choices" : [
+          "Nothing",
+          "§ space `",
+          "` space §",
+          "Two other characters (type them below)",
+          "Only one character",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "reach-keys",
+      "kind" : "ask",
+      "title" : "What appeared?"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Open any long web page or a long note and scroll it to the middle. Then press Go below and, within 5 seconds, click into it. After that leave the keyboard and the mouse alone until the question comes.",
+      "expect" : {
+        "choices" : [
+          "Go: it is open and I will click into it now",
+          "I could not open it",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "open-wheel",
+      "kind" : "ask",
+      "title" : "Open a long page"
+    },
+    {
+      "controller" : [
+        {
+          "op" : "postTestWheel"
+        }
+      ],
+      "controls" : [
+
+      ],
+      "detail" : "GDHub turned the wheel 5 steps up, 5 seconds after Go.",
+      "expect" : {
+        "choices" : [
+          "It did not move",
+          "Towards the top (as a mouse wheel rolled up)",
+          "Towards the bottom",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "reach-wheel",
+      "kind" : "ask",
+      "title" : "Which way did the page move?"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Open any website's login page and click into the password box. Then press Go below and, within 5 seconds, click into it. After that leave the keyboard and the mouse alone until the question comes.",
+      "expect" : {
+        "choices" : [
+          "Go: it is open and I will click into it now",
+          "I could not open it",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "open-password",
+      "kind" : "ask",
+      "title" : "Open a password box"
+    },
+    {
+      "controller" : [
+        {
+          "op" : "postTestInput"
+        }
+      ],
+      "controls" : [
+
+      ],
+      "detail" : "GDHub typed gdhub (five letters), moved the pointer and right-clicked, 5 seconds after Go. Only the typing matters here: the pointer square and the right-click do not.",
+      "expect" : {
+        "choices" : [
+          "Nothing",
+          "Five dots",
+          "Some dots, fewer or more than five",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "reach-password",
+      "kind" : "ask",
+      "title" : "What appeared in the password box?"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Start a game in GeForce NOW and bring up a place where you can type, such as a chat or a name box. Click into it in the stream. Then press Go below and, within 5 seconds, click into it. After that leave the keyboard and the mouse alone until the question comes.",
       "expect" : {
         "choices" : [
           "Go: it is open and I will click into it now",
@@ -149,5 +291,5 @@
     }
   ],
   "title" : "Keyboard and mouse: where they reach (K)",
-  "version" : 2
+  "version" : 3
 }

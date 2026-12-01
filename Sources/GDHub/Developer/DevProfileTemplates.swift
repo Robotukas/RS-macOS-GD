@@ -168,33 +168,85 @@ extension DevBuiltins {
         "Something else", "Not sure",
     ]
 
-    /// Row 24 `keys-mouse-reach`: for each place the owner opens it and presses Go (the answer to the first question); then the run asks the engine to
-    /// type `gdhub`, move the pointer in a square and right-click, 5 seconds later, and the next question asks what came through.
+    static let squareAnswers = [
+        "It did not move",
+        "Tiny (smaller than a coin)",
+        "About the size of a large coin or a matchbox",
+        "About a quarter of the screen or more",
+        "It moved but not in a square",
+        "Something else", "Not sure",
+    ]
+    static let keysAnswers = [
+        "Nothing",
+        "§ space `",
+        "` space §",
+        "Two other characters (type them below)",
+        "Only one character",
+        "Something else", "Not sure",
+    ]
+    static let wheelAnswers = [
+        "It did not move",
+        "Towards the top (as a mouse wheel rolled up)",
+        "Towards the bottom",
+        "Something else", "Not sure",
+    ]
+    static let passwordAnswers = [
+        "Nothing",
+        "Five dots",
+        "Some dots, fewer or more than five",
+        "Something else", "Not sure",
+    ]
+
+    /// Row 24 `keys-mouse-reach`, version 3 (through GDHub's own keyboard and mouse in the driver): for each place the owner opens it and presses Go
+    /// (the answer to the first question); then the run asks the engine for the test of that place, 5 seconds later, and the next question asks what
+    /// came through. TextEdit is asked twice more (how big the square was; the two keys whose characters depend on the keyboard type), a long page
+    /// for the wheel and a password box for Secure Input.
     static func keysMouseReach() -> DevTemplate {
-        func place(_ key: String, _ name: String, open: String) -> [DevStep] {
-            [engineAsk("open-\(key)", "Open \(name)", "\(open) Then press Go below and, within 5 seconds, click into it. After that leave the keyboard and "
+        func place(_ key: String, openTitle: String, open: String, op: String, title: String, detail: String, choices: [String]) -> [DevStep] {
+            [engineAsk("open-\(key)", openTitle, "\(open) Then press Go below and, within 5 seconds, click into it. After that leave the keyboard and "
                            + "the mouse alone until the question comes.",
                        choices: ["Go: it is open and I will click into it now", "I could not open it", "Something else", "Not sure"]),
-             engineAsk("reach-\(key)", "What came through in \(name)?",
-                       "GDHub typed gdhub, moved the pointer in a square and right-clicked, 5 seconds after Go. Say what you saw there.",
-                       choices: reachAnswers, ops: [DevControllerOpSpec(op: "postTestInput")])]
+             engineAsk("reach-\(key)", title, detail, choices: choices, ops: [DevControllerOpSpec(op: op)])]
+        }
+        func input(_ key: String, _ name: String, open: String, extra: String = "") -> [DevStep] {
+            place(key, openTitle: "Open \(name)", open: open, op: "postTestInput", title: "What came through in \(name)?",
+                  detail: "GDHub typed gdhub, moved the pointer in a square and right-clicked, 5 seconds after Go. \(extra)Say what you saw there.",
+                  choices: reachAnswers)
         }
         var steps: [DevStep] = []
-        steps += place("mac", "TextEdit on the Mac", open: "Make a new empty document and put the cursor in it.")
+        steps += input("mac", "TextEdit on the Mac", open: "Make a new empty document and put the cursor in it.")
+        steps.append(engineAsk("size-mac", "How big was the square the pointer drew?",
+                               "The pointer was moved 200 pixels a side. How far that looks on screen shows how GDHub's pointer speeds should be scaled.",
+                               choices: squareAnswers))
+        steps += place("keys", openTitle: "Open TextEdit again", open: "Use the same document: put the cursor at the end, on a new line.", op: "postTestKeys",
+                       title: "What appeared?",
+                       detail: "GDHub typed three keys, 5 seconds after Go: the key left of 1, a space, and the key next to the left Shift. Which characters "
+                           + "they make depends on the keyboard type macOS thinks the keyboard has.",
+                       choices: keysAnswers)
+        steps += place("wheel", openTitle: "Open a long page", open: "Open any long web page or a long note and scroll it to the middle.", op: "postTestWheel",
+                       title: "Which way did the page move?",
+                       detail: "GDHub turned the wheel 5 steps up, 5 seconds after Go.", choices: wheelAnswers)
+        steps += place("password", openTitle: "Open a password box",
+                       open: "Open any website's login page and click into the password box.", op: "postTestInput",
+                       title: "What appeared in the password box?",
+                       detail: "GDHub typed gdhub (five letters), moved the pointer and right-clicked, 5 seconds after Go. Only the typing matters here: the "
+                           + "pointer square and the right-click do not.",
+                       choices: passwordAnswers)
         // Version 1 asked for GeForce NOW twice, with "Direct mouse input" on and off. GeForce NOW 2.0.90 for the Mac has no such setting (none of its
         // interface texts names it, checked 2026-12-01 after the owner asked "did you actually check is is exisit Direct mouse input off?"), so
-        // version 2 asks for GeForce NOW once, as it is.
-        steps += place("gfn", "a text box in a GeForce NOW game",
-                       open: "Start a game in GeForce NOW and bring up a place where you can type, such as a chat or a name box.")
-        steps += place("shadow", "Notepad in Shadow PC", open: "Open Shadow, start Notepad and put the cursor in a new empty document.")
+        // versions 2 and 3 ask for GeForce NOW once, as it is.
+        steps += input("gfn", "a text box in a GeForce NOW game",
+                       open: "Start a game in GeForce NOW and bring up a place where you can type, such as a chat or a name box. Click into it in the stream.")
+        steps += input("shadow", "Notepad in Shadow PC", open: "Open Shadow, start Notepad and put the cursor in a new empty document.")
         return DevTemplate(
-            id: "keys-mouse-reach", version: 2, title: "Keyboard and mouse: where they reach (K)",
-            notes: "Needs GDHub turned on in System Settings → Privacy & Security → Device Control and Data Access (called Accessibility before macOS 27; Start says so when it is not). For each place in turn "
-                + "(TextEdit on the Mac, a text box in a GeForce NOW game, Notepad in Shadow PC) you open "
-                + "it and press Go in GDHub, then click into the place within 5 seconds: the engine then types gdhub, moves the pointer in a square and "
-                + "right-clicks, and you say what came through (nothing, all of it, or each part alone). GDHub sends nothing while its own window is in front, "
-                + "so click into the place; nothing is changed on the controller or in your profiles. If a place does not see the keys, the way on is a "
-                + "keyboard and mouse of GDHub's own driver, which is a driver update and needs your word first. About 4 minutes. \(profilesPlanNote) (K, row 24).",
+            id: "keys-mouse-reach", version: 3, title: "Keyboard and mouse: where they reach (K)",
+            notes: "Runs through GDHub's own keyboard and mouse in the driver, the way every key and mouse output goes out now. It still needs the keys to be "
+                + "allowed (Start says so when they are not). For each place in turn (TextEdit on the Mac, twice; a long page; a password box; a text box in "
+                + "a GeForce NOW game; Notepad in Shadow PC) you open it and press Go in GDHub, then click into it within 5 seconds: the engine then types, "
+                + "moves the pointer or turns the wheel, and you say what came through. TextEdit also tells how big the pointer's square looked and which "
+                + "characters the two position-dependent keys made; the long page tells which way the wheel moved; the password box tells whether typing "
+                + "gets in. GDHub sends nothing while its own window is in front, so click into the place; nothing is changed on the controller or in your "
+                + "profiles. About 6 minutes. \(profilesPlanNote) (K, row 24).",
             recordReceiver: nil, requires: DevTemplateRequires(keys: true), steps: steps)
     }
 }

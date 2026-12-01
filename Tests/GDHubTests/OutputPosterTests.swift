@@ -439,6 +439,53 @@ final class OutputPosterTests: XCTestCase {
         XCTAssertEqual(r.sink.location, CGPoint(x: 500, y: 400))
     }
 
+    func testTheKeysTestWaits5sThenTypesThePositionKeysAndASpaceWithGaps() {
+        let r = PosterRig()
+        let result = Locked<(Bool, String?)?>(nil)
+        XCTAssertNil(r.poster.runTestKeys { ok, d in result.update { $0 = (ok, d) } })
+        r.flush()
+        r.advance(ms: 4900)
+        XCTAssertEqual(r.calls, [], "nothing for 5 s")
+        r.advance(ms: 100)
+        XCTAssertEqual(r.calls.count, 0, "the first key waits its gap after the 5 s")
+        r.advance(ms: 2000)
+        XCTAssertEqual(r.calls.map(\.description), ["7:53 down", "7:53 up", "7:44 down", "7:44 up", "7:100 down", "7:100 up"])
+        XCTAssertEqual(result.get()?.0, true)
+    }
+
+    func testTheKeysTestIsRefusedWithoutThePermissionAndStopsWithGDHubInFront() {
+        let r = PosterRig()
+        r.access.allowed = false
+        XCTAssertNotNil(r.poster.runTestKeys { _, _ in })
+        XCTAssertNotNil(r.poster.runTestWheel { _, _ in })
+        let r2 = PosterRig(), r3 = PosterRig()
+        let a = Locked<(Bool, String?)?>(nil), b = Locked<(Bool, String?)?>(nil)
+        XCTAssertNil(r2.poster.runTestKeys { ok, d in a.update { $0 = (ok, d) } })
+        XCTAssertNil(r3.poster.runTestWheel { ok, d in b.update { $0 = (ok, d) } })
+        r2.poster.setGUIFront(true); r3.poster.setGUIFront(true)
+        r2.advance(ms: 10_000); r3.advance(ms: 10_000)
+        XCTAssertEqual(a.get()?.0, false); XCTAssertEqual(b.get()?.0, false)
+        XCTAssertEqual(a.get()?.1, "GDHub was in front after the 5 s, so nothing was sent")
+        XCTAssertEqual(b.get()?.1, "GDHub was in front after the 5 s, so nothing was sent")
+        XCTAssertEqual(r2.calls, []); XCTAssertEqual(r3.calls, [])
+    }
+
+    func testTheWheelTestWaits5sThenTurnsTheWheelFiveStepsUp() {
+        let r = PosterRig()
+        let result = Locked<(Bool, String?)?>(nil)
+        XCTAssertNil(r.poster.runTestWheel { ok, d in result.update { $0 = (ok, d) } })
+        r.flush()
+        r.advance(ms: 4900)
+        XCTAssertEqual(r.calls, [])
+        r.advance(ms: 100)
+        XCTAssertEqual(r.calls, [.scroll(1)], "the first step at the 5 s mark")
+        r.advance(ms: 100)
+        XCTAssertEqual(r.calls, [.scroll(1), .scroll(1)], "then every 100 ms")
+        r.advance(ms: 1000)
+        XCTAssertEqual(r.calls, Array(repeating: .scroll(1), count: 5))
+        XCTAssertEqual(result.get()?.0, true)
+    }
+
     func testTheTestRunsWhileTheEditingLevelIsSetButNotWithGDHubInFront() {
         let r = PosterRig()
         r.poster.setEditing(true); r.flush()                    // a Developer run is open
@@ -491,6 +538,21 @@ final class OutputPosterTests: XCTestCase {
         XCTAssertEqual(EngineCommand.postTestInput(opID: "x").kind, .operation)
         let data = try? EngineIPC.encode(EngineCommand.postTestInput(opID: "x"))
         XCTAssertEqual(data.flatMap { try? EngineIPC.decode(EngineCommand.self, from: $0) }, .postTestInput(opID: "x"))
+        for c in [EngineCommand.postTestKeys(opID: "k"), .postTestWheel(opID: "w")] {
+            XCTAssertEqual(c.kind, .operation)
+            XCTAssertEqual(try? EngineIPC.decode(EngineCommand.self, from: EngineIPC.encode(c)), c)
+        }
+        for (name, c) in [("postTestKeys", EngineCommand.postTestKeys(opID: "k")), ("postTestWheel", .postTestWheel(opID: "w"))] {
+            let blocked = handler.begin(EngineOperation(opID: "k", name: name, deadline: 30, command: c),
+                                        context: EngineCallContext(peer: EnginePeer(pid: 1, executablePath: nil), scope: ConnectionScopedState(),
+                                                                   mayChangeController: true), finished: { _ in })
+            guard case .refused(let why) = blocked else { return XCTFail("\(blocked)") }
+            XCTAssertTrue(why.contains("not allowed to type and click"), name)
+            let missing = none.begin(EngineOperation(opID: "y", name: name, deadline: 30, command: c),
+                                     context: EngineCallContext(peer: EnginePeer(pid: 1, executablePath: nil), scope: ConnectionScopedState(),
+                                                                mayChangeController: true), finished: { _ in })
+            XCTAssertEqual(missing, .refused("this engine does not send keys or mouse"), name)
+        }
     }
 
     func testTheStatusSaysWhetherKeysAreNeededAndAllowed() {

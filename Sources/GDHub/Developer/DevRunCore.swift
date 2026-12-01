@@ -2776,6 +2776,16 @@ struct DevRunCore {
     /// What the screen says while a step's ops are asks of the engine only: the keys test is the one the owner has to be ready for.
     static func engineWorking(_ ops: [DevControllerOpSpec]) -> (title: String, detail: String)? {
         guard !ops.isEmpty, ops.allSatisfy(\.isEngineOp) else { return nil }
+        if ops.contains(where: { $0.op == "postTestWheel" }) {
+            return ("Go to the place now: GDHub turns the wheel in 5 seconds",
+                    "Click into the page you opened, then leave the keyboard and the mouse alone. GDHub turns the wheel 5 steps up. "
+                        + "It sends nothing while its own window is in front. The question comes when it is done.")
+        }
+        if ops.contains(where: { $0.op == "postTestKeys" }) {
+            return ("Go to the place now: GDHub types three keys in 5 seconds",
+                    "Click into the place you opened, then leave the keyboard and the mouse alone. GDHub types the key left of 1, a space and the key "
+                        + "next to the left Shift. It sends nothing while its own window is in front. The question comes when it is done.")
+        }
         if ops.contains(where: { $0.op == "postTestInput" }) {
             return ("Go to the place now: GDHub types, moves the pointer and right-clicks in 5 seconds",
                     "Click into the place you opened, then leave the keyboard and the mouse alone. GDHub types gdhub, moves the pointer in a square and "

@@ -478,17 +478,7 @@ final class OutputPoster: OutputPosting, @unchecked Sendable {
     /// else nil. The test goes through the gates but one: the editing level is set while a Developer run is open, so it does not stop it; GDHub
     /// in front at the 5 s mark does (the keys would go into GDHub). Any thread.
     func runTestInput(completion: @escaping (Bool, String?) -> Void) -> String? {
-        let fresh = access.isAllowed()
-        let mayPost = queue.sync { () -> Bool in
-            applyPermission(fresh)
-            return currentRoute != nil && !stopped                       // the driver's devices need no permission
-        }
-        guard mayPost else {
-            return "GDHub is not allowed to type and click yet: turn it on in \(PostEventPermission.settingsPath)"
-        }
-        queue.async { [self] in
-            testGeneration += 1
-            let generation = testGeneration
+        runTest(completion: completion, done: "typed gdhub, moved the pointer in a 200 px square, right-clicked") { [self] in
             var steps: [(delay: UInt64, action: () -> Void)] = []
             for usage in Self.testKeys {
                 steps.append((60_000_000, { [self] in
@@ -503,6 +493,56 @@ final class OutputPoster: OutputPosting, @unchecked Sendable {
                 }
             }
             steps.append((100_000_000, { [self] in routeSink.mouseButton(.right, down: true); routeSink.mouseButton(.right, down: false) }))
+            return steps
+        }
+    }
+
+    /// What `postTestKeys` types: HID 0x35, Space, HID 0x64. The two outer keys are the ones whose characters depend on the keyboard type
+    /// (ISO or ANSI; `KeyCodes`).
+    static let testPositionKeys: [UInt16] = [0x35, 0x2C, 0x64]
+    static let testKeyGapNs: UInt64 = 150_000_000
+    static let testWheelSteps = 5
+    static let testWheelGapNs: UInt64 = 100_000_000
+
+    /// `postTestKeys` (row 24 version 3): after 5 s, types HID 0x35, a space and HID 0x64, with a short gap between key presses. Same gates and
+    /// answers as `runTestInput`.
+    func runTestKeys(completion: @escaping (Bool, String?) -> Void) -> String? {
+        runTest(completion: completion, done: "typed the keys at usage 0x35, a space and usage 0x64") { [self] in
+            Self.testPositionKeys.map { usage in
+                (Self.testKeyGapNs, { [self] in
+                    guard let chord = KeyChord.key(usage) else { return }
+                    routeSink.key(chord, down: true); routeSink.key(chord, down: false)
+                })
+            }
+        }
+    }
+
+    /// `postTestWheel` (row 24 version 3): after 5 s, turns the wheel 5 steps up (what the Wheel up output sends), 100 ms apart. Same gates and
+    /// answers as `runTestInput`.
+    func runTestWheel(completion: @escaping (Bool, String?) -> Void) -> String? {
+        runTest(completion: completion, done: "turned the wheel \(Self.testWheelSteps) steps up, 100 ms apart") { [self] in
+            (0..<Self.testWheelSteps).map { i in
+                (i == 0 ? 0 : Self.testWheelGapNs, { [self] in scrollOnce(.up) })
+            }
+        }
+    }
+
+    /// The shared part of the engine's tests: the permission check now, then after 5 s the gates (GDHub in front, no way to send, stopped), then
+    /// the steps one after another (each gated again).
+    private func runTest(completion: @escaping (Bool, String?) -> Void, done: String,
+                         makeSteps: @escaping () -> [(delay: UInt64, action: () -> Void)]) -> String? {
+        let fresh = access.isAllowed()
+        let mayPost = queue.sync { () -> Bool in
+            applyPermission(fresh)
+            return currentRoute != nil && !stopped                       // the driver's devices need no permission
+        }
+        guard mayPost else {
+            return "GDHub is not allowed to type and click yet: turn it on in \(PostEventPermission.settingsPath)"
+        }
+        queue.async { [self] in
+            testGeneration += 1
+            let generation = testGeneration
+            let steps = makeSteps()
             scheduler.after(Self.testDelayNs) { [weak self] in
                 guard let self, self.testGeneration == generation else { return completion(false, "stopped before it started") }
                 guard self.canPostForTest else {
@@ -510,7 +550,7 @@ final class OutputPoster: OutputPosting, @unchecked Sendable {
                                                            : "GDHub may not type and click now, so nothing was sent")
                 }
                 self.displays = self.sink.displayBounds()
-                self.runTestSteps(steps[...], generation: generation, completion: completion)
+                self.runTestSteps(steps[...], generation: generation, done: done, completion: completion)
             }
         }
         return nil
@@ -543,15 +583,15 @@ final class OutputPoster: OutputPosting, @unchecked Sendable {
     static let testHeldUsage: UInt16 = 0x6D               // F18
     private static let testHeldSource = "developer.holdTestKey"
 
-    private func runTestSteps(_ steps: ArraySlice<(delay: UInt64, action: () -> Void)>, generation: Int,
+    private func runTestSteps(_ steps: ArraySlice<(delay: UInt64, action: () -> Void)>, generation: Int, done: String,
                               completion: @escaping (Bool, String?) -> Void) {
-        guard let first = steps.first else { return completion(true, "typed gdhub, moved the pointer in a 200 px square, right-clicked") }
+        guard let first = steps.first else { return completion(true, done) }
         scheduler.after(first.delay) { [weak self] in
             guard let self, self.testGeneration == generation, self.canPostForTest else {
                 return completion(false, "stopped part way: GDHub was let go of everything")
             }
             first.action()
-            self.runTestSteps(steps.dropFirst(), generation: generation, completion: completion)
+            self.runTestSteps(steps.dropFirst(), generation: generation, done: done, completion: completion)
         }
     }
 }
