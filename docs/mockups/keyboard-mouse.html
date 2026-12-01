@@ -65,6 +65,9 @@ p{margin:8px 0}
 .cv .lab svg.ic{position:static}
 .lab .ic{display:inline-block;height:1.05em;width:auto;vertical-align:-0.17em;margin-right:1px}
 .lab .dots{letter-spacing:-.5px;font-size:.82em}
+.lab .ic.ms{height:1.35em;vertical-align:-0.3em}
+.menu .mi{display:inline-flex;width:22px;margin-left:-2px}
+.menu .mi .ic{height:1.15em;width:auto}
 .menu .pk .ic{display:inline-block;height:1em;width:auto;vertical-align:-0.15em}
 .htag{position:fixed;z-index:30;display:none;max-width:260px;background:#2a2a2d;color:#ececf0;border:1px solid #5a5a62;border-radius:5px;padding:3px 7px;font-size:11.5px;line-height:1.35;box-shadow:0 4px 14px rgba(0,0,0,.5);pointer-events:none}
 .lab.sel,.hot.sel{outline:2px solid var(--new);outline-offset:1px}
@@ -169,6 +172,7 @@ li{margin:4px 0}
 .prow{padding:8px 4px 6px;border-bottom:1px solid var(--line)}
 .prow .rl{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin-bottom:5px;padding:0 4px}
 .prow .rn2{font-weight:700;font-size:.86rem;cursor:pointer}
+.prow .rn2:hover{text-decoration:underline}
 .prow .rn2.fix{cursor:default}
 .prow .rs{font-size:.74rem;color:var(--muted)}
 .chiprow{display:flex;flex-wrap:nowrap;gap:6px;overflow-x:auto;padding:2px 4px 6px;-webkit-overflow-scrolling:touch}
@@ -180,9 +184,29 @@ li{margin:4px 0}
 .pc.plus{padding:4px 13px;color:var(--muted);font-weight:700}
 .addapp{padding:10px 6px 2px}
 .sheet .kt{margin-bottom:4px}
-.lib{padding:6px 2px 8px;border-bottom:1px solid var(--line)}
-.lib .lh{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:0 4px 6px}
-.lib .lh b{flex:1;font-size:.9rem}
+.pm2{display:flex;border:1px solid var(--line);border-radius:9px;overflow:hidden;min-height:320px;margin:0 2px}
+.pl{width:200px;flex:none;border-right:1px solid var(--line);background:#18181b;display:flex;flex-direction:column;min-width:0}
+.pm2.narrow .pl{width:100%;border-right:0}
+.pr{flex:1;min-width:0;padding:6px 4px 8px}
+.pl .q{margin:8px;padding:5px 9px;border-radius:7px;border:1px solid #4a4a53;background:#101012;color:var(--text);font:inherit;font-size:.82rem;min-width:0}
+.pl .tree{flex:1;padding:0 4px 6px;overflow-y:auto}
+.pl .pin{border-bottom:1px solid var(--line);margin-bottom:4px;padding-bottom:4px}
+.pl .foot{border-top:1px solid var(--line);padding:6px 8px}
+.tr .more{margin-left:auto;padding:0 5px;color:var(--muted);border-radius:4px;flex:none}
+.tr .more:hover{background:#3a3a41;color:var(--text)}
+.tr.drop{outline:2px dashed var(--new)}
+.tr .nm{overflow:hidden;text-overflow:ellipsis}
+.ph2{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:2px 4px 8px;border-bottom:1px solid var(--line)}
+.ph2 b{font-size:.95rem}
+.ph2 .path{color:var(--muted);font-size:.76rem}
+.sub2{padding:6px 4px}
+.sub2 .tr{display:inline-flex;margin:2px 4px 2px 0;border:1px solid #3a3a42}
+.loose{padding:8px 4px 4px}
+.loose .lt{font-size:.78rem;color:var(--muted);margin:0 4px 5px}
+.pempty{padding:16px 8px;color:var(--muted);font-size:.86rem}
+.pbtns{display:flex;gap:8px;flex-wrap:wrap;padding:10px 4px 2px}
+.rpath{font-size:.74rem;color:var(--muted)}
+[draggable="true"]{-webkit-user-drag:element}
 .tr{display:flex;align-items:center;gap:6px;padding:3px 6px;border-radius:6px;font-size:.86rem;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tr:hover{background:#26262c}
 .tr.sel{background:var(--new-soft);outline:1px solid var(--new)}
@@ -217,12 +241,22 @@ li{margin:4px 0}
 </head>
 <body>
 <main>
-<p class="small">GDHub · mockup · version 6 · 1 December 2026 · versions 1 to 5 were reviewed the same day · for "Keyboard and mouse on controls" (plan v5, phase K) · nothing here is built yet</p>
+<p class="small">GDHub · mockup · version 8 · 1 December 2026 · versions 1 to 7 were reviewed the same day · for "Keyboard and mouse on controls" (plan v5, phase K) · nothing here is built yet</p>
 <h1>GDHub Keys and Mouse Mockup</h1>
 <p class="lead">In Mapping mode, any button can now press a key on the keyboard, a media key or a mouse button, and a stick can move the mouse pointer or press W A S D or the arrow keys. What you pick is saved in the profile on the chip, so each app's profile can have its own keys. The screen is drawn from your own saved layout and it works: tap a label or a button for its menu.</p>
 
-<div class="chg"><b>What versions 2 to 6 changed <span class="tag new">v2</span> <span class="tag new">v3</span> <span class="tag new">v4</span> <span class="tag new">v5</span> <span class="tag new">v6</span></b>
-<p class="small">From your reviews of versions 1 to 5. The version 2, 4 and 5 changes are marked "v2", "v4" and "v5" on the screen.</p>
+<div class="chg"><b>What versions 2 to 8 changed <span class="tag new">v2</span> <span class="tag new">v3</span> <span class="tag new">v4</span> <span class="tag new">v5</span> <span class="tag new">v6</span> <span class="tag new">v7</span> <span class="tag new">v8</span></b>
+<p><b>Version 8: folders for many games</b> <span class="tag new">v8</span></p>
+<ul>
+<li><b>Edit profiles… is a two-panel screen.</b> On the left, like a Finder sidebar: a search field ("Search games and profiles"), "Any other app" and "Not in a folder" pinned, then the folders with their subfolders (any depth), each with a small count, and "New folder" at the bottom. Folders hold games and apps as well as profiles. A folder's ⋯ (or a right-click) opens New subfolder…, Rename…, Move to ▸, Delete folder… (what is in it moves up).</li>
+<li><b>On the right, what is in the selected folder</b>: its subfolders, then each game or app with its numbered profile chips and "+", then the profiles in the folder that none of those games use. An empty folder says so. "+ Add app" and "New profile" add to the selected folder. A search looks in every folder and shows each result's folder in grey.</li>
+<li><b>Moving</b>: a game's name has Move to folder ▸; a profile has Move to folder ▸. On a computer you can also drag a game, a profile or a folder onto a folder on the left.</li>
+<li><b>On a phone</b> the panels take turns: the folder list first; tapping a folder shows its contents, with "‹ Folders" at the top to go back.</li>
+<li><b>The chip menu stays short</b>: the profiles of the app in front, then <b>Other profiles ▸</b>, which follows the folders to the side; picking one there switches to it now, and each folder's list ends with "Add to …" for the app in front. Then New profile…, Rename…, Colour ▸, Delete…, Edit profiles….</li>
+<li>The Library block of version 4 is gone; the left panel replaces it.</li>
+</ul>
+<p><b>Version 7</b> <span class="tag new">v7</span>: a remapped G1 to G5 shows only its pick's symbol (for example "⌘⇥" at G1's place, in orange); an unchanged G key still says "G1"; a G key set to Nothing shows a grey ⊘; the tooltip still gives the full words. <b>Mouse picks are drawn as a small mouse showing the button itself</b>, no letters: left half filled for Left click, right half for Right click, the wheel for Middle click, the wheel with ↑ or ↓ for Wheel up and down, and ◀ or ▶ beside the mouse for Back and Forward. The same pictures are on the labels, in the Mouse ▸ submenu before the words, and on the grey pick of its row.</p>
+<p class="small">From your reviews of versions 1 to 6. The version 2, 4 and 5 changes are marked "v2", "v4" and "v5" on the screen.</p>
 <p><b>Version 6: short symbols on the labels, the words in a tooltip</b> <span class="tag new">v6</span></p>
 <ul>
 <li><b>A label shows what is sent as symbols, on one line</b>, after the control's own name:
@@ -367,15 +401,26 @@ li{margin:4px 0}
   var devMenus=false, mode=null, learnId=null, learned=false, sleep='15 min', mbOpen=null;          // v4
   // v4: profiles, as in the approved profiles mockup (one list per app; "Any other app" for the rest).
   var COL=[['Red','#ff4f4f'],['Orange','#ff9a2e'],['Yellow','#ffd60a'],['Green','#34c759'],['Cyan','#30c8d8'],['Blue','#3d8bff'],['Purple','#a66bff'],['White','#f4f4f8']];
-  var RUNNING=['GeForce NOW','Shadow PC','Steam','Safari'];
+  var RUNNING=['GeForce NOW','Shadow PC','Steam','Safari','Music','Xcode'];
   var PR, ROWS, OTHER, ACTIVE, FRONT, pn, PM=null, SH=null, FOLD, OPEN, fn;
-  function freshProfiles(){ PR={def:{name:'Default',col:'#34c759',vol:true},paddles:{name:'Paddles as buttons',col:'#f4f4f8',vol:true},
-      racing:{name:'Racing',col:'#ff4f4f',vol:true},shooter:{name:'Shooter',col:'#3d8bff',vol:true}};
-    PR.f1wf={name:'F1 wheel-feel',col:'#ffd60a',vol:true}; PR.kart={name:'Kart',col:'#ff9a2e',vol:true};
-    FOLD={f1:{name:'Racing',parent:null},f2:{name:'Sim',parent:'f1'},f3:{name:'Arcade',parent:'f1'},f4:{name:'Shooters',parent:null},f5:{name:'Tactical',parent:'f4'}};
-    PR.racing.folder='f1'; PR.f1wf.folder='f2'; PR.kart.folder='f3'; PR.shooter.folder='f5';
-    OPEN={f1:1,f2:1,f3:1,f4:1,f5:1}; fn=6;
-    ROWS=[{app:'GeForce NOW',ids:['racing','shooter']}]; OTHER=['def','paddles']; ACTIVE='def'; FRONT='*'; pn=1; }
+  var PSEL='*', PQ='', PVIEW='list';    // v8: the selected folder ('*' Any other app, 'top' Not in a folder), the search, the phone's panel
+  function freshProfiles(){
+    // Invented example games; GeForce NOW, Shadow PC, Finder and Safari are real apps on this Mac.
+    PR={def:{name:'Default',col:'#34c759',vol:true},paddles:{name:'Paddles as buttons',col:'#f4f4f8',vol:true},
+      racing:{name:'Racing',col:'#ff4f4f',vol:true,folder:'f1'},wheel:{name:'Wheel feel',col:'#ffd60a',vol:true,folder:'f2'},
+      kart:{name:'Kart',col:'#ff9a2e',vol:true,folder:'f3'},shooter:{name:'Shooter',col:'#3d8bff',vol:true,folder:'f4'},
+      quiet:{name:'Quiet steps',col:'#a66bff',vol:false,folder:'f5'},aim:{name:'Fast aim',col:'#30c8d8',vol:true,folder:'f6'},
+      night:{name:'Night drive',col:'#3d8bff',vol:true,folder:'f2'}};
+    FOLD={f1:{name:'Racing',parent:null},f2:{name:'Sim',parent:'f1'},f3:{name:'Arcade',parent:'f1'},f4:{name:'Shooters',parent:null},
+      f5:{name:'Tactical',parent:'f4'},f6:{name:'Arena',parent:'f4'},f7:{name:'Streaming',parent:null},f8:{name:'Desktop',parent:null}};
+    OPEN={f1:1,f4:1}; fn=9;
+    ROWS=[{app:'Circuit Pro 26',ids:['wheel','racing'],folder:'f2'},{app:'Rally Ridge',ids:['racing'],folder:'f2'},{app:'Endurance Night',ids:['wheel'],folder:'f2'},
+      {app:'Neon Drift',ids:['kart'],folder:'f3'},{app:'Kart Party',ids:['kart','def'],folder:'f3'},
+      {app:'Breach Team',ids:['shooter'],folder:'f5'},{app:'Silent Sector',ids:['quiet','shooter'],folder:'f5'},
+      {app:'Arena Blitz',ids:['aim'],folder:'f6'},{app:'Skyline Clash',ids:['aim','shooter'],folder:'f6'},
+      {app:'GeForce NOW',ids:['racing','shooter'],folder:'f7'},{app:'Shadow PC',ids:['def'],folder:'f7'},
+      {app:'Finder',ids:['def'],folder:'f8'},{app:'Safari',ids:['def','paddles'],folder:'f8'}];
+    OTHER=['def','paddles']; ACTIVE='def'; FRONT='*'; pn=1; PSEL='*'; PQ=''; PVIEW='list'; }
   freshProfiles();
   var SLEEPS=['Off','5 min','10 min','15 min','30 min','60 min'];                                        // SleepSetting.presets
   var RECENT=[{k:'E',m:{}},{k:'R',m:{}},{k:'Tab',m:{}},{k:'Esc',m:{}},{k:'1',m:{}}];   // keys used lately (an example list)
@@ -408,13 +453,29 @@ li{margin:4px 0}
   var MSYM={'Left click':'L','Right click':'R','Middle click':'M','Back':'4','Forward':'5','Wheel up':'↑','Wheel down':'↓'};
   var VS='︎';   // keeps ⏯ ⏭ ⏮ as text, not emoji, on a phone
   var MEDSYM={'Play/Pause':'⏯'+VS,'Next track':'⏭'+VS,'Previous track':'⏮'+VS};
+  // v7: a mouse that shows the button itself (template images in the app). The outline is two buttons over a body and a
+  // wheel between them; the pressed part is filled. Wheel up/down add an arrow beside it, Back/Forward a triangle.
+  function mouseIcon(n){
+    var ox=(n==='Back')?6:1, w=(n==='Left click'||n==='Right click'||n==='Middle click')?12:18;
+    var T=function(x,y){return 'translate('+x+' '+y+')';};
+    var body='<g transform="'+T(ox,0)+'"><rect x="1" y="1" width="10" height="14" rx="4" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M1 7.4h10M6 1v1.5" stroke="currentColor" stroke-width="1.1"/>';
+    if(n==='Left click') body+='<path d="M6 7.4H1.1V5A3.9 3.9 0 0 1 5 1.1H6z" fill="currentColor"/>';
+    if(n==='Right click') body+='<path d="M6 7.4V1.1H7A3.9 3.9 0 0 1 10.9 5V7.4z" fill="currentColor"/>';
+    var wheelOn=(n==='Middle click'||n==='Wheel up'||n==='Wheel down');
+    body+='<rect x="4.8" y="2.6" width="2.4" height="3.8" rx="1.2" fill="'+(wheelOn?'currentColor':'none')+'" stroke="'+(n==='Left click'||n==='Right click'?'var(--wheel,currentColor)':'currentColor')+'" stroke-width="1"/></g>';
+    if(n==='Wheel up') body+='<path d="M15 12.5V3.5M12.9 5.8L15 3.5l2.1 2.3" fill="none" stroke="currentColor" stroke-width="1.4"/>';
+    if(n==='Wheel down') body+='<path d="M15 3.5v9M12.9 10.2L15 12.5l2.1-2.3" fill="none" stroke="currentColor" stroke-width="1.4"/>';
+    if(n==='Back') body+='<path d="M4.6 4.6v6.8L.6 8z" fill="currentColor"/>';
+    if(n==='Forward') body+='<path d="M13.4 4.6v6.8L17.4 8z" fill="currentColor"/>';
+    return '<svg class="ic ms" viewBox="0 0 '+w+' 16" role="img" aria-label="'+esc(n)+'">'+body+'</svg>';
+  }
   function keySym(k){ return esc(KSYM[k]||(k.indexOf('Keypad ')===0?'KP'+k.slice(7):k)); }
   function chordSym(k){ var p=''; MODS.forEach(function(m){ if(k.m[m[0]]&&m[1]!==k.k) p+=m[1]; }); return p+keySym(k.k); }
   function chordWords(k){ var p=[]; MODS.forEach(function(m){ if(k.m[m[0]]&&m[1]!==k.k) p.push(MWORD[m[0]]); }); p.push(KWORD[k.k]||k.k); return p.join(' + '); }
   function symFor(v,id){
     if(isKey(v)) return KC[id]?chordSym(KC[id]):esc(outName(v));
     var n=outName(v);
-    if(isMouse(v)) return ICON.mouse+esc(MSYM[n]||n);
+    if(isMouse(v)) return mouseIcon(n);
     if(isMedia(v)) return SPK[n]?ICON.speaker(SPK[n]):esc(MEDSYM[n]||n);
     return esc(sh(v));
   }
@@ -470,7 +531,9 @@ li{margin:4px 0}
       var two=false, sym=ch?labelSym(c.id):'';                         // v6: one line, the pick as symbols
       var cls='lab'+(ch?(none?' remapped none':' remapped'):'')+(two?' two '+c.labelAnchor:'')+(c.id===cur||c.id===learnId?' sel':'');
       labs+='<span class="hot'+(c.id===cur?' sel':'')+'" data-c="'+c.id+'" aria-label="'+esc(c.label)+'" style="left:'+(hx-r).toFixed(1)+'px;top:'+(hy-r).toFixed(1)+'px;width:'+(2*r).toFixed(1)+'px;height:'+(2*r).toFixed(1)+'px"></span>';
-      labs+='<span class="'+cls+'" data-c="'+c.id+'" style="left:'+lx.toFixed(1)+'px;top:'+ly.toFixed(1)+'px;transform:'+tr+';font-size:'+fs.toFixed(1)+'px">'+esc(c.label)+(ch?' <span class="to">→ '+sym+'</span>':'')+'</span>';
+      var gk=/^g[1-5]$/.test(c.id)&&ch;                             // v7: a remapped G1 to G5 shows only its pick's symbol
+      if(gk&&none) sym='⊘';                                            // Nothing, in grey
+      labs+='<span class="'+cls+'" data-c="'+c.id+'" style="left:'+lx.toFixed(1)+'px;top:'+ly.toFixed(1)+'px;transform:'+tr+';font-size:'+fs.toFixed(1)+'px">'+(gk?'<span class="to">'+sym+'</span>':esc(c.label)+(ch?' <span class="to">→ '+sym+'</span>':''))+'</span>';
     });
     return h+svg+'</svg>'+labs+'</div>';
   }
@@ -479,7 +542,7 @@ li{margin:4px 0}
     if(mode==='dev') return ['Developer mode, as today.','hint'];
     if(mode==='edit') return ['Edit layout, as today.','hint'];
     if(mode==='relearn') return [learnId?'':'Click a label or a button on the picture.','hint'];
-    if(mode==='profiles') return ['Click a folder, a profile or a chip for its menu; the triangles open and close folders. Click an app\'s name to remove the app.','hint'];
+    if(mode==='profiles') return ['Click a folder to see what is in it; ⋯ is its menu. Click a game\'s name, a profile or a chip for its menu.','hint'];
     if(!perm&&anyKM()) return ['Keys and mouse do nothing yet: GDHub needs your OK (the line at the top).','hint warn'];
     return [mapping?'Mapping: click a label or a button to choose what it sends.':'Live view. Switch Mapping on to change what a button sends.','hint'];
   }
@@ -630,7 +693,7 @@ li{margin:4px 0}
   function paintMode(){
     var b=$('modebar'), h='', lrn=false;
     if(mode==='dev') h='<b>Developer mode</b><span class="sp">The template picker and the run panel show here, as today.</span><span class="btn on" data-m="done">Developer ✓ Done</span>';
-    else if(mode==='profiles') h='<b>Profiles</b> <span class="tag new">v4</span><span class="sp">The library of folders and profiles, then one row per app. "+" adds a profile to an app.</span><span class="btn on" data-m="done">Done</span>';
+    else if(mode==='profiles') h='<b>Profiles</b> <span class="tag new">v4</span><span class="sp">Folders on the left; what is in the selected one on the right.</span><span class="btn on" data-m="done">Done</span>';
     else if(mode==='edit') h='<b>Edit layout</b><span class="sp">Drag labels and points, as today.</span><span class="btn on" data-m="done">Done (lock layout)</span>';
     else if(mode==='relearn'){ lrn=!!learnId;
       if(!learnId) h='<b>Click the control to re-learn</b><span class="sp"></span><span class="btn" data-m="done">Cancel</span>';
@@ -647,7 +710,7 @@ li{margin:4px 0}
     var v=VAL[id];
     if(key==='ctl') CTRL.forEach(function(g,gi){ if(gi) h+=SEP; g.forEach(function(x){h+=itemFor(id,v,x,x,'');}); });
     else if(key==='media') MEDIA.forEach(function(x){h+=itemFor(id,v,x,'media:'+x,' nw');});
-    else if(key==='mouse') MOUSE.forEach(function(x){h+=itemFor(id,v,x,'mouse:'+x,' nw');});
+    else if(key==='mouse') MOUSE.forEach(function(x){ h+=it(v==='mouse:'+x,'data-v="mouse:'+esc(x)+'"','<span class="mi">'+mouseIcon(x)+'</span>'+esc(x),' nw'); });
     else if(key==='kbd'){
       if(isKey(v)) h+=it(true,'data-a="kcur"',esc(outName(v)),' nw');
       recentFor(v).forEach(function(r,i){ h+=it(false,'data-kr="'+i+'"',esc(chordText(r)),' nw'); });
@@ -665,7 +728,7 @@ li{margin:4px 0}
   function closeFrom(L){ for(var i=Math.max(L,1);i<12;i++){ var el=$(i===1?'submenu':'sub'+i); if(el) el.style.display='none'; } CASC.length=Math.max(0,L-1); }
   function subFor(key){
     var k=key.split(':'), f=k[1]||null;
-    if(k[0]==='mvf'||k[0]==='mvp'||k[0]==='pick') return treeSub(k[0],f);
+    if(k[0]==='mvf'||k[0]==='mvp'||k[0]==='pick'||k[0]==='mvg'||k[0]==='op'||k[0]==='opadd') return treeSub(k[0],f);
     if(key==='apps'){ var h=''; ROWS.map(function(x){return x.app;}).concat(['*']).forEach(function(r){ h+=it(listFor(r).indexOf(PM.i)>=0,'data-tv="addto" data-r="'+esc(r)+'"',esc(appLabel(r))); }); return h; }
     if(key==='pcol') return swatchHTML((menuKind==='pchip'||menuKind==='lib')&&PM?PM.i:ACTIVE);
     if(menuKind==='mb') return mbSubHTML(key);
@@ -717,6 +780,9 @@ li{margin:4px 0}
   function rowOf(app){for(var i=0;i<ROWS.length;i++) if(ROWS[i].app===app) return ROWS[i]; return null;}
   function listFor(r){return r==='*'?OTHER:(rowOf(r)?rowOf(r).ids:[]);}
   function allLists(){return [OTHER].concat(ROWS.map(function(x){return x.ids;}));}
+  // v8: a profile can be deleted unless it is the only one left for "Any other app" (or, from the chip, for the app in front);
+  // a game whose only profile is deleted uses "Any other app" until it gets one again.
+  function canDelete(id,r){ if(OTHER.length===1&&OTHER[0]===id) return false; var l=r?listFor(r):null; return !(l&&l.length===1&&l[0]===id); }
   function aloneAnywhere(id){var ls=allLists(); for(var i=0;i<ls.length;i++) if(ls[i].length===1&&ls[i][0]===id) return true; return false;}
   function colName(c){for(var i=0;i<COL.length;i++) if(COL[i][1]===c) return COL[i][0]; return 'Custom';}
   function nextCol(){ var used={}; Object.keys(PR).forEach(function(k){used[PR[k].col]=1;}); for(var i=0;i<COL.length;i++) if(!used[COL[i][1]]) return COL[i][1]; return COL[Object.keys(PR).length%COL.length][1]; }
@@ -727,13 +793,22 @@ li{margin:4px 0}
   function subFolders(f){ return Object.keys(FOLD).filter(function(k){return FOLD[k].parent===(f||null);}).sort(function(a,b){return FOLD[a].name.localeCompare(FOLD[b].name);}); }
   function profsIn(f){ return Object.keys(PR).filter(function(k){return (PR[k].folder||null)===(f||null);}); }
   function isUnder(f,anc){ while(f){ if(f===anc) return true; f=FOLD[f].parent; } return false; }
+  function gamesIn(f){ return ROWS.filter(function(x){return (x.folder||null)===(f||null);}).map(function(x){return x.app;}); }
+  function countDeep(f){ return gamesIn(f).length+profsIn(f).length+subFolders(f).reduce(function(s,k){return s+countDeep(k);},0); }
   function hasProfDeep(f){ return profsIn(f).length>0||subFolders(f).some(hasProfDeep); }
   function folderPath(f){ var p=[]; while(f){ p.unshift(FOLD[f].name); f=FOLD[f].parent; } return p.join(' ▸ '); }
-  function folderOptions(sel){ var h='<option value="">Top level</option>'; (function walk(f,d){ subFolders(f).forEach(function(k){ h+='<option value="'+k+'"'+(k===sel?' selected':'')+'>'+'\u00a0\u00a0\u00a0'.repeat(d)+esc(FOLD[k].name)+'</option>'; walk(k,d+1); }); })(null,1); return h; }
+  function folderOptions(sel){ var h='<option value="">Not in a folder</option>'; (function walk(f,d){ subFolders(f).forEach(function(k){ h+='<option value="'+k+'"'+(k===sel?' selected':'')+'>'+'\u00a0\u00a0\u00a0'.repeat(d)+esc(FOLD[k].name)+'</option>'; walk(k,d+1); }); })(null,1); return h; }
   // A folder tree as sideways menus. kind: mvf (move a folder), mvp (move a profile), pick (add a profile to an app row).
   function treeSub(kind,f){
-    var S='<div class="sep"></div>', h='', here=(kind==='mvf')?FOLD[PM.f].parent:(kind==='mvp'?(PR[PM.i].folder||null):undefined);
-    if(kind!=='pick'){ h+=it(here===(f||null),'data-tv="'+kind+'" data-f="'+(f||'')+'"',f?'In "'+esc(FOLD[f].name)+'"':'Top level'); }
+    var S='<div class="sep"></div>', h='', here=(kind==='mvf')?FOLD[PM.f].parent:(kind==='mvp'?(PR[PM.i].folder||null):(kind==='mvg'?(rowOf(PM.r).folder||null):undefined));
+    if(kind==='op'||kind==='opadd'){ // the chip's Other profiles ▸: follow the folders; a pick switches to it now
+      var fl=listFor(FRONT), subsO=subFolders(f).filter(hasProfDeep), psO=profsIn(f).filter(function(i){return kind==='op'||fl.indexOf(i)<0;});
+      if(kind==='op') subsO.forEach(function(k){ h+=it(false,'data-a="op:'+k+'"','<span class="fi">'+FICON+'</span> '+esc(FOLD[k].name)+'<span class="arr">▸</span>',' par'); });
+      if(psO.length&&subsO.length&&kind==='op') h+=S;
+      psO.forEach(function(i){ h+=it(kind==='op'&&i===ACTIVE,'data-tv="'+kind+'" data-i="'+i+'"',dot(PR[i].col)+' '+esc(PR[i].name)); });
+      if(kind==='op'&&profsIn(f).some(function(i){return fl.indexOf(i)<0;})) h+=S+it(false,'data-a="opadd:'+(f||'')+'"','Add to '+esc(appLabel(FRONT))+'<span class="arr">▸</span>',' par');
+      return h||tx(kind==='opadd'?'Every profile here is already in '+esc(appLabel(FRONT)):'No profiles here'); }
+    if(kind!=='pick'){ h+=it(here===(f||null),'data-tv="'+kind+'" data-f="'+(f||'')+'"',f?'In "'+esc(FOLD[f].name)+'"':(kind==='mvf'?'Top level':'Not in a folder')); }
     var subs=subFolders(f).filter(function(k){ return kind==='mvf'?!isUnder(k,PM.f):(kind==='pick'?hasProfDeep(k):true); });
     if(subs.length&&h) h+=S;
     subs.forEach(function(k){
@@ -747,14 +822,16 @@ li{margin:4px 0}
     return h;
   }
   function deleteProfile(id){ delete PR[id]; allLists().forEach(function(l){ var i=l.indexOf(id); if(i>=0) l.splice(i,1); });
-    if(ACTIVE===id){ var l=listFor(FRONT); ACTIVE=l[0]; } if(PM&&PM.i===id) PM=null; }
+    if(ACTIVE===id){ var l=listFor(FRONT); ACTIVE=l[0]||OTHER[0]; } if(PM&&PM.i===id) PM=null; }
   function chipMenuHTML(){
     var l=listFor(FRONT), p=PR[ACTIVE], q='"'+esc(p.name)+'"', S='<div class="sep"></div>', h='<div class="hd">'+esc(appLabel(FRONT))+'</div>';
     l.forEach(function(id,i){ h+=it(id===ACTIVE,'data-pa="pick" data-i="'+id+'"','<span class="nb">'+(i+1)+'</span> '+dot(PR[id].col)+' '+esc(PR[id].name)); });
+    var away=l.indexOf(ACTIVE)<0;   // in use from Other profiles ▸
+    h+=it(away,'data-a="op:"','Other profiles <span class="tag new">v8</span>'+(away?'<span class="pk">'+esc(PR[ACTIVE].name)+'</span>':'')+'<span class="arr">▸</span>',' nw par');
     h+=S+it(false,'data-pa="new" data-r="'+esc(FRONT)+'"','New profile… <span class="tag new">v4</span>',' nw');
     h+=it(false,'data-pa="ren" data-i="'+ACTIVE+'"','Rename '+q+'…',' nw');
     h+=it(false,'data-a="pcol"','Colour<span class="pk">'+colName(p.col)+'</span><span class="arr">▸</span>',' nw par'+(exp==='pcol'?' open':''));
-    if(!aloneAnywhere(ACTIVE)) h+=it(false,'data-pa="del" data-i="'+ACTIVE+'"','Delete '+q+'… <span class="tag new">v4</span>',' dg');
+    if(canDelete(ACTIVE,FRONT)) h+=it(false,'data-pa="del" data-i="'+ACTIVE+'"','Delete '+q+'… <span class="tag new">v4</span>',' dg');
     return h+S+it(false,'data-pa="edit"','Edit profiles…');
   }
   function swatchHTML(id){ var h='<div class="sws">'; COL.forEach(function(c){ h+='<span class="sw'+(PR[id].col===c[1]?' on':'')+'" style="background:'+c[1]+'" title="'+c[0]+'" data-pc="'+c[1]+'"></span>'; }); return h+'</div>'; }
@@ -765,23 +842,57 @@ li{margin:4px 0}
   // Profiles mode (from the approved profiles mockup): a row of chips per app, "Any other app" last.
   function pchipHTML(r,id,pos){ var p=PR[id], act=(id===ACTIVE&&r===FRONT), sel=(PM&&PM.r===r&&PM.i===id&&menuKind==='pchip');
     return '<span class="pc'+(act?' act':'')+(sel?' sel':'')+'" data-pk="chip" data-r="'+esc(r)+'" data-i="'+id+'"><span class="nbd">'+pos+'</span>'+dot(p.col)+esc(p.name)+'</span>'; }
-  function prowHTML(r,sub){ var h='<div class="prow"><div class="rl"><span class="rn2'+(r==='*'?' fix':'')+'"'+(r==='*'?'':' data-pk="rowlab" data-r="'+esc(r)+'"')+'>'+esc(appLabel(r))+'</span>'+(sub?'<span class="rs">'+sub+'</span>':'')+'</div><div class="chiprow">';
+  function prowHTML(r,sub){ var h='<div class="prow"><div class="rl"><span class="rn2'+(r==='*'?' fix':'')+'"'+(r==='*'?'':' data-pk="rowlab" data-r="'+esc(r)+'" draggable="true" data-drag="g:'+esc(r)+'"')+'>'+esc(appLabel(r))+'</span>'+(sub?'<span class="rs">'+sub+'</span>':'')+'</div><div class="chiprow">';
     listFor(r).forEach(function(id,i){ h+=pchipHTML(r,id,i+1); });
+    if(!listFor(r).length) h+='<span class="rs" style="align-self:center;padding:0 4px">no profile of its own: it uses Any other app\'s</span>';
     return h+'<span class="pc plus" data-pk="plus" data-r="'+esc(r)+'" title="Add a profile to '+esc(appLabel(r))+'">+</span></div></div>'; }
-  function libHTML(){
-    var h='<div class="lib"><div class="lh"><b>Library</b> <span class="tag new">v4</span><span class="btn" data-tk="nfold">New folder</span><span class="btn" data-tk="nprof">New profile</span></div>';
-    (function walk(f,d){
-      subFolders(f).forEach(function(k){ var op=!!OPEN[k], n=profsIn(k).length+subFolders(k).length, sel=(menuKind==='fold'&&PM&&PM.f===k);
-        h+='<div class="tr fo'+(sel?' sel':'')+'" style="padding-left:'+(6+d*16)+'px" data-tk="fold" data-f="'+k+'"><span class="tri" data-tk="tog" data-f="'+k+'">'+(op?'▾':'▸')+'</span><span class="fi">'+FICON+'</span>'+esc(FOLD[k].name)+(op?'':' <span class="cnt">('+n+')</span>')+'</div>';
-        if(op) walk(k,d+1); });
-      profsIn(f).forEach(function(i){ var sel=(menuKind==='lib'&&PM&&PM.i===i);
-        h+='<div class="tr'+(sel?' sel':'')+'" style="padding-left:'+(6+d*16)+'px" data-tk="prof" data-i="'+i+'"><span class="tri"></span>'+dot(PR[i].col)+' '+esc(PR[i].name)+'</div>'; });
-    })(null,0);
-    return h+'</div>';
+  // v8: Profiles mode as two panels: folders on the left (a Finder-like sidebar), what is in the selected one on the right.
+  function narrowP(){ return $('profs').clientWidth<560; }
+  function treeRow(k,d){ var op=!!OPEN[k], hasSub=subFolders(k).length>0, sel=(PSEL===k);
+    return '<div class="tr fo'+(sel?' sel':'')+'" style="padding-left:'+(4+d*14)+'px" data-tk="sel" data-f="'+k+'" data-drop="'+k+'" draggable="true" data-drag="f:'+k+'">'
+      +'<span class="tri"'+(hasSub?' data-tk="tog" data-f="'+k+'"':'')+'>'+(hasSub?(op?'▾':'▸'):'')+'</span><span class="fi">'+FICON+'</span><span class="nm">'+esc(FOLD[k].name)+'</span> <span class="cnt">'+countDeep(k)+'</span>'
+      +'<span class="more" data-tk="fmenu" data-f="'+k+'" title="Folder menu">⋯</span></div>'; }
+  function treeHTML(){
+    var h='<div class="pin"><div class="tr'+(PSEL==='*'?' sel':'')+'" data-tk="sel" data-f="*"><span class="tri"></span>'+dot('#9a9aa6')+'<span class="nm">Any other app</span></div>'
+      +'<div class="tr'+(PSEL==='top'?' sel':'')+'" data-tk="sel" data-f="top" data-drop="top"><span class="tri"></span><span class="nm">Not in a folder</span> <span class="cnt">'+(gamesIn(null).length+profsIn(null).length)+'</span></div></div>';
+    (function walk(f,d){ subFolders(f).forEach(function(k){ h+=treeRow(k,d); if(OPEN[k]) walk(k,d+1); }); })(null,0);
+    return h;
+  }
+  function looseChip(i,path){ var p=PR[i];
+    return '<span class="pc'+(menuKind==='lib'&&PM&&PM.i===i?' sel':'')+'" data-tk="prof" data-i="'+i+'" draggable="true" data-drag="p:'+i+'">'+dot(p.col)+esc(p.name)+(path?' <span class="rpath">'+esc(path)+'</span>':'')+'</span>'; }
+  function searchHTML(){
+    var q=PQ.toLowerCase(), h='', games=ROWS.filter(function(x){return x.app.toLowerCase().indexOf(q)>=0;}), ps=Object.keys(PR).filter(function(i){return PR[i].name.toLowerCase().indexOf(q)>=0;});
+    games.forEach(function(x){ h+=prowHTML(x.app,'<span class="rpath">'+esc(x.folder?folderPath(x.folder):'Not in a folder')+'</span>'); });
+    if(ps.length) h+='<div class="loose"><div class="lt">Profiles</div><div class="chiprow" style="flex-wrap:wrap">'+ps.map(function(i){return looseChip(i,PR[i].folder?folderPath(PR[i].folder):'Not in a folder');}).join('')+'</div></div>';
+    return h||'<div class="pempty">Nothing matches "'+esc(PQ)+'".</div>';
+  }
+  function contentHTML(){
+    if(PSEL==='*') return prowHTML('*','used for every app that has no list of its own');
+    var f=PSEL==='top'?null:PSEL, h='', subs=subFolders(f), games=gamesIn(f), used={};
+    if(PSEL==='top') subs=[];
+    if(subs.length){ h+='<div class="sub2">'; subs.forEach(function(k){ h+='<span class="tr fo" data-tk="sel" data-f="'+k+'" data-drop="'+k+'"><span class="fi">'+FICON+'</span>'+esc(FOLD[k].name)+' <span class="cnt">'+countDeep(k)+'</span></span>'; }); h+='</div>'; }
+    games.forEach(function(a){ h+=prowHTML(a,''); listFor(a).forEach(function(i){used[i]=1;}); });
+    var loose=profsIn(f).filter(function(i){return !used[i];});
+    if(loose.length) h+='<div class="loose"><div class="lt">'+(games.length?'Profiles here that these games do not use':'Profiles here')+'</div><div class="chiprow" style="flex-wrap:wrap">'+loose.map(function(i){return looseChip(i,'');}).join('')+'</div></div>';
+    if(!h) h='<div class="pempty">This folder is empty.</div>';
+    return h+'<div class="pbtns"><span class="btn" data-pk="addapp">+ Add app</span><span class="btn" data-tk="nprof">New profile</span></div>';
+  }
+  function rightHTML(narrow){
+    var title, path='';
+    if(PQ) title='Search: "'+esc(PQ)+'"';
+    else if(PSEL==='*') title='Any other app';
+    else if(PSEL==='top') title='Not in a folder';
+    else { title=esc(FOLD[PSEL].name); var par=FOLD[PSEL].parent; if(par) path=esc(folderPath(par))+' ▸'; }
+    var h='<div class="ph2">'+(narrow?'<span class="btn" data-tk="back">‹ Folders</span>':'')+(path?'<span class="path">'+path+'</span>':'')+'<b>'+title+'</b>'
+      +(PSEL!=='*'&&PSEL!=='top'&&!PQ?'<span class="btn" data-tk="fmenu" data-f="'+PSEL+'" title="Folder menu">⋯</span>':'')+'</div>';
+    return h+(PQ?searchHTML():contentHTML());
   }
   function paintProfs(){
-    var h=libHTML(); ROWS.forEach(function(x){ h+=prowHTML(x.app,''); }); h+=prowHTML('*','used for every app that has no list of its own');
-    $('profs').innerHTML=h+'<div class="addapp"><span class="btn" data-pk="addapp">+ Add app</span></div>';
+    var nar=narrowP(), showRight=!nar||PVIEW==='content';
+    var h='<div class="pm2'+(nar?' narrow':'')+'">';
+    if(!nar||!showRight) h+='<div class="pl"><input class="q" id="pq" type="search" placeholder="Search games and profiles" value="'+esc(PQ)+'"><div class="tree" id="ptree">'+(nar&&PQ?rightHTML(false):treeHTML())+'</div><div class="foot"><span class="btn" data-tk="nfold">New folder</span></div></div>';
+    if(showRight) h+='<div class="pr" id="pright">'+rightHTML(nar)+'</div>';
+    $('profs').innerHTML=h+'</div>';
   }
   function pmenuHTML(){
     var S='<div class="sep"></div>', h='';
@@ -792,7 +903,7 @@ li{margin:4px 0}
       if(pos>0) h+=it(false,'data-pa="left"'+a,'Move left');
       if(pos<l.length-1) h+=it(false,'data-pa="right"'+a,'Move right');
       if(l.length>1) h+=it(false,'data-pa="rem"'+a,'Remove from this app');
-      if(!aloneAnywhere(id)) h+=it(false,'data-pa="del"'+a,'Delete profile',' dg');
+      if(canDelete(id,r)) h+=it(false,'data-pa="del"'+a,'Delete profile',' dg');
       return h; }
     if(menuKind==='plus') return '<div class="hd">Add a profile to '+esc(appLabel(PM.r))+'</div>'+treeSub('pick',null)+S+it(false,'data-pa="new" data-r="'+esc(PM.r)+'"','New profile…');
     if(menuKind==='fold'){ var f=PM.f, af=' data-f="'+f+'"';
@@ -802,35 +913,37 @@ li{margin:4px 0}
       h='<div class="hd">'+esc(lp.name)+'</div>'+it(false,'data-pa="ren"'+ai,'Rename…')
         +it(false,'data-a="pcol"','Colour<span class="pk">'+colName(lp.col)+'</span><span class="arr">▸</span>',' par')
         +it(false,'data-pa="lmap"'+ai,'Edit mapping')
-        +it(false,'data-a="mvp:"','Move to folder<span class="pk">'+esc(lp.folder?FOLD[lp.folder].name:'Top level')+'</span><span class="arr">▸</span>',' par')
+        +it(false,'data-a="mvp:"','Move to folder<span class="pk">'+esc(lp.folder?FOLD[lp.folder].name:'Not in a folder')+'</span><span class="arr">▸</span>',' par')
         +it(false,'data-a="apps"','Add to app<span class="arr">▸</span>',' par');
-      if(!aloneAnywhere(li)) h+=S+it(false,'data-pa="del"'+ai,'Delete profile…',' dg');
+      if(canDelete(li,null)) h+=S+it(false,'data-pa="del"'+ai,'Delete profile…',' dg');
       return h; }
     if(menuKind==='addapp'){ var any=''; RUNNING.forEach(function(x){ if(!rowOf(x)) any+=it(false,'data-pa="addit" data-r="'+esc(x)+'"',esc(x)); });
+      if(PSEL!=='*'&&PSEL!=='top') any+=(any?'<div class="ft">It goes into "'+esc(FOLD[PSEL].name)+'".</div>':'');
       return '<div class="hd">Running apps</div>'+(any?any+'<div class="ft">Apps already in the list are not shown. A new app gets a copy of Default.</div>':tx('Every running app is already in the list')); }
-    if(menuKind==='rowlab') return '<div class="hd">'+esc(PM.r)+'</div>'+it(false,'data-pa="rmapp" data-r="'+esc(PM.r)+'"','Remove app',' dg')+'<div class="nt">Its profiles stay; the app then uses "Any other app".</div>';
+    if(menuKind==='rowlab') return '<div class="hd">'+esc(PM.r)+'</div>'+it(false,'data-a="mvg:"','Move to folder<span class="pk">'+esc(rowOf(PM.r).folder?FOLD[rowOf(PM.r).folder].name:'Not in a folder')+'</span><span class="arr">▸</span>',' par')+S+it(false,'data-pa="rmapp" data-r="'+esc(PM.r)+'"','Remove app',' dg')+'<div class="nt">Its profiles stay; the app then uses "Any other app".</div>';
     return h;
   }
   function openP(kind,pm,anchor){ hideMenu(); menuKind=kind; PM=pm; paint(); var m=$('menu'); m.innerHTML=pmenuHTML(); m.style.display='block'; m.scrollTop=0; place(anchor()); }
   function reopen(){ // the menu stays open after a change that keeps it (Move, the volume tick, a colour)
-    if(menuKind==='chip') openChip(); else if(menuKind==='lib'&&PR[PM.i]) openP('lib',PM,function(){return document.querySelector('#profs .tr[data-i="'+PM.i+'"]');}); else if(menuKind==='pchip'&&PR[PM.i]) openP('pchip',PM,function(){return document.querySelector('#profs .pc[data-r="'+PM.r.replace(/"/g,'\\"')+'"][data-i="'+PM.i+'"]');}); else closeMenu(); }
+    if(menuKind==='chip') openChip(); else if(menuKind==='lib'&&PR[PM.i]) openP('lib',PM,function(){return document.querySelector('#profs [data-tk="prof"][data-i="'+PM.i+'"]');}); else if(menuKind==='pchip'&&PR[PM.i]) openP('pchip',PM,function(){return document.querySelector('#profs .pc[data-r="'+PM.r.replace(/"/g,'\\"')+'"][data-i="'+PM.i+'"]');}); else closeMenu(); }
   // The small sheets: New profile, Rename, Delete.
   function openSheet(s){ SH=s; hideMenu(); paint(); var p=s.i?PR[s.i]:null, h;
     if(s.kind==='new') h='<div class="kt">New profile</div><p class="kp">A copy of "'+esc(PR[s.from].name)+'", with the next free colour'+(s.r?', added to '+esc(appLabel(s.r)):'')+'.</p><span class="lbl2">Name</span><input id="shIn" maxlength="30" value="'+esc(nextName())+'"><span class="lbl2">Folder</span><select id="shFold">'+folderOptions(s.folder)+'</select><div class="kbtns"><span class="btn" data-sh="cancel">Cancel</span><span class="btn go" data-sh="ok">Create</span></div>';
     else if(s.kind==='ren') h='<div class="kt">Rename "'+esc(p.name)+'"</div><input id="shIn" maxlength="30" value="'+esc(p.name)+'"><div class="kbtns"><span class="btn" data-sh="cancel">Cancel</span><span class="btn go" data-sh="ok">Rename</span></div>';
     else if(s.kind==='nfold') h='<div class="kt">New folder</div><p class="kp">'+(s.parent?'Inside "'+esc(FOLD[s.parent].name)+'".':'At the top level of the library.')+'</p><input id="shIn" maxlength="30" value="New folder"><div class="kbtns"><span class="btn" data-sh="cancel">Cancel</span><span class="btn go" data-sh="ok">Create</span></div>';
     else if(s.kind==='rfold') h='<div class="kt">Rename folder "'+esc(FOLD[s.f].name)+'"</div><input id="shIn" maxlength="30" value="'+esc(FOLD[s.f].name)+'"><div class="kbtns"><span class="btn" data-sh="cancel">Cancel</span><span class="btn go" data-sh="ok">Rename</span></div>';
-    else if(s.kind==='dfold') h='<div class="kt">Delete folder "'+esc(FOLD[s.f].name)+'"?</div><p class="kp">Its profiles and subfolders move up to the folder it was in.</p><div class="kbtns"><span class="btn" data-sh="cancel">Cancel</span><span class="btn red" data-sh="ok">Delete</span></div>';
+    else if(s.kind==='dfold') h='<div class="kt">Delete folder "'+esc(FOLD[s.f].name)+'"?</div><p class="kp">Its games, profiles and subfolders move up to the folder it was in.</p><div class="kbtns"><span class="btn" data-sh="cancel">Cancel</span><span class="btn red" data-sh="ok">Delete</span></div>';
     else h='<div class="kt">Delete "'+esc(p.name)+'"?</div><p class="kp">It is removed from every app that uses it. A copy is kept in the profile backups.</p><div class="kbtns"><span class="btn" data-sh="cancel">Cancel</span><span class="btn red" data-sh="ok">Delete</span></div>';
     $('sheetw').innerHTML=h; $('sheet').style.display='flex'; var inp=$('shIn'); if(inp){ inp.focus(); inp.select(); } }
   function closeSheet(){ SH=null; $('sheet').style.display='none'; }
   function sheetOK(){ var s=SH, inp=$('shIn'), nm=inp?inp.value.trim():''; if(inp&&!nm){ inp.focus(); return; }
     if(s.kind==='new'){ var fsel=$('shFold'), fo=fsel&&fsel.value?fsel.value:null, id=newProfile(s.r,s.from,nm,fo); if(fo) OPEN[fo]=1;
       if(s.r&&s.r===FRONT) ACTIVE=id; flash='"'+nm+'" made'+(fo?' in '+folderPath(fo):'')+(s.r?', added to '+appLabel(s.r):'')+(s.r&&s.r===FRONT?', and in use now (the chip shows it).':'.'); }
-    else if(s.kind==='nfold'){ var nf='f'+(fn++); FOLD[nf]={name:nm,parent:s.parent||null}; OPEN[nf]=1; if(s.parent) OPEN[s.parent]=1; flash='Folder "'+nm+'" made.'; }
+    else if(s.kind==='nfold'){ var nf='f'+(fn++); FOLD[nf]={name:nm,parent:s.parent||null}; if(s.parent) OPEN[s.parent]=1; PSEL=nf; flash='Folder "'+nm+'" made.'; }
     else if(s.kind==='rfold'){ FOLD[s.f].name=nm; flash='Folder renamed to "'+nm+'".'; }
     else if(s.kind==='dfold'){ var up=FOLD[s.f].parent, fnm=FOLD[s.f].name;
       Object.keys(FOLD).forEach(function(k){ if(FOLD[k].parent===s.f) FOLD[k].parent=up; }); Object.keys(PR).forEach(function(k){ if(PR[k].folder===s.f) PR[k].folder=up; });
+      ROWS.forEach(function(x){ if(x.folder===s.f) x.folder=up; }); if(PSEL===s.f) PSEL=up||'top';
       delete FOLD[s.f]; flash='Folder "'+fnm+'" deleted; what was in it moved up to '+(up?'"'+FOLD[up].name+'"':'the top level')+'.'; }
     else if(s.kind==='ren'){ PR[s.i].name=nm; flash='Renamed to "'+nm+'".'; }
     else { var nm2=PR[s.i].name, was=(ACTIVE===s.i); deleteProfile(s.i); flash='"'+nm2+'" deleted.'+(was?' The chip is back on '+PR[ACTIVE].name+', '+appLabel(FRONT)+'\'s first profile.':''); }
@@ -847,14 +960,14 @@ li{margin:4px 0}
     if(pa==='lmap'){ ACTIVE=i; mode=null; mapping=true; flash='Mapping now changes '+PR[i].name+'.'; flashCls='hint flash'; closeMenu(); return; }
     if(pa==='ren'){ openSheet({kind:'ren',i:i}); return; }
     if(pa==='del'){ openSheet({kind:'del',i:i}); return; }
-    if(pa==='edit'){ mode='profiles'; mapping=false; learnId=null; PM=null; closeMenu(); return; }
+    if(pa==='edit'){ mode='profiles'; mapping=false; learnId=null; PM=null; PSEL=(FRONT!=='*'&&rowOf(FRONT)&&rowOf(FRONT).folder)||'*'; PQ=''; PVIEW='list'; closeMenu(); return; }
     if(pa==='map'){ FRONT=r; ACTIVE=i; mode=null; mapping=true; flash='Mapping now changes '+PR[i].name+' ('+appLabel(r)+').'; flashCls='hint flash'; closeMenu(); return; }
     var l=listFor(r), pos=l.indexOf(i);
     if(pa==='vol'){ PR[i].vol=!PR[i].vol; reopen(); return; }
     if(pa==='left'||pa==='right'){ var j=pa==='left'?pos-1:pos+1; l.splice(pos,1); l.splice(j,0,i); reopen(); return; }
     if(pa==='rem'){ l.splice(pos,1); if(ACTIVE===i&&FRONT===r) ACTIVE=l[0]; closeMenu(); return; }
     if(pa==='use'){ listFor(r).push(i); closeMenu(); return; }
-    if(pa==='addit'){ var nid='n'+(pn++); PR[nid]={name:'Default',col:'#34c759',vol:true}; ROWS.push({app:r,ids:[nid]}); flash=r+' added, with a copy of Default.'; flashCls='hint flash'; closeMenu(); return; }
+    if(pa==='addit'){ var nid='n'+(pn++), inF=(PSEL!=='*'&&PSEL!=='top')?PSEL:null; PR[nid]={name:'Default',col:'#34c759',vol:true,folder:inF}; ROWS.push({app:r,ids:[nid],folder:inF}); flash=r+' added, with a copy of Default.'; flashCls='hint flash'; closeMenu(); return; }
     if(pa==='rmapp'){ ROWS=ROWS.filter(function(x){return x.app!==r;}); if(FRONT===r){ FRONT='*'; ACTIVE=OTHER[0]; } flash=r+' removed. It now uses "Any other app".'; flashCls='hint flash'; closeMenu(); return; }
   }
   function hideMenu(){ $('menu').style.display='none'; closeFrom(1); cur=null; exp=null; menuKind=null; mbOpen=null; PM=null; }
@@ -876,7 +989,10 @@ li{margin:4px 0}
     var tv=t.getAttribute('data-tv');
     if(tv){ var tf=t.getAttribute('data-f')||null;
       if(tv==='mvf'){ FOLD[PM.f].parent=tf; if(tf) OPEN[tf]=1; flash='Folder "'+FOLD[PM.f].name+'" moved to '+(tf?folderPath(tf):'the top level')+'.'; }
-      else if(tv==='mvp'){ PR[PM.i].folder=tf; if(tf) OPEN[tf]=1; flash='"'+PR[PM.i].name+'" moved to '+(tf?folderPath(tf):'the top level')+'.'; }
+      else if(tv==='mvp'){ PR[PM.i].folder=tf; if(tf) OPEN[tf]=1; flash='"'+PR[PM.i].name+'" moved to '+(tf?folderPath(tf):'Not in a folder')+'.'; }
+      else if(tv==='mvg'){ rowOf(PM.r).folder=tf; if(tf) OPEN[tf]=1; flash=PM.r+' moved to '+(tf?folderPath(tf):'Not in a folder')+'.'; }
+      else if(tv==='op'){ ACTIVE=t.getAttribute('data-i'); flash=PR[ACTIVE].name+' is in use now.'; }
+      else if(tv==='opadd'){ var oi=t.getAttribute('data-i'); listFor(FRONT).push(oi); flash='"'+PR[oi].name+'" added to '+appLabel(FRONT)+'.'; }
       else if(tv==='pick'){ var pi=t.getAttribute('data-i'); listFor(PM.r).push(pi); flash='"'+PR[pi].name+'" added to '+appLabel(PM.r)+'.'; }
       else if(tv==='addto'){ var ar=t.getAttribute('data-r'), al=listFor(ar); if(al.indexOf(PM.i)<0){ al.push(PM.i); flash='"'+PR[PM.i].name+'" added to '+appLabel(ar)+'.'; } else flash='"'+PR[PM.i].name+'" is already in '+appLabel(ar)+'.'; }
       flashCls='hint flash'; closeMenu(); return; }
@@ -923,16 +1039,33 @@ li{margin:4px 0}
     var tk=closest(e.target,this,function(n){return n.getAttribute&&n.getAttribute('data-tk');});
     if(tk){ e.stopPropagation(); var k2=tk.getAttribute('data-tk'), f2=tk.getAttribute('data-f'), i2=tk.getAttribute('data-i');
       if(k2==='tog'){ hideMenu(); if(OPEN[f2]) delete OPEN[f2]; else OPEN[f2]=1; paint(); }
-      else if(k2==='nfold') openSheet({kind:'nfold',parent:null});
-      else if(k2==='nprof') openSheet({kind:'new',r:null,from:ACTIVE,folder:null});
+      else if(k2==='sel'){ hideMenu(); PSEL=f2; PQ=''; PVIEW='content'; if(f2!=='*'&&f2!=='top'){ var up=FOLD[f2].parent; while(up){ OPEN[up]=1; up=FOLD[up].parent; } } paint(); }
+      else if(k2==='back'){ hideMenu(); PVIEW='list'; PQ=''; paint(); }
+      else if(k2==='fmenu'){ if(menuKind==='fold'&&PM&&PM.f===f2){ closeMenu(); return; } flash=null; var anc=tk; openP('fold',{f:f2},function(){return document.querySelector('#profs [data-tk="fmenu"][data-f="'+f2+'"]')||anc;}); }
+      else if(k2==='nfold') openSheet({kind:'nfold',parent:(PSEL!=='*'&&PSEL!=='top')?PSEL:null});
+      else if(k2==='nprof') openSheet({kind:'new',r:null,from:ACTIVE,folder:(PSEL!=='*'&&PSEL!=='top')?PSEL:null});
       else if(k2==='fold'){ if(menuKind==='fold'&&PM&&PM.f===f2){ closeMenu(); return; } flash=null; openP('fold',{f:f2},function(){return document.querySelector('#profs .tr[data-f="'+f2+'"]');}); }
-      else if(k2==='prof'){ if(menuKind==='lib'&&PM&&PM.i===i2){ closeMenu(); return; } flash=null; openP('lib',{i:i2},function(){return document.querySelector('#profs .tr[data-i="'+i2+'"]');}); }
+      else if(k2==='prof'){ if(menuKind==='lib'&&PM&&PM.i===i2){ closeMenu(); return; } flash=null; openP('lib',{i:i2},function(){return document.querySelector('#profs [data-tk="prof"][data-i="'+i2+'"]');}); }
       return; }
     var t=closest(e.target,this,function(n){return n.getAttribute&&n.getAttribute('data-pk');}); if(!t) return; e.stopPropagation();
     var k=t.getAttribute('data-pk'), r=t.getAttribute('data-r'), i=t.getAttribute('data-i');
     if(k==='chip'){ if(menuKind==='pchip'&&PM&&PM.r===r&&PM.i===i){ closeMenu(); return; } flash=null;
       openP('pchip',{r:r,i:i},function(){return document.querySelector('#profs .pc[data-r="'+r.replace(/"/g,'\\"')+'"][data-i="'+i+'"]');}); }
     else openP(k,{r:r},function(){ return k==='addapp'?document.querySelector('#profs [data-pk="addapp"]'):document.querySelector('#profs [data-pk="'+k+'"][data-r="'+r.replace(/"/g,'\\"')+'"]'); }); });
+  $('profs').addEventListener('contextmenu',function(e){ var r=closest(e.target,this,function(n){return n.getAttribute&&n.getAttribute('data-drop')&&n.getAttribute('data-f')&&n.getAttribute('data-f')!=='top';}); if(!r) return;
+    e.preventDefault(); e.stopPropagation(); var f3=r.getAttribute('data-f'); openP('fold',{f:f3},function(){return document.querySelector('#profs .tr[data-f="'+f3+'"]');}); });
+  $('profs').addEventListener('input',function(e){ if(e.target.id!=='pq') return; PQ=e.target.value.trim(); hideMenu();   // only the results change, so typing keeps going
+    if(narrowP()) $('ptree').innerHTML=PQ?rightHTML(false):treeHTML(); else $('pright').innerHTML=rightHTML(false); });
+  // Drag a game, a profile or a folder onto a folder on the left (a computer only; the Move to menus do the same).
+  var DRAG=null;
+  $('profs').addEventListener('dragstart',function(e){ var d=closest(e.target,this,function(n){return n.getAttribute&&n.getAttribute('data-drag');}); if(!d) return; DRAG=d.getAttribute('data-drag'); try{ e.dataTransfer.setData('text/plain',DRAG); }catch(x){} });
+  $('profs').addEventListener('dragover',function(e){ var r=closest(e.target,this,function(n){return n.getAttribute&&n.getAttribute('data-drop');}); if(!r||!DRAG) return; e.preventDefault();
+    Array.prototype.forEach.call(this.querySelectorAll('.drop'),function(x){x.classList.remove('drop');}); r.classList.add('drop'); });
+  $('profs').addEventListener('drop',function(e){ var r=closest(e.target,this,function(n){return n.getAttribute&&n.getAttribute('data-drop');}); if(!r||!DRAG) return; e.preventDefault();
+    var to=r.getAttribute('data-drop'); to=(to==='top')?null:to; var k=DRAG.slice(0,1), v=DRAG.slice(2); DRAG=null;
+    if(k==='g') rowOf(v).folder=to; else if(k==='p') PR[v].folder=to; else if(k==='f'){ if(to&&isUnder(to,v)){ flash='A folder cannot go inside itself.'; flashCls='hint warn'; paint(); return; } FOLD[v].parent=to; }
+    if(to) OPEN[to]=1; flash=(k==='g'?v:(k==='p'?'"'+PR[v].name+'"':'Folder "'+FOLD[v].name+'"'))+' moved to '+(to?folderPath(to):'Not in a folder')+'.'; flashCls='hint flash'; paint(); });
+  $('profs').addEventListener('dragend',function(){ DRAG=null; Array.prototype.forEach.call(this.querySelectorAll('.drop'),function(x){x.classList.remove('drop');}); });
   $('sheet').addEventListener('click',function(e){ e.stopPropagation(); var x=e.target.getAttribute&&e.target.getAttribute('data-sh'); if(x==='cancel') closeSheet(); else if(x==='ok') sheetOK(); });
   $('sheet').addEventListener('keydown',function(e){ if(e.key==='Enter') sheetOK(); else if(e.key==='Escape') closeSheet(); });
   $('imon').addEventListener('click',function(e){ if(!(e.target.getAttribute&&e.target.getAttribute('data-mon'))) return; e.stopPropagation(); hideMenu(); showMon=!showMon; paint(); });
@@ -1049,9 +1182,10 @@ li{margin:4px 0}
     ['Turn off after','The Controller menu with Turn off after ▸ open to the side, 15 min ticked.',function(){setup('start'); tab='front';},'mb:Controller',null,null,[[1000,function(){ openCasc(1,'sleep'); }]]],
     ['Add and delete a profile','The chip\'s menu. In a moment "New profile…" asks for a name: tap Create and the new profile is on the chip. Then open the chip again and pick Delete "…"…: it asks first, and the chip goes back to Default, the first profile.',function(){setup('start'); freshProfiles(); tab='front';},'chip',null,null,
       [[1400,function(){ openSheet({kind:'new',r:FRONT,from:ACTIVE}); }]]],
-    ['Edit profiles…','The chip\'s Edit profiles… opens Profiles mode: a row per app, "+" adds a profile, a chip\'s menu has Rename, Colour, Edit mapping, Move, Remove and Delete profile; Done at the top.',function(){setup('start'); freshProfiles(); mode='profiles'; mapping=false;}],
-    ['Organise profiles in folders','Profiles mode: the Library with Racing (Sim, Arcade) and Shooters (Tactical). GeForce NOW\'s "+" opens Racing ▸ Sim ▸ F1 wheel-feel to the side. Click a folder\'s name for New subfolder…, Move to ▸ or Delete folder…; a profile\'s for Move to folder ▸ and Add to app ▸.',function(){setup('start'); freshProfiles(); mode='profiles'; mapping=false;},null,null,null,
-      [[500,function(){ openP('plus',{r:'GeForce NOW'},function(){return document.querySelector('#profs [data-pk="plus"][data-r="GeForce NOW"]');}); }],[1000,function(){ openCasc(1,'pick:f1'); }],[1500,function(){ openCasc(2,'pick:f2'); }]]],
+    ['Edit profiles…','The chip\'s Edit profiles… opens Profiles mode on "Any other app": its row of profiles with "+"; a chip\'s menu has Rename, Colour, Edit mapping, Move, Remove and Delete profile; Done at the top.',function(){setup('start'); freshProfiles(); mode='profiles'; mapping=false; PSEL='*'; PVIEW='content';}],
+    ['Many games in folders','Profiles mode with 13 games and apps in folders: Racing ▸ Sim is selected, showing its three games with their profiles and the one profile none of them use. On a phone, "‹ Folders" goes back to the list. Try the search, a folder\'s ⋯, or a game\'s name (Move to folder ▸).',function(){setup('start'); freshProfiles(); mode='profiles'; mapping=false; PSEL='f2'; PVIEW='content'; OPEN.f1=1;}],
+    ['Other profiles from the chip','The chip\'s menu stays short: Any other app\'s two profiles, then Other profiles ▸ opens Racing ▸ Sim to the side; picking one switches to it now, and "Add to Any other app ▸" keeps it in the list.',function(){setup('start'); freshProfiles(); tab='front';},'chip',null,null,
+      [[1000,function(){ openCasc(1,'op:'); }],[1500,function(){ openCasc(2,'op:f1'); }],[2000,function(){ openCasc(3,'op:f2'); }]]],
     ['Show the Developer menus','GDHub ▸ Developer is ticked: the menu bar gets Developer, Driver and Layout after Controller and the Developer menu opens; under the picture the label check and the input monitor appear. Tap GDHub ▸ Developer again to hide all of it.',function(){setup('start'); devMenus=true; tab='front';},'mb:Developer'],
     ['Re-learn A from the Developer menu','Developer ▸ Re-learn a control…, then a click on A: the bar at the top says "Learning A: press A on the controller…", with Back and Cancel.',function(){setup('start'); devMenus=true; tab='front';},'mb:Developer',null,null,
       [[1200,function(){ hideMenu(); mode='relearn'; mapping=false; learnId=null; learned=false; }],[2200,function(){ learnId='a'; }]]]
