@@ -486,6 +486,17 @@ leaves the trigger values out.
   engine's posted keys and mouse reach a GFN stream; no driver keyboard is needed for GFN. Shadow PC: not run yet (row 25
   v2, installed 16:16, asks for TextEdit, GeForce NOW and Shadow).
 
+**Keys in a GeForce NOW game (2026-12-01 18:12):** the owner, with Dune Awakening active (SAX left and SAX right send 1):
+"Why does it work on Notes but not on GeForce Now? I mean keybinding keyboard 1", then "it does read if I press from my
+keyboard". The engine was right (profile Dune Awakening, keysNeeded and keysAllowed true). GeForce NOW's own log
+(`~/Library/Application Support/NVIDIA/GeForceNOW/geronimo.log`) says why: each time the game stream took focus (18:11:23,
+18:13:06) it logged "Enabling HIDKeyboardManager" and "Enabling HIDRawMouseManager", so in a stream it reads keyboards and
+mice from the HID devices themselves, and a key GDHub posts as a macOS event never reaches the game; the owner's real
+keyboard does. This confirms output-layer §1's finding. Row 25 v1's "All of it" for GeForce NOW (about 16:00) was not in a
+game stream: the log of that time is gone (GFN started a new log at 17:41), and a right-click menu came up, which a game
+would not show. **The way on is a keyboard and mouse of GDHub's own driver (driverkit-dext-design D8)**: a device GeForce
+NOW reads like a real one (it does not filter out virtual HID keyboards). A driver update: the owner's word first.
+
 ## UI (P6; from the approved mockup)
 
 On the existing screen, the owner's rules: a click on a label or chip opens a plain menu; a mode like Edit layout and
@@ -573,7 +584,7 @@ Mapping; hidden, not greyed; the way out at the top.
 
 ## Questions for the owner
 
-None open. Row 24 (keys and mouse) in Shadow may bring one (the driver's own keyboard and mouse if Shadow does not see the keys; GeForce NOW does).
+Open: **D8, a keyboard and mouse of GDHub's own driver**, so keys and the mouse reach a GeForce NOW game (it reads only devices in a stream; 2026-12-01 18:12). Row 24 in Shadow will say whether Shadow needs it too.
 
 ## Answers
 
