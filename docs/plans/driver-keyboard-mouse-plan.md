@@ -1,6 +1,6 @@
 # D8: GDHub's own keyboard and mouse, one path for every app
 
-Status: **plan v2, 2026-12-01, for the owner's approval** (v1 written the same evening; v2 takes in an independent review against
+Status: **plan v2, approved by the owner 2026-12-01 18:34 ("Approve")** (v1 written the same evening; v2 takes in an independent review against
 the code: 1 blocker, 13 should-fix, 7 nits, all answered below). Nothing in `Dext/`, `Shared/` or project.yml's driver block
 changes before the owner says so (safety rule 5 of docs/plans/app-profiles-plan.md).
 
@@ -171,7 +171,7 @@ changes before the owner says so (safety rule 5 of docs/plans/app-profiles-plan.
 
 | # | Phase | Done when | Status |
 |---|---|---|---|
-| 1 | D8a Driver: the input class, slots 1 and 2 in the registry, root and user client, per-slot watchdog, capabilities (branch) | Dext and core tests green; build check passes for driver 25 (not installed) | planned |
+| 1 | D8a Driver: the input class, slots 1 and 2 in the registry, root and user client, per-slot watchdog, capabilities (branch) | Dext and core tests green; build check passes for driver 25 (not installed) | ▶ current |
 | 2 | D8b Engine: `DriverHIDSink`, the queue hand-off, `keysPath`, the gate, path changes and the journal, the heartbeat, the test-key op; the strip line and Driver menu lines (branch) | Tests green | planned |
 | 3 | D8c Merge, install driver 25 (U1–U7, compare, crash watch) and measure 1–5; set the country code | Devices up; TextEdit typed; stuck-key release, sleep, keys by position, wheel and repeat measured | planned |
 | 4 | D8d Pointer speeds and wheel tuned in the engine (no driver change), row 24 v3 built | Tests green; installed app-only | planned |
@@ -194,4 +194,8 @@ test runs haiku/low; opus/high only for a dext bug sonnet cannot fix. One implem
 
 ## Questions for the owner
 
-None beyond approving this plan.
+None.
+
+## Answers
+
+2026-12-01 18:34, on plan v2: **"Approve"**.
