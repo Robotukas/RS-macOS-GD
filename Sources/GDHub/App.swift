@@ -313,6 +313,8 @@ struct GDHubApp: App {
     /// Only for Cmd-Q: the app waits for the controller to be given back its settings (`ControllerTerminationGate`).
     @NSApplicationDelegateAdaptor(GDHubAppDelegate.self) private var appDelegate
     @StateObject private var model = AppModel()
+    /// GDHub ▸ Developer (off at first): while off, the Developer, Driver and Layout menus and everything else made for developers are hidden.
+    @AppStorage(DeveloperSetting.key) private var developer = false
 
     init() {
         NSApplication.shared.setActivationPolicy(.regular)
@@ -331,16 +333,36 @@ struct GDHubApp: App {
         .commands {
             // The app has no editable text field, so ⌘Z is free to undo layout edits (enabled only while editing).
             CommandGroup(replacing: .undoRedo) { UndoCommand(device: model.envision, editor: model.envision.editor) }
-            CommandMenu("Layout") { LayoutCommands(device: model.envision, editor: model.envision.editor) }
+            // GDHub ▸ Developer: a tick, off at first.
+            CommandGroup(after: .appInfo) {
+                Divider()
+                Toggle(DeveloperSetting.menuItemTitle, isOn: $developer)
+                    .accessibilityIdentifier("app.developer")
+                Divider()
+            }
+            // Controller, then (only while Developer is ticked) Developer, Driver and Layout.
             CommandMenu("Controller") { ControllerCommands(control: model.controllerStatus) }
-            CommandMenu("Driver") { DriverCommands(driver: model.driver, device: model.envision) }
+            if developer {
+                CommandMenu("Developer") { DeveloperCommands(device: model.envision) }
+                CommandMenu("Driver") { DriverCommands(driver: model.driver, device: model.envision) }
+                CommandMenu("Layout") { LayoutCommands(device: model.envision, editor: model.envision.editor) }
+            }
         }
     }
 }
 
 struct RootView: View {
     @ObservedObject var model: AppModel
+    @AppStorage(DeveloperSetting.key) private var developer = false
     var body: some View {
+        content
+            // Unticking GDHub ▸ Developer also ends Developer mode, Edit layout and Re-learn, if one is on.
+            .onChange(of: developer) { _, on in
+                if !on { model.envision.endDeveloperTools() }
+            }
+    }
+
+    private var content: some View {
         NavigationSplitView {
             // One device for now; becomes a selectable list when more modules exist.
             List {
@@ -383,28 +405,32 @@ private struct EnvisionProScreen: View {
     @ObservedObject var control: ControllerStatusModel
     @ObservedObject var hostAudio: HostAudioState
     @AppStorage("showInputMonitor") private var showMonitor = true
+    @AppStorage(DeveloperSetting.key) private var developer = false
 
     var body: some View {
         VStack(spacing: 0) {
             ControllerView(device: device, control: control, hostAudio: hostAudio)
                 .frame(maxHeight: .infinity)
-            Divider()
-            HStack {
-                Button {
-                    showMonitor.toggle()
-                } label: {
-                    Label(showMonitor ? "Hide input monitor" : "Show input monitor",
-                          systemImage: showMonitor ? "chevron.down" : "chevron.up")
+            // The input monitor, its button and its panel are for developers (GDHub ▸ Developer): hidden, not greyed, otherwise.
+            if developer {
+                Divider()
+                HStack {
+                    Button {
+                        showMonitor.toggle()
+                    } label: {
+                        Label(showMonitor ? "Hide input monitor" : "Show input monitor",
+                              systemImage: showMonitor ? "chevron.down" : "chevron.up")
+                    }
+                    .buttonStyle(.borderless)
+                    Spacer()
                 }
-                .buttonStyle(.borderless)
-                Spacer()
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 4)
-            // Developer mode needs the height for the run panel and the drawing; it has its own live strip.
-            if showMonitor && device.dev == nil {
-                InputMonitorView(device: device)
-                    .frame(height: 220)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                // Developer mode needs the height for the run panel and the drawing; it has its own live strip.
+                if showMonitor && device.dev == nil {
+                    InputMonitorView(device: device)
+                        .frame(height: 220)
+                }
             }
         }
         .navigationTitle(device.displayName)
@@ -473,7 +499,7 @@ struct UndoCommand: View {
     }
 }
 
-/// Controller menu: battery readout and the sleep-timer presets (checkmark on the current one).
+/// Controller menu: battery readout, the profile line, "Let GDHub run the controller", "Turn off after ▸" and giving the controller back.
 struct ControllerCommands: View {
     @ObservedObject var control: ControllerStatusModel
 
@@ -495,17 +521,22 @@ struct ControllerCommands: View {
             // One plain line when the hold is paused or stopped, with its note.
             if let line = control.hold.menuLine { Text(line).font(.caption) }
         }
-        // While the controller is changed (a Developer run, or another copy of the app) the sleep setting is hidden, not greyed.
-        if !control.sleepControlHidden {
+        // "Turn off after ▸": today's sleep presets in a submenu, the current one ticked. While the controller is changed (a Developer
+        // run, or another copy of the app) it is hidden, not greyed.
+        let turnOff = TurnOffAfterMenu(setting: control.sleepSetting, hidden: control.sleepControlHidden, busy: control.isBusy,
+                                       canChange: control.canChange)
+        if !turnOff.isHidden {
             Divider()
-            Text("Sleep after").font(.caption)
-            ForEach(SleepSetting.presets, id: \.self) { preset in
-                Toggle(preset.presetLabel, isOn: SwiftUI.Binding(
-                    get: { control.sleepSetting == preset },
-                    set: { _ in control.apply(preset) }))
-                    .disabled(control.sleepSetting == nil || control.isBusy || !control.canChange)
+            Menu(turnOff.rowTitle) {
+                ForEach(turnOff.items, id: \.setting) { item in
+                    Toggle(item.title, isOn: SwiftUI.Binding(
+                        get: { item.isOn },
+                        set: { _ in control.apply(item.setting) }))
+                        .disabled(!turnOff.isEnabled)
+                }
+                if let custom = turnOff.customLine { Text(custom) }
             }
-            if let s = control.sleepSetting, !s.isPreset { Text(s.displayText) }
+            .accessibilityIdentifier("controller.turnOffAfter")
         }
         if control.showsGiveBack {
             Divider()
@@ -513,5 +544,44 @@ struct ControllerCommands: View {
                 .disabled(!control.canChange)
                 .accessibilityIdentifier("controller.giveBack")
         }
+    }
+}
+
+/// The Developer menu (shown only while GDHub ▸ Developer is ticked): Developer mode, Edit layout, Learn all (guided) and Re-learn a control….
+/// What was in the toolbar and in each control's menu moved here. An item that cannot start now is greyed (a menu-bar item keeps its place).
+struct DeveloperCommands: View {
+    @ObservedObject var device: EnvisionProDevice
+
+    var body: some View {
+        let gate = device.modeGate
+        Toggle("Developer mode", isOn: SwiftUI.Binding(
+            get: { device.dev != nil },
+            set: { on in
+                if on { _ = device.beginDeveloper() }
+                else if let dev = device.dev {
+                    if dev.isRunning { dev.stop() }
+                    device.endDeveloper()
+                }
+            }))
+            .disabled(device.dev == nil && !gate.canBeginDeveloper)
+            .accessibilityIdentifier("developer.mode")
+        Divider()
+        Toggle("Edit layout", isOn: SwiftUI.Binding(
+            get: { device.editor.isEditing },
+            set: { on in
+                if on { device.beginEditingLayout() } else { device.lockLayout() }
+            }))
+            .disabled(!device.editor.isEditing && !gate.canBeginEditing)
+            .accessibilityIdentifier("developer.editLayout")
+        Button("Learn all (guided)") { device.startGuidedLearn() }
+            .disabled(!gate.learnAllEnabled)
+            .accessibilityIdentifier("developer.learnAll")
+        Toggle("Re-learn a control…", isOn: SwiftUI.Binding(
+            get: { device.isRelearning },
+            set: { on in
+                if on { _ = device.beginRelearn() } else { device.endRelearn() }
+            }))
+            .disabled(!device.isRelearning && !gate.canBeginRelearn)
+            .accessibilityIdentifier("developer.relearn")
     }
 }

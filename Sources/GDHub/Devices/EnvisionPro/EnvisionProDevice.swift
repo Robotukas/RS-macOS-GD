@@ -152,6 +152,10 @@ final class EnvisionProDevice: ObservableObject, DeviceModule {
     @Published private(set) var remapMenuControl: String?
     /// The live view was clicked a moment ago: the toolbar hint flashes "Switch Mapping on first".
     @Published private(set) var remapHintFlashing = false
+    /// "Re-learn a control…" (Developer menu) is on: a click on a label or a button starts that control's single learn.
+    @Published private(set) var isRelearning = false
+    /// The control the Re-learn mode last started a learn on (for its bar: "<Label> learned"); nil while it waits for a click.
+    @Published private(set) var relearnTarget: String?
     /// A display-only copy of the app (the engine belongs to another copy): it cannot enter Mapping or start a learn.
     /// Set once at launch by the app.
     var displayOnly = false
@@ -441,7 +445,38 @@ final class EnvisionProDevice: ObservableObject, DeviceModule {
     var modeGate: ModeGate {
         ModeGate(isEditing: editor.isEditing, devOn: dev != nil, remapping: isRemapping,
                  learning: learn.map { $0.mode == .guided ? .guided : .single } ?? .none,
-                 displayOnly: displayOnly)
+                 displayOnly: displayOnly, relearning: isRelearning)
+    }
+
+    /// Switches "Re-learn a control…" on (it switches Mapping off first). Refused while Developer mode or Edit layout is on, while a
+    /// learn runs and in a display-only copy.
+    @discardableResult
+    func beginRelearn() -> Bool {
+        guard modeGate.canBeginRelearn else { return false }
+        endRemapping()
+        relearnTarget = nil
+        isRelearning = true
+        return true
+    }
+
+    /// Switches Re-learn off; a learn it started and that is still running is cancelled.
+    func endRelearn() {
+        guard isRelearning else { return }
+        if learn?.mode == .single { cancelLearn() }
+        isRelearning = false
+        relearnTarget = nil
+    }
+
+    /// GDHub ▸ Developer was unticked: Developer mode, Edit layout, Re-learn and a guided Learn all end (Edit layout keeps what it
+    /// autosaved, as Done does). Mapping and the live view stay.
+    func endDeveloperTools() {
+        if let session = dev {
+            if session.isRunning { session.stop() }
+            endDeveloper()
+        }
+        if editor.isEditing { lockLayout() }
+        if isRelearning { endRelearn() }
+        if learn?.mode == .guided { cancelLearn() }
     }
 
     /// Switches Mapping mode on. Refused while the layout is being edited, while Developer mode is on and in a display-only
@@ -489,6 +524,9 @@ final class EnvisionProDevice: ObservableObject, DeviceModule {
         case .selectLabel: editor.toggleSelection(controlID, extend: extendSelection)
         case .openMenu: openMenu()
         case .flashHint: flashRemapHint()
+        case .startLearn:
+            relearnTarget = controlID
+            startLearn(controlId: controlID)
         case .none: break
         }
         return action

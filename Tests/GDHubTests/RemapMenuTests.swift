@@ -26,7 +26,6 @@ final class RemapMenuTests: XCTestCase {
         XCTAssertEqual(m.header, "G1 sends")
         XCTAssertNil(m.note)
         XCTAssertEqual(titles(m), padTitles + [["Nothing"]])
-        XCTAssertEqual(m.relearnTitle, "Re-learn button…")
         XCTAssertNil(m.reset, "nothing remapped: no Reset item")
         XCTAssertEqual(m.footnote, RemapMenuModel.footnoteText, "LT and RT are marked on every button's menu")
         XCTAssertEqual(try entry(m, .pad(.guide)).title, "Guide (Xbox button)")
@@ -80,7 +79,6 @@ final class RemapMenuTests: XCTestCase {
         XCTAssertEqual(m.header, "LT sends")
         XCTAssertEqual(titles(m), padTitles + [["Nothing"]])
         XCTAssertTrue(try entry(m, .pad(.lt)).isCurrent)
-        XCTAssertEqual(m.relearnTitle, "Re-learn button…")
     }
 
     func testStartMenuNoteAndGuideDefault() throws {
@@ -96,15 +94,20 @@ final class RemapMenuTests: XCTestCase {
         XCTAssertTrue(try entry(m, .nothing).isDefault)
     }
 
-    func testStickMenuHasOnlyTheNoteAndReLearn() throws {
-        for id in ["left_stick", "right_stick"] {
+    func testStickMenuModelHasItsOwnNoteAndResetOnlyWhileRemapped() throws {
+        for (id, pressed) in [("left_stick", "L3"), ("right_stick", "R3")] {
             let m = try menu(id)
             XCTAssertEqual(m.kind, .stick)
-            XCTAssertEqual(m.note, "Sticks are not remappable in this feature.")
+            XCTAssertEqual(m.note, "Pressing the stick in is \(pressed), with its own menu.")
             XCTAssertTrue(m.groups.isEmpty)
-            XCTAssertNil(m.reset)
+            XCTAssertNil(m.reset, "the stick is at its default")
             XCTAssertNil(m.footnote)
-            XCTAssertEqual(m.relearnTitle, "Re-learn stick…")
+            XCTAssertEqual(m.current, .nothing, "the stick itself (the pad's stick) is what a stick sends until picked")
+            var map = ControlMapping.default
+            map.setOutput(.pointer(.fast), for: id)
+            let remapped = try menu(id, map)
+            XCTAssertEqual(remapped.current, .pointer(.fast))
+            XCTAssertEqual(remapped.reset, RemapMenuModel.Reset(title: "Reset to default"))
         }
         XCTAssertEqual(try menu("left_stick").header, "Left stick sends")
     }
@@ -124,7 +127,6 @@ final class RemapMenuTests: XCTestCase {
             XCTAssertEqual(m.entries.filter(\.isDefault).count, 1, id)
             XCTAssertFalse(try entry(m, .nothing).isDefault, "Nothing is a pick of its own on these keys")
             XCTAssertNil(m.reset, id)
-            XCTAssertEqual(m.relearnTitle, "Re-learn button…", id)
             XCTAssertEqual(m.entries.count, 1 + 4 + 4 + 4 + 4 + 1 + 1, id)
         }
         XCTAssertEqual(try menu("sax_left").header, "SAX left sends")

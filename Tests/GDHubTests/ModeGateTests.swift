@@ -10,7 +10,10 @@ final class ModeGateTests: XCTestCase {
                 for remap in [false, true] {
                     for learning in [ModeGate.Learning.none, .single, .guided] {
                         for display in [false, true] {
-                            out.append(ModeGate(isEditing: editing, devOn: dev, remapping: remap, learning: learning, displayOnly: display))
+                            for relearn in [false, true] {
+                                out.append(ModeGate(isEditing: editing, devOn: dev, remapping: remap, learning: learning,
+                                                    displayOnly: display, relearning: relearn))
+                            }
                         }
                     }
                 }
@@ -21,19 +24,19 @@ final class ModeGateTests: XCTestCase {
 
     func testMappingIsRefusedWhileEditingOrDeveloperOrDisplayOnly() {
         for g in allGates() {
-            XCTAssertEqual(g.canBeginRemapping, !g.isEditing && !g.devOn && !g.displayOnly, "\(g)")
+            XCTAssertEqual(g.canBeginRemapping, !g.isEditing && !g.devOn && !g.displayOnly && !g.relearning, "\(g)")
         }
     }
 
     func testEditLayoutIsRefusedWhileDeveloperOrMapping() {
         for g in allGates() {
-            XCTAssertEqual(g.canBeginEditing, !g.devOn && !g.remapping, "\(g)")
+            XCTAssertEqual(g.canBeginEditing, !g.devOn && !g.remapping && !g.relearning, "\(g)")
         }
     }
 
     func testDeveloperIsRefusedWhileEditingOrMapping() {
         for g in allGates() {
-            XCTAssertEqual(g.canBeginDeveloper, !g.devOn && !g.isEditing && !g.remapping, "\(g)")
+            XCTAssertEqual(g.canBeginDeveloper, !g.devOn && !g.isEditing && !g.remapping && !g.relearning, "\(g)")
         }
     }
 
@@ -66,6 +69,31 @@ final class ModeGateTests: XCTestCase {
         XCTAssertTrue(ModeGate(remapping: true).learnAllEnabled)
     }
 
+    func testReLearnIsAModeWithItsOwnRules() {
+        for g in allGates() {
+            XCTAssertEqual(g.canBeginRelearn, !g.devOn && !g.displayOnly && !g.isEditing && g.learning == .none && !g.relearning, "\(g)")
+            // While it is on, no other mode and no Learn all may begin; it ends Mapping itself, so Mapping on does not refuse it.
+            if g.relearning { XCTAssertFalse(g.learnAllEnabled, "\(g)") }
+        }
+        XCTAssertTrue(ModeGate(remapping: true).canBeginRelearn, "beginning it switches Mapping off")
+        XCTAssertFalse(ModeGate(displayOnly: true).canBeginRelearn)
+        XCTAssertTrue(ModeGate(relearning: true).editingLevel, "it holds the engine's profile like the other modes")
+        XCTAssertFalse(ModeGate().editingLevel)
+        XCTAssertTrue(ModeGate(remapping: true).editingLevel)
+        XCTAssertTrue(ModeGate(learning: .single).editingLevel)
+        XCTAssertFalse(ModeGate(relearning: true).mappingButtonEnabled)
+    }
+
+    func testAClickInReLearnPicksTheControlToLearn() {
+        XCTAssertEqual(ModeGate(relearning: true).clickAction(on: .label), .startLearn)
+        XCTAssertEqual(ModeGate(relearning: true).clickAction(on: .hotspot), .startLearn)
+        // A learn that is running keeps going: a second click starts nothing.
+        XCTAssertEqual(ModeGate(learning: .single, relearning: true).clickAction(on: .label), .none)
+        XCTAssertEqual(ModeGate(displayOnly: true, relearning: true).clickAction(on: .label), .none)
+        XCTAssertEqual(ModeGate(devOn: true, relearning: true).clickAction(on: .label), .none)
+        XCTAssertTrue(ModeGate(relearning: true).labelsHitTestable)
+    }
+
     func testTheMappingButtonStaysUsableToSwitchMappingOff() {
         XCTAssertTrue(ModeGate().mappingButtonEnabled)
         XCTAssertTrue(ModeGate(remapping: true).mappingButtonEnabled)
@@ -95,7 +123,8 @@ final class ModeGateTests: XCTestCase {
     }
 
     func testAClickNeverDependsOnALearn() {
-        for g in allGates() {
+        // (Re-learn is the one mode where a click does depend on it: a running learn takes no second click.)
+        for g in allGates() where !g.relearning {
             var other = g
             other.learning = .none
             for t in [ModeGate.ClickTarget.label, .hotspot] {
@@ -117,6 +146,7 @@ final class ModeGateTests: XCTestCase {
         XCTAssertEqual(RemapHint.text(remapping: true, flashing: true), RemapHint.mappingOn, "a flash means nothing while Mapping is on")
         XCTAssertEqual(RemapHint.text(remapping: false, flashing: false), "Live view. Switch Mapping on to change what a button sends.")
         XCTAssertEqual(RemapHint.text(remapping: false, flashing: true), "Switch Mapping on first (button on the left).")
+        XCTAssertEqual(RemapHint.needsOK, "Keys and mouse do nothing yet: GDHub needs your OK (the line at the top).")
     }
 
     func testHintExposesTheDriverLimit() {

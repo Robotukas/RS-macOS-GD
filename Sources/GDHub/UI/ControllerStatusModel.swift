@@ -53,6 +53,8 @@ final class ControllerStatusModel: ObservableObject {
     /// engine post them (`keysAllowed`, Accessibility). false in in-app mode and before the engine says. Developer mode's row 25 reads `keysAllowed`.
     @Published private(set) var keysNeeded = false
     @Published private(set) var keysAllowed = false
+    /// Some control sends keys or the mouse and macOS has not been told GDHub may: the status strip says so, with a button for the right page.
+    var needsKeysPermission: Bool { keysNeeded && !keysAllowed }
     /// The Controller menu shows "Let GDHub run the controller": only where the engine holds the controller and this copy may change it
     /// (hidden in in-app and display-only modes).
     var holdSettingAvailable: Bool { remote != nil && control == nil && canChange }
