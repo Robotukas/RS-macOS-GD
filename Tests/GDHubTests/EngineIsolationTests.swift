@@ -26,6 +26,7 @@ final class EngineIsolationTests: XCTestCase {
         for rel in ["Output/VirtualHID/DextClient.swift", "Output/VirtualHID/DextControlling.swift",
                     "Output/VirtualHID/DextProtocol.swift", "Output/VirtualHID/DextStatusPoller.swift",
                     "Output/VirtualHID/HIDReportSizer.swift", "Mapping/ControlMapping.swift", "Mapping/MappingStore.swift",
+                    "Mapping/Profiles.swift", "Mapping/ProfilesStore.swift", "Mapping/ProfileComposer.swift",
                     "HID/ConsumerKeyMute.swift", "Mapping/MapBlobEncoder.swift", "Mapping/EchoFilter.swift",
                     "Devices/EnvisionPro/EnvisionProReport.swift", "Shared/ControllerStatus.swift", "Shared/GDHubID.swift",
                 ] + Self.controllerFiles {
@@ -58,7 +59,9 @@ final class EngineIsolationTests: XCTestCase {
                   // C3b: the lease in the engine and what it says over the link
                   "EngineControllerLease.swift", "EngineLeaseWire.swift",
                   // P2: the controller-hold, its values and files, and the frame-edge reader
-                  "ControllerHold.swift", "ControllerHoldTypes.swift", "ControllerFrameEdges.swift"] {
+                  "ControllerHold.swift", "ControllerHoldTypes.swift", "ControllerFrameEdges.swift",
+                  // P4: the profiles, their file, the composer, and the engine's end of them
+                  "Profiles.swift", "ProfilesStore.swift", "ProfileComposer.swift", "EngineProfiles.swift", "FileValueWatcher.swift"] {
             XCTAssertTrue(names.contains(n), "\(n) is not in the scanned set")
         }
     }

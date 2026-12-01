@@ -45,6 +45,8 @@ final class ControllerStatusModel: ObservableObject {
     /// The engine's controller-hold: the setting, its state and note, and the bar colour it shows while it holds (docs/plans/
     /// app-profiles-plan.md, P2). Empty in in-app mode, where there is no hold.
     @Published private(set) var hold = HoldReadout()
+    /// The engine's active profile (docs/plans/app-profiles-plan.md, P4): id, name and colour. nil in in-app mode and before the engine says.
+    @Published private(set) var profile: ProfileReadout?
     /// The Controller menu shows "Let GDHub run the controller": only where the engine holds the controller and this copy may change it
     /// (hidden in in-app and display-only modes).
     var holdSettingAvailable: Bool { remote != nil && control == nil && canChange }
@@ -123,6 +125,7 @@ final class ControllerStatusModel: ObservableObject {
         receive(TakeoverStatus(isChanged: r.isChanged, externallyChanged: r.externallyChanged, showsGiveBack: r.showsGiveBack,
                                sleepControlHidden: r.sleepControlHidden))
         if hold != r.hold { hold = r.hold }
+        if profile != r.profile { profile = r.profile }
     }
 
     func setSleepControlHidden(_ hidden: Bool) {

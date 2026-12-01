@@ -1336,7 +1336,7 @@ final class TapSupervisorTests: XCTestCase {
     private final class MappingBox: @unchecked Sendable { var mapping: ControlMapping; init(_ m: ControlMapping) { mapping = m } }
 
     /// P2: while the controller-hold is engaged the engine drives the mapping with the paddles and SAX keys composed
-    /// (`MappingForHold`); the encoder refuses it, so the supervisor stands the driver down (INERT, the engine posts), and when the hold
+    /// (`ProfileComposer.forHold`); the encoder refuses it, so the supervisor stands the driver down (INERT, the engine posts), and when the hold
     /// ends the stored mapping is offered again and the driver drives.
     func testTheHoldsComposedMappingStandsTheDriverDownAndTheStoredOneBringsItBack() {
         let tap = FakeTap(); let s = make(path: "shadow", tap: tap)
@@ -1345,13 +1345,13 @@ final class TapSupervisorTests: XCTestCase {
         queue.sync { s.connection(up: true) }
         XCTAssertNil(s.makeReport().mappingNote)
         XCTAssertEqual(s.makeReport().armed, "shadow")
-        box.mapping = MappingForHold.effective(stored: XlateFixtures.liveShaped, holdEngaged: true)      // the hold is engaged
+        box.mapping = ProfileComposer.forHold(XlateFixtures.liveShaped, holdEngaged: true)      // the hold is engaged
         queue.sync { s.invalidateMapping() }
         XCTAssertNotNil(s.unsupportedNote)
         XCTAssertTrue(s.unsupportedNote?.contains("cannot hide the controller's own press") == true, s.unsupportedNote ?? "")
         XCTAssertEqual(s.makeReport().armed, "inert", "the driver path stands down: the App path drives")
         XCTAssertNil(s.makeReport().fallback, "not a fault")
-        box.mapping = MappingForHold.effective(stored: XlateFixtures.liveShaped, holdEngaged: false)     // the hold ended
+        box.mapping = ProfileComposer.forHold(XlateFixtures.liveShaped, holdEngaged: false)     // the hold ended
         queue.sync { s.invalidateMapping() }
         XCTAssertNil(s.unsupportedNote)
         XCTAssertEqual(s.makeReport().armed, "shadow", "the driver drives again")

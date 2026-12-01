@@ -55,21 +55,34 @@ struct HardwareDescription: Equatable, Decodable {
         var keys: [String: Int]
     }
 
+    /// The names of the files this device keeps in the data folder (beside the mapping and layout files).
+    struct Files: Equatable {
+        /// The profiles file (`ProfilesStore`): the profiles, their apps and the colour of each.
+        var profiles: String
+    }
+
     var targets: Targets?
     var mode: Mode?
     var heartbeat: Heartbeat?
     var lighting: Lighting?
     var keyTable: KeyTable?
+    var files: Files?
     /// One line per section that was left out and why (empty for a good file).
     private(set) var problems: [String] = []
 
     static let empty = HardwareDescription()
 
     init(targets: Targets? = nil, mode: Mode? = nil, heartbeat: Heartbeat? = nil, lighting: Lighting? = nil,
-         keyTable: KeyTable? = nil) {
+         keyTable: KeyTable? = nil, files: Files? = nil) {
         self.targets = targets; self.mode = mode; self.heartbeat = heartbeat
-        self.lighting = lighting; self.keyTable = keyTable
+        self.lighting = lighting; self.keyTable = keyTable; self.files = files
     }
+
+    /// The profiles file's name when a description names none (the Envision Pro's).
+    static let defaultProfilesFileName = "envision-pro-profiles.json"
+
+    /// The name of the device's profiles file in the data folder.
+    var profilesFileName: String { files?.profiles ?? Self.defaultProfilesFileName }
 
     // MARK: Reading
 
@@ -117,6 +130,12 @@ struct HardwareDescription: Equatable, Decodable {
         if let k = section(RawKeyTable.self, .keyTable) {
             keyTable = Self.validated(k, problems: &problems)
         }
+        if let f = section(RawFiles.self, .files) {
+            // A plain file name in the data folder: no folder part, and it ends in `.json`.
+            if let name = f.profiles, !name.isEmpty, !name.contains("/"), !name.hasPrefix("."), name.hasSuffix(".json") {
+                files = Files(profiles: name)
+            } else { problems.append("files: profiles must be a plain file name ending in .json") }
+        }
     }
 
     /// The most data one write frame holds (64 minus the report ID, the target and the 6 bytes of the write command).
@@ -144,7 +163,7 @@ struct HardwareDescription: Equatable, Decodable {
         return KeyTable(resource: resource, handle: handle, length: length, keep: keep, toApp: toApp, keys: keys)
     }
 
-    private enum Keys: String, CodingKey { case targets, mode, heartbeat, lighting, keyTable }
+    private enum Keys: String, CodingKey { case targets, mode, heartbeat, lighting, keyTable, files }
 
     private struct RawTargets: Decodable {
         var controller: Int?
@@ -197,6 +216,15 @@ struct HardwareDescription: Equatable, Decodable {
             leds = (try? c.decodeIfPresent(Int.self, forKey: .leds)) ?? nil
             format = (try? c.decodeIfPresent(String.self, forKey: .format)) ?? nil
             minValue = (try? c.decodeIfPresent(Int.self, forKey: .minValue)) ?? nil
+        }
+    }
+
+    private struct RawFiles: Decodable {
+        var profiles: String?
+        private enum K: String, CodingKey { case profiles }
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: K.self)
+            profiles = (try? c.decodeIfPresent(String.self, forKey: .profiles)) ?? nil
         }
     }
 

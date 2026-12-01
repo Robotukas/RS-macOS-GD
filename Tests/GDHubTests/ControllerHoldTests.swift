@@ -656,6 +656,81 @@ final class ControllerHoldTests: XCTestCase {
         await clock.advance(3)
         XCTAssertEqual(engaged.get(), [true, false], "each change once")
     }
+
+    // MARK: P4: the bar follows the active profile
+
+    private let blue = ProfileReadout(id: "B", name: "Racing", colour: "#0000FF")
+    private let green = ProfileReadout(id: "A", name: "Default", colour: "#00FF00")
+    /// LED index 0 of the lighting write: the red, green and blue planes' first byte.
+    private var barBytes: [UInt8] { [device.lighting[0], device.lighting[9], device.lighting[18]] }
+
+    func testTheStatusCarriesTheActiveProfile() throws {
+        XCTAssertNil(status().controller.profile, "nothing before the engine says")
+        host.activeProfileChanged(green)
+        XCTAssertEqual(status().controller.profile, green)
+        host.activeProfileChanged(blue)
+        XCTAssertEqual(status().controller.profile, blue)
+        // It crosses the link and the file as JSON, and an old file without it decodes with none.
+        let decoded = status().encoded().flatMap { EngineControllerStatus.decode($0) }
+        XCTAssertEqual(decoded?.controller.profile, blue)
+        let old = try XCTUnwrap(EngineControllerStatus.decode(Data(#"{"schema":1,"controller":{"batteryPercent":40}}"#.utf8)))
+        XCTAssertNil(old.controller.profile)
+    }
+
+    func testTheSetupShowsTheActiveProfilesColour() async {
+        host.activeProfileChanged(blue)               // before the controller is on: the engine says it at its start
+        await held()
+        XCTAssertEqual(barBytes, [1, 1, 0xFF], "blue; the zeros are raised to the lighting's lowest value, 1, as before")
+        XCTAssertEqual(hold.colour, "#0000FF")
+        XCTAssertEqual(hold.colourName, "Blue")
+    }
+
+    func testAColourChangeWhileHeldWritesTheBarAgainAtOnce() async {
+        await held()
+        XCTAssertEqual(barBytes, [1, 0xFF, 1])
+        let before = wrote("write 0")
+        host.activeProfileChanged(blue)
+        await clock.advance(1)
+        await ControlActor.barrier()
+        XCTAssertEqual(barBytes, [1, 1, 0xFF], "the bar is blue now")
+        XCTAssertEqual(wrote("write 0"), before + 1, "one write, not waiting for the 30 s one")
+        XCTAssertEqual(hold.colour, "#0000FF")
+        XCTAssertEqual(hold.colourName, "Blue")
+        XCTAssertEqual(hold.state, .held)
+        // The 30 s rewrite keeps sending the new colour.
+        await clock.advance(31)
+        XCTAssertEqual(barBytes, [1, 1, 0xFF])
+        // The same colour again writes nothing.
+        let settled = wrote("write 0")
+        host.activeProfileChanged(ProfileReadout(id: "C", name: "Another blue", colour: "#0000FF"))
+        await clock.advance(1)
+        XCTAssertEqual(wrote("write 0"), settled, "no extra write for a colour the bar already shows")
+        XCTAssertEqual(barBytes, [1, 1, 0xFF])
+    }
+
+    func testAColourChangeWhileTheHoldIsOffOnlyChangesWhatTheNextSetupShows() async {
+        host.start()
+        await clock.advance(0)
+        await turnOn()
+        let before = wrote("write 0")
+        host.activeProfileChanged(blue)
+        await clock.advance(1)
+        XCTAssertEqual(wrote("write 0"), before, "nothing is written while the hold is off")
+        XCTAssertNil(hold.colour)
+        let done = Flag()
+        host.setHold(true) { _, _ in done.set() }
+        await clock.advance(3)
+        XCTAssertEqual(hold.state, .held)
+        XCTAssertEqual(barBytes, [1, 1, 0xFF])
+    }
+
+    func testTheGreenProfileIsTodaysBar() async {
+        host.activeProfileChanged(green)
+        await held()
+        XCTAssertEqual(barBytes, [1, 0xFF, 1])
+        XCTAssertEqual(hold.colour, "#00FF00")
+        XCTAssertEqual(hold.colourName, "Green")
+    }
 }
 
 /// The pieces of the hold that need no controller: the edge reader's bit tests, the paddles and SAX keys composed for the hold, what the
@@ -733,8 +808,8 @@ final class ControllerHoldPiecesTests: XCTestCase {
         XCTAssertEqual(composed.effectiveOutput("sax_right"), .pad(.b))
         XCTAssertTrue(stored.outputs.isEmpty, "the stored mapping is never changed")
         XCTAssertEqual(stored, ControlMapping.default)
-        XCTAssertEqual(MappingForHold.effective(stored: stored, holdEngaged: false), stored)
-        XCTAssertEqual(MappingForHold.effective(stored: stored, holdEngaged: true), composed)
+        XCTAssertEqual(ProfileComposer.forHold(stored, holdEngaged: false), stored)
+        XCTAssertEqual(ProfileComposer.forHold(stored, holdEngaged: true), composed)
     }
 
     func testAKeyTheOwnerRemappedIsLeftAlone() {
@@ -827,4 +902,5 @@ final class ControllerHoldPiecesTests: XCTestCase {
         ops.underHold = true
         XCTAssertTrue(ops.validation(layout: layout).errors.contains { $0.contains("underHold") })
     }
+
 }

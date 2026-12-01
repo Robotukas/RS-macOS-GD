@@ -167,6 +167,18 @@ final class EngineControllerHost: ControllerCommanding, @unchecked Sendable {
         ControlActor.post { _ = control.handleInputReport(bytes) }
     }
 
+    /// P4: the active profile is now `profile` (any thread; the engine's composer says so at its start and at every switch or edit that changes
+    /// it). The status carries it, and the hold's bar takes its colour: written again at once while the hold holds.
+    func activeProfileChanged(_ profile: ProfileReadout) {
+        readout.update { $0.profile = profile }
+        if let colour = LEDColor(hex: profile.colour) {
+            let name = ProfileColours.name(forHex: profile.colour)
+            let hold = hold
+            ControlActor.post { hold.setBarColour(colour, name: name) }
+        }
+        onChange?()
+    }
+
     /// The Profile button was released (`GamepadHIDReader.onProfileReleased`): the control reads the slot soon.
     func profileReleased() {
         let control = control
