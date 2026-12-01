@@ -41,8 +41,8 @@ Three parts, each ending in something the owner uses; the next starts only on th
 | — | — | **The move** (`controller-in-engine-plan.md`, C1–C4) | Its own ledger | C1, C2 ✅; C3 ✅ (rows 13, 16, 17, 18 passed 18:36–18:41 through the engine); the SIGTERM restore is seen at the first install with the hold on; C4 docs planned |
 | 3 | P2 | The hold in the engine: the setting, set-up on every "on", the bar colour, the edge reader, the engine's software-mode rules (app-only install) | Tests green with the fake controller; installed; layout and mapping equal to their copies | ✅ done 2026-11-30 18:45: built, tested (1934 Swift + 190 Python), installed with C3 (ad0eb14, main) on driver 24, layout and mapping equal to their copies; HoldParameters from rows 19 and 20 (the colour again every 30 s as insurance, the give-back closes the lights, the table G1–G5 at 1); the setting "Let GDHub run the controller" off until the owner turns it on; nothing changed on the controller |
 | 4 | P3 | The owner lives with the hold (row 21, then a few days of play) | Row 21 passes; the owner's word that games, paddles, G keys, volume and the bar are right with the hold on | ✅ done 2026-12-01: row 21 passed (2026-11-30) and the bar is green (2026-12-01). The days of play move into P7: the owner, 2026-12-01, "Why don't we make profiles, ability to assign keyboard buttons or mouse? After this I will test for couple days and we fix dring gameplay" |
-| 5 | P4 | The app in front, seen from the engine (a measured check), and the profiles model, store, composer and migration | A front-app source that keeps the engine's isolation rules, measured; tests green; "Default" holds the owner's outputs unchanged | ▶ current: P4a (model, store, composer, migration) built ceb94bd, 1973 Swift tests pass, not installed; the source (1) measured 2026-12-01; P4b (the source in the engine) is built with P5 |
-| 6 | P5 | Switching in the engine: Profile, Profile + G1…G5, the app in front, the "Profile held" rule | Tests green; no G-key output and no volume change during a combo | planned |
+| 5 | P4 | The app in front, seen from the engine (a measured check), and the profiles model, store, composer and migration | A front-app source that keeps the engine's isolation rules, measured; tests green; "Default" holds the owner's outputs unchanged | ▶ current: P4a (model, store, composer, migration) built ceb94bd, 1973 Swift tests pass, not installed; the source (1) measured 2026-12-01; P4b (the source in the engine) and P5 are built (see the P5 row), not installed |
+| 6 | P5 | Switching in the engine: Profile, Profile + G1…G5, the app in front, the "Profile held" rule | Tests green; no G-key output and no volume change during a combo | built 2026-12-01 (not installed): `FrontAppWatcher` (window list once a second, utility queue), `ControllerFrameEdges` (short press, Profile + G, the hold's pad mask and mute logic), `ProfileSwitcher` + `EditingLevel` (link command `setEditing`, ends with the connection), `ConsumerKeyMute.setTemporary` (fast path); the "Profile held" timing is measured in row 24 |
 | 7 | K | Keyboard and mouse on controls: the outputs, the engine's event poster, the Accessibility permission, the reach check (row 25) | Tests green; every held key and button let go on every stop; row 25 built | planned |
 | 8 | P6 | UI: the profile chip, Profiles mode, the Controller menu, the keyboard and mouse menus (app-only install) | Built from the approved mockups; installed; layout, mapping and profiles equal to their copies | planned |
 | 9 | P7 | Owner runs rows 22–25, then plays for a couple of days; fixes during play | Every step passes; the owner's word that games, paddles, G keys, volume, the bar, profiles, keys and mouse are right | planned |
@@ -275,7 +275,8 @@ turbo, layers and long or double presses stay out.
   item if it has one, then four submenus, **Controller ▸** (the game pad outputs), **Media ▸**, **Keyboard ▸** (the
   current key, up to five recent keys, "Choose on the keyboard…") and **Mouse ▸** (Left click, Right click, Middle click,
   Back, Forward, Wheel up, Wheel down), then Nothing, Reset to default, Re-learn (the owner, 2026-12-01: "Group
-  Controller, Media, Keyboard and Mouse into a sub-menu."). "Choose on the keyboard…" opens an on-screen Mac keyboard
+  Controller, Media, Keyboard and Mouse into a sub-menu."). The submenus open to the side, as macOS submenus do (the
+  owner on v2: "Instead you expanding down, I would make sideways menu."). "Choose on the keyboard…" opens an on-screen Mac keyboard
   (British ISO, plus F13–F19, Home, End, Page Up/Down, ⌦, Insert) where keys and ⇧ ⌃ ⌥ ⌘ are clicked with the mouse, so a
   combination macOS keeps for itself (⌘ Tab, ⌘ Space) can be chosen; a typed key works too (the owner: "pressing a macOS
   system key takes priority. Allow choosing keyboard buttons by selecting them with the mouse."). A stick's label opens
@@ -441,7 +442,7 @@ Mapping; hidden, not greyed; the way out at the top.
 
 ## Questions for the owner
 
-- K's mockup `docs/mockups/keyboard-mouse.html` v2 (v1 reviewed 2026-12-01: submenus, the on-screen keyboard): OK, or what to change.
+- K's mockup `docs/mockups/keyboard-mouse.html` v3 (v1 and v2 reviewed 2026-12-01: submenus, the on-screen keyboard, submenus sideways): OK, or what to change.
 - After row 25, if GeForce NOW or Shadow do not see the keys: the driver's own keyboard and mouse (a driver update)?
 
 ## Answers
