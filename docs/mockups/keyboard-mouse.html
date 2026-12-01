@@ -14,7 +14,9 @@
      you click come from the owner's review of version 1 (1 December 2026); the keyboard is drawn as this Mac's British ISO
      layout. Version 4: the menu bar and its menus as the app draws them today (Sources/GDHub/App.swift: LayoutCommands,
      ControllerCommands; Sources/GDHub/UI/DriverCommands.swift, engine mode, shortened), the Sleep after presets from
-     SleepSetting.presets, and the moves from the owner's review of version 3. Nothing here is built yet. -->
+     SleepSetting.presets, and the moves from the owner's review of version 3. Version 5: the input monitor's button and
+     panel as the app has them under the drawing (Sources/GDHub/App.swift, Sources/GDHub/UI/InputMonitorView.swift; the
+     values in the panel are made up). Nothing here is built yet. -->
 <style>
 :root{--bg:#141416;--panel:#1c1c1f;--line:#34343a;--text:#ececf0;--muted:#9a9aa6;--accent:#ff8a1f;--accent-soft:#3a2a17;
 --chip:#2a2a2f;--warn:#e8b339;--new:#4c9dff;--new-soft:#16283f;--off:#8a8a94;--menu:#2b2b30;
@@ -202,22 +204,39 @@ li{margin:4px 0}
 .modebar.lrn{border-color:var(--warn);background:#2a2516}
 .modebar.lrn .sp{color:#ffe0a3}
 .modebar .btn.mk{border-style:dashed;color:var(--muted)}
+.imon{margin:10px 6px 0;font-size:.8rem}
+.imon .ih{display:flex;align-items:center;gap:10px}
+.imon .ip{margin-top:8px;border:1px solid var(--line);border-radius:8px;background:#101012;padding:8px 10px;font-family:ui-monospace,Menlo,monospace;font-size:.74rem;color:#cfcfd8;overflow-x:auto}
+.imon .ip b{font-family:-apple-system,BlinkMacSystemFont,sans-serif;font-size:.86rem;color:var(--text)}
+.imon .ip div{white-space:nowrap}
 .stage.relearn .lab{border-style:dashed;border-color:var(--warn)}
 @media (max-width:520px){.mbar{font-size:.74rem;padding:3px 4px}.mbi{padding:1px 6px}.try{grid-template-columns:1fr}.menu .it{white-space:normal}.strip .div{display:none}.reach li{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
 <main>
-<p class="small">GDHub · mockup · version 4 · 1 December 2026 · versions 1 to 3 were reviewed the same day · for "Keyboard and mouse on controls" (plan v5, phase K) · nothing here is built yet</p>
+<p class="small">GDHub · mockup · version 5 · 1 December 2026 · versions 1 to 4 were reviewed the same day · for "Keyboard and mouse on controls" (plan v5, phase K) · nothing here is built yet</p>
 <h1>GDHub Keys and Mouse Mockup</h1>
 <p class="lead">In Mapping mode, any button can now press a key on the keyboard, a media key or a mouse button, and a stick can move the mouse pointer or press W A S D or the arrow keys. What you pick is saved in the profile on the chip, so each app's profile can have its own keys. The screen is drawn from your own saved layout and it works: tap a label or a button for its menu.</p>
 
-<div class="chg"><b>What versions 2, 3 and 4 changed <span class="tag new">v2</span> <span class="tag new">v3</span> <span class="tag new">v4</span></b>
-<p class="small">From your reviews of versions 1 to 3. The version 2 and 4 changes are marked "v2" and "v4" on the screen.</p>
+<div class="chg"><b>What versions 2 to 5 changed <span class="tag new">v2</span> <span class="tag new">v3</span> <span class="tag new">v4</span> <span class="tag new">v5</span></b>
+<p class="small">From your reviews of versions 1 to 4. The version 2, 4 and 5 changes are marked "v2", "v4" and "v5" on the screen.</p>
+<p><b>Version 5</b> <span class="tag new">v5</span></p>
+<ul>
+<li><b>The Controller menu has the turn-off timer again</b>, in plain words: "Turn off after ▸" (Off, 5, 10, 15, 30 or 60 min, opening to the side, the current one ticked), with the current value in grey on its row. It is no longer in the Developer menu.</li>
+<li><b>Everything for developers is hidden unless GDHub ▸ Developer is ticked</b> (hidden, not greyed). Untick it and none of it shows.</li>
+</ul>
+<div class="q" style="margin:6px 0 12px"><b>What counts as developer-only (add to this list if you like)</b>
+<ul class="small" style="color:var(--text);margin:0">
+<li>The Developer, Driver and Layout menus in the menu bar (Developer mode, Edit layout, Learn all, Re-learn a control… are in the Developer menu).</li>
+<li>"Show input monitor" / "Hide input monitor" and the input monitor panel under the picture.</li>
+<li>The label check line under the picture.</li>
+<li>Any driver or engine wording: "App drives", "Driven by", driver build notes, in menus, footnotes or the line next to the toolbar. (This screen has none outside the Driver menu.)</li>
+</ul></div>
 <p><b>Version 4: what you rarely need moves out of sight</b> <span class="tag new">v4</span></p>
 <ul>
 <li><b>GDHub menu ▸ Developer</b> (a tick, off at first) shows three more menus in the menu bar, after Controller: <b>Developer, Driver, Layout</b>. Untick it and they are hidden again. While it is off the menu bar is GDHub, Edit, Controller, Window, Help.</li>
-<li><b>The new Developer menu</b>: Developer mode (ticked while on), Edit layout, Learn all (guided), Re-learn a control…, and Sleep after ▸ (Off, 5, 10, 15, 30 or 60 min; it opens to the side).</li>
+<li><b>The new Developer menu</b>: Developer mode (ticked while on), Edit layout, Learn all (guided), Re-learn a control…, and in version 4 Sleep after ▸ (version 5 moves it back to the Controller menu as Turn off after ▸).</li>
 <li><b>Learn all (guided) moved there too</b>: it is the same kind of rarely used learn as Re-learn. Say so if you want it kept in the toolbar.</li>
 <li><b>Re-learn a control…</b> puts the window in a small mode: the bar at the top says "Click the control to re-learn", then "Learning A: press A on the controller…", with Back and Cancel.</li>
 <li><b>The profile chip's menu adds and deletes profiles</b>: the app's profiles (numbered, the current one ticked), then New profile… (a copy of the current one with the next free colour; it asks for a name), Rename "Default"…, Colour ▸, Delete "Default"… (it asks first; it is not shown when that is the only profile left), then Edit profiles….</li>
@@ -245,7 +264,9 @@ li{margin:4px 0}
 <li><b>The permission</b>: until GDHub is on in System Settings → Privacy &amp; Security → Accessibility, a line in the status strip says so, with "Open Settings", and the menu shows a short warning.</li>
 <li><b>GDHub's own window</b>: while it is in front, keys and mouse are not sent.</li>
 <li><b>GDHub ▸ Developer</b> shows the Developer, Driver and Layout menus; hidden until you tick it. <span class="tag new">v4</span></li>
-<li><b>The Developer menu</b> holds Developer mode, Edit layout, Learn all (guided), Re-learn a control… and Sleep after ▸. <span class="tag new">v4</span></li>
+<li><b>The Developer menu</b> holds Developer mode, Edit layout, Learn all (guided) and Re-learn a control…. <span class="tag new">v4</span></li>
+<li><b>Controller ▸ Turn off after ▸</b>: when the controller turns itself off. <span class="tag new">v5</span></li>
+<li><b>Developer-only things</b> (the input monitor, the label check, driver wording) show only with GDHub ▸ Developer ticked. <span class="tag new">v5</span></li>
 </ol></div>
 
 <h2>1 · Mapping mode</h2>
@@ -260,6 +281,7 @@ li{margin:4px 0}
     <div class="ovl" id="ovl"></div>
     <div class="profs" id="profs"></div>
     <div class="toolbar" id="toolbar"></div>
+    <div class="imon" id="imon" style="display:none"></div>
   </div>
   <div class="menu" id="menu" style="display:none"></div>
   <div class="menu side" id="submenu" style="display:none"></div>
@@ -271,7 +293,7 @@ li{margin:4px 0}
 <li>A button that sends a key, a media key or the mouse sends nothing to the game pad.</li>
 <li>A key or mouse button stays down while you hold the button, so a drag works. Everything held is let go when the controller switches off or sleeps, the profile changes, or you change the mapping.</li>
 <li>Wheel up and Wheel down turn one notch on the press, then keep turning while you hold.</li>
-<li>A long pick puts its label on two lines (sticks, and G1 to G5, View and Menu). G1 to G5 sit close together on your layout, so long picks on neighbouring G keys still run into each other; the label check under the picture says so, and Edit layout moves a label. <span class="tag new">v2</span></li>
+<li>A long pick puts its label on two lines (sticks, and G1 to G5, View and Menu). G1 to G5 sit close together on your layout, so long picks on neighbouring G keys still run into each other; with GDHub ▸ Developer ticked the label check under the picture says so, and Edit layout moves a label. <span class="tag new">v2</span></li>
 </ul></div>
 
 <h3>What this profile sends to the Mac</h3>
@@ -328,6 +350,7 @@ li{margin:4px 0}
   var SPEEDS=['Slow','Medium','Fast'];
   var MODS=[['ctrl','⌃'],['alt','⌥'],['shift','⇧'],['meta','⌘']];          // the Mac's order in a shortcut
   var VAL={}, KC={}, STK={}, perm=true, tab='all', cur=null, curEl='lab', menuKind=null, exp=null, mapping=true, flash=null, flashCls='hint flash', kw=null, kmsg='';
+  var showMon=true;                                   // v5: the input monitor (the app remembers it; shown at first)
   var devMenus=false, mode=null, learnId=null, learned=false, sleep='15 min', mbOpen=null;          // v4
   // v4: profiles, as in the approved profiles mockup (one list per app; "Any other app" for the rest).
   var COL=[['Red','#ff4f4f'],['Orange','#ff9a2e'],['Yellow','#ffd60a'],['Green','#34c759'],['Cyan','#30c8d8'],['Blue','#3d8bff'],['Purple','#a66bff'],['White','#f4f4f8']];
@@ -438,6 +461,7 @@ li{margin:4px 0}
     var hs=hintState(); tb+='<span class="'+hs[1]+'" id="hint">'+esc(hs[0])+'</span>';
     $('toolbar').innerHTML=tb;
     document.querySelector('#win .winbody').classList.toggle('pmode',mode==='profiles'); if(mode==='profiles') paintProfs();
+    $('ovl').style.display=devMenus?'':'none'; paintMon();
     paintMbar(); paintMode(); paintStrip(); paintSends(); paintPerm(); setTimeout(checkOverlap,0);
   }
   function checkOverlap(){
@@ -511,11 +535,10 @@ li{margin:4px 0}
   function tx(s,dis){return '<div class="tx'+(dis?' dis':'')+'">'+s+'</div>';}
   function mbHTML(n){
     var S='<div class="sep"></div>', T=function(x){return it(false,'data-mi="today"',x);};
-    if(n==='GDHub') return T('About GDHub')+S+it(devMenus,'data-mi="devmenus"','Developer <span class="tag new">v4</span>',' nw')+'<div class="ft">Shows the Developer, Driver and Layout menus.</div>'+S+T('Settings…')+S+T('Hide GDHub')+T('Quit GDHub');
+    if(n==='GDHub') return T('About GDHub')+S+it(devMenus,'data-mi="devmenus"','Developer <span class="tag new">v4</span>',' nw')+'<div class="ft">Shows the Developer, Driver and Layout menus, the input monitor and the label check.</div>'+S+T('Settings…')+S+T('Hide GDHub')+T('Quit GDHub');
     if(n==='Edit') return T('Undo')+S+T('Cut')+T('Copy')+T('Paste')+T('Select All');
-    if(n==='Controller') return tx('Battery: 86%')+tx('Profile: Default · Any other app')+S+it(true,'data-mi="today"','Let GDHub run the controller')+S+T('Give the controller back its own settings')+'<div class="ft">Sleep after is now in the Developer menu. <span class="tag new">v4</span></div>';
-    if(n==='Developer') return it(mode==='dev','data-mi="devmode"','Developer mode',' nw')+S+it(mode==='edit','data-mi="edit"','Edit layout',' nw')+it(false,'data-mi="learnall"','Learn all (guided)',' nw')+it(mode==='relearn','data-mi="relearn"','Re-learn a control…',' nw')+S
-      +it(false,'data-a="sleep"','Sleep after<span class="pk">'+esc(sleep)+'</span><span class="arr">▸</span>',' nw par'+(exp==='sleep'?' open':''));
+    if(n==='Controller') return tx('Battery: 86%')+tx('Profile: Default · Any other app')+S+it(true,'data-mi="today"','Let GDHub run the controller')+S+it(false,'data-a="sleep"','Turn off after <span class="tag new">v5</span><span class="pk">'+esc(sleep)+'</span><span class="arr">▸</span>',' nw par'+(exp==='sleep'?' open':''))+S+T('Give the controller back its own settings');
+    if(n==='Developer') return it(mode==='dev','data-mi="devmode"','Developer mode',' nw')+S+it(mode==='edit','data-mi="edit"','Edit layout',' nw')+it(false,'data-mi="learnall"','Learn all (guided)',' nw')+it(mode==='relearn','data-mi="relearn"','Re-learn a control…',' nw');
     if(n==='Driver') return tx('Background engine: running')+tx('Controller driven by: App')+tx('Controller: connected')
       +it(false,'data-a="drv"','Controller driven by<span class="arr">▸</span>',' par'+(exp==='drv'?' open':''))+tx('Pad is controlled by the background engine')+T('Restart engine')+T('Uninstall background engine (relaunch to apply)')+S
       +tx('Driver: installed')+S+tx('Publish virtual pad when the controller is connected',1)+tx('Publish virtual pad',1)+tx('Unpublish virtual pad',1)+tx('Test pattern',1)+tx('Restart driver (dev)',1)+S+T('Reveal in Finder')
@@ -539,14 +562,22 @@ li{margin:4px 0}
     place(document.querySelector('#mbar [data-mb="'+n+'"]'));
   }
   function doMb(mi,sl,label){
-    if(sl){ sleep=sl; flash='Sleep after: '+sl+'.'; }
-    else if(mi==='devmenus'){ devMenus=!devMenus; flash=devMenus?'The Developer, Driver and Layout menus are in the menu bar.':'The Developer, Driver and Layout menus are hidden.'; }
+    if(sl){ sleep=sl; flash=sl==='Off'?'The controller does not turn itself off.':'The controller turns off after '+sl+' without use.'; }
+    else if(mi==='devmenus'){ devMenus=!devMenus; if(!devMenus&&mode&&mode!=='profiles'){ mode=null; learnId=null; }
+      flash=devMenus?'The Developer, Driver and Layout menus, the input monitor and the label check are shown.':'Everything for developers is hidden again.'; }
     else if(mi==='devmode'){ mode=(mode==='dev')?null:'dev'; learnId=null; if(mode) mapping=false; }
     else if(mi==='edit'){ mode=(mode==='edit')?null:'edit'; learnId=null; if(mode) mapping=false; }
     else if(mi==='relearn'){ mode='relearn'; learnId=null; learned=false; mapping=false; }
     else if(mi==='learnall'){ flash='Learn all (guided) works as today: it asks for each control in turn.'; }
     else flash=label+' works as today.';
     flashCls='hint flash'; closeMenu();
+  }
+  function paintMon(){   // v5: developer-only; the app hides it during a Developer run
+    var el=$('imon'); if(!devMenus||mode==='dev'||mode==='profiles'){ el.style.display='none'; return; }
+    var h='<div class="ih"><span class="btn" data-mon="1">'+(showMon?'▾ Hide input monitor':'▴ Show input monitor')+'</span></div>';
+    if(showMon) h+='<div class="ip"><b>Input monitor</b><div>raw  0b 00 14 00 7f 80 81 7e 00 00 00 00 00 00</div><div>LX -0.02  LY 0.01  RX 0.00  RY -0.01  LT 0.00  RT 0.00</div>'
+      +'<div>10:42:07.312  A down</div><div>10:42:07.398  A up</div><div>10:42:09.020  Paddle outer left down</div><div>10:42:09.151  Paddle outer left up</div></div>';
+    el.innerHTML=h; el.style.display='block';
   }
   function paintMode(){
     var b=$('modebar'), h='', lrn=false;
@@ -842,6 +873,7 @@ li{margin:4px 0}
     else openP(k,{r:r},function(){ return k==='addapp'?document.querySelector('#profs [data-pk="addapp"]'):document.querySelector('#profs [data-pk="'+k+'"][data-r="'+r.replace(/"/g,'\\"')+'"]'); }); });
   $('sheet').addEventListener('click',function(e){ e.stopPropagation(); var x=e.target.getAttribute&&e.target.getAttribute('data-sh'); if(x==='cancel') closeSheet(); else if(x==='ok') sheetOK(); });
   $('sheet').addEventListener('keydown',function(e){ if(e.key==='Enter') sheetOK(); else if(e.key==='Escape') closeSheet(); });
+  $('imon').addEventListener('click',function(e){ if(!(e.target.getAttribute&&e.target.getAttribute('data-mon'))) return; e.stopPropagation(); hideMenu(); showMon=!showMon; paint(); });
   $('modebar').addEventListener('click',function(e){ var x=e.target.getAttribute&&e.target.getAttribute('data-m'); if(!x) return; e.stopPropagation(); hideMenu(); flash=null;
     if(x==='done'){ mode=null; learnId=null; learned=false; } else if(x==='back'){ learnId=null; learned=false; } else if(x==='press'){ learned=true; }
     paint(); });
@@ -952,12 +984,13 @@ li{margin:4px 0}
     ['No permission yet','The line in the status strip with "Open Settings", and the warning in A\'s menu.',function(){setup('start'); perm=false; tab='front';},'a'],
     ['The first example','A → ⇧ W, RT → Left click, Paddle outer left → Space, Right stick → Mouse pointer (medium), on All.',function(){setup('start'); perm=true; tab='all';}],
     ['Reset all','Nothing sends a key, a media key or the mouse, and the permission is given.',function(){setup('none'); perm=true; tab='all';}],
+    ['Turn off after','The Controller menu with Turn off after ▸ open to the side, 15 min ticked.',function(){setup('start'); tab='front';},'mb:Controller',null,null,[[1000,function(){ openCasc(1,'sleep'); }]]],
     ['Add and delete a profile','The chip\'s menu. In a moment "New profile…" asks for a name: tap Create and the new profile is on the chip. Then open the chip again and pick Delete "…"…: it asks first, and the chip goes back to Default, the first profile.',function(){setup('start'); freshProfiles(); tab='front';},'chip',null,null,
       [[1400,function(){ openSheet({kind:'new',r:FRONT,from:ACTIVE}); }]]],
     ['Edit profiles…','The chip\'s Edit profiles… opens Profiles mode: a row per app, "+" adds a profile, a chip\'s menu has Rename, Colour, Edit mapping, Move, Remove and Delete profile; Done at the top.',function(){setup('start'); freshProfiles(); mode='profiles'; mapping=false;}],
     ['Organise profiles in folders','Profiles mode: the Library with Racing (Sim, Arcade) and Shooters (Tactical). GeForce NOW\'s "+" opens Racing ▸ Sim ▸ F1 wheel-feel to the side. Click a folder\'s name for New subfolder…, Move to ▸ or Delete folder…; a profile\'s for Move to folder ▸ and Add to app ▸.',function(){setup('start'); freshProfiles(); mode='profiles'; mapping=false;},null,null,null,
       [[500,function(){ openP('plus',{r:'GeForce NOW'},function(){return document.querySelector('#profs [data-pk="plus"][data-r="GeForce NOW"]');}); }],[1000,function(){ openCasc(1,'pick:f1'); }],[1500,function(){ openCasc(2,'pick:f2'); }]]],
-    ['Show the Developer menus','GDHub ▸ Developer is ticked: the menu bar gets Developer, Driver and Layout after Controller, and the Developer menu opens. Tap GDHub ▸ Developer again to hide them.',function(){setup('start'); devMenus=true; tab='front';},'mb:Developer'],
+    ['Show the Developer menus','GDHub ▸ Developer is ticked: the menu bar gets Developer, Driver and Layout after Controller and the Developer menu opens; under the picture the label check and the input monitor appear. Tap GDHub ▸ Developer again to hide all of it.',function(){setup('start'); devMenus=true; tab='front';},'mb:Developer'],
     ['Re-learn A from the Developer menu','Developer ▸ Re-learn a control…, then a click on A: the bar at the top says "Learning A: press A on the controller…", with Back and Cancel.',function(){setup('start'); devMenus=true; tab='front';},'mb:Developer',null,null,
       [[1200,function(){ hideMenu(); mode='relearn'; mapping=false; learnId=null; learned=false; }],[2200,function(){ learnId='a'; }]]]
   ];
