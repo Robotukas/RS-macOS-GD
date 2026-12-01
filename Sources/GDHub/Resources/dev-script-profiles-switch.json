@@ -1,0 +1,423 @@
+{
+  "id" : "profiles-switch",
+  "notes" : "Run it with Controller → Let GDHub run the controller turned on (Start says so when it is not). It puts three test profiles in (Red, Blue, White; Blue sends B as A), then checks that short presses of Profile step through them and wrap round, that Profile + G1, G2 and G3 jump to the first, second and third, and that Profile + G4 does nothing. After every switch you say what the bar shows, and the pad is judged on every press (Profile and the G keys send the pad nothing; B shows as B or as A). The test profiles are the engine's own set (Red, Blue and White; Blue sends B as A): your own profiles, the profile in force and your profiles file are not touched, and they come back at the end of the run, when GDHub is quit, and after a crash. The sound is not part of this test (row 24 does that). About 5 minutes. Plan: docs/plans/app-profiles-plan.md (P7, row 22).",
+  "recordReceiver" : true,
+  "requires" : {
+    "hold" : true
+  },
+  "schema" : 1,
+  "steps" : [
+    {
+      "controller" : [
+        {
+          "op" : "testSet"
+        }
+      ],
+      "controls" : [
+
+      ],
+      "detail" : "Look at the light bar on the controller. Red is the first of the three.",
+      "expect" : {
+        "choices" : [
+          "Green, my own colour: the test profiles did not start",
+          "Red",
+          "Blue",
+          "White",
+          "Off",
+          "A moving rainbow",
+          "Another colour",
+          "It blinks or flickers",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "start",
+      "kind" : "ask",
+      "title" : "The three test profiles are in: Red, Blue and White. What colour is the bar?"
+    },
+    {
+      "controls" : [
+        "b"
+      ],
+      "detail" : "Red is in force and sends B as it is: the pad shows B.",
+      "expect" : {
+        "items" : {
+          "buttons" : [
+            "B"
+          ],
+          "guide" : false
+        },
+        "times" : 1
+      },
+      "id" : "b-red",
+      "kind" : "digital",
+      "seconds" : 8,
+      "title" : "Press B once"
+    },
+    {
+      "controls" : [
+        "profile"
+      ],
+      "detail" : "It steps to the next profile, Blue. The pad gets nothing from Profile.",
+      "expect" : {
+        "items" : {
+          "buttons" : [
+
+          ],
+          "guide" : false
+        },
+        "times" : 1
+      },
+      "id" : "step-1",
+      "kind" : "digital",
+      "seconds" : 8,
+      "title" : "Press Profile once, a short press"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Look at the light bar on the controller.",
+      "expect" : {
+        "choices" : [
+          "Nothing changed: it is the colour it was",
+          "Changed to Red",
+          "Changed to Blue",
+          "Changed to White",
+          "Changed to Green, my own colour",
+          "Went off",
+          "A moving rainbow",
+          "Changed to another colour",
+          "Blinks or flickers",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "bar-1",
+      "kind" : "ask",
+      "title" : "What colour is the bar now?"
+    },
+    {
+      "controls" : [
+        "b"
+      ],
+      "detail" : "Blue is in force and sends B as A: the pad shows A, and B stays quiet.",
+      "expect" : {
+        "items" : {
+          "buttons" : [
+            "A"
+          ],
+          "guide" : false
+        },
+        "times" : 1
+      },
+      "id" : "b-blue",
+      "kind" : "digital",
+      "seconds" : 8,
+      "title" : "Press B once"
+    },
+    {
+      "controls" : [
+        "profile"
+      ],
+      "detail" : "It steps to the next profile, White.",
+      "expect" : {
+        "items" : {
+          "buttons" : [
+
+          ],
+          "guide" : false
+        },
+        "times" : 1
+      },
+      "id" : "step-2",
+      "kind" : "digital",
+      "seconds" : 8,
+      "title" : "Press Profile once, a short press"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Look at the light bar on the controller.",
+      "expect" : {
+        "choices" : [
+          "Nothing changed: it is the colour it was",
+          "Changed to Red",
+          "Changed to Blue",
+          "Changed to White",
+          "Changed to Green, my own colour",
+          "Went off",
+          "A moving rainbow",
+          "Changed to another colour",
+          "Blinks or flickers",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "bar-2",
+      "kind" : "ask",
+      "title" : "What colour is the bar now?"
+    },
+    {
+      "controls" : [
+        "profile"
+      ],
+      "detail" : "It steps past the last profile and wraps round to the first, Red.",
+      "expect" : {
+        "items" : {
+          "buttons" : [
+
+          ],
+          "guide" : false
+        },
+        "times" : 1
+      },
+      "id" : "step-3",
+      "kind" : "digital",
+      "seconds" : 8,
+      "title" : "Press Profile once, a short press"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Look at the light bar on the controller.",
+      "expect" : {
+        "choices" : [
+          "Nothing changed: it is the colour it was",
+          "Changed to Red",
+          "Changed to Blue",
+          "Changed to White",
+          "Changed to Green, my own colour",
+          "Went off",
+          "A moving rainbow",
+          "Changed to another colour",
+          "Blinks or flickers",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "bar-3",
+      "kind" : "ask",
+      "title" : "What colour is the bar now?"
+    },
+    {
+      "controls" : [
+        "profile",
+        "g3"
+      ],
+      "detail" : "Press and hold Profile first, then press G3, let go of G3, then let go of Profile. It jumps to the third profile, White, and Profile's release does not step on. The pad gets nothing from G3.",
+      "expect" : {
+        "background" : [
+          "profile"
+        ],
+        "items" : {
+          "buttons" : [
+
+          ],
+          "guide" : false
+        },
+        "times" : 1
+      },
+      "id" : "jump-3",
+      "kind" : "digital",
+      "seconds" : 8,
+      "title" : "Hold Profile, press G3, let go of both"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Look at the light bar on the controller.",
+      "expect" : {
+        "choices" : [
+          "Nothing changed: it is the colour it was",
+          "Changed to Red",
+          "Changed to Blue",
+          "Changed to White",
+          "Changed to Green, my own colour",
+          "Went off",
+          "A moving rainbow",
+          "Changed to another colour",
+          "Blinks or flickers",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "bar-jump-3",
+      "kind" : "ask",
+      "title" : "What colour is the bar now?"
+    },
+    {
+      "controls" : [
+        "profile",
+        "g2"
+      ],
+      "detail" : "Press and hold Profile first, then press G2, let go of G2, then let go of Profile. It jumps to the second profile, Blue. The pad gets nothing from G2.",
+      "expect" : {
+        "background" : [
+          "profile"
+        ],
+        "items" : {
+          "buttons" : [
+
+          ],
+          "guide" : false
+        },
+        "times" : 1
+      },
+      "id" : "jump-2",
+      "kind" : "digital",
+      "seconds" : 8,
+      "title" : "Hold Profile, press G2, let go of both"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Look at the light bar on the controller.",
+      "expect" : {
+        "choices" : [
+          "Nothing changed: it is the colour it was",
+          "Changed to Red",
+          "Changed to Blue",
+          "Changed to White",
+          "Changed to Green, my own colour",
+          "Went off",
+          "A moving rainbow",
+          "Changed to another colour",
+          "Blinks or flickers",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "bar-jump-2",
+      "kind" : "ask",
+      "title" : "What colour is the bar now?"
+    },
+    {
+      "controls" : [
+        "profile",
+        "g1"
+      ],
+      "detail" : "Press and hold Profile first, then press G1, let go of G1, then let go of Profile. It jumps to the first profile, Red. The pad gets nothing from G1.",
+      "expect" : {
+        "background" : [
+          "profile"
+        ],
+        "items" : {
+          "buttons" : [
+
+          ],
+          "guide" : false
+        },
+        "times" : 1
+      },
+      "id" : "jump-1",
+      "kind" : "digital",
+      "seconds" : 8,
+      "title" : "Hold Profile, press G1, let go of both"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Look at the light bar on the controller.",
+      "expect" : {
+        "choices" : [
+          "Nothing changed: it is the colour it was",
+          "Changed to Red",
+          "Changed to Blue",
+          "Changed to White",
+          "Changed to Green, my own colour",
+          "Went off",
+          "A moving rainbow",
+          "Changed to another colour",
+          "Blinks or flickers",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "bar-jump-1",
+      "kind" : "ask",
+      "title" : "What colour is the bar now?"
+    },
+    {
+      "controls" : [
+        "profile",
+        "g4"
+      ],
+      "detail" : "Press and hold Profile first, then press G4, let go of G4, then let go of Profile. There is no fourth profile, so nothing changes. The pad gets nothing from G4.",
+      "expect" : {
+        "background" : [
+          "profile"
+        ],
+        "items" : {
+          "buttons" : [
+
+          ],
+          "guide" : false
+        },
+        "times" : 1
+      },
+      "id" : "jump-4",
+      "kind" : "digital",
+      "seconds" : 8,
+      "title" : "Hold Profile, press G4, let go of both"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Look at the light bar on the controller.",
+      "expect" : {
+        "choices" : [
+          "Nothing changed: it is the colour it was",
+          "Changed to Red",
+          "Changed to Blue",
+          "Changed to White",
+          "Changed to Green, my own colour",
+          "Went off",
+          "A moving rainbow",
+          "Changed to another colour",
+          "Blinks or flickers",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "bar-jump-4",
+      "kind" : "ask",
+      "title" : "What colour is the bar now?"
+    },
+    {
+      "controller" : [
+        {
+          "op" : "testSetEnd"
+        }
+      ],
+      "controls" : [
+
+      ],
+      "detail" : "Look at the light bar on the controller.",
+      "expect" : {
+        "choices" : [
+          "Still a test colour (Red, Blue or White)",
+          "My own colour is back",
+          "Off",
+          "A moving rainbow",
+          "Another colour",
+          "It blinks or flickers",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "end",
+      "kind" : "ask",
+      "title" : "Your own profiles are put back now. What does the bar show?"
+    }
+  ],
+  "title" : "Profiles: Profile and Profile + G1…G5 (P7)",
+  "underHold" : true,
+  "version" : 1
+}

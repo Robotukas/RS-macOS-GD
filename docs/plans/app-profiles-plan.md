@@ -43,8 +43,8 @@ Three parts, each ending in something the owner uses; the next starts only on th
 | 4 | P3 | The owner lives with the hold (row 21, then a few days of play) | Row 21 passes; the owner's word that games, paddles, G keys, volume and the bar are right with the hold on | ✅ done 2026-12-01: row 21 passed (2026-11-30) and the bar is green (2026-12-01). The days of play move into P7: the owner, 2026-12-01, "Why don't we make profiles, ability to assign keyboard buttons or mouse? After this I will test for couple days and we fix dring gameplay" |
 | 5 | P4 | The app in front, seen from the engine (a measured check), and the profiles model, store, composer and migration | A front-app source that keeps the engine's isolation rules, measured; tests green; "Default" holds the owner's outputs unchanged | built 2026-12-01, not installed: P4a (model, store, composer, migration) ceb94bd; the source (1) measured 2026-12-01 and built with P5 |
 | 6 | P5 | Switching in the engine: Profile, Profile + G1…G5, the app in front, the "Profile held" rule | Tests green; no G-key output and no volume change during a combo | built 2026-12-01 (not installed): `FrontAppWatcher` (window list once a second, utility queue), `ControllerFrameEdges` (short press, Profile + G, the hold's pad mask and mute logic), `ProfileSwitcher` + `EditingLevel` (link command `setEditing`, ends with the connection), `ConsumerKeyMute.setTemporary` (fast path); the "Profile held" timing is measured in row 24 |
-| 7 | K | Keyboard and mouse on controls: the outputs, the engine's event poster, the Accessibility permission, the reach check (row 25) | Tests green; every held key and button let go on every stop; row 25 built | ▶ current: the engine side built 2026-12-01 (2119 Swift tests pass, not installed); the UI waits for mockup v5 |
-| 8 | P6 | UI: the profile chip, Profiles mode, the Controller menu, the keyboard and mouse menus (app-only install) | Built from the approved mockups; installed; layout, mapping and profiles equal to their copies | planned |
+| 7 | K | Keyboard and mouse on controls: the outputs, the engine's event poster, the Accessibility permission, the reach check (row 25) | Tests green; every held key and button let go on every stop; row 25 built | built 2026-12-01, not installed: the engine side (6f50059) and row 25 `keys-mouse-reach`; the UI is in P6 |
+| 8 | P6 | UI: the profile chip, Profiles mode, the Controller menu, the keyboard and mouse menus (app-only install) | Built from the approved mockups; installed; layout, mapping and profiles equal to their copies | ▶ current: mockup v8 approved 2026-12-01 11:51; rows 22–25 and the folder model built |
 | 9 | P7 | Owner runs rows 22–25, then plays for a couple of days; fixes during play | Every step passes; the owner's word that games, paddles, G keys, volume, the bar, profiles, keys and mouse are right | planned |
 | 10 | P8 | Results, docs, HANDOFF | Committed and pushed | planned |
 
@@ -324,6 +324,13 @@ template tests check row 21. The first row 19 run (2026-11-30 08:35, version 1: 
 | 24 | `profiles-combo-fast` | Profiles: Profile + G2 as fast as you can | P7 | Ten fast Profile + G2 combos: the volume does not move, and the pad gets nothing from G2 |
 | 25 | `keys-mouse-reach` | Keyboard and mouse: where they reach | K, P7 | The owner opens each place in turn (TextEdit on the Mac, a text box in a GeForce NOW game with "Direct mouse input" on and off, Notepad in Shadow); 5 s after Go GDHub types `gdhub`, moves the pointer in a square and right-clicks; the owner answers what came through, every outcome listed |
 
+**Rows 22–25 built 2026-12-01 (not installed):** `profiles-switch` (18 steps: test set in; B in Red; Profile short press and the bar, B in Blue,
+press and bar, press and bar (wraps); Profile + G3, G2, G1, G4, each with the bar; own profiles back), `profiles-front-app` (9: test set bound to
+Finder; B in Red; Finder and the bar, B in Blue; a Profile press in Finder and the bar; another app; Finder again (last used there); own profiles
+back), `profiles-combo-fast` (7: test set in; ten Profile + G2 combos judged on the pad and on the volume; the bar; what the sound did; G2 and G3
+alone change the volume again; own profiles back) and `keys-mouse-reach` (8: for TextEdit, GeForce NOW with Direct mouse input on, the same off and
+Notepad in Shadow PC, an "open it, press Go" question, then the engine's keys test and "what came through"). The reader prints their lines (P7, K).
+
 **Templates built (P1):** row 19 `hw-light-rewrite`, built, version 2 (with the guard's `lightRewrite` op and the `restore` option
 `keepLights`; version 2 has the answers rule above); row 20 `hw-every-control`, built, version 2 (the G5 question's answers). Both are read by `scripts/tools/controller-tests.py` (lines labelled P1).
 **Row 21** `hold-check` ("GDHub holds the controller (P3)"), built, version 3 (every outcome answered; typed answers): `underHold`, no controller ops, no lease, the picker refuses it until the hold is on and held (the template-level `requires.hold`, read from the app's mirror of the engine status), 19 steps (the bar 2 min, the six paddle and SAX keys on the echo rule, G2 to G4 on the volume rule, the power cycle, Mac sleep, 10 minutes in full screen, the setting turned off, each with its question; version 2 ends with the plain ask `own-colour-back` instead of the Profile step, because under the hold the app does not read the profile slot), each attempt records the hold's state, lapses and set-ups at the step's start and end (`HoldReadout` gained `lapsesTotal` and `setUpsTotal`), and the reader prints the row-21 summary (lines labelled P3).
@@ -331,6 +338,19 @@ template tests check row 21. The first row 19 run (2026-11-30 08:35, version 1: 
 - **Test profiles never touch the owner's files for good.** Rows 22–24 ask the engine, over the link, to hold a test
   set for the run. The engine copies the profiles state first and leaves a marker. It puts the state back at the run's end,
   when the run's connection ends, and after a crash at its next start.
+  - **Built 2026-12-01 (not installed):** link command `setTestProfiles(on, app)` (additive, a level like `setEditing`, only from the
+    installed app); `TestProfileSet` (Test Red, Test Blue with B sent as A, Test White; with a bundle id that app has its own list, Blue
+    then White, and every other app Red alone); `EngineProfiles.beginTestSet/endTestSet` (the owner's profiles, active profile and state are
+    kept aside, the marker `state/profiles-testset.json` holds a copy of the state, the owner's profiles file and state file are never
+    written while the set is held, an edit the owner makes to the profiles file meanwhile is kept for the end, a start with a marker puts
+    the state back).
+  - **The editing level does not stop a run that holds the set.** Developer mode itself sets the editing level, which would stop every
+    switch the rows test; while a set is held `ProfileSwitcher` switches anyway, and at the end it leaves the owner's profile as it was put back.
+  - **The templates ask the engine through step ops** `testSet` (with `app`), `testSetEnd` and `postTestInput` (not controller ops: no
+    lease, no consent question, nothing to restore, no re-run after the run). A refused `testSet` ends the run; a refused `postTestInput`
+    is recorded and its question follows. Row 25's template-level `requires.keys` reads the engine's `keysAllowed` as the app mirrors it.
+  - **The app in front is never GDHub.** In row 23 the owner clicks Finder, comes back to GDHub to answer, and the engine still counts
+    Finder; the steps say so and ask for an app that is neither Finder nor GDHub for the other list.
 - **Back fix first (P1):** a Back past a step that changed the controller restores first and redoes every op up to the
   step landed on (the open item from H5). The reader marks an attempt that ran after such a Back.
 
@@ -428,7 +448,9 @@ Mapping; hidden, not greyed; the way out at the top.
   profile here…, Rename…, Move to ▸, Delete folder… (its contents move up; no profile is deleted with a folder); a
   profile's menu adds Move to folder ▸ and Add to app ▸; drag and drop moves too. Picking a profile for an app follows
   the folders in sideways menus. The file gains `folders` (`{id, name, parent}`), and each profile and each app entry an optional
-  `folder` id, both additive (an older file reads as all at the top level); the engine ignores folders.
+  `folder` id, both additive (an older file reads as all at the top level); the engine ignores folders. **Model built 2026-12-01** (the
+  screens later): `ProfilesFile.createFolder/renameFolder/moveFolder/deleteFolder/moveProfile/moveApp` and `children(of:)`; an unknown folder id reads as
+  the top level, a loop is broken, a folder cannot go into its own subfolder, deleting a folder moves its contents up and deletes nothing.
 - **Profiles mode:**
   - In the toolbar, beside Edit layout and Mapping; a `ModeGate` mode, shown when the setting is on, so profiles can be
     edited while the controller is off.

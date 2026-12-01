@@ -733,6 +733,10 @@ struct DevRunCore {
     /// does the step's ops again when the step is entered.
     var usesController: Bool { setup?.template.hasControllerOps ?? false }
 
+    /// No re-run and no continuing after the run: the template changes the controller, or asks the engine for the test profiles or the keys test (a
+    /// step run again alone would run without them: the set ended with the run).
+    var rerunBlocked: Bool { usesController || (setup?.template.hasEngineOps ?? false) }
+
     /// The question on screen: its buttons, whether it is the consent ask, and its limit in seconds (nil = none).
     struct AskInfo: Equatable {
         var step: Int
@@ -2080,7 +2084,8 @@ struct DevRunCore {
             failOpStep("the owner has not said yes to changing the controller, so nothing was sent", a: &a)
             return
         }
-        opsEmitted = true
+        // An ask of the engine alone (the test profiles, the keys test) takes no lease: there is nothing to put back at the end.
+        if ops.contains(where: { !$0.isEngineOp }) { opsEmitted = true }
         if ops.contains(where: \.changesController) { controllerTouched = true }
         for op in ops {
             if op.op == "restore" { dirtySinceRestore = false } else if op.changesController { dirtySinceRestore = true }
@@ -2100,11 +2105,13 @@ struct DevRunCore {
             restoredAtPos = pos
         }
         for (i, record) in results.enumerated() where i < specs.count && specs[i].failed(record) {
-            failOpStep("the controller did not accept: \(specs[i].op) (\(record.statusWords))", a: &a)
+            let who = specs[i].isEngineOp ? "the engine" : "the controller"
+            failOpStep("\(who) did not accept: \(specs[i].op) (\(record.statusWords))", a: &a)
             return
         }
         if results.count < specs.count {
-            failOpStep("the controller did not do all of this step's ops (\(results.count) of \(specs.count))", a: &a)
+            let who = specs.contains(where: \.isEngineOp) && !specs.contains(where: { !$0.isEngineOp }) ? "the engine" : "the controller"
+            failOpStep("\(who) did not do all of this step's ops (\(results.count) of \(specs.count))", a: &a)
             return
         }
         if stopAfterOps {
@@ -2130,7 +2137,8 @@ struct DevRunCore {
         guard now >= phaseStartNs, now - phaseStartNs >= Timing.opsDeadline else { return }
         let seen = cur?.controllerRecords.count ?? 0
         let total = cur?.ops.count ?? 0
-        failOpStep("the controller did not answer (\(seen) of \(total) ops done after \(Timing.opsDeadline / 1_000_000_000) s)", a: &a)
+        let who = (cur?.ops ?? []).allSatisfy(\.isEngineOp) ? "the engine" : "the controller"
+        failOpStep("\(who) did not answer (\(seen) of \(total) ops done after \(Timing.opsDeadline / 1_000_000_000) s)", a: &a)
     }
 
     // MARK: Questions
@@ -2417,7 +2425,7 @@ struct DevRunCore {
         for q in (restoredAtPos ?? 0)..<p {
             let rsx = s.steps[order[q]]
             guard rsx.skipReason == nil else { continue }
-            ops += (rsx.step.controller ?? []).filter { $0.op != "restore" }
+            ops += (rsx.step.controller ?? []).filter { $0.op != "restore" && !$0.isEngineOp }
         }
         return ops
     }
@@ -2587,7 +2595,7 @@ struct DevRunCore {
     // MARK: Re-run
 
     private mutating func rerunFailed(pass p: Int?, a: inout [Action]) {
-        guard !usesController else { return }
+        guard !rerunBlocked else { return }
         let p = p ?? shownPass
         guard results.indices.contains(p) else { return }
         let idx = results[p].enumerated().compactMap { (i, r) -> Int? in
@@ -2603,7 +2611,7 @@ struct DevRunCore {
     /// The steps of a finished pass that a stopped run did not finish: the one it stopped in and every one with no result yet,
     /// in order. Empty for a run that ended normally, and for a template that changes the controller (no re-run there).
     func unfinishedSteps(pass p: Int? = nil) -> [Int] {
-        guard state == .finished, let s = setup, !usesController else { return [] }
+        guard state == .finished, let s = setup, !rerunBlocked else { return [] }
         let p = p ?? shownPass
         guard results.indices.contains(p) else { return [] }
         return s.steps.indices.filter { i in
@@ -2617,7 +2625,7 @@ struct DevRunCore {
     }
 
     private mutating func rerun(_ indices: [Int], pass p: Int?, note: String? = nil, a: inout [Action]) {
-        guard state == .finished, let s = setup, !indices.isEmpty, !usesController else { return }
+        guard state == .finished, let s = setup, !indices.isEmpty, !rerunBlocked else { return }
         let p = p ?? shownPass
         let valid = indices.filter { s.steps.indices.contains($0) && s.steps[$0].skipReason == nil }
         guard results.indices.contains(p), !valid.isEmpty else { return }
@@ -2725,6 +2733,8 @@ struct DevRunCore {
             case .judging:
                 return ("Checking…", "", nil, nil)
             case .controller:
+                // An ask of the engine alone says what it is doing (the keys test needs the owner to look), not "the controller".
+                if let words = Self.engineWorking(c.ops) { return (words.title, words.detail, nil, nil) }
                 return ("Talking to the controller…", "", nil, nil)
             case .ask:
                 if c.typingStartNs != nil {
@@ -2746,6 +2756,20 @@ struct DevRunCore {
         case .finished:
             return lastFinishedText
         }
+    }
+
+    /// What the screen says while a step's ops are asks of the engine only: the keys test is the one the owner has to be ready for.
+    static func engineWorking(_ ops: [DevControllerOpSpec]) -> (title: String, detail: String)? {
+        guard !ops.isEmpty, ops.allSatisfy(\.isEngineOp) else { return nil }
+        if ops.contains(where: { $0.op == "postTestInput" }) {
+            return ("Go to the place now: GDHub types, moves the pointer and right-clicks in 5 seconds",
+                    "Click into the place you opened, then leave the keyboard and the mouse alone. GDHub types gdhub, moves the pointer in a square and "
+                        + "right-clicks. It sends nothing while its own window is in front. The question comes when it is done.")
+        }
+        if ops.contains(where: { $0.op == "testSet" }) {
+            return ("Putting the test profiles in…", "Your own profiles are kept aside and come back at the end of the run.")
+        }
+        return ("Putting your profiles back…", "")
     }
 
     /// The line under a held step's title: which hand-over is on, and "Keep holding…" for the last 2 s.

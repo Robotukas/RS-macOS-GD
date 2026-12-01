@@ -36,6 +36,7 @@ final class AppModel: ObservableObject {
     private var controlStatusSub: AnyCancellable?
     private var profileSlotSub: AnyCancellable?
     private var holdSub: AnyCancellable?
+    private var keysSub: AnyCancellable?
     private var profileSub: AnyCancellable?
     private var editingSub: AnyCancellable?
     /// The volume-key writer of in-app mode (also after a fall-back to in-app). nil while the engine, or another copy, is the owner.
@@ -65,6 +66,7 @@ final class AppModel: ObservableObject {
             let leases = EngineLeaseSource(link: link)
             engineLeases = leases
             envision.developerLeaseSource = leases
+            envision.developerEngine = engineRemote
         }
         controllerStatus = ControllerStatusModel(lights: .bundled, remote: engineRemote)
         // The engine is the only sender in engine and display-only mode: its Bragi replies are none of this copy's business.
@@ -103,6 +105,8 @@ final class AppModel: ObservableObject {
         }
         // The engine's hold status, for Developer mode (row 21: the picker's requirement and the step records).
         holdSub = status.$hold.sink { [weak envision] hold in envision?.noteHold(hold) }
+        // Whether macOS lets the engine type and click (row 25's requirement).
+        keysSub = status.$keysAllowed.sink { [weak envision] allowed in envision?.noteKeysAllowed(allowed) }
         // The engine's active profile: the screens show its outputs (nothing is saved for a switch).
         profileSub = status.$profile.sink { [weak envision] profile in envision?.adoptActiveProfile(id: profile?.id) }
         hostAudio.start()

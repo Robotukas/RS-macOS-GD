@@ -1,0 +1,192 @@
+{
+  "id" : "profiles-combo-fast",
+  "notes" : "Run it with Controller → Let GDHub run the controller turned on, the Mac's sound at about half and not muted (the Mac's own speakers: a headset with its own volume wheel cannot be checked), and G2 and G3 at their built-in functions in Mapping. It puts three test profiles in, then you press Profile and G2 together ten times as fast as you can. The Mac's sound must not move (the run watches the sound output and the controller's volume-key reports) and the pad must get nothing from G2; a question asks what you heard and saw. Then G2 and G3 on their own must change the sound again. The test profiles are the engine's own set (Red, Blue and White; Blue sends B as A): your own profiles, the profile in force and your profiles file are not touched, and they come back at the end of the run, when GDHub is quit, and after a crash. About 3 minutes. Plan: docs/plans/app-profiles-plan.md (P7, row 24).",
+  "recordReceiver" : true,
+  "requires" : {
+    "hold" : true
+  },
+  "schema" : 1,
+  "steps" : [
+    {
+      "controller" : [
+        {
+          "op" : "testSet"
+        }
+      ],
+      "controls" : [
+
+      ],
+      "detail" : "Look at the light bar on the controller. The Mac's own speakers, not a headset with its own volume wheel.",
+      "expect" : {
+        "choices" : [
+          "Green, my own colour: the test profiles did not start",
+          "Red",
+          "Blue",
+          "White",
+          "Off",
+          "A moving rainbow",
+          "Another colour",
+          "It blinks or flickers",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "start",
+      "kind" : "ask",
+      "title" : "The test profiles are in. Set the Mac's sound to about half and not muted. What colour is the bar?"
+    },
+    {
+      "controls" : [
+        "profile",
+        "g2"
+      ],
+      "detail" : "Press both at once, let go of both, and again, ten times in all, as fast as you can. Profile + G2 jumps to the second profile: the Mac's sound must not move and the pad must get nothing.",
+      "expect" : {
+        "items" : {
+          "buttons" : [
+
+          ],
+          "guide" : false
+        },
+        "times" : 10,
+        "volume" : "unchanged"
+      },
+      "id" : "combos",
+      "kind" : "digital",
+      "releaseSeconds" : 1,
+      "requires" : {
+        "mapping" : {
+          "g2" : "built_in"
+        }
+      },
+      "seconds" : 30,
+      "title" : "Press Profile and G2 together, ten times, as fast as you can"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Profile + G2 jumps to the second profile, Blue. Look at the light bar on the controller.",
+      "expect" : {
+        "choices" : [
+          "Nothing changed: it is the colour it was",
+          "Changed to Red",
+          "Changed to Blue",
+          "Changed to White",
+          "Changed to Green, my own colour",
+          "Went off",
+          "A moving rainbow",
+          "Changed to another colour",
+          "Blinks or flickers",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "bar",
+      "kind" : "ask",
+      "title" : "What colour is the bar now?"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Listen, and watch the screen for a volume display.",
+      "expect" : {
+        "choices" : [
+          "Nothing: the sound did not change and no volume display showed",
+          "The sound went down",
+          "The sound went up",
+          "The sound muted",
+          "A volume display showed on screen but the sound did not change",
+          "I could not tell",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "sound",
+      "kind" : "ask",
+      "title" : "What did the Mac's sound do while you pressed?"
+    },
+    {
+      "controls" : [
+        "g2"
+      ],
+      "detail" : "On its own it still turns the Mac's sound down: the silence of the combos must be lifted.",
+      "expect" : {
+        "items" : {
+          "buttons" : [
+
+          ],
+          "guide" : false
+        },
+        "times" : 1,
+        "volume" : "changes"
+      },
+      "id" : "volume-g2",
+      "kind" : "digital",
+      "releaseSeconds" : 1,
+      "requires" : {
+        "mapping" : {
+          "g2" : "built_in"
+        }
+      },
+      "seconds" : 8,
+      "title" : "Press G2 once"
+    },
+    {
+      "controls" : [
+        "g3"
+      ],
+      "detail" : "On its own it turns the Mac's sound up again.",
+      "expect" : {
+        "items" : {
+          "buttons" : [
+
+          ],
+          "guide" : false
+        },
+        "times" : 1,
+        "volume" : "changes"
+      },
+      "id" : "volume-g3",
+      "kind" : "digital",
+      "releaseSeconds" : 1,
+      "requires" : {
+        "mapping" : {
+          "g3" : "built_in"
+        }
+      },
+      "seconds" : 8,
+      "title" : "Press G3 once"
+    },
+    {
+      "controller" : [
+        {
+          "op" : "testSetEnd"
+        }
+      ],
+      "controls" : [
+
+      ],
+      "detail" : "Look at the light bar on the controller.",
+      "expect" : {
+        "choices" : [
+          "Still a test colour (Red, Blue or White)",
+          "My own colour is back",
+          "Off",
+          "A moving rainbow",
+          "Another colour",
+          "It blinks or flickers",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "end",
+      "kind" : "ask",
+      "title" : "Your own profiles are put back now. What does the bar show?"
+    }
+  ],
+  "title" : "Profiles: Profile + G2 as fast as you can (P7)",
+  "underHold" : true,
+  "version" : 1
+}

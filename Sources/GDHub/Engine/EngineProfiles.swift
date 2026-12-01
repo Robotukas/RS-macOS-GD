@@ -25,6 +25,12 @@ final class EngineProfiles: @unchecked Sendable {
     private let hasFile: Locked<Bool>
     private let announced = Locked<(mapping: ControlMapping, profile: ProfileReadout)?>(nil)
     private let savedState: Locked<ProfilesState>
+    private let markerStore: TestSetMarkerStore
+    /// A test set is held (Developer mode's rows 22-24): what the owner had, to be put back. Changed only under `holdLock`.
+    private var held: HeldOwnerState?
+    private let holdLock = NSLock()
+    /// True while a set is held; read by `persist` (inside `savedState`'s lock), so it is a lock of its own.
+    private let testActive = Locked(false)
     private var mappingWatcher: MappingWatcher?
     private var profilesWatcher: ProfilesWatcher?
 
@@ -33,15 +39,35 @@ final class EngineProfiles: @unchecked Sendable {
     /// engine applies `composed(holdEngaged:)` itself.
     var onChange: ((_ composed: ControlMapping, _ profile: ProfileReadout) -> Void)?
 
+    /// Called (after `onChange`'s own announcement) when a test set begins (true) or ends (false); the switcher starts its lists again.
+    var onTestSetChange: (@Sendable (Bool) -> Void)?
+
+    /// What the owner had while a test set is held: the profiles as the composer had them (kept up to date when the owner's file changes
+    /// meanwhile), the active profile, whether there was a file, and the state.
+    private struct HeldOwnerState {
+        var profiles: ProfilesFile
+        var activeID: String?
+        var hadFile: Bool
+        var state: ProfilesState
+    }
+
     /// - Parameter shared: the mapping file as the engine read it at launch (its learned bindings are what count here).
     init(shared: ControlMapping, mapping: MappingStore = .envisionPro, profiles: ProfilesStore = .envisionPro,
-         state: ProfilesStateStore = .standard, queue: DispatchQueue, debounce: TimeInterval = 0.05) {
+         state: ProfilesStateStore = .standard, marker: TestSetMarkerStore = .standard, queue: DispatchQueue, debounce: TimeInterval = 0.05) {
         mappingStore = mapping
         profilesStore = profiles
         stateStore = state
+        markerStore = marker
         self.queue = queue
         self.debounce = debounce
         let loaded = profiles.load()
+        // A test set that was held when the last engine died: its marker holds the state as the owner had it. It goes back first, so nothing below
+        // reads a test profile.
+        if let left = marker.load() {
+            Self.log.notice("a test profile set was left held by an engine that stopped; the profiles state is put back")
+            state.save(left.state)
+            marker.remove()
+        }
         let saved = state.load()
         hasFile = Locked(loaded != nil)
         savedState = Locked(saved)
@@ -90,9 +116,12 @@ final class EngineProfiles: @unchecked Sendable {
             self?.announce()
         }
         let p = ProfilesWatcher(store: profilesStore, initial: hasFile.get() ? composer.profiles : nil, queue: queue, debounce: debounce) { [weak self] file in
-            self?.hasFile.update { $0 = true }
-            self?.box.update { $0.profiles = file }
-            self?.announce()
+            guard let self else { return }
+            // While a test set is held the owner's file is not what is composed from; a change to it waits for the end of the run.
+            if self.keepForTheEnd(file) { return }
+            self.hasFile.update { $0 = true }
+            self.box.update { $0.profiles = file }
+            self.announce()
         }
         m.start()
         p.start()
@@ -113,8 +142,65 @@ final class EngineProfiles: @unchecked Sendable {
             change(&next)
             guard next != saved else { return }
             saved = next
-            stateStore.save(next)
+            if !testActive.get() { stateStore.save(next) }               // a test set's choices are never written to the owner's state file
         }
+    }
+
+    // MARK: The test set
+
+    /// True while a test set is held.
+    var testSetHeld: Bool { testActive.get() }
+
+    /// Developer mode's rows 22-24: composes from `TestProfileSet` until `endTestSet()`. The owner's profiles, active profile and state are copied
+    /// first (the state into the marker file, before anything changes), the owner's profiles file is never written, and the state file is not
+    /// written while the set is held. Begun again while held, the set is replaced (the owner's copy stays the first one). Returns nil when it
+    /// began, else why not. Any queue but the pad's.
+    func beginTestSet(app bundleID: String?) -> String? {
+        holdLock.lock()
+        let file = TestProfileSet.file(app: bundleID)
+        let first = file.otherApps.first
+        if held == nil {
+            let composer = box.get()
+            let owner = HeldOwnerState(profiles: composer.profiles, activeID: composer.activeID, hadFile: hasFile.get(), state: savedState.get())
+            markerStore.save(TestSetMarkerStore.Marker(state: owner.state, hadProfilesFile: owner.hadFile))
+            held = owner
+        }
+        testActive.update { $0 = true }
+        hasFile.update { $0 = true }
+        box.update { $0.profiles = file; $0.activeID = first }
+        savedState.update { $0 = ProfilesState(active: first) }          // in memory only: `persist` writes nothing while the set is held
+        holdLock.unlock()
+        Self.log.notice("test profile set begun (\(bundleID ?? "no app", privacy: .public)); the owner's profiles are kept aside")
+        announce()
+        onTestSetChange?(true)
+        return nil
+    }
+
+    /// Puts the owner's profiles, active profile and state back, removes the marker and says what is in force again. Does nothing when no set is
+    /// held. Any queue but the pad's.
+    func endTestSet() {
+        holdLock.lock()
+        guard let owner = held else { holdLock.unlock(); return }
+        held = nil
+        box.update { $0.profiles = owner.profiles; $0.activeID = owner.activeID }
+        hasFile.update { $0 = owner.hadFile }
+        savedState.update { $0 = owner.state }
+        testActive.update { $0 = false }
+        if stateStore.load() != owner.state { stateStore.save(owner.state) }
+        markerStore.remove()
+        holdLock.unlock()
+        Self.log.notice("test profile set ended; the owner's profiles are back")
+        announce()
+        onTestSetChange?(false)
+    }
+
+    /// While a set is held: keeps the owner's file for the end and returns true. False when none is held.
+    private func keepForTheEnd(_ file: ProfilesFile) -> Bool {
+        holdLock.lock(); defer { holdLock.unlock() }
+        guard held != nil else { return false }
+        held?.profiles = file
+        held?.hadFile = true
+        return true
     }
 
     /// Writes the state file when the active profile is not the one it names (only once there is a profiles file: an in-memory Default is
@@ -133,5 +219,21 @@ final class EngineProfiles: @unchecked Sendable {
             return true
         }
         if changed { onChange?(composed, profile) }
+    }
+}
+
+extension EngineProfiles: TestProfileSetting {
+    static let testSetScopeKey = "testProfiles"
+
+    /// The link's command: the set is held for the connection (it ends when the connection does), or given back now.
+    func setTestProfiles(on: Bool, app: String?, context: EngineCallContext) -> String? {
+        if on {
+            if let why = beginTestSet(app: app) { return why }
+            context.scope.hold(Self.testSetScopeKey) { [weak self] in self?.endTestSet() }
+        } else {
+            context.scope.drop(Self.testSetScopeKey)
+            endTestSet()
+        }
+        return nil
     }
 }

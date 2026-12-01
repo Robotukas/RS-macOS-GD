@@ -40,6 +40,12 @@ screen; the setting turned off), and the hold's status as the app saw it: at the
 during one (state, lapses in the last minute and in all, set-ups since the engine started), and the totals over the run. The status
 is the attempt's `hold` (absent from every other run).
 
+Rows 22 to 25 (profiles-switch, profiles-front-app, profiles-combo-fast: P7; keys-mouse-reach: K) run with no controller op, so the header
+says the run did not ask the controller for anything. Each prints its checks in the order of the template, labelled P7 (rows 22-24: the
+engine's test set going in and coming back, every press judged on the pad, the owner's answer about the bar after each switch, and for row 24
+the volume's verdict and the answer about the sound) or K (row 25: for each place, the answer to "open it", the engine's keys test with its
+answer or refusal, and what the owner said came through). What the plan expects is quoted in brackets; nothing is judged.
+
 Exit 0: the file was read. 2: a file cannot be used (unreadable, not a report, or a schema newer than 1). Standard library
 only."""
 import argparse
@@ -783,6 +789,112 @@ def summary_p3_hold(by, steps):
     return lines
 
 
+# ---- Rows 22 to 25: profiles (P7) and keys and mouse (K) ---------------------------------------------------------------
+#
+# Rows 22-24 run under the hold with the engine's test set of three profiles (Red, Blue, White; Blue sends B as A); row 25 asks the engine to type
+# `gdhub`, move the pointer in a square and right-click, in each place the owner opened. No controller op is made, so the header says
+# `controllerChanged: -` for all four; the engine's asks (`testSet`, `testSetEnd`, `postTestInput`) are ops with their own record (status 0 =
+# done, 1 = the engine refused or did not answer, and the reason in the note). The summary quotes what the file holds, with what the plan
+# expects in brackets so the line can be read on its own; it does not judge.
+
+ENGINE_STATUS_WORDS = {0: "done", 1: "refused or not answered"}
+
+
+def engine_op_text(step, name):
+    """'testSet: done', 'postTestInput: refused or not answered (GDHub was in front ...)', or why there is none."""
+    if step is None:
+        return "step not in the file"
+    op = op_named(step, name)
+    if op is None:
+        return "%s: not run" % name
+    status = op.get("status")
+    words = ENGINE_STATUS_WORDS.get(status) if isinstance(status, int) and not isinstance(status, bool) else None
+    text = "%s: %s" % (name, words if words else status_text(status))
+    if op.get("note"):
+        text += " (%s)" % str(op["note"]).rstrip(".")
+    return text
+
+
+def quoted(step):
+    """What a step holds that the owner or the run said: the answer of a question, else the verdict of a press."""
+    if step is None:
+        return "step not in the file"
+    if step.get("kind") == "ask":
+        return answer_text(step)
+    return verdict_text(step).rstrip(".")
+
+
+def p7_pair(by, press_id, bar_id, what, expected):
+    """One press judged on the pad, followed by the question about the bar."""
+    press_step, bar = by.get(press_id), by.get(bar_id)
+    if press_step is None and bar is None:
+        return "P7 %s (%s): step not in the file." % (what, press_id)
+    return "P7 %s (%s): %s; bar after it, asked (%s): %s (%s)." % (what, press_id, quoted(press_step), bar_id, quoted(bar), expected)
+
+
+def p7_begin_end(by):
+    """The first and the last step of rows 22-24: the test set going in and the owner's profiles coming back."""
+    start, end = by.get("start"), by.get("end")
+    first = "P7 Test profiles put in (start): %s; bar, asked: %s (Red first)." % (engine_op_text(start, "testSet"), answer_text(start))
+    last = "P7 Test profiles put back (end): %s; bar, asked: %s (the owner's own colour)." % (engine_op_text(end, "testSetEnd"), answer_text(end))
+    return first, last
+
+
+def summary_p7_switch(by):
+    first, last = p7_begin_end(by)
+    lines = [first, "P7 B pressed in Red, judged on the pad (b-red): %s (B)." % quoted(by.get("b-red"))]
+    lines.append(p7_pair(by, "step-1", "bar-1", "Profile, short press 1", "steps to Blue"))
+    lines.append("P7 B pressed in Blue, judged on the pad (b-blue): %s (A: Blue sends B as A)." % quoted(by.get("b-blue")))
+    lines.append(p7_pair(by, "step-2", "bar-2", "Profile, short press 2", "steps to White"))
+    lines.append(p7_pair(by, "step-3", "bar-3", "Profile, short press 3", "wraps round to Red"))
+    for sid, bid, g, goes in (("jump-3", "bar-jump-3", "G3", "jumps to White"), ("jump-2", "bar-jump-2", "G2", "jumps to Blue"),
+                              ("jump-1", "bar-jump-1", "G1", "jumps to Red"), ("jump-4", "bar-jump-4", "G4", "nothing: there is no fourth profile")):
+        lines.append(p7_pair(by, sid, bid, "Profile + %s" % g, goes))
+    lines.append(last)
+    return lines
+
+
+def summary_p7_front_app(by):
+    first, last = p7_begin_end(by)
+    lines = [first.replace("(Red first)", "(Red: every app but Finder)"),
+             "P7 B pressed in Red, judged on the pad (b-red): %s (B)." % quoted(by.get("b-red")),
+             "P7 Finder in front (finder), bar asked: %s (Blue, Finder's first)." % quoted(by.get("finder")),
+             "P7 B pressed in Blue, judged on the pad (b-blue): %s (A: Blue sends B as A)." % quoted(by.get("b-blue")),
+             p7_pair(by, "finder-step", "bar-finder-step", "Profile, short press in Finder", "steps to White, Finder's second"),
+             "P7 Another app in front (other), bar asked: %s (Red)." % quoted(by.get("other")),
+             "P7 Finder in front again (finder-again), bar asked: %s (White: the profile last used there)." % quoted(by.get("finder-again")),
+             last]
+    return lines
+
+
+def summary_p7_combo(by):
+    first, last = p7_begin_end(by)
+    lines = [first,
+             "P7 Profile + G2, ten fast combos (combos): %s (the volume must not move, the pad must get nothing)." % quoted(by.get("combos")),
+             "P7 Bar after the combos, asked (bar): %s (Blue: Profile + G2 jumps to the second)." % quoted(by.get("bar")),
+             "P7 What the owner heard and saw of the sound (sound), asked: %s." % quoted(by.get("sound")),
+             "P7 G2 alone afterwards (volume-g2): %s (the sound goes down again)." % quoted(by.get("volume-g2")),
+             "P7 G3 alone afterwards (volume-g3): %s (the sound goes up again)." % quoted(by.get("volume-g3")),
+             last]
+    return lines
+
+
+REACH_PLACES = (("mac", "TextEdit on the Mac"), ("gfn-on", "GeForce NOW, Direct mouse input ON"),
+                ("gfn-off", "GeForce NOW, Direct mouse input OFF"), ("shadow", "Notepad in Shadow PC"))
+
+
+def summary_k_reach(by):
+    lines = []
+    for key, name in REACH_PLACES:
+        opened, reach = by.get("open-%s" % key), by.get("reach-%s" % key)
+        if opened is None and reach is None:
+            lines.append("K %s: step not in the file." % name)
+            continue
+        lines.append("K %s: opened, asked (open-%s): %s; the engine's test: %s; what came through, asked (reach-%s): %s." %
+                     (name, key, answer_text(opened), engine_op_text(reach, "postTestInput"), key, answer_text(reach)))
+    return lines
+
+
 def summary_lines(template_id, steps, version=1, hardware=None):
     by = {}
     for s in steps:
@@ -805,6 +917,14 @@ def summary_lines(template_id, steps, version=1, hardware=None):
         return summary_p1_every_control(by, steps, hardware)
     if template_id == "hold-check":
         return summary_p3_hold(by, steps)
+    if template_id == "profiles-switch":
+        return summary_p7_switch(by)
+    if template_id == "profiles-front-app":
+        return summary_p7_front_app(by)
+    if template_id == "profiles-combo-fast":
+        return summary_p7_combo(by)
+    if template_id == "keys-mouse-reach":
+        return summary_k_reach(by)
     return []
 
 

@@ -66,6 +66,16 @@ final class EngineControllerRemote: ControllerRemote, @unchecked Sendable {
         }
     }
 
+    /// Developer mode's rows 22-24: the engine holds a set of test profiles for the run (with `app`, a bundle id, that app has its own list), or puts
+    /// the owner's back (`on: false`). `completion(ok, detail)` is called once, from the link's queue: `ok: false` with the reason when the engine
+    /// refuses (an older engine, a copy that may not change the controller) or does not answer. The set ends with the connection by itself.
+    func setTestProfiles(on: Bool, app: String?, completion: @escaping @Sendable (Bool, String?) -> Void) {
+        link.send(.setTestProfiles(on: on, app: app)) { reply in
+            if !reply.ok { Self.log.notice("link: test profiles not taken: \(reply.error ?? "?", privacy: .public)") }
+            completion(reply.ok, reply.ok ? nil : (reply.error ?? "no answer"))
+        }
+    }
+
     private let testInputs = Locked<[String: @Sendable (Bool, String?) -> Void]>([:])
 
     private func finishTestInput(opID: String, ok: Bool, detail: String?) {

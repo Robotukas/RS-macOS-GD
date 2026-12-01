@@ -64,6 +64,30 @@ enum DevRequirementCheck {
         }
     }
 
+    /// The Start block of a template with asks of the engine (the test profiles, the keys test): they go over the link, so only the installed app
+    /// with its background engine can run it. nil when it can, or when the template has none.
+    static func engineBlock(template: DevTemplate, mode: GUIMode, linked: Bool) -> String? {
+        guard template.hasEngineOps else { return nil }
+        guard mode == .engine, linked else {
+            return "This test needs the installed GDHub with its background engine (the engine holds the test profiles and sends the keys and the mouse)."
+        }
+        return nil
+    }
+
+    /// The Start block of a template with `requires.keys` (row 25): the engine may post keyboard and mouse events only when macOS has GDHub turned on
+    /// under Privacy & Security, Accessibility (`keysAllowed` in the engine status, as the app's mirror has it). nil when it may, or when the template
+    /// does not ask.
+    static func keysBlock(template: DevTemplate, keysAllowed: Bool, mode: GUIMode) -> String? {
+        guard template.requires?.keys == true else { return nil }
+        guard mode == .engine else {
+            return "This test needs the installed GDHub with its background engine: the engine sends the keys and the mouse."
+        }
+        guard keysAllowed else {
+            return "Turn GDHub on in System Settings → Privacy & Security → Accessibility first: macOS lets GDHub type and click only then. Then press Start again."
+        }
+        return nil
+    }
+
     private static func describe(_ miss: DevResolvedStep.RequirementMiss, layout: ControlLayout) -> String {
         let who = DevResolvedStep.label(miss.control, layout)
         guard let output = miss.output else { return "\(who) → \"\(miss.value)\"" }

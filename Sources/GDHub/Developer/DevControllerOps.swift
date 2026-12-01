@@ -68,16 +68,25 @@ struct DevControllerOpSpec: Codable, Equatable {
     var seconds: Double?
     /// `restore`: give the controller back everything but the lighting handle, which is left open.
     var keepLights: Bool?
+    /// `testSet`: a bundle id; that app has its own list of the test profiles (the rest use Red alone). Left out of the file when nil.
+    var app: String?
 
     static let writeOps: Set<String> = ["softwareMode", "lights", "keysToApp", "keysToController", "lightRewrite"]
     static let readOps: Set<String> = ["readKeyTable", "readMode", "readProfile"]
-    static let knownOps = ["softwareMode", "lights", "keysToApp", "keysToController", "heartbeat", "quiet", "readKeyTable", "readMode", "readProfile", "restore", "lightRewrite"]
+    /// Asks of the background engine that are not about the controller's own channel (app-profiles plan, rows 22-25): the test profiles
+    /// (`testSet` begins them, `testSetEnd` puts the owner's back; they also end with the run and with the connection) and the keys and mouse
+    /// test (`postTestInput`: after 5 s the engine types `gdhub`, moves the pointer in a square and right-clicks). They take no lease and ask the
+    /// controller for nothing, so a template with only these runs under the hold.
+    static let engineOps: Set<String> = ["testSet", "testSetEnd", "postTestInput"]
+    static let knownOps = ["softwareMode", "lights", "keysToApp", "keysToController", "heartbeat", "quiet", "readKeyTable", "readMode", "readProfile", "restore", "lightRewrite",
+                           "testSet", "testSetEnd", "postTestInput"]
 
     init(op: String, led: Int? = nil, color: String? = nil, others: String? = nil, all: String? = nil,
-         controls: [String]? = nil, on: Bool? = nil, expectRefusal: Bool? = nil, seconds: Double? = nil, keepLights: Bool? = nil) {
+         controls: [String]? = nil, on: Bool? = nil, expectRefusal: Bool? = nil, seconds: Double? = nil, keepLights: Bool? = nil,
+         app: String? = nil) {
         self.op = op; self.led = led; self.color = color; self.others = others; self.all = all
         self.controls = controls; self.on = on; self.expectRefusal = expectRefusal
-        self.seconds = seconds; self.keepLights = keepLights
+        self.seconds = seconds; self.keepLights = keepLights; self.app = app
     }
 
     init(from decoder: Decoder) throws {
@@ -92,13 +101,18 @@ struct DevControllerOpSpec: Codable, Equatable {
         expectRefusal = try c.decodeIfPresent(Bool.self, forKey: .expectRefusal)
         seconds = try c.decodeIfPresent(Double.self, forKey: .seconds)
         keepLights = try c.decodeIfPresent(Bool.self, forKey: .keepLights)
+        app = try c.decodeIfPresent(String.self, forKey: .app)
     }
 
     /// The op changes the controller (software mode, the lights, the key table): it needs the owner's yes first (rule 3).
     var changesController: Bool { Self.writeOps.contains(op) }
 
-    /// Every op but the three reads has to be accepted; a read that gets no answer is a finding, not a failure.
-    var mustBeAccepted: Bool { Self.knownOps.contains(op) && !Self.readOps.contains(op) }
+    /// An ask of the engine, not of the controller's channel (`engineOps`).
+    var isEngineOp: Bool { Self.engineOps.contains(op) }
+
+    /// Every op but the three reads has to be accepted; a read that gets no answer is a finding, not a failure. The keys test is a finding too: the
+    /// engine refusing it (no permission, GDHub in front after the 5 s) is what the question that follows is about.
+    var mustBeAccepted: Bool { Self.knownOps.contains(op) && !Self.readOps.contains(op) && op != "postTestInput" }
 
     var expectsRefusal: Bool { expectRefusal == true }
 
@@ -169,7 +183,7 @@ struct DevControllerOpRecord: Codable, Equatable {
         case ControllerOpStatus.noConsent: return "no consent"
         case ControllerOpStatus.leaseEnded: return "the run no longer holds the controller"
         case ControllerOpStatus.invalid: return "cannot be done as asked" + (note.map { ": \($0)" } ?? "")
-        default: return "status \(status)"
+        default: return "status \(status)" + (note.map { ": \($0)" } ?? "")
         }
     }
 }
@@ -347,11 +361,16 @@ extension DevTemplate {
                 if let s = spec.seconds, s != 0, !(1...60).contains(s) {
                     v.errors.append("\(op): lightRewrite seconds must be 0 (off) or 1…60")
                 }
+            case "testSet":
+                if let app = spec.app, app.isEmpty || app.contains(where: \.isWhitespace) {
+                    v.errors.append("\(op): testSet app must be a bundle id (no spaces), such as com.apple.finder")
+                }
             default:
                 break
             }
             if spec.seconds != nil, spec.op != "lightRewrite" { v.errors.append("\(op): seconds only applies to lightRewrite") }
             if spec.keepLights != nil, spec.op != "restore" { v.errors.append("\(op): keepLights only applies to restore") }
+            if spec.app != nil, spec.op != "testSet" { v.errors.append("\(op): app only applies to testSet") }
             if ["lights", "keysToApp", "keysToController"].contains(spec.op), !state.softwareModeSeen, !spec.expectsRefusal {
                 v.errors.append("\(op): \(spec.op) comes before any softwareMode op (add expectRefusal if the refusal is the point)")
             }

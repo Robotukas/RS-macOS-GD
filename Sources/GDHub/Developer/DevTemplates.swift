@@ -40,7 +40,8 @@ enum DevTemplates {
     static let builtInOrder = ["full", "sticks", "gkeys", "paddles-sax-echo", "remap-g1-as-y", "remap-swap-a-b",
                                "gkeys-volume", "t7-rt-hold-toggle", "t8-latency", "echo-survey", "remap-paddles", "remap-triggers",
                                "hw-read", "hw-lights", "hw-software-mode", "hw-profile-to-app", "hw-gkeys-to-app", "hw-after-power-off",
-                               "hw-light-rewrite", "hw-every-control", "hold-check"]
+                               "hw-light-rewrite", "hw-every-control", "hold-check",
+                               "profiles-switch", "profiles-front-app", "profiles-combo-fast", "keys-mouse-reach"]
 
     /// `~/Library/Application Support/GDHub/dev-scripts/` (or under `GDHUB_SUPPORT_DIR`).
     static var folderURL: URL { MappingStore.defaultURL(fileName: "dev-scripts") }
@@ -168,6 +169,7 @@ enum DevBuiltins {
         return [full, sticks, gkeys, echo, remapG1AsY(), remapSwapAB(), gkeysVolume(), t7RTHoldToggle(), t8Latency(layout: layout),
                 echoSurvey(layout: layout), remapPaddles(layout: layout), remapTriggers()]
             + controllerTests(layout: layout, lights: lights)
+            + profileTests(layout: layout)
     }
 
     // MARK: Echo survey

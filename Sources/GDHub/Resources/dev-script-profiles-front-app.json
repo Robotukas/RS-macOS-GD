@@ -1,0 +1,222 @@
+{
+  "id" : "profiles-front-app",
+  "notes" : "Run it with Controller → Let GDHub run the controller turned on (Start says so when it is not). It puts the same three test profiles in (Red, Blue, White; Blue sends B as A), but gives Finder a list of its own (Blue, then White) and every other app Red alone. You click between Finder and any other app and say what the bar shows; the pad is judged on B and on Profile. GDHub itself never counts as the app in front, so always click another app first and come back to GDHub to answer. The test profiles are the engine's own set (Red, Blue and White; Blue sends B as A): your own profiles, the profile in force and your profiles file are not touched, and they come back at the end of the run, when GDHub is quit, and after a crash. About 4 minutes. Plan: docs/plans/app-profiles-plan.md (P7, row 23).",
+  "recordReceiver" : true,
+  "requires" : {
+    "hold" : true
+  },
+  "schema" : 1,
+  "steps" : [
+    {
+      "controller" : [
+        {
+          "app" : "com.apple.finder",
+          "op" : "testSet"
+        }
+      ],
+      "controls" : [
+
+      ],
+      "detail" : "Every app but Finder uses Red alone. GDHub itself never counts as the app in front: the engine keeps the app you were in before.",
+      "expect" : {
+        "choices" : [
+          "Green, my own colour: the test profiles did not start",
+          "Red",
+          "Blue",
+          "White",
+          "Off",
+          "A moving rainbow",
+          "Another colour",
+          "It blinks or flickers",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "start",
+      "kind" : "ask",
+      "title" : "The test profiles are in, with Finder given its own two. Click an app that is not Finder and not GDHub (Safari, Terminal, any other), wait 2 seconds, then click back to GDHub. What colour is the bar?"
+    },
+    {
+      "controls" : [
+        "b"
+      ],
+      "detail" : "Red is in force and sends B as it is: the pad shows B.",
+      "expect" : {
+        "items" : {
+          "buttons" : [
+            "B"
+          ],
+          "guide" : false
+        },
+        "times" : 1
+      },
+      "id" : "b-red",
+      "kind" : "digital",
+      "seconds" : 8,
+      "title" : "Press B once"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Finder has its own two profiles, Blue first. The bar should follow the app, not you.",
+      "expect" : {
+        "choices" : [
+          "Nothing changed: it is the colour it was",
+          "Changed to Red",
+          "Changed to Blue",
+          "Changed to White",
+          "Changed to Green, my own colour",
+          "Went off",
+          "A moving rainbow",
+          "Changed to another colour",
+          "Blinks or flickers",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "finder",
+      "kind" : "ask",
+      "title" : "Click Finder (its icon in the Dock), wait 2 seconds, then click back to GDHub. What colour is the bar now?"
+    },
+    {
+      "controls" : [
+        "b"
+      ],
+      "detail" : "Blue is in force and sends B as A: the pad shows A, and B stays quiet.",
+      "expect" : {
+        "items" : {
+          "buttons" : [
+            "A"
+          ],
+          "guide" : false
+        },
+        "times" : 1
+      },
+      "id" : "b-blue",
+      "kind" : "digital",
+      "seconds" : 8,
+      "title" : "Press B once"
+    },
+    {
+      "controls" : [
+        "profile"
+      ],
+      "detail" : "GDHub is in front, so the engine counts the app you were in before, Finder: it steps to White, Finder's second profile.",
+      "expect" : {
+        "items" : {
+          "buttons" : [
+
+          ],
+          "guide" : false
+        },
+        "times" : 1
+      },
+      "id" : "finder-step",
+      "kind" : "digital",
+      "seconds" : 8,
+      "title" : "Press Profile once, a short press"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Look at the light bar on the controller.",
+      "expect" : {
+        "choices" : [
+          "Nothing changed: it is the colour it was",
+          "Changed to Red",
+          "Changed to Blue",
+          "Changed to White",
+          "Changed to Green, my own colour",
+          "Went off",
+          "A moving rainbow",
+          "Changed to another colour",
+          "Blinks or flickers",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "bar-finder-step",
+      "kind" : "ask",
+      "title" : "What colour is the bar now?"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Every app but Finder uses Red alone.",
+      "expect" : {
+        "choices" : [
+          "Nothing changed: it is the colour it was",
+          "Changed to Red",
+          "Changed to Blue",
+          "Changed to White",
+          "Changed to Green, my own colour",
+          "Went off",
+          "A moving rainbow",
+          "Changed to another colour",
+          "Blinks or flickers",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "other",
+      "kind" : "ask",
+      "title" : "Click an app that is not Finder and not GDHub (Safari, Terminal, any other), wait 2 seconds, then click back to GDHub. What colour is the bar now?"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "An app that has its own list goes back to the profile last used there: White.",
+      "expect" : {
+        "choices" : [
+          "Nothing changed: it is the colour it was",
+          "Changed to Red",
+          "Changed to Blue",
+          "Changed to White",
+          "Changed to Green, my own colour",
+          "Went off",
+          "A moving rainbow",
+          "Changed to another colour",
+          "Blinks or flickers",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "finder-again",
+      "kind" : "ask",
+      "title" : "Click Finder (its icon in the Dock), wait 2 seconds, then click back to GDHub. What colour is the bar now?"
+    },
+    {
+      "controller" : [
+        {
+          "op" : "testSetEnd"
+        }
+      ],
+      "controls" : [
+
+      ],
+      "detail" : "Look at the light bar on the controller.",
+      "expect" : {
+        "choices" : [
+          "Still a test colour (Red, Blue or White)",
+          "My own colour is back",
+          "Off",
+          "A moving rainbow",
+          "Another colour",
+          "It blinks or flickers",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "end",
+      "kind" : "ask",
+      "title" : "Your own profiles are put back now. What does the bar show?"
+    }
+  ],
+  "title" : "Profiles: the app in front (P7)",
+  "underHold" : true,
+  "version" : 1
+}
