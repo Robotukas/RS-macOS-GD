@@ -267,9 +267,12 @@ turbo, layers and long or double presses stay out.
   from `PostEventPermission.listName` (`CGPreflightPostEventAccess`; the app asks with `CGRequestPostEventAccess` when the first key or mouse output is picked).
   The app is signed with the team identity, so the grant lasts across builds. Until it is granted those controls do
   nothing, and the menu and the status strip say why, with a button that opens the right page.
-- **Where it may not reach:** GeForce NOW reads the keyboard and mouse straight from the devices while "Direct mouse
-  input" is on (output-layer §1, NVIDIA a_id 4868), so posted events probably do not reach a GFN stream then; Shadow is not
-  known. Row 25 asks in each place. If a place does not see them, the fix is a keyboard and mouse of GDHub's own driver
+- **Where it may not reach:** GeForce NOW reads the keyboard and mouse straight from the devices (output-layer §1: its
+  `HIDKeyboardManager` and `HIDRawMouseManager`), so posted events may not reach a GFN stream; Shadow is not known. The
+  "Direct mouse input" setting output-layer §1 took from NVIDIA a_id 4868 is **not in GeForce NOW 2.0.90 for the Mac**:
+  none of its 33 interface language files names it (checked 2026-12-01, after the owner asked on row 25 v1's step "did you
+  actually check is is exisit Direct mouse input off?"); its only keyboard settings are the keyboard layout, the native
+  keyboard input and clipboard paste. Row 25 v2 asks for GeForce NOW once, as it is. Row 25 asks in each place. If a place does not see them, the fix is a keyboard and mouse of GDHub's own driver
   (driverkit-dext-design D8): a driver update, which needs the owner's word first (safety rule 5).
 - **Media keys** (`.key` on HID page 12): Volume up, Volume down, Mute, Play/Pause, Next track, Previous track, posted as
   the system-defined events a keyboard's media keys make.
@@ -324,13 +327,13 @@ template tests check row 21. The first row 19 run (2026-11-30 08:35, version 1: 
 | 22 | `profiles-switch` | Profiles: Profile and Profile + G1…G5 | P7 | A test set of three profiles (red, blue, white; B on A in one): short presses step and wrap; Profile + G1…G3 jump; the bar and the pad follow |
 | 23 | `profiles-front-app` | Profiles: the app in front | P7 | The test set bound to Finder: the owner switches to Finder and back; the bar and the pad follow |
 | 24 | `profiles-combo-fast` | Profiles: Profile + G2 as fast as you can | P7 | Ten fast Profile + G2 combos: the volume does not move, and the pad gets nothing from G2 |
-| 25 | `keys-mouse-reach` | Keyboard and mouse: where they reach | K, P7 | The owner opens each place in turn (TextEdit on the Mac, a text box in a GeForce NOW game with "Direct mouse input" on and off, Notepad in Shadow); 5 s after Go GDHub types `gdhub`, moves the pointer in a square and right-clicks; the owner answers what came through, every outcome listed |
+| 25 | `keys-mouse-reach` | Keyboard and mouse: where they reach | K, P7 | The owner opens each place in turn (TextEdit on the Mac, a text box in a GeForce NOW game, Notepad in Shadow; v1 asked for GeForce NOW twice, with a "Direct mouse input" setting the Mac app does not have); 5 s after Go GDHub types `gdhub`, moves the pointer in a square and right-clicks; the owner answers what came through, every outcome listed |
 
 **Rows 22–25 built 2026-12-01 (not installed):** `profiles-switch` (18 steps: test set in; B in Red; Profile short press and the bar, B in Blue,
 press and bar, press and bar (wraps); Profile + G3, G2, G1, G4, each with the bar; own profiles back), `profiles-front-app` (9: test set bound to
 Finder; B in Red; Finder and the bar, B in Blue; a Profile press in Finder and the bar; another app; Finder again (last used there); own profiles
 back), `profiles-combo-fast` (7: test set in; ten Profile + G2 combos judged on the pad and on the volume; the bar; what the sound did; G2 and G3
-alone change the volume again; own profiles back) and `keys-mouse-reach` (8: for TextEdit, GeForce NOW with Direct mouse input on, the same off and
+alone change the volume again; own profiles back) and `keys-mouse-reach` (v2, 6: for TextEdit, GeForce NOW and
 Notepad in Shadow PC, an "open it, press Go" question, then the engine's keys test and "what came through"). The reader prints their lines (P7, K).
 
 **Templates built (P1):** row 19 `hw-light-rewrite`, built, version 2 (with the guard's `lightRewrite` op and the `restore` option
@@ -430,6 +433,22 @@ set-ups 1, lapses 0. Open for P3: days of play.
 The first row 20 run (09:47) is not used (LT pulled before Go, the unseen 10 s). In this run LT and RT ran their whole
 20 s after a pull before Go (the step's rest was a frame with the trigger part way down); fixed: the back-at-rest check
 leaves the trigger values out.
+
+**P7, rows 22–24 (2026-12-01, the first runs on the installed P6 build):**
+
+- **Row 22 `profiles-switch` (15:35): pass.** Every step judged pass and every bar answer as expected: Profile steps Red →
+  Blue → White → Red; Profile + G3, G2, G1 jump to White, Blue, Red; Profile + G4 changes nothing (no fourth profile); B
+  sends A in Blue. At the end the owner typed "yellow how it shows on app, same on controller" (their own profile, Dune
+  Awakening, is yellow).
+- **Row 23 `profiles-front-app` (15:39): pass**, one step not judged: B in Red came out "inconclusive: pad state unknown"
+  (B in Blue, judged the same way, passed). Finder in front gave Blue; Profile there stepped to White; another app gave
+  Red; Finder again gave White (last used there); own colour back.
+- **Row 24 `profiles-combo-fast` (15:42): fails.** The owner, typed: "two press at same time togther is to tricky. It was
+  volume going up and down, as well prfile colour to bue"; the sound "went down". The combos step was not judged
+  ("pad state unknown"); the run recorded 166 consumer (volume) reports during the combos. So G2 changed the volume
+  during Profile + G2, which the "Profile held" rule (P5) is there to stop; and the judge could not read the pad twice.
+  G2 and G3 alone change the volume again afterwards (pass). **Open: find out why** (G2 down before Profile? the
+  temporary mute? the 166 reports), and why the pad state is unknown in rows 23 and 24.
 
 ## UI (P6; from the approved mockup)
 
@@ -545,6 +564,17 @@ mouse drawings, the left folder panel): **"OK"**. P6 builds from v8.
 Security → Accessibility → GDHub on.": **"this text is wrong. Follow 27 update"**. macOS 27 calls the list Device Control
 and Data Access; the strip, the Mapping menu, the key window, row 25's Start block and notes, and the engine's refusal now
 name it by the running macOS.
+
+2026-12-01 16:02, on row 25 v1's step "Open a text box in a GeForce NOW game, with Direct mouse input OFF": **"did you
+actually check is is exisit Direct mouse input off?"** It had not been checked: the setting came from output-layer §1's
+reading of NVIDIA a_id 4868. GeForce NOW 2.0.90 for the Mac has no such setting (K, "Where it may not reach"); row 25 v2
+asks for GeForce NOW once.
+
+2026-12-01 16:06, on the developer line "Driven by: App (mapping needs a driver update: SAX left sends 1: keys and mouse
+are sent by GDHub, not the driver)": **"this message as well is confusing. make it clear what I need to do"**. A key or
+mouse pick needs no driver update; the line now says "Driven by: App (normal: SAX left sends 1, and keys and the mouse
+always come from GDHub). Nothing to do." and every other reason ends "It works as it is; only a later driver update could
+take this over. Nothing to do." (`InputPathMenu.appDrives(because:)`, the Driver menu and the line next to Mapping).
 
 ## Not in this plan
 

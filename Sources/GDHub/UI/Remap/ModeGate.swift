@@ -89,7 +89,7 @@ struct ModeGate: Equatable {
     var labelsHitTestable: Bool { clickAction(on: .label) != .none }
 }
 
-/// The toolbar hint line next to the Mapping button (the developer-only "Driven by: App (mapping needs a driver update: …)" line is
+/// The toolbar hint line next to the Mapping button (the developer-only "Driven by: App (…). Nothing to do." line, `InputPathMenu.appDrives(because:)`, is
 /// built by the caller from `limit(of:)`).
 enum RemapHint {
     static let flash = "Switch Mapping on first (button on the left)."

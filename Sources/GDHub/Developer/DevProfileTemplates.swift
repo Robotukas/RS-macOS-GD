@@ -222,19 +222,20 @@ extension DevBuiltins {
         }
         var steps: [DevStep] = []
         steps += place("mac", "TextEdit on the Mac", open: "Make a new empty document and put the cursor in it.")
-        steps += place("gfn-on", "a text box in a GeForce NOW game, with Direct mouse input ON",
-                       open: "In GeForce NOW's settings turn Direct mouse input on, start a game and bring up a place where you can type, such as a chat or a name box.")
-        steps += place("gfn-off", "a text box in a GeForce NOW game, with Direct mouse input OFF",
-                       open: "In GeForce NOW's settings turn Direct mouse input off, start a game and bring up a place where you can type, such as a chat or a name box.")
+        // Version 1 asked for GeForce NOW twice, with "Direct mouse input" on and off. GeForce NOW 2.0.90 for the Mac has no such setting (none of its
+        // interface texts names it, checked 2026-12-01 after the owner asked "did you actually check is is exisit Direct mouse input off?"), so
+        // version 2 asks for GeForce NOW once, as it is.
+        steps += place("gfn", "a text box in a GeForce NOW game",
+                       open: "Start a game in GeForce NOW and bring up a place where you can type, such as a chat or a name box.")
         steps += place("shadow", "Notepad in Shadow PC", open: "Open Shadow, start Notepad and put the cursor in a new empty document.")
         return DevTemplate(
-            id: "keys-mouse-reach", version: 1, title: "Keyboard and mouse: where they reach (K)",
+            id: "keys-mouse-reach", version: 2, title: "Keyboard and mouse: where they reach (K)",
             notes: "Needs GDHub turned on in System Settings → Privacy & Security → Device Control and Data Access (called Accessibility before macOS 27; Start says so when it is not). For each place in turn "
-                + "(TextEdit on the Mac, a text box in a GeForce NOW game with Direct mouse input on, the same with it off, Notepad in Shadow PC) you open "
+                + "(TextEdit on the Mac, a text box in a GeForce NOW game, Notepad in Shadow PC) you open "
                 + "it and press Go in GDHub, then click into the place within 5 seconds: the engine then types gdhub, moves the pointer in a square and "
                 + "right-clicks, and you say what came through (nothing, all of it, or each part alone). GDHub sends nothing while its own window is in front, "
                 + "so click into the place; nothing is changed on the controller or in your profiles. If a place does not see the keys, the way on is a "
-                + "keyboard and mouse of GDHub's own driver, which is a driver update and needs your word first. About 5 minutes. \(profilesPlanNote) (K, row 25).",
+                + "keyboard and mouse of GDHub's own driver, which is a driver update and needs your word first. About 4 minutes. \(profilesPlanNote) (K, row 25).",
             recordReceiver: nil, requires: DevTemplateRequires(keys: true), steps: steps)
     }
 }

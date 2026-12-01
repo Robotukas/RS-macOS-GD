@@ -1533,9 +1533,9 @@ private struct RemapHintLine: View {
         } else if needsKeysOK {
             Text(RemapHint.needsOK).font(.caption).foregroundStyle(RemapColors.warning).lineLimit(1).truncationMode(.tail)
         } else if developer, let limit = device.remapLimit {
-            Text("Driven by: App (mapping needs a driver update: \(limit))")
+            Text(InputPathMenu.appDrives(because: limit))
                 .font(.caption).foregroundStyle(RemapColors.flash).lineLimit(1).truncationMode(.tail)
-                .help("Driven by: App (mapping needs a driver update: \(limit))")
+                .help(InputPathMenu.appDrives(because: limit))
         } else {
             Text(RemapHint.text(remapping: device.isRemapping, flashing: false))
                 .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)

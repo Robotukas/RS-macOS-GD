@@ -1024,15 +1024,30 @@ class ProfilesSummaryTests(unittest.TestCase):
         self.assertIn("K TextEdit on the Mac: opened, asked (open-mac): Go: it is open and I will click into it now; the engine's test: postTestInput: done "
                       "(typed gdhub, moved the pointer in a 200 px square, right-clicked); what came through, asked (reach-mac): "
                       "All of it: gdhub typed, the pointer moved in a square, a right-click menu.", lines)
-        self.assertIn("K GeForce NOW, Direct mouse input ON: opened, asked (open-gfn-on): Go: it is open and I will click into it now; the engine's test: "
+        self.assertIn("K GeForce NOW (version 1 asked for Direct mouse input ON, a setting the Mac app does not have): opened, asked (open-gfn-on): Go: it is open and I will click into it now; the engine's test: "
                       "postTestInput: done (typed gdhub, moved the pointer in a 200 px square, right-clicked); what came through, asked (reach-gfn-on): "
                       "Nothing happened.", lines)
-        self.assertIn("K GeForce NOW, Direct mouse input OFF: opened, asked (open-gfn-off): I could not open it; the engine's test: postTestInput: "
+        self.assertIn("K GeForce NOW (version 1 asked for Direct mouse input OFF, a setting the Mac app does not have): opened, asked (open-gfn-off): I could not open it; the engine's test: postTestInput: "
                       "refused or not answered (GDHub was in front after the 5 s, so nothing was sent); what came through, asked (reach-gfn-off): "
                       "The place was not ready / I could not open it.", lines)
         self.assertIn("K Notepad in Shadow PC: step not in the file.", lines)
         self.assertEqual(len(lines), 4)
         self.assertTrue(all(l.startswith("K ") for l in lines))
+
+    def test_row_25_version_2_asks_for_geforce_now_once(self):
+        a = "All of it: gdhub typed, the pointer moved in a square, a right-click menu"
+        steps = [step(0, "open-gfn", "ask", ask("Go: it is open and I will click into it now")),
+                 step(1, "reach-gfn", "ask", ask(a, ops=[eng("postTestInput", 0, "typed gdhub")]))]
+        r = engine_of("keys-mouse-reach", steps)
+        r["header"]["templateVersion"] = 2
+        code, out, err = run("--json", self.tmp.write("r2.json", r))
+        self.assertEqual(code, 0, err)
+        lines = json.loads(out)["summary"]
+        self.assertEqual(lines, [
+            "K TextEdit on the Mac: step not in the file.",
+            "K GeForce NOW: opened, asked (open-gfn): Go: it is open and I will click into it now; the engine's test: postTestInput: done "
+            "(typed gdhub); what came through, asked (reach-gfn): " + a + ".",
+            "K Notepad in Shadow PC: step not in the file."])
 
     def test_row_25_a_test_the_engine_never_ran_says_so(self):
         steps = [step(0, "open-mac", "ask", ask("Go: it is open and I will click into it now")), step(1, "reach-mac", "ask", ask("Not sure"))]

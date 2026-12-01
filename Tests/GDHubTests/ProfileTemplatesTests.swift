@@ -27,7 +27,8 @@ final class ProfileTemplatesTests: XCTestCase {
         XCTAssertEqual(DevBuiltins.generate(layout: layout).map(\.id), DevTemplates.builtInOrder)
         for id in rows {
             let t = try template(id)
-            XCTAssertEqual(t.version, 1, id)
+            // Row 25 is version 2: version 1 asked for a GeForce NOW setting the Mac app does not have.
+            XCTAssertEqual(t.version, id == "keys-mouse-reach" ? 2 : 1, id)
             XCTAssertEqual(t.validation(layout: layout).errors, [], id)
             XCTAssertEqual(t.validation(layout: layout).warnings, [], id)
             XCTAssertNil(t.paths, id)
@@ -160,16 +161,18 @@ final class ProfileTemplatesTests: XCTestCase {
 
     func testRow25OneOpenStepAndOneResultStepForEachPlace() throws {
         let t = try template("keys-mouse-reach")
-        XCTAssertEqual(t.steps.map(\.id), ["open-mac", "reach-mac", "open-gfn-on", "reach-gfn-on", "open-gfn-off", "reach-gfn-off", "open-shadow", "reach-shadow"])
-        XCTAssertEqual(t.steps.map(\.kind), Array(repeating: "ask", count: 8))
-        for key in ["mac", "gfn-on", "gfn-off", "shadow"] {
+        XCTAssertEqual(t.version, 2, "version 1 asked for a GeForce NOW setting the Mac app does not have")
+        XCTAssertEqual(t.steps.map(\.id), ["open-mac", "reach-mac", "open-gfn", "reach-gfn", "open-shadow", "reach-shadow"])
+        XCTAssertEqual(t.steps.map(\.kind), Array(repeating: "ask", count: 6))
+        for key in ["mac", "gfn", "shadow"] {
             XCTAssertNil(try step(t, "open-\(key)").controller, "the owner opens the place first and answers Go")
             XCTAssertEqual(try step(t, "reach-\(key)").controller, [DevControllerOpSpec(op: "postTestInput")], "then the run asks the engine")
             XCTAssertEqual(answers(try step(t, "open-\(key)")), ["Go: it is open and I will click into it now", "I could not open it", "Something else", "Not sure"])
         }
         XCTAssertEqual(try step(t, "open-mac").title, "Open TextEdit on the Mac")
-        XCTAssertEqual(try step(t, "open-gfn-on").title, "Open a text box in a GeForce NOW game, with Direct mouse input ON")
-        XCTAssertEqual(try step(t, "open-gfn-off").title, "Open a text box in a GeForce NOW game, with Direct mouse input OFF")
+        XCTAssertEqual(try step(t, "open-gfn").title, "Open a text box in a GeForce NOW game")
+        XCTAssertFalse(t.notes.contains("Direct mouse") || t.steps.contains { $0.title.contains("Direct mouse") || $0.detail.contains("Direct mouse") },
+                       "GeForce NOW for the Mac has no Direct mouse input setting")
         XCTAssertEqual(try step(t, "open-shadow").title, "Open Notepad in Shadow PC")
         XCTAssertEqual(try step(t, "reach-shadow").title, "What came through in Notepad in Shadow PC?")
     }
@@ -185,7 +188,7 @@ final class ProfileTemplatesTests: XCTestCase {
                     "Something came through but wrong letters",
                     "The place was not ready / I could not open it",
                     "Something else", "Not sure"]
-        for key in ["mac", "gfn-on", "gfn-off", "shadow"] {
+        for key in ["mac", "gfn", "shadow"] {
             XCTAssertEqual(answers(try step(t, "reach-\(key)")), want, key)
         }
         // "Nothing happened" first, then all of it, then each part alone and in pairs: the three parts make eight outcomes in all.

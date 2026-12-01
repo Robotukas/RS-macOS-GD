@@ -1,6 +1,6 @@
 {
   "id" : "keys-mouse-reach",
-  "notes" : "Needs GDHub turned on in System Settings → Privacy & Security → Device Control and Data Access (called Accessibility before macOS 27; Start says so when it is not). For each place in turn (TextEdit on the Mac, a text box in a GeForce NOW game with Direct mouse input on, the same with it off, Notepad in Shadow PC) you open it and press Go in GDHub, then click into the place within 5 seconds: the engine then types gdhub, moves the pointer in a square and right-clicks, and you say what came through (nothing, all of it, or each part alone). GDHub sends nothing while its own window is in front, so click into the place; nothing is changed on the controller or in your profiles. If a place does not see the keys, the way on is a keyboard and mouse of GDHub's own driver, which is a driver update and needs your word first. About 5 minutes. Plan: docs/plans/app-profiles-plan.md (K, row 25).",
+  "notes" : "Needs GDHub turned on in System Settings → Privacy & Security → Device Control and Data Access (called Accessibility before macOS 27; Start says so when it is not). For each place in turn (TextEdit on the Mac, a text box in a GeForce NOW game, Notepad in Shadow PC) you open it and press Go in GDHub, then click into the place within 5 seconds: the engine then types gdhub, moves the pointer in a square and right-clicks, and you say what came through (nothing, all of it, or each part alone). GDHub sends nothing while its own window is in front, so click into the place; nothing is changed on the controller or in your profiles. If a place does not see the keys, the way on is a keyboard and mouse of GDHub's own driver, which is a driver update and needs your word first. About 4 minutes. Plan: docs/plans/app-profiles-plan.md (K, row 25).",
   "requires" : {
     "keys" : true
   },
@@ -57,7 +57,7 @@
       "controls" : [
 
       ],
-      "detail" : "In GeForce NOW's settings turn Direct mouse input on, start a game and bring up a place where you can type, such as a chat or a name box. Then press Go below and, within 5 seconds, click into it. After that leave the keyboard and the mouse alone until the question comes.",
+      "detail" : "Start a game in GeForce NOW and bring up a place where you can type, such as a chat or a name box. Then press Go below and, within 5 seconds, click into it. After that leave the keyboard and the mouse alone until the question comes.",
       "expect" : {
         "choices" : [
           "Go: it is open and I will click into it now",
@@ -66,9 +66,9 @@
           "Not sure"
         ]
       },
-      "id" : "open-gfn-on",
+      "id" : "open-gfn",
       "kind" : "ask",
-      "title" : "Open a text box in a GeForce NOW game, with Direct mouse input ON"
+      "title" : "Open a text box in a GeForce NOW game"
     },
     {
       "controller" : [
@@ -96,56 +96,9 @@
           "Not sure"
         ]
       },
-      "id" : "reach-gfn-on",
+      "id" : "reach-gfn",
       "kind" : "ask",
-      "title" : "What came through in a text box in a GeForce NOW game, with Direct mouse input ON?"
-    },
-    {
-      "controls" : [
-
-      ],
-      "detail" : "In GeForce NOW's settings turn Direct mouse input off, start a game and bring up a place where you can type, such as a chat or a name box. Then press Go below and, within 5 seconds, click into it. After that leave the keyboard and the mouse alone until the question comes.",
-      "expect" : {
-        "choices" : [
-          "Go: it is open and I will click into it now",
-          "I could not open it",
-          "Something else",
-          "Not sure"
-        ]
-      },
-      "id" : "open-gfn-off",
-      "kind" : "ask",
-      "title" : "Open a text box in a GeForce NOW game, with Direct mouse input OFF"
-    },
-    {
-      "controller" : [
-        {
-          "op" : "postTestInput"
-        }
-      ],
-      "controls" : [
-
-      ],
-      "detail" : "GDHub typed gdhub, moved the pointer in a square and right-clicked, 5 seconds after Go. Say what you saw there.",
-      "expect" : {
-        "choices" : [
-          "Nothing happened",
-          "All of it: gdhub typed, the pointer moved in a square, a right-click menu",
-          "Typed only",
-          "Pointer moved only",
-          "Right-click only",
-          "Typed and pointer, no right-click",
-          "Typed and right-click, the pointer did not move",
-          "Pointer and right-click, nothing typed",
-          "Something came through but wrong letters",
-          "The place was not ready / I could not open it",
-          "Something else",
-          "Not sure"
-        ]
-      },
-      "id" : "reach-gfn-off",
-      "kind" : "ask",
-      "title" : "What came through in a text box in a GeForce NOW game, with Direct mouse input OFF?"
+      "title" : "What came through in a text box in a GeForce NOW game?"
     },
     {
       "controls" : [
@@ -196,5 +149,5 @@
     }
   ],
   "title" : "Keyboard and mouse: where they reach (K)",
-  "version" : 1
+  "version" : 2
 }
