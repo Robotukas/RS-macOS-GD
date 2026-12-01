@@ -169,12 +169,3 @@ final class HoldStore: @unchecked Sendable {
         try? data.write(to: url, options: .atomic)
     }
 }
-
-/// Which mapping the engine drives: the owner's stored one, or, while the controller-hold is engaged, a copy with the paddle and SAX
-/// keys left on "Controller's profile" composed into what their echo would have sent (`ControlMapping.composedForHold`), which the
-/// driver's GDHM v1 refuses (`MapBlobEncoder.limit`), so the engine's Swift mapper drives the pad. One function so a test can say it.
-enum MappingForHold {
-    static func effective(stored: ControlMapping, holdEngaged: Bool) -> ControlMapping {
-        holdEngaged ? stored.composedForHold() : stored
-    }
-}

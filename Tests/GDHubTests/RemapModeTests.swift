@@ -112,7 +112,8 @@ final class RemapModeTests: XCTestCase {
         let revision = d.mappingRevision
         d.setOutput(.pad(.y), for: "g1")
         XCTAssertEqual(d.mapping.outputs["g1"], .pad(.y))
-        XCTAssertEqual(try store.loadStrict().outputs["g1"], .pad(.y), "the didSet saved it")
+        XCTAssertEqual(try ProfilesStore(besides: store).loadStrict()?.profiles[0].outputs["g1"], .pad(.y), "the didSet saved it in the active profile")
+        XCTAssertTrue(try store.loadStrict().outputs.isEmpty, "and not in the mapping file")
         XCTAssertGreaterThan(d.mappingRevision, revision)
         XCTAssertEqual(d.remapSources, d.mapping.sourcesByOutput())
         XCTAssertEqual(d.remapSources[.y], ["y", "g1"])
@@ -124,7 +125,7 @@ final class RemapModeTests: XCTestCase {
 
         d.setOutput(.nothing, for: "g2")
         XCTAssertNil(d.remapLimit)
-        XCTAssertEqual(try store.loadStrict().outputs["g2"], ControlOutput.nothing)
+        XCTAssertEqual(try ProfilesStore(besides: store).loadStrict()?.profiles[0].outputs["g2"], ControlOutput.nothing)
     }
 
     func testAPickEqualToTheDefaultClearsTheRemap() throws {

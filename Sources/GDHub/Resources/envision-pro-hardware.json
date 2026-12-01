@@ -2,6 +2,7 @@
   "targets": { "controller": 9, "receiver": 8 },
   "mode": { "property": 3, "hardware": 1, "software": 2 },
   "heartbeat": { "command": 18, "targets": [8, 9], "intervalSeconds": 10 },
+  "files": { "profiles": "envision-pro-profiles.json" },
   "lighting": { "resource": 1, "handle": 0, "leds": 9, "format": "planarRGB", "minValue": 1 },
   "keyTable": {
     "resource": 2, "handle": 1, "length": 32, "keep": 1, "toApp": 0,

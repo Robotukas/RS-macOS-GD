@@ -31,7 +31,7 @@ final class GUIMappingWatchTests: XCTestCase {
         let device = EnvisionProDevice(layout: nil, store: store)
         device.startMappingWatch(debounce: 0.03)
         var external = ControlMapping.default
-        external.setOutput(.pad(.y), for: "g1")
+        external.buttons["g1"] = .button(3)                    // a learned binding: the mapping file is the shared bindings
         store.save(external)                                  // an outside writer
         await wait { device.mapping == external }
         XCTAssertEqual(device.mapping, external)

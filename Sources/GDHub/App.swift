@@ -36,6 +36,7 @@ final class AppModel: ObservableObject {
     private var controlStatusSub: AnyCancellable?
     private var profileSlotSub: AnyCancellable?
     private var holdSub: AnyCancellable?
+    private var profileSub: AnyCancellable?
     /// The volume-key writer of in-app mode (also after a fall-back to in-app). nil while the engine, or another copy, is the owner.
     private var volumeKeys: ConsumerKeyMute?
     private var lifecycleObservers: [NSObjectProtocol] = []
@@ -101,6 +102,8 @@ final class AppModel: ObservableObject {
         }
         // The engine's hold status, for Developer mode (row 21: the picker's requirement and the step records).
         holdSub = status.$hold.sink { [weak envision] hold in envision?.noteHold(hold) }
+        // The engine's active profile: the screens show its outputs (nothing is saved for a switch).
+        profileSub = status.$profile.sink { [weak envision] profile in envision?.adoptActiveProfile(id: profile?.id) }
         hostAudio.start()
         // In-app mode: this process holds the control channel and the guard (today's C1 wiring), built here at run time. The Cmd-Q
         // gate and the Mac's sleep and wake observers belong to it; in engine mode the engine has them.

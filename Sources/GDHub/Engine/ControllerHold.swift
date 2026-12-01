@@ -65,6 +65,10 @@ final class ControllerHold {
     private var work: Task<Void, Never>?
     private var ending = false
     private var engagedSent = false
+    /// The bar colour the hold shows: the active profile's (`setBarColour`), the parameters' until the engine says one.
+    private var bar: (colour: LEDColor, hex: String, name: String)
+    /// The colour the last accepted write put on the bar, while the hold holds; nil until the set-up wrote it.
+    private var barLit: LEDColor?
 
     // Software mode as the frames show it.
     private var bitOn = false
@@ -89,6 +93,7 @@ final class ControllerHold {
         self.parameters = parameters
         self.now = now
         self.wallNow = wallNow
+        self.bar = (parameters.barColour, parameters.barColourHex, parameters.barColourName)
     }
 
     // MARK: State
@@ -107,8 +112,8 @@ final class ControllerHold {
         r.lapsesTotal = lapsesTotal
         r.setUpsTotal = setUpsTotal
         if r.isOn {
-            r.colour = parameters.barColourHex
-            r.colourName = parameters.barColourName
+            r.colour = bar.hex
+            r.colourName = bar.name
         } else {
             r.colour = nil
             r.colourName = nil
@@ -162,6 +167,35 @@ final class ControllerHold {
                 completion?()
             }
         }
+    }
+
+    /// The active profile's colour is the bar's colour (docs/plans/app-profiles-plan.md, P4). While the hold holds, the bar is written again at
+    /// once, the same way the set-up writes it (the 30 s rewrite then keeps sending the new colour); while it sets up, the set-up's own
+    /// colour step takes it; otherwise it shows at the next set-up. A colour that is already the bar's changes nothing.
+    func setBarColour(_ colour: LEDColor, name: String) {
+        let hex = String(format: "#%02X%02X%02X", colour.r, colour.g, colour.b)
+        guard colour != bar.colour || name != bar.name else { return }
+        bar = (colour, hex, name)
+        publish()
+        guard lease != nil, readout.state == .held || readout.state == .settingUp else { return }
+        let gen = generation
+        enqueue { await self.writeBarColour(gen) }
+    }
+
+    /// On the chain: writes the bar colour if the hold holds and the bar shows another one.
+    private func writeBarColour(_ gen: Int) async {
+        guard gen == generation, readout.state == .held, let l = lease, !l.isEnded, takeover.lease === l,
+              let lighting = takeover.hardware.lighting, barLit != bar.colour else { return }
+        let colour = bar.colour
+        var colours = [LEDColor](repeating: LEDColor(r: 0, g: 0, b: 0), count: lighting.leds)
+        colours[0] = colour
+        var lit = await l.perform(.lights(colours))
+        if lit.status != ControllerOpStatus.ok, lit.status != ControllerOpStatus.notSent, lit.status != ControllerOpStatus.leaseEnded {
+            guard gen == generation else { return }
+            lit = await l.perform(.lights(colours))                   // once more, as the set-up does
+        }
+        if lit.status == ControllerOpStatus.ok { barLit = colour }
+        else { Self.log.error("hold: the new bar colour was not accepted (status \(lit.status))") }
     }
 
     /// The Controller menu's give-back turns the setting off; the takeover's restore (`.menu`) does the rest, and its end of the lease
@@ -273,6 +307,7 @@ final class ControllerHold {
         generation += 1
         cancelLapseTimer?(); cancelLapseTimer = nil
         lastWrittenTable = nil
+        barLit = nil
         Self.log.notice("hold: the lease ended (\(reason.rawValue, privacy: .public))")
         if readout.isOn { setState(.off) }
         evaluate()
@@ -366,6 +401,7 @@ final class ControllerHold {
             made.grantConsent()                  // the setting is the owner's yes
             lease = made
             lastWrittenTable = nil
+            barLit = nil
             l = made
         }
 
@@ -428,7 +464,8 @@ final class ControllerHold {
         _ = await l.perform(.heartbeat(on: true))
         guard gen == generation else { return }
         var colours = [LEDColor](repeating: LEDColor(r: 0, g: 0, b: 0), count: lighting.leds)
-        colours[0] = parameters.barColour
+        let shown = bar.colour
+        colours[0] = shown
         var lit = await l.perform(.lights(colours))
         if lit.status != ControllerOpStatus.ok, lit.status != ControllerOpStatus.notSent, lit.status != ControllerOpStatus.leaseEnded {
             guard gen == generation else { return }
@@ -441,6 +478,7 @@ final class ControllerHold {
         case .refused(let status, _):
             return await stopHold(note: "the controller did not accept the bar colour (status \(status)), so GDHub gave it back", gen: gen, restore: true)
         }
+        barLit = shown
         _ = await l.perform(.lightRewrite(every: parameters.lightRewriteEvery))
         guard gen == generation else { return }
 
@@ -526,6 +564,7 @@ final class ControllerHold {
             if !r.ok { Self.log.error("hold: the give-back was not confirmed: \(r.note, privacy: .public)") }
         }
         lastWrittenTable = nil
+        barLit = nil
         l.end()
     }
 

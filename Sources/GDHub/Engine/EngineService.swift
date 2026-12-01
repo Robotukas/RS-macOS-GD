@@ -36,10 +36,10 @@ final class EngineService: @unchecked Sendable {
     private let controllerStatus: EngineControllerStatusPublisher
     private var linkListener: EngineXPCListener?
     private let store = MappingStore.envisionPro
-    private var watcher: MappingWatcher?
-    /// P2: the mapping as the owner's file has it, and whether the controller-hold is engaged (both on `vhidQueue`). While it is, the
-    /// engine drives the composed mapping (`ControlMapping.composedForHold`), never the stored one.
-    private var storedMapping: ControlMapping
+    /// P4: the mapping file's learned bindings with the profiles file and the active profile, watched (`ProfileComposer` inside).
+    private let profiles: EngineProfiles
+    /// P2: whether the controller-hold is engaged (on `vhidQueue`). While it is, the engine drives the mapping with the paddles and SAX keys
+    /// composed (`ProfileComposer.forHold`), never the stored one.
     private var holdEngaged = false
     /// Switches off the volume function of a remapped G2-G4. Its own queue; the engine is its one writer in engine mode.
     private let volumeKeys = ConsumerKeyMute()
@@ -68,9 +68,10 @@ final class EngineService: @unchecked Sendable {
             EngineService.log.error("mapping file cannot be read (\(String(describing: error), privacy: .public)); running with defaults")
             mapping = .default
         }
-        storedMapping = mapping
+        let profiles = EngineProfiles(shared: mapping, mapping: store, queue: controlQueue)
+        self.profiles = profiles
         core = EngineCore(queue: vhidQueue, dext: client, sink: padSink, scheduler: DispatchSinkScheduler(queue: vhidQueue),
-                          mapping: mapping, options: options)
+                          mapping: profiles.composed(holdEngaged: false), options: options)
         presence = ControllerPresence(queue: vhidQueue)
         reader = GamepadHIDReader(queue: vhidQueue, presence: presence, core: core, stat: stat)
         reader.ring = ring
@@ -201,6 +202,15 @@ final class EngineService: @unchecked Sendable {
             startMeterTimer()
             interfaceFour.start()                          // after the pad path: opens the receiver's interface 4 for input, on its own queue
         }
+        // P4: the active profile goes into the status and gives the hold its bar colour, before the controller side starts.
+        let firstReport = Locked(true)                              // the first report is what the core was built with: nothing to apply
+        profiles.onChange = { [weak self] composed, profile in
+            guard let self else { return }
+            self.volumeKeys.update(composed)                       // enqueues on its own queue; before the frame-queue hop
+            if !firstReport.update({ first in defer { first = false }; return first }) { self.vhidQueue.async { self.applyMapping() } }
+            self.controllerHost?.activeProfileChanged(profile)
+        }
+        profiles.start()
         controllerHost?.onHoldEngaged = { [weak self] on in
             guard let self else { return }
             self.vhidQueue.async { self.holdEngaged = on; self.applyMapping() }
@@ -218,14 +228,7 @@ final class EngineService: @unchecked Sendable {
             Self.log.notice("link: not listening (--engine-foreground has no Mach service)")
         }
 
-        let w = MappingWatcher(store: store, initial: storedMapping, queue: controlQueue) { [weak self] m in
-            guard let self else { return }
-            self.volumeKeys.update(m)                              // enqueues on its own queue; before the frame-queue hop
-            self.vhidQueue.async { self.storedMapping = m; self.applyMapping() }
-        }
-        w.start()
-        watcher = w
-        volumeKeys.start(mapping: storedMapping)                    // the engine is up: switch off the volume of mapped G2-G4
+        volumeKeys.start(mapping: profiles.composed(holdEngaged: false))   // the engine is up: switch off the volume of mapped G2-G4
 
         let p = PowerObserver(vhidQueue: vhidQueue,
                               willSleep: { [weak self] in self?.core.neutral() },
@@ -242,11 +245,11 @@ final class EngineService: @unchecked Sendable {
         power = p
     }
 
-    /// On `vhidQueue`: the mapping the engine drives is the stored one, or (the hold engaged) the stored one with the paddle and SAX
-    /// keys composed (`MappingForHold`); the driver is told it changed either way, so it stands down or takes over again. The stored
-    /// file is never touched.
+    /// On `vhidQueue`: the mapping the engine drives is the composed one (the shared bindings with the active profile's outputs), or (the hold
+    /// engaged) that with the paddle and SAX keys composed (`ProfileComposer.forHold`); the driver is told it changed either way, so it stands
+    /// down or takes over again. The files are never touched.
     private func applyMapping() {
-        core.setMapping(MappingForHold.effective(stored: storedMapping, holdEngaged: holdEngaged))
+        core.setMapping(profiles.composed(holdEngaged: holdEngaged))
         tapSupervisor.invalidateMapping()
     }
 

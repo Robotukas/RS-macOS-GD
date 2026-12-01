@@ -94,13 +94,16 @@ final class EnvisionProDevice: ObservableObject, DeviceModule {
         didSet { if status != oldValue { onStatusChange?(status) } }
     }
     @Published private(set) var eventLog: [LoggedEvent] = []
+    /// The mapping the screens show and the Developer mode runs read: the shared learned bindings with the active profile's outputs
+    /// (`ProfileComposer.composed()`). An adopted one (a file changed outside this window, another active profile) is already on disk and
+    /// saves nothing; an edit splits (`persistEdit`): outputs to the active profile, learned bindings to the mapping file.
     @Published var mapping: ControlMapping {
         didSet {
             guard mapping != oldValue else { return }
             mappingRevision &+= 1
             refreshRemapCaches()
             onMappingChange?(mapping)
-            if !adoptingExternalMapping { store.save(mapping) }       // an adopted file is already on disk
+            if !adoptingExternalMapping { persistEdit(from: oldValue, to: mapping) }
         }
     }
     /// Called after every mapping change, on the main actor. The app sets it only while this process is the volume-key
@@ -203,7 +206,16 @@ final class EnvisionProDevice: ObservableObject, DeviceModule {
     @Published private(set) var dev: DevSession?
 
     private let store: MappingStore
+    /// The profiles file beside the mapping file.
+    private let profilesStore: ProfilesStore
+    /// The mapping file as it is: the learned bindings are the shared ones. Its own `outputs` stay as the file has them (the migration's
+    /// source); the profiles hold the outputs that count.
+    private var sharedMapping: ControlMapping
+    private var profiles: ProfilesFile
+    /// The active profile's id (the engine's status says it; before it does, the engine's state file's, else the default profile).
+    private var activeProfileID: String?
     private var mappingWatcher: MappingWatcher?
+    private var profilesWatcher: ProfilesWatcher?
     private var adoptingExternalMapping = false
     private static let watcherQueue = DispatchQueue(label: "gdhub.gui.mapping-watch", qos: .utility)
     /// The latest report as it came (the event log, a learn's baseline and the input monitor read this one).
@@ -237,7 +249,17 @@ final class EnvisionProDevice: ObservableObject, DeviceModule {
         self.zoneGeometry = ZoneGeometry.cache(for: layout)
         self.store = store
         var startNotes: [String] = []
-        self.mapping = store.loadMovingUnreadableAside { startNotes.append($0) }
+        let shared = store.loadMovingUnreadableAside { startNotes.append($0) }
+        let profilesStore = ProfilesStore(besides: store)
+        // The first launch with profiles copies the mapping file and makes "Default" from its outputs (`ProfilesStore.migrate`).
+        let file = profilesStore.loadOrMigrate(mapping: store) { startNotes.append($0) }
+        let stateStore = ProfilesStateStore(url: store.url.deletingLastPathComponent().appendingPathComponent(ProfilesState.fileName))
+        let active = stateStore.load().active
+        self.profilesStore = profilesStore
+        self.sharedMapping = shared
+        self.profiles = file
+        self.activeProfileID = active
+        self.mapping = ProfileComposer(shared: shared, profiles: file, activeID: active).composed()
         refreshRemapCaches()
         let t = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.timerTick() } }
@@ -266,22 +288,68 @@ final class EnvisionProDevice: ObservableObject, DeviceModule {
     /// than overwritten by the next save. Called once by the app after init; tests may call it with a temp store.
     func startMappingWatch(debounce: TimeInterval = 0.05) {
         guard mappingWatcher == nil else { return }
-        let w = MappingWatcher(store: store, initial: mapping, queue: Self.watcherQueue, debounce: debounce) { [weak self] m in
+        let w = MappingWatcher(store: store, initial: sharedMapping, queue: Self.watcherQueue, debounce: debounce) { [weak self] m in
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.adoptExternalMapping(m) } }
         }
         if w.start() { mappingWatcher = w }
+        guard profilesWatcher == nil else { return }
+        let p = ProfilesWatcher(store: profilesStore, initial: profiles, queue: Self.watcherQueue, debounce: debounce) { [weak self] file in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.adoptExternalProfiles(file) } }
+        }
+        if p.start() { profilesWatcher = p }
     }
 
-    func stopMappingWatch() { mappingWatcher?.stop(); mappingWatcher = nil }
+    func stopMappingWatch() {
+        mappingWatcher?.stop(); mappingWatcher = nil
+        profilesWatcher?.stop(); profilesWatcher = nil
+    }
 
     /// On the main actor. The watcher read the file on its own queue, so by now this app may have saved something newer:
     /// adopt only while the file still holds exactly what was delivered. An adopted mapping is not written back.
     private func adoptExternalMapping(_ m: ControlMapping) {
-        guard m != mapping, (try? store.loadStrict()) == m else { return }
+        guard m != sharedMapping, (try? store.loadStrict()) == m else { return }
+        sharedMapping = m
+        showComposed()
+        log("mapping file changed outside this window; adopted")
+    }
+
+    /// The same for the profiles file (another copy, a script, a backup put back).
+    private func adoptExternalProfiles(_ file: ProfilesFile) {
+        guard file != profiles, (try? profilesStore.loadStrict()) == file else { return }
+        profiles = file
+        showComposed()
+        log("profiles file changed outside this window; adopted")
+    }
+
+    /// The engine says another profile is active (its status; the app follows, it never decides). Shown without saving.
+    func adoptActiveProfile(id: String?) {
+        guard let id, id != activeProfileID else { return }
+        activeProfileID = id
+        showComposed()
+    }
+
+    /// The mapping as the files and the active profile now say it, shown without saving anything.
+    private func showComposed() {
+        let m = composer.composed()
+        guard m != mapping else { return }
         adoptingExternalMapping = true
         mapping = m
         adoptingExternalMapping = false
-        log("mapping file changed outside this window; adopted")
+    }
+
+    private var composer: ProfileComposer { ProfileComposer(shared: sharedMapping, profiles: profiles, activeID: activeProfileID) }
+
+    /// An edit of the composed mapping goes where it belongs: the outputs to the active profile (the profiles file), the learned bindings
+    /// to the mapping file. A change in only one of them writes only that file.
+    private func persistEdit(from old: ControlMapping, to new: ControlMapping) {
+        if new.outputs != old.outputs {
+            if profiles.setOutputs(new.outputs, for: composer.resolvedActiveID) { profilesStore.save(profiles) }
+        }
+        let learned = ProfileComposer.shared(applying: new, to: sharedMapping)
+        if learned != sharedMapping {
+            sharedMapping = learned
+            store.save(learned)
+        }
     }
 
     // MARK: DeviceModule
