@@ -161,6 +161,7 @@ struct DevResolvedStep: Equatable {
         case .nothing: return "Nothing"
         case .builtIn: return "its built-in function"
         case .pad(let p): return layout.control(id: p.rawValue)?.label ?? p.padItem?.name ?? p.rawValue.uppercased()
+        case .key, .mouse, .wheel, .pointer, .stickKeys: return output.inputName ?? output.string
         }
     }
 

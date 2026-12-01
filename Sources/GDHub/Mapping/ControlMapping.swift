@@ -108,19 +108,66 @@ enum PadOutput: String, CaseIterable {
     var isTrigger: Bool { self == .lt || self == .rt }
 }
 
-/// What a remappable control sends to the virtual pad.
-enum ControlOutput: Hashable {
+/// What a remappable control sends: a button of the virtual pad, nothing, its own built-in function, or (docs/plans/app-profiles-plan.md,
+/// "K") a key, a mouse button or a wheel step, which GDHub itself sends as keyboard and mouse events. The two sticks take a choice of their
+/// own, `.pointer` and `.stickKeys`, and nothing else; a button takes everything but those. `ControlMapping.accepts` is the one rule.
+enum ControlOutput: Hashable, Sendable {
     case pad(PadOutput)
     case nothing
     /// The controller's own function (the volume keys on G2-G4); valid only there.
     case builtIn
+    /// A key with modifiers, or a media key. The control's press holds it down.
+    case key(KeyChord)
+    /// A mouse button, held while the control is held (so a drag works).
+    case mouse(MouseButton)
+    /// One notch of the wheel on the press, repeated while the control is held.
+    case wheel(WheelStep)
+    /// Stick only: the stick moves the mouse pointer.
+    case pointer(PointerSpeed)
+    /// Stick only: the stick presses W A S D or the arrow keys (8 ways).
+    case stickKeys(StickKeySet)
 
-    /// On-disk form: the pad control id ("y"), "nothing" or "built_in".
+    /// True for the outputs GDHub sends as keyboard and mouse events, which the driver cannot post and the pad never sees.
+    var isKeyboardOrMouse: Bool {
+        switch self {
+        case .key, .mouse, .wheel, .pointer, .stickKeys: return true
+        case .pad, .nothing, .builtIn: return false
+        }
+    }
+
+    /// True for the two choices only a stick can take.
+    var isStickOnly: Bool {
+        switch self {
+        case .pointer, .stickKeys: return true
+        default: return false
+        }
+    }
+
+    /// The output in the owner's words: "⇧ W", "Left click", "Wheel up", "Mouse pointer (slow)", "W A S D keys". The pad's
+    /// outputs, Nothing and the built-in function have their own wording where they are shown (the layout's labels).
+    var inputName: String? {
+        switch self {
+        case .key(let c): return c.name
+        case .mouse(let b): return b.name
+        case .wheel(let w): return w.name
+        case .pointer(let s): return s.name
+        case .stickKeys(let k): return k.name
+        case .pad, .nothing, .builtIn: return nil
+        }
+    }
+
+    /// On-disk form: the pad control id ("y"), "nothing", "built_in", `key:7:26+shift`, `mouse:left`, `wheel:up`, `pointer:slow`,
+    /// `keys:wasd`.
     var string: String {
         switch self {
         case .pad(let p): return p.rawValue
         case .nothing: return "nothing"
         case .builtIn: return "built_in"
+        case .key(let c): return "key:" + c.string
+        case .mouse(let b): return "mouse:" + b.rawValue
+        case .wheel(let w): return "wheel:" + w.rawValue
+        case .pointer(let s): return "pointer:" + s.rawValue
+        case .stickKeys(let k): return "keys:" + k.rawValue
         }
     }
 
@@ -129,6 +176,18 @@ enum ControlOutput: Hashable {
         case "nothing": self = .nothing
         case "built_in": self = .builtIn
         default:
+            if let colon = string.firstIndex(of: ":") {
+                let kind = string[..<colon], rest = String(string[string.index(after: colon)...])
+                switch kind {
+                case "key": guard let c = KeyChord(string: rest) else { return nil }; self = .key(c)
+                case "mouse": guard let b = MouseButton(rawValue: rest) else { return nil }; self = .mouse(b)
+                case "wheel": guard let w = WheelStep(rawValue: rest) else { return nil }; self = .wheel(w)
+                case "pointer": guard let s = PointerSpeed(rawValue: rest) else { return nil }; self = .pointer(s)
+                case "keys": guard let k = StickKeySet(rawValue: rest) else { return nil }; self = .stickKeys(k)
+                default: return nil
+                }
+                return
+            }
             guard let p = PadOutput(rawValue: string) else { return nil }
             self = .pad(p)
         }
@@ -302,6 +361,43 @@ extension ControlMapping {
 
     private static let remappableSet = Set(remappableIDs)
 
+    /// The two sticks. They are remappable for the stick choices only (`.pointer`, `.stickKeys`; `.nothing` is their default, the pad's
+    /// stick), so they are not in `remappableIDs`: that list, its order and its count stay what the GDHM v1 pin and the menus count.
+    static let stickIDs: [String] = ["left_stick", "right_stick"]
+    private static let stickSet = Set(stickIDs)
+
+    /// May control `id` hold `output`? The one validation rule, shared by `setOutput`, the file decoder and the profiles:
+    /// - a stick takes `.pointer` or `.stickKeys`, and `.nothing` (its default: the pad's stick); nothing else;
+    /// - every other remappable control takes the pad's outputs, `.nothing`, keys, mouse buttons and wheel steps, `.builtIn` only where
+    ///   `builtInIDs` says, and never a stick choice;
+    /// - anything else (Guide, an unknown id) takes nothing.
+    static func accepts(_ output: ControlOutput, for id: String) -> Bool {
+        if stickSet.contains(id) {
+            switch output {
+            case .pointer, .stickKeys, .nothing: return true
+            default: return false
+            }
+        }
+        guard remappableSet.contains(id) else { return false }
+        switch output {
+        case .pointer, .stickKeys: return false
+        case .builtIn: return builtInIDs.contains(id)
+        default: return true
+        }
+    }
+
+    /// Every control that may be set (`remappableIDs` and the two sticks).
+    static func isSettable(_ id: String) -> Bool { remappableSet.contains(id) || stickSet.contains(id) }
+
+    /// True when any control sends a key, a mouse button, a wheel step or a stick choice: what GDHub posts as events (the driver cannot).
+    var sendsKeyboardOrMouse: Bool { outputs.values.contains { $0.isKeyboardOrMouse } }
+
+    /// The stick choice of `id` (`.pointer` or `.stickKeys`), or nil while the stick drives the pad.
+    func stickOutput(_ id: String) -> ControlOutput? {
+        guard !outputs.isEmpty, Self.stickSet.contains(id), let o = outputs[id], o.isStickOnly else { return nil }
+        return o
+    }
+
     /// Controls on which `ControlOutput.builtIn` is valid: the volume function on G2-G4, and on the paddle and SAX keys
     /// "what the controller's own profile sends" (their default).
     static let builtInIDs: Set<String> = Set(["g2", "g3", "g4"] + echoKeyIDs)
@@ -337,15 +433,17 @@ extension ControlMapping {
     }
 
     func effectiveOutput(_ id: String) -> ControlOutput {
-        if let o = outputs[id], Self.remappableSet.contains(id) { return o }
+        if let o = outputs[id] {
+            if Self.remappableSet.contains(id) { if !o.isStickOnly { return o } }
+            else if Self.stickSet.contains(id), Self.accepts(o, for: id) { return o }
+        }
         return defaultOutput(id)
     }
 
     func isRemapped(_ id: String) -> Bool { outputs[id] != nil }
 
     mutating func setOutput(_ output: ControlOutput, for id: String) {
-        guard Self.remappableIDs.contains(id) else { return }
-        if output == .builtIn && !Self.builtInIDs.contains(id) { return }
+        guard Self.accepts(output, for: id) else { return }
         outputs[id] = output == defaultOutput(id) ? nil : output
     }
 
@@ -519,7 +617,7 @@ extension ControlMapping: Codable {
             return
         }
         for key in o.allKeys {
-            guard Self.remappableIDs.contains(key.stringValue) else {
+            guard Self.isSettable(key.stringValue) else {
                 print("ControlMapping: dropped output for unknown control \"\(key.stringValue)\".")
                 continue
             }
@@ -529,6 +627,10 @@ extension ControlMapping: Codable {
             }
             if value == .builtIn && !Self.builtInIDs.contains(key.stringValue) {
                 print("ControlMapping: dropped built_in for \"\(key.stringValue)\": only valid on g2, g3, g4 and the paddle and SAX keys.")
+                continue
+            }
+            if !Self.accepts(value, for: key.stringValue) {
+                print("ControlMapping: dropped \"\(value.string)\" for \"\(key.stringValue)\": a stick takes only the pointer or keys, a button no stick choice.")
                 continue
             }
             setOutput(value, for: key.stringValue)   // also drops entries equal to the default

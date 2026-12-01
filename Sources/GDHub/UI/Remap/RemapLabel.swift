@@ -40,6 +40,8 @@ struct RemapLabel: Equatable {
         case .pad(let p): suffix = Suffix(text: "→ \(p.shortName)", style: .remapped)
         case .nothing: suffix = Suffix(text: "→ Nothing", style: .nothing)
         case .builtIn: break      // the factory function of g2-g4: never stored as a remap
+        case .key, .mouse, .wheel, .pointer, .stickKeys:
+            if let sent = mapping.effectiveOutput(id).inputName { suffix = Suffix(text: "→ \(sent)", style: .remapped) }
         }
     }
 }

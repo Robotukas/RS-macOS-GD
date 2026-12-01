@@ -127,6 +127,12 @@ struct EngineControllerStatus: Codable, Equatable, Sendable {
     /// This engine's user is the console user (fast user switching): only then does the engine send to the controller.
     var consoleUser = true
     var interfaceFour = InterfaceFourState()
+    /// Keys and mouse (docs/plans/app-profiles-plan.md, "K"): some control of the mapping in force sends a key, a mouse button, a wheel step or
+    /// a stick choice, so the engine needs macOS's permission to post events.
+    var keysNeeded = false
+    /// `CGPreflightPostEventAccess()` as the engine last read it (at its start, then every 5 s while `keysNeeded`). While false the engine posts
+    /// nothing, and the screens say so with a button that opens Privacy & Security, Accessibility. An engine without keys never sets it.
+    var keysAllowed = false
     /// What the app shows of the controller (battery, slot, sleep setting, who changed it).
     var controller = EngineControllerReadout()
     /// Seconds since 1970 at the write; the publisher sets it. Not part of "did it change".
@@ -147,6 +153,8 @@ struct EngineControllerStatus: Codable, Equatable, Sendable {
         consoleUser = try c.decodeIfPresent(Bool.self, forKey: .consoleUser) ?? true
         controller = try c.decodeIfPresent(EngineControllerReadout.self, forKey: .controller) ?? EngineControllerReadout()
         interfaceFour = try c.decodeIfPresent(InterfaceFourState.self, forKey: .interfaceFour) ?? InterfaceFourState()
+        keysNeeded = try c.decodeIfPresent(Bool.self, forKey: .keysNeeded) ?? false
+        keysAllowed = try c.decodeIfPresent(Bool.self, forKey: .keysAllowed) ?? false
         updatedAt = try c.decodeIfPresent(Double.self, forKey: .updatedAt) ?? 0
     }
 

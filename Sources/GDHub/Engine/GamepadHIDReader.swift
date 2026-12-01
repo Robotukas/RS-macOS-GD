@@ -34,6 +34,9 @@ final class GamepadHIDReader: @unchecked Sendable {
     var frameEdges = ControllerFrameEdges()
     var onFrameEdges: ((ControllerFrameEdges.Change, ControllerFrameEdges) -> Void)?
     private var frameEdgesArmed = false
+    /// K: keys and mouse (docs/plans/app-profiles-plan.md). Set before `start()`; read and stepped on `queue`. The frame the pad gets also goes to
+    /// the router, which does nothing (one bool test) while no control sends a key, a mouse button or the pointer.
+    var outputRouter: OutputRouter?
 
     init(queue: DispatchQueue, presence: ControllerPresence, core: EngineCore, stat: CallbackStat) {
         self.queue = queue
@@ -122,6 +125,7 @@ final class GamepadHIDReader: @unchecked Sendable {
         let tK = LatencyMeter.nanos(fromMach: timeStamp)
         stat.record(tK: tK, tC: tC)
         presence.report(atNs: tC)
+        if let router = outputRouter, router.isActive { router.step(padFrame) }
         core.sink.submit(frame: padFrame, mapping: core.mapping, revision: core.mappingRevision, tK: tK, tC: tC)
     }
 }

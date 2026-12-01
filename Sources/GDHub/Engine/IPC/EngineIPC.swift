@@ -85,6 +85,11 @@ enum EngineCommand: Codable, Equatable, Sendable {
     /// ends with the connection that set it. Only from the installed app. An engine that does not know it answers "unsupported command" and an older
     /// app never sends it: the protocol version stays 1.
     case setEditing(on: Bool)
+    /// Developer mode's row 25 (`keys-mouse-reach`, docs/plans/app-profiles-plan.md, "K"): if the engine may post keyboard and mouse events, it
+    /// waits 5 s, types `gdhub`, moves the pointer in a 200 px square (10 steps a side, deltas set) and right-clicks. An operation (it takes
+    /// over 6 s): answered "accepted" at once, the result comes as `operationFinished`; refused with a reason in words when the permission is
+    /// missing. Only from the installed app. Additive: an older engine answers "unsupported command" and the protocol version stays 1.
+    case postTestInput(opID: String)
 
     // Developer mode's controller lease (C3b). The lease lives in the engine, on `ControlActor`, bound to the connection that began it;
     // every command below changes (or may change) the controller, so only the installed app is let through (`EnginePeerPolicy`).
@@ -108,7 +113,7 @@ enum EngineCommand: Codable, Equatable, Sendable {
         switch self {
         case .hello: return .hello
         case .readStatus, .refreshProfile, .setEditing: return .read
-        case .controllerOp, .applySleep, .giveBack, .holdSetting, .leaseOp, .leaseRestore: return .operation
+        case .controllerOp, .applySleep, .giveBack, .holdSetting, .leaseOp, .leaseRestore, .postTestInput: return .operation
         case .leaseBegin, .leaseConsent, .leasePowerStepSuspend, .leaseEnd: return .lease
         }
     }
@@ -117,6 +122,8 @@ enum EngineCommand: Codable, Equatable, Sendable {
     static let applySleepDeadline: TimeInterval = 30
     static let giveBackDeadline: TimeInterval = 20
     static let holdSettingDeadline: TimeInterval = 20
+    /// The 5 s wait, 5 keys, 40 pointer steps and the click (about 7 s), with room.
+    static let postTestInputDeadline: TimeInterval = 30
     /// A lease for a Developer run that changes the controller waits while the controller-hold gives the controller back (a restore of
     /// up to 10 s), so its answer gets longer than a read's.
     static let leaseBeginDeadline: TimeInterval = 15

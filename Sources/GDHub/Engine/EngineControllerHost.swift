@@ -283,12 +283,15 @@ final class EngineControllerHost: ControllerCommanding, @unchecked Sendable {
 }
 
 /// The order of what the engine does on SIGTERM (bootout on every install, logout, `kickstart -k`), as one testable list
-/// (controller-in-engine-plan, C3a, item 7): the controller first, because its restore needs interface 4 and the control's actor;
+/// (controller-in-engine-plan, C3a, item 7): the held keys and mouse buttons first (K), then the controller, because its restore needs interface 4 and the control's actor;
 /// then the volume keys; then the readers, the link and the status writer; then the pad, last, and the exit.
 struct EngineShutdownSequence {
     /// The restore's own budget (the plist's `ExitTimeOut` is 10 s: this, the volume keys' 1 s and the pad's teardown fit inside).
     static let controllerRestoreBudget: TimeInterval = 4
 
+    /// K: lets go of every key and mouse button the engine holds down, and posts nothing more. First: a key must not stay down while the
+    /// controller's restore takes its seconds. Defaults to nothing (an engine, or a test, without keys).
+    var releaseOutputs: () -> Void = {}
     var restoreController: (_ budget: TimeInterval) -> Void
     var clearVolumeKeys: () -> Void
     /// Interface 4, the link's listener, the status writer's last report.
@@ -297,6 +300,7 @@ struct EngineShutdownSequence {
     var destroyPad: () -> Void
 
     func run() {
+        releaseOutputs()
         restoreController(Self.controllerRestoreBudget)
         clearVolumeKeys()
         stopEndpoints()

@@ -1,0 +1,453 @@
+import Foundation
+import CoreGraphics
+import os
+
+/// What a key, a mouse button or a wheel step is, once it is held down by a control: the three things the poster sends.
+enum PostedOutput: Hashable, Sendable {
+    case key(KeyChord)
+    case mouse(MouseButton)
+    case wheel(WheelStep)
+
+    /// Nil for the outputs that are not key, mouse or wheel (the pad's, nothing, the stick choices).
+    init?(_ o: ControlOutput) {
+        switch o {
+        case .key(let c): self = .key(c)
+        case .mouse(let b): self = .mouse(b)
+        case .wheel(let w): self = .wheel(w)
+        default: return nil
+        }
+    }
+
+    var controlOutput: ControlOutput {
+        switch self {
+        case .key(let c): return .key(c)
+        case .mouse(let b): return .mouse(b)
+        case .wheel(let w): return .wheel(w)
+        }
+    }
+}
+
+/// Why everything held was let go (for the log; the poster does the same for each, except `permissionLost`, which cannot post a key-up).
+enum ReleaseReason: String, Sendable {
+    case controllerGone, sleep, mappingChanged, holdEnded, engineStopped, guiInFront, editing, permissionLost, crashReplay
+}
+
+/// The pointer's stick vectors, written by the router on every frame that moves a stick and read by the poster's pointer timer. Two slots, one
+/// per stick; a lock around two small structs, nothing allocated.
+final class PointerInput: @unchecked Sendable {
+    struct Slot: Equatable {
+        var x = 0.0, y = 0.0
+        var speed: PointerSpeed?
+        /// True when the stick is outside the pointer's dead zone.
+        var isActive: Bool { speed != nil && hypot(x, y) > PointerMath.innerDeadZone }
+    }
+
+    private let slots = Locked<(Slot, Slot)>((Slot(), Slot()))
+
+    func set(slot: Int, x: Double, y: Double, speed: PointerSpeed?) {
+        slots.update { s in
+            let v = Slot(x: x, y: y, speed: speed)
+            if slot == 0 { s.0 = v } else { s.1 = v }
+        }
+    }
+
+    func clear() { slots.update { $0 = (Slot(), Slot()) } }
+    func snapshot() -> (Slot, Slot) { slots.get() }
+}
+
+/// What the router asks of the poster. The poster is the only implementation; the router's tests use a recorder.
+protocol OutputPosting: AnyObject {
+    var pointerInput: PointerInput { get }
+    /// `source` (a control id, or "left_stick.up" for a stick's key) holds `output` down (`down`) or lets it go. Sources share outputs: a key two
+    /// controls send is down while either holds it, and goes up with the last.
+    func press(source: String, output: PostedOutput, down: Bool)
+    /// A stick moved into the pointer's range: the pointer timer starts (it stops itself when both sticks are back inside the dead zone).
+    func pointerWake()
+    /// Lets go of everything held. `wait`: returns when the key-ups are posted (sleep, shutdown).
+    func releaseAll(_ reason: ReleaseReason, wait: Bool)
+    /// Some control is mapped to send keys or mouse: the permission is watched (every 5 s) while that is so.
+    func setNeeded(_ needed: Bool)
+}
+
+/// What the screens show of posting: it is wanted (some control sends a key or mouse output), and macOS allows it.
+struct OutputPostingStatus: Equatable, Sendable {
+    var needed = false
+    var allowed = false
+}
+
+/// Puts the keyboard and mouse events of the controls into the system, on its own serial queue (user-interactive; never the pad's).
+///
+/// The rules (docs/plans/app-profiles-plan.md, "K"):
+/// - **Nothing is posted without `CGPreflightPostEventAccess()`** (an untrusted post makes macOS show its Accessibility dialog). It is read at
+///   `start()` and every 5 s while a key or mouse output is mapped; a loss lets everything go without posting.
+/// - **Nothing is posted while GDHub is in front, or while the app's editing level is set**; either coming on lets go of everything held.
+/// - **Everything held is let go** (a key-up or button-up each) on `releaseAll`: the controller going away, sleep, a new mapping, the hold
+///   ending, the engine stopping. The journal (`HeldJournalStoring`) is written before a key goes down, and replayed at the next `start()`.
+/// - A held mouse button makes pointer moves drags. The wheel repeats while held (after 300 ms, every 80 ms). A stick moving the pointer
+///   moves it every 4 ms (`PointerMath`).
+final class OutputPoster: OutputPosting, @unchecked Sendable {
+    private static let log = Logger(subsystem: "com.interlinked.gdhub", category: "engine")
+    static let permissionPollNs: UInt64 = 5_000_000_000
+    static let wheelRepeatDelayNs: UInt64 = 300_000_000
+    static let wheelRepeatEveryNs: UInt64 = 80_000_000
+    static let pointerTickNs: UInt64 = 4_000_000
+
+    let queue: DispatchQueue
+    let pointerInput = PointerInput()
+    private let sink: OutputEventSink
+    private let access: PostEventAccessChecking
+    private let scheduler: SinkScheduler
+    private let clock: () -> UInt64
+    private let journal: HeldJournalStoring?
+    private let statusBox = Locked(OutputPostingStatus())
+
+    /// Called on `queue` when `status` changed (the engine's status file is rewritten).
+    var onStatusChange: (() -> Void)?
+
+    /// - Parameter queue: serial. Production: user-interactive. Every timer of `scheduler` must run its block on this queue.
+    init(sink: OutputEventSink, access: PostEventAccessChecking = SystemPostEventAccess(), scheduler: SinkScheduler? = nil,
+         queue: DispatchQueue = DispatchQueue(label: "com.interlinked.gdhub.poster", qos: .userInteractive),
+         clock: @escaping () -> UInt64 = LatencyMeter.nowNs, journal: HeldJournalStoring? = nil) {
+        self.queue = queue
+        self.sink = sink
+        self.access = access
+        self.scheduler = scheduler ?? DispatchSinkScheduler(queue: queue)
+        self.clock = clock
+        self.journal = journal
+    }
+
+    /// Any thread.
+    var status: OutputPostingStatus { statusBox.get() }
+
+    // MARK: State (queue-confined)
+
+    private var allowed = false
+    private var needed = false
+    private var guiFront = false
+    private var editing = false
+    private var stopped = false
+    private var sources: [String: PostedOutput] = [:]
+    private var refs: [PostedOutput: Int] = [:]                 // key and mouse outputs that are down, and how many sources hold each
+    private var wheelTimers: [String: SinkTimer] = [:]
+    private var permissionTimer: SinkTimer?
+    private var pointerTimer: SinkTimer?
+    private var carries = (PointerMath.Carry(), PointerMath.Carry())
+    private var lastPointerTick: UInt64 = 0
+    private var displays: [CGRect] = []
+    private var displaysAt: UInt64 = 0
+    private var testGeneration = 0
+
+    private var canPost: Bool { allowed && !guiFront && !editing && !stopped }
+
+    private func publish() {
+        let new = OutputPostingStatus(needed: needed, allowed: allowed)
+        if statusBox.update({ let changed = $0 != new; $0 = new; return changed }) { onStatusChange?() }
+    }
+
+    // MARK: Start, permission
+
+    /// Reads the permission, lets go of what the last run left held (the journal), and starts watching the permission if a key or mouse output
+    /// is already mapped. Any thread.
+    func start() {
+        queue.async { [self] in
+            stopped = false
+            allowed = access.isAllowed()
+            publish()
+            replayJournal()
+            if needed { startPermissionTimer() }
+        }
+    }
+
+    /// Any thread.
+    func setNeeded(_ on: Bool) {
+        queue.async { [self] in
+            guard on != needed else { return }
+            needed = on
+            if on { refreshPermission(); startPermissionTimer() } else { permissionTimer?.cancel(); permissionTimer = nil }
+            publish()
+        }
+    }
+
+    private func startPermissionTimer() {
+        guard permissionTimer == nil else { return }
+        permissionTimer = scheduler.every(Self.permissionPollNs) { [weak self] in self?.refreshPermission() }
+    }
+
+    private func refreshPermission() {
+        let now = access.isAllowed()
+        guard now != allowed else { return }
+        allowed = now
+        if !now {
+            Self.log.notice("keys and mouse: permission lost; everything held is let go")
+            performRelease(.permissionLost)
+        } else {
+            Self.log.notice("keys and mouse: permission granted")
+        }
+        publish()
+    }
+
+    // MARK: Gates
+
+    /// GDHub itself is in front (its window list owner): nothing is sent, and what is held is let go. Any thread.
+    func setGUIFront(_ front: Bool) {
+        queue.async { [self] in
+            guard front != guiFront else { return }
+            guiFront = front
+            if front { performRelease(.guiInFront) }
+        }
+    }
+
+    /// The app's editing level (Mapping mode, a learn, Edit layout, a Developer run) is set: nothing is sent. Any thread.
+    func setEditing(_ on: Bool) {
+        queue.async { [self] in
+            guard on != editing else { return }
+            editing = on
+            if on { performRelease(.editing) }
+        }
+    }
+
+    // MARK: Presses
+
+    func press(source: String, output: PostedOutput, down: Bool) {
+        queue.async { [self] in down ? hold(source, output) : release(source) }
+    }
+
+    private func hold(_ source: String, _ output: PostedOutput) {
+        guard canPost, sources[source] == nil else { return }           // a press that cannot be sent is forgotten; so is its release
+        sources[source] = output
+        switch output {
+        case .wheel(let step):
+            scrollOnce(step)
+            wheelTimers[source] = scheduler.after(Self.wheelRepeatDelayNs) { [weak self] in self?.repeatWheel(source, step) }
+        case .key(let chord):
+            refs[output, default: 0] += 1
+            if refs[output] == 1 { writeJournal(); sink.key(chord, down: true) }
+        case .mouse(let button):
+            refs[output, default: 0] += 1
+            if refs[output] == 1 { writeJournal(); sink.mouseButton(button, down: true) }
+        }
+    }
+
+    private func release(_ source: String) {
+        guard let output = sources.removeValue(forKey: source) else { return }
+        switch output {
+        case .wheel:
+            wheelTimers.removeValue(forKey: source)?.cancel()
+        case .key, .mouse:
+            let left = (refs[output] ?? 1) - 1
+            if left > 0 { refs[output] = left; return }
+            refs[output] = nil
+            if allowed { send(up: output) }
+            writeJournal()
+        }
+    }
+
+    private func send(up output: PostedOutput) {
+        switch output {
+        case .key(let chord): sink.key(chord, down: false)
+        case .mouse(let button): sink.mouseButton(button, down: false)
+        case .wheel: break
+        }
+    }
+
+    private func scrollOnce(_ step: WheelStep) { sink.scroll(lines: step == .up ? 1 : -1) }
+
+    private func repeatWheel(_ source: String, _ step: WheelStep) {
+        guard sources[source] == .wheel(step) else { return }
+        if canPost { scrollOnce(step) }
+        wheelTimers[source] = scheduler.every(Self.wheelRepeatEveryNs) { [weak self] in
+            guard let self, self.sources[source] == .wheel(step) else { return }
+            if self.canPost { self.scrollOnce(step) }
+        }
+    }
+
+    // MARK: Letting go
+
+    /// Any thread. With `wait`, returns after the key-ups are posted.
+    func releaseAll(_ reason: ReleaseReason, wait: Bool = false) {
+        if wait { queue.sync { performRelease(reason) } } else { queue.async { [self] in performRelease(reason) } }
+    }
+
+    /// The engine is stopping: lets go of everything and posts nothing more. Blocks until done. Any thread but the poster's.
+    func shutdown() {
+        queue.sync {
+            performRelease(.engineStopped)
+            stopped = true
+            permissionTimer?.cancel(); permissionTimer = nil
+            stopPointer()
+            testGeneration += 1
+        }
+    }
+
+    private func performRelease(_ reason: ReleaseReason) {
+        // A running test script (`runTestInput`) stops when the Mac sleeps, the engine stops or the permission goes; a new mapping or a controller
+        // that goes away does not touch it (it does not use the controller).
+        if reason == .sleep || reason == .engineStopped || reason == .permissionLost { testGeneration += 1 }
+        let held = Array(refs.keys)
+        let heldWheels = !wheelTimers.isEmpty
+        if !held.isEmpty || !sources.isEmpty || heldWheels {
+            Self.log.notice("keys and mouse: letting go of \(held.count) held (\(reason.rawValue, privacy: .public))")
+        }
+        for (_, t) in wheelTimers { t.cancel() }
+        wheelTimers.removeAll()
+        sources.removeAll()
+        refs.removeAll()
+        if reason != .permissionLost, allowed {                          // without the permission a key-up cannot be posted
+            for output in Self.releaseOrder(held) { send(up: output) }
+        }
+        if !held.isEmpty { writeJournal() }
+        carries = (PointerMath.Carry(), PointerMath.Carry())             // the pointer timer stops itself once both sticks are at rest
+    }
+
+    /// Mouse buttons first, then keys, so a drag ends before its modifier does.
+    private static func releaseOrder(_ held: [PostedOutput]) -> [PostedOutput] {
+        held.sorted { a, b in
+            func rank(_ o: PostedOutput) -> Int { if case .mouse = o { return 0 }; return 1 }
+            return rank(a) < rank(b)
+        }
+    }
+
+    // MARK: Journal
+
+    private func writeJournal() {
+        guard let journal else { return }
+        journal.write(refs.keys.map { $0.controlOutput.string }.sorted())
+    }
+
+    private func replayJournal() {
+        guard let journal else { return }
+        let left = journal.read()
+        guard !left.isEmpty else { return }
+        Self.log.notice("keys and mouse: the last run left \(left.count) held; letting go")
+        if allowed {
+            for text in left {
+                guard let o = ControlOutput(string: text), let p = PostedOutput(o) else { continue }
+                send(up: p)
+            }
+        }
+        journal.write([])
+    }
+
+    // MARK: Pointer
+
+    func pointerWake() {
+        queue.async { [self] in
+            guard pointerTimer == nil, !stopped else { return }
+            lastPointerTick = clock()
+            carries = (PointerMath.Carry(), PointerMath.Carry())
+            displays = sink.displayBounds()
+            displaysAt = lastPointerTick
+            pointerTimer = scheduler.every(Self.pointerTickNs) { [weak self] in self?.pointerTick() }
+        }
+    }
+
+    private func stopPointer() {
+        pointerTimer?.cancel(); pointerTimer = nil
+        carries = (PointerMath.Carry(), PointerMath.Carry())
+        pointerInput.clear()
+    }
+
+    private func pointerTick() {
+        let (a, b) = pointerInput.snapshot()
+        guard a.isActive || b.isActive else {
+            pointerTimer?.cancel(); pointerTimer = nil
+            carries = (PointerMath.Carry(), PointerMath.Carry())
+            return
+        }
+        let now = clock()
+        guard now &- lastPointerTick >= PointerMath.minInterval else { return }      // at most one move per 4 ms; the time stays accrued
+        let elapsed = min(now &- lastPointerTick, PointerMath.maxStep)
+        lastPointerTick = now
+        guard canPost else { carries = (PointerMath.Carry(), PointerMath.Carry()); return }
+        let seconds = Double(elapsed) / 1e9
+        var dx = 0, dy = 0
+        if let speed = a.speed {
+            let d = PointerMath.step(x: a.x, y: a.y, speed: speed, seconds: seconds, carry: &carries.0)
+            dx += d.dx; dy += d.dy
+        }
+        if let speed = b.speed {
+            let d = PointerMath.step(x: b.x, y: b.y, speed: speed, seconds: seconds, carry: &carries.1)
+            dx += d.dx; dy += d.dy
+        }
+        guard dx != 0 || dy != 0 else { return }
+        if now &- displaysAt > 1_000_000_000 { displays = sink.displayBounds(); displaysAt = now }
+        movePointer(dx: dx, dy: dy)
+    }
+
+    /// One move of the pointer by whole pixels, clamped to the displays, as a drag while a mouse button is held.
+    private func movePointer(dx: Int, dy: Int) {
+        let from = sink.pointerLocation()
+        let target = DisplayUnion.clamp(CGPoint(x: from.x + CGFloat(dx), y: from.y + CGFloat(dy)), to: displays)
+        sink.movePointer(to: target, dx: dx, dy: dy, dragging: draggedButton)
+    }
+
+    /// The mouse button a move drags: the lowest-numbered one held.
+    private var draggedButton: MouseButton? {
+        refs.keys.compactMap { o -> MouseButton? in if case .mouse(let b) = o { return b }; return nil }.min { $0.number < $1.number }
+    }
+
+    // MARK: Developer mode's test
+
+    /// What `postTestInput` types: `gdhub`.
+    static let testKeys: [UInt16] = [10, 7, 11, 24, 5]         // g d h u b
+    static let testDelayNs: UInt64 = 5_000_000_000
+    static let testSide = 200
+    static let testStepsPerSide = 10
+
+    /// Row 25 (`keys-mouse-reach`): after 5 s, types `gdhub`, moves the pointer in a 200 px square (10 steps a side, deltas set) and right-clicks;
+    /// `completion` follows from the poster's queue. Returns the refusal in words when the permission is missing (nothing is scheduled then),
+    /// else nil. The test goes through the gates but one: the editing level is set while a Developer run is open, so it does not stop it; GDHub
+    /// in front at the 5 s mark does (the keys would go into GDHub). Any thread.
+    func runTestInput(completion: @escaping (Bool, String?) -> Void) -> String? {
+        let fresh = access.isAllowed()
+        let wasAllowed = queue.sync { () -> Bool in
+            if fresh != allowed { allowed = fresh; publish() }
+            return allowed && !stopped
+        }
+        guard fresh, wasAllowed else {
+            return "GDHub is not allowed to type and click yet: turn it on in System Settings, Privacy & Security, Accessibility"
+        }
+        queue.async { [self] in
+            testGeneration += 1
+            let generation = testGeneration
+            var steps: [(delay: UInt64, action: () -> Void)] = []
+            for usage in Self.testKeys {
+                steps.append((60_000_000, { [self] in
+                    guard let chord = KeyChord.key(usage) else { return }
+                    sink.key(chord, down: true); sink.key(chord, down: false)
+                }))
+            }
+            let per = Self.testSide / Self.testStepsPerSide
+            for (dx, dy) in [(per, 0), (0, per), (-per, 0), (0, -per)] {
+                for _ in 0..<Self.testStepsPerSide {
+                    steps.append((20_000_000, { [self] in movePointer(dx: dx, dy: dy) }))
+                }
+            }
+            steps.append((100_000_000, { [self] in sink.mouseButton(.right, down: true); sink.mouseButton(.right, down: false) }))
+            scheduler.after(Self.testDelayNs) { [weak self] in
+                guard let self, self.testGeneration == generation else { return completion(false, "stopped before it started") }
+                guard self.canPostForTest else {
+                    return completion(false, self.guiFront ? "GDHub was in front after the 5 s, so nothing was sent"
+                                                           : "GDHub may not type and click now, so nothing was sent")
+                }
+                self.displays = self.sink.displayBounds()
+                self.runTestSteps(steps[...], generation: generation, completion: completion)
+            }
+        }
+        return nil
+    }
+
+    private var canPostForTest: Bool { allowed && !guiFront && !stopped }
+
+    private func runTestSteps(_ steps: ArraySlice<(delay: UInt64, action: () -> Void)>, generation: Int,
+                              completion: @escaping (Bool, String?) -> Void) {
+        guard let first = steps.first else { return completion(true, "typed gdhub, moved the pointer in a 200 px square, right-clicked") }
+        scheduler.after(first.delay) { [weak self] in
+            guard let self, self.testGeneration == generation, self.canPostForTest else {
+                return completion(false, "stopped part way: GDHub was let go of everything")
+            }
+            first.action()
+            self.runTestSteps(steps.dropFirst(), generation: generation, completion: completion)
+        }
+    }
+}

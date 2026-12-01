@@ -27,7 +27,7 @@ final class EngineIsolationTests: XCTestCase {
                     "Output/VirtualHID/DextProtocol.swift", "Output/VirtualHID/DextStatusPoller.swift",
                     "Output/VirtualHID/HIDReportSizer.swift", "Mapping/ControlMapping.swift", "Mapping/MappingStore.swift",
                     "Mapping/Profiles.swift", "Mapping/ProfilesStore.swift", "Mapping/ProfileComposer.swift", "Mapping/ProfileSwitching.swift",
-                    "HID/ConsumerKeyMute.swift", "Mapping/MapBlobEncoder.swift", "Mapping/EchoFilter.swift",
+                    "HID/ConsumerKeyMute.swift", "Mapping/MapBlobEncoder.swift", "Mapping/EchoFilter.swift", "Mapping/KeyChord.swift",
                     "Devices/EnvisionPro/EnvisionProReport.swift", "Shared/ControllerStatus.swift", "Shared/GDHubID.swift",
                 ] + Self.controllerFiles {
             urls.append(root.appendingPathComponent(rel))
@@ -63,7 +63,10 @@ final class EngineIsolationTests: XCTestCase {
                   // P4: the profiles, their file, the composer, and the engine's end of them
                   "Profiles.swift", "ProfilesStore.swift", "ProfileComposer.swift", "EngineProfiles.swift", "FileValueWatcher.swift",
                   // P4b, P5: the app in front, and switching
-                  "FrontAppWatcher.swift", "ProfileSwitching.swift", "ProfileSwitcher.swift"] {
+                  "FrontAppWatcher.swift", "ProfileSwitching.swift", "ProfileSwitcher.swift",
+                  // K: keys and mouse from the controls (Engine/Keys/, scanned with the rest of Engine/) and the chord model they share
+                  "KeyChord.swift", "KeyCodes.swift", "OutputEventSink.swift", "CGEventSink.swift", "StickMath.swift", "HeldJournal.swift",
+                  "OutputPoster.swift", "OutputRouter.swift"] {
             XCTAssertTrue(names.contains(n), "\(n) is not in the scanned set")
         }
     }

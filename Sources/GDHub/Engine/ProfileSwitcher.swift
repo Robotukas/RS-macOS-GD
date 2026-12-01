@@ -8,6 +8,10 @@ final class EditingLevel: EditingLevelSetting, @unchecked Sendable {
     private let holders = Locked(Set<ObjectIdentifier>())
     /// Called (on whichever queue changed it) with the new state when the level goes on or off.
     var onChange: (@Sendable (Bool) -> Void)?
+    private let observers = Locked<[@Sendable (Bool) -> Void]>([])
+
+    /// Another listener for the same change (the keys and mouse poster sends nothing while the level is set). Called on whichever queue changed it.
+    func addObserver(_ body: @escaping @Sendable (Bool) -> Void) { observers.update { $0.append(body) } }
 
     /// True while any connection holds the level.
     var isSet: Bool { !holders.get().isEmpty }
@@ -33,7 +37,10 @@ final class EditingLevel: EditingLevelSetting, @unchecked Sendable {
             body(&set)
             return (b, !set.isEmpty)
         }
-        if before != after { onChange?(after) }
+        if before != after {
+            onChange?(after)
+            for o in observers.get() { o(after) }
+        }
     }
 }
 
