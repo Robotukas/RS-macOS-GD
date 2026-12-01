@@ -459,6 +459,21 @@ leaves the trigger values out.
   virtual pad answers no GetReport (no "seeded" line), and it reports only on a change. So a step right after the start
   whose right answer is "the pad gets nothing" can never be judged (row 24 combos), and the first press after the start is
   judged from nothing (row 23 B in Red).
+  **Fix (P7 fix 1, the owner 2026-12-01 17:03 on the volume: "controller own button volume if button those buttons are not
+  assigned"):** G2–G4 keep the controller's own volume while they are at their built-in function (an assigned one is
+  already silenced by the mapping's set); GDHub does not send the volume itself.
+  - **Either order:** a G key that went down at most 100 ms before Profile (both in software mode) makes the same combo
+    as Profile then G: the jump to its place (never a step on Profile's release), the G key hidden from the pad from the
+    Profile press until its own release (the pad has seen it for those few ms), and the silence armed unless a G2–G4 is
+    down that went down earlier than that. `ControllerFrameEdges.step` takes the frame's time for it; at rest it still
+    returns after two integer tests.
+  - **The silence lingers 150 ms** after Profile and the G keys are up: the controller's own volume report lags its
+    buttons by up to about 105 ms (measured), so a quick combo's press or release would otherwise land after the silence.
+  - **Known limit, accepted with the choice:** with G first, the controller's own volume report sometimes comes before
+    Profile (10 of the 24 in the run), so such a press can still move the volume one step.
+  - **The judge:** when the pad reader has no state at a step's window, the run takes the pad as at rest if the
+    receiver-derived pad state of the last frame before the window is at rest (a controller at rest gives a neutral pad
+    under any mapping); otherwise it stays "pad state unknown".
 - **Row 25 `keys-mouse-reach` v1 (15:56, stopped 16:03 at the "Direct mouse input OFF" step):** TextEdit on the Mac: "All
   of it" (gdhub typed, the pointer moved in a square, a right-click menu). **A GeForce NOW game: "All of it"** too, so the
   engine's posted keys and mouse reach a GFN stream; no driver keyboard is needed for GFN. Shadow PC: not run yet (row 25
