@@ -187,7 +187,7 @@ final class KeysTestInputLinkTests: XCTestCase {
     }
 
     func testAMissingPermissionComesBackAsARefusalWithItsReason() {
-        input.refusal = "GDHub is not allowed to type and click yet: turn it on in System Settings, Privacy & Security, Accessibility"
+        input.refusal = "GDHub is not allowed to type and click yet: turn it on in \(PostEventPermission.settingsPath)"
         connect(input: input)
         let result = Locked<(Bool, String?)?>(nil)
         remote.postTestInput { ok, d in result.update { $0 = (ok, d) } }

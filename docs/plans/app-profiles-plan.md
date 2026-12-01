@@ -261,8 +261,10 @@ turbo, layers and long or double presses stay out.
     (`universalAccessAuthWarn`) for the probe. So **the engine never posts until `CGPreflightPostEventAccess()` is true**;
     only the app asks (`CGRequestPostEventAccess`), at the moment the owner picks the first key or mouse output. Still to
     measure: a trusted engine posting, under Game Mode (the first install with K).
-- **Permission:** posting needs GDHub turned on in System Settings → Privacy & Security → Accessibility
-  (`CGPreflightPostEventAccess`; the app asks with `CGRequestPostEventAccess` when the first key or mouse output is picked).
+- **Permission:** posting needs GDHub turned on in System Settings → Privacy & Security → **Device Control and Data
+  Access** on macOS 27 (**Accessibility** on macOS 14–26; seen on 27.0.1, where Privacy & Security has no Accessibility
+  row any more and the `Privacy_Accessibility` link opens Device Control and Data Access). Every screen takes the name
+  from `PostEventPermission.listName` (`CGPreflightPostEventAccess`; the app asks with `CGRequestPostEventAccess` when the first key or mouse output is picked).
   The app is signed with the team identity, so the grant lasts across builds. Until it is granted those controls do
   nothing, and the menu and the status strip say why, with a button that opens the right page.
 - **Where it may not reach:** GeForce NOW reads the keyboard and mouse straight from the devices while "Direct mouse
@@ -538,6 +540,11 @@ move into P7).
 on-screen keyboard, sideways submenus, the Developer menu and GDHub ▸ Developer, the chip's profile actions, folders, the
 turn-off timer in the Controller menu, developer things hidden, symbols on the labels with tooltips, G1–G5 symbol only,
 mouse drawings, the left folder panel): **"OK"**. P6 builds from v8.
+
+2026-12-01 15:19, on a screenshot of the status strip's line "Keys and mouse need your OK: System Settings → Privacy &
+Security → Accessibility → GDHub on.": **"this text is wrong. Follow 27 update"**. macOS 27 calls the list Device Control
+and Data Access; the strip, the Mapping menu, the key window, row 25's Start block and notes, and the engine's refusal now
+name it by the running macOS.
 
 ## Not in this plan
 

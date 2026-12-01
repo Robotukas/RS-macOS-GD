@@ -23,7 +23,7 @@ final class KeyWindowModel: ObservableObject {
     static let instruction = "Click ⇧ ⌃ ⌥ ⌘ if you want them (they stay lit), then click the key. Or press the key, if macOS lets it through."
     static let keptLines = ["Keys macOS keeps for itself, like ⌘ Tab or ⌘ Space, can be clicked here.",
                             "When GDHub sends one, macOS acts on it as if you pressed it."]
-    static let notAllowedLine = "Until GDHub is on in Accessibility, this key is not sent."
+    static let notAllowedLine = "Until GDHub is on in \(PostEventPermission.listName), this key is not sent."
 
     func click(_ key: KeyboardKey) {
         note = ""

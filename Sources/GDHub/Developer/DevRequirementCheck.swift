@@ -75,7 +75,7 @@ enum DevRequirementCheck {
     }
 
     /// The Start block of a template with `requires.keys` (row 25): the engine may post keyboard and mouse events only when macOS has GDHub turned on
-    /// under Privacy & Security, Accessibility (`keysAllowed` in the engine status, as the app's mirror has it). nil when it may, or when the template
+    /// under Privacy & Security, `PostEventPermission.listName` (`keysAllowed` in the engine status, as the app's mirror has it). nil when it may, or when the template
     /// does not ask.
     static func keysBlock(template: DevTemplate, keysAllowed: Bool, mode: GUIMode) -> String? {
         guard template.requires?.keys == true else { return nil }
@@ -83,7 +83,7 @@ enum DevRequirementCheck {
             return "This test needs the installed GDHub with its background engine: the engine sends the keys and the mouse."
         }
         guard keysAllowed else {
-            return "Turn GDHub on in System Settings → Privacy & Security → Accessibility first: macOS lets GDHub type and click only then. Then press Start again."
+            return "Turn GDHub on in \(PostEventPermission.settingsPath) first: macOS lets GDHub type and click only then. Then press Start again."
         }
         return nil
     }

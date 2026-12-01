@@ -178,7 +178,7 @@ final class KeyWindowTests: XCTestCase {
         XCTAssertEqual(KeyWindowModel.instruction, "Click ⇧ ⌃ ⌥ ⌘ if you want them (they stay lit), then click the key. Or press the key, if macOS lets it through.")
         XCTAssertEqual(KeyWindowModel.keptLines, ["Keys macOS keeps for itself, like ⌘ Tab or ⌘ Space, can be clicked here.",
                                                   "When GDHub sends one, macOS acts on it as if you pressed it."])
-        XCTAssertEqual(KeyWindowModel.notAllowedLine, "Until GDHub is on in Accessibility, this key is not sent.")
+        XCTAssertEqual(KeyWindowModel.notAllowedLine, "Until GDHub is on in \(PostEventPermission.listName), this key is not sent.")
         // Use does nothing until something is chosen, then hands over the chord.
         var used: [KeyChord] = []
         model.onUse = { used.append($0) }
@@ -233,7 +233,18 @@ final class KeyWindowTests: XCTestCase {
         for o in [ControlOutput.pad(.y), .nothing, .builtIn] {
             XCTAssertFalse(PostEventPermission.shouldAsk(for: o, allowed: false), "\(o)")
         }
-        XCTAssertEqual(PostEventPermission.stripText, "Keys and mouse need your OK: System Settings → Privacy & Security → Accessibility → GDHub on.")
+        XCTAssertEqual(PostEventPermission.stripText, "Keys and mouse need your OK: System Settings → Privacy & Security → \(PostEventPermission.listName) → GDHub on.")
         XCTAssertEqual(PostEventPermission.stripButton, "Open Settings")
+    }
+
+    /// macOS 27 renamed the list under Privacy & Security (the owner's screenshot, 2026-12-01: "this text is wrong. Follow 27 update").
+    func testTheListIsCalledDeviceControlAndDataAccessFromMacOS27() {
+        XCTAssertEqual(PostEventPermission.listName(forMacOS: 14), "Accessibility")
+        XCTAssertEqual(PostEventPermission.listName(forMacOS: 26), "Accessibility")
+        XCTAssertEqual(PostEventPermission.listName(forMacOS: 27), "Device Control and Data Access")
+        XCTAssertEqual(PostEventPermission.listName(forMacOS: 28), "Device Control and Data Access")
+        let here = ProcessInfo.processInfo.operatingSystemVersion.majorVersion
+        XCTAssertEqual(PostEventPermission.listName, PostEventPermission.listName(forMacOS: here))
+        XCTAssertEqual(PostEventPermission.settingsPath, "System Settings → Privacy & Security → \(PostEventPermission.listName)")
     }
 }

@@ -396,7 +396,7 @@ final class OutputPosterTests: XCTestCase {
         let called = Locked(false)
         let refusal = r.poster.runTestInput { _, _ in called.update { $0 = true } }
         XCTAssertNotNil(refusal)
-        XCTAssertTrue(refusal?.contains("Accessibility") == true, refusal ?? "")
+        XCTAssertTrue(refusal?.contains(PostEventPermission.settingsPath) == true, refusal ?? "")
         r.advance(ms: 20_000)
         XCTAssertFalse(called.get())
         XCTAssertEqual(r.calls, [])
