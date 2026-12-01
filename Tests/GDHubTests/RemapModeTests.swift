@@ -52,6 +52,71 @@ final class RemapModeTests: XCTestCase {
         XCTAssertTrue(d.editor.isEditing)
     }
 
+    // MARK: Re-learn a control… (Developer menu)
+
+    func testReLearnBeginsEndsAndSwitchesMappingOff() throws {
+        let d = try device()
+        XCTAssertTrue(d.beginRemapping())
+        XCTAssertTrue(d.beginRelearn())
+        XCTAssertTrue(d.isRelearning)
+        XCTAssertFalse(d.isRemapping, "beginning Re-learn ends Mapping")
+        XCTAssertTrue(d.modeGate.relearning)
+        XCTAssertTrue(d.modeGate.editingLevel, "the engine switches no profile while it is on")
+        XCTAssertFalse(d.beginRelearn(), "already on")
+        XCTAssertFalse(d.beginRemapping(), "no other mode meanwhile")
+        XCTAssertFalse(d.modeGate.canBeginDeveloper)
+        XCTAssertFalse(d.modeGate.canBeginEditing)
+        d.endRelearn()
+        XCTAssertFalse(d.isRelearning)
+        XCTAssertFalse(d.modeGate.editingLevel)
+        XCTAssertTrue(d.beginRemapping())
+    }
+
+    func testAClickInReLearnStartsThatControlsSingleLearn() throws {
+        let d = try device()
+        XCTAssertTrue(d.beginRelearn())
+        var menuOpened = false
+        let action = d.handleClick(on: .label, controlID: "g1") { menuOpened = true }
+        XCTAssertEqual(action, .startLearn)
+        XCTAssertFalse(menuOpened)
+        XCTAssertEqual(d.relearnTarget, "g1")
+        XCTAssertEqual(d.learn?.currentControl?.id, "g1")
+        XCTAssertEqual(d.modeGate.learning, .single)
+        // A second click while that learn runs starts nothing.
+        XCTAssertEqual(d.handleClick(on: .hotspot, controlID: "g2") {}, .none)
+        XCTAssertEqual(d.learn?.currentControl?.id, "g1")
+        // Cancel on the bar ends the mode and the learn.
+        d.endRelearn()
+        XCTAssertNil(d.relearnTarget)
+        XCTAssertFalse(d.isRelearning)
+        XCTAssertTrue(d.learn?.isFinished ?? true, "the learn it started is cancelled")
+    }
+
+    func testReLearnIsRefusedInADisplayOnlyCopyAndWhileAGuidedLearnRuns() throws {
+        XCTAssertFalse(try device(displayOnly: true).beginRelearn())
+        let d = try device()
+        d.startGuidedLearn()
+        XCTAssertFalse(d.beginRelearn())
+    }
+
+    func testUntickingDeveloperEndsReLearnAndAGuidedLearnButNotMapping() throws {
+        let d = try device()
+        XCTAssertTrue(d.beginRelearn())
+        d.handleClick(on: .label, controlID: "g1") {}
+        d.endDeveloperTools()
+        XCTAssertFalse(d.isRelearning)
+        XCTAssertTrue(d.learn?.isFinished ?? true)
+        d.learn?.cancel()
+        let guided = try device()
+        guided.startGuidedLearn()
+        XCTAssertNotNil(guided.learn)
+        guided.endDeveloperTools()
+        XCTAssertTrue(guided.learn?.isFinished ?? true, "Learn all (guided) ends with it")
+        XCTAssertTrue(d.beginRemapping())
+        d.endDeveloperTools()
+        XCTAssertTrue(d.isRemapping, "Mapping is not a developer mode")
+    }
+
     func testDeveloperIsRefusedWhileMapping() throws {
         let d = try device()
         XCTAssertTrue(d.beginRemapping())

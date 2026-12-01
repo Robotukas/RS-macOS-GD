@@ -18,3 +18,13 @@ enum PostEventPermission {
         URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!
     }
 }
+
+extension PostEventPermission {
+    /// Whether picking `output` should ask macOS for the permission now: the pick sends keys or the mouse and macOS has not been told it may.
+    /// A pad pick, Nothing and the built-in function never ask.
+    static func shouldAsk(for output: ControlOutput, allowed: Bool) -> Bool { output.isKeyboardOrMouse && !allowed }
+
+    /// The status strip's line while a control sends keys or the mouse and macOS has not been told it may (`ControllerStatusModel`).
+    static let stripText = "Keys and mouse need your OK: System Settings → Privacy & Security → Accessibility → GDHub on."
+    static let stripButton = "Open Settings"
+}

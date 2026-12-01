@@ -9,6 +9,9 @@ import Foundation
 ///   A display-only copy may edit its layout (it did before).
 /// - **Developer** is refused while the layout is being edited (today's `beginDeveloper`), while it is already on, and
 ///   while Mapping is on. A display-only copy can still open it (the session says why it cannot run).
+/// - **Re-learn a control** (the Developer menu): a small mode whose click on a label or button starts that control's single learn.
+///   Refused while Developer mode or Edit layout is on, while a learn is running and in a display-only copy; beginning it ends Mapping.
+///   While it is on, Mapping, Edit layout, Developer and Learn all are refused (the way out is its own bar).
 /// - **Learn** (guided or single) is refused only while Developer mode is on (today's `beginLearn`) and in a display-only
 ///   copy. Editing, Mapping and a running learn do not matter: a learn that is running **keeps going** when Mapping begins
 ///   or ends (the device must not cancel it there); beginning Developer mode still cancels it, as today.
@@ -27,6 +30,8 @@ struct ModeGate: Equatable {
         case openMenu
         /// Live view: no learn and no menu; the toolbar hint flashes `RemapHint.flash`.
         case flashHint
+        /// Re-learn a control: start that control's single learn.
+        case startLearn
     }
 
     var isEditing = false
@@ -35,32 +40,39 @@ struct ModeGate: Equatable {
     var learning: Learning = .none
     /// A display-only copy of the app (the engine belongs to another copy): it may not change what a button sends.
     var displayOnly = false
+    /// "Re-learn a control…" is on (picking the control, learning it, or showing what was learned).
+    var relearning = false
 
-    /// Something is open that must not have its profile switched under it: Mapping, a learn, Edit layout or Developer mode. The app tells the
+    /// Something is open that must not have its profile switched under it: Mapping, a learn, Re-learn, Edit layout or Developer mode. The app tells the
     /// engine (`EngineControllerRemote.setEditing`), which switches nothing while it is set.
-    var editingLevel: Bool { isEditing || devOn || remapping || learning != .none }
+    var editingLevel: Bool { isEditing || devOn || remapping || relearning || learning != .none }
 
     // MARK: Which mode may begin
 
-    var canBeginRemapping: Bool { !isEditing && !devOn && !displayOnly }
+    var canBeginRemapping: Bool { !isEditing && !devOn && !displayOnly && !relearning }
 
     /// Enabled state of the toolbar's Mapping button: it must stay usable to switch Mapping off ("Mapping ✓ Done").
     var mappingButtonEnabled: Bool { remapping || canBeginRemapping }
 
-    var canBeginEditing: Bool { !devOn && !remapping }
+    var canBeginEditing: Bool { !devOn && !remapping && !relearning }
 
-    var canBeginDeveloper: Bool { !devOn && !isEditing && !remapping }
+    var canBeginDeveloper: Bool { !devOn && !isEditing && !remapping && !relearning }
 
     /// A guided or single learn may start (and "Re-learn…" in the menu is enabled).
     var canLearn: Bool { !devOn && !displayOnly }
 
-    /// Enabled state of "Learn all (guided)": today it is disabled only while a guided learn is running.
-    var learnAllEnabled: Bool { canLearn && learning != .guided }
+    /// Enabled state of "Learn all (guided)": disabled while a guided learn is running and while Re-learn is on.
+    var learnAllEnabled: Bool { canLearn && learning != .guided && !relearning }
+
+    /// "Re-learn a control…" may begin (Mapping is switched off by it).
+    var canBeginRelearn: Bool { canLearn && !isEditing && learning == .none && !relearning }
 
     // MARK: Clicks
 
     func clickAction(on target: ClickTarget) -> ClickAction {
         if devOn { return .none }
+        // Re-learn: a click picks the control to learn, unless a learn is running (it keeps going until it ends or is cancelled).
+        if relearning { return learning == .none && !displayOnly ? .startLearn : .none }
         if isEditing { return target == .label ? .selectLabel : .none }
         // A display-only copy can neither map nor learn: the "switch Mapping on" hint would send the user nowhere.
         if displayOnly { return .none }
@@ -71,12 +83,14 @@ struct ModeGate: Equatable {
     var labelsHitTestable: Bool { clickAction(on: .label) != .none }
 }
 
-/// The toolbar hint line next to the Mapping button (the "Driven by: App (mapping needs a driver update: …)" line is
+/// The toolbar hint line next to the Mapping button (the developer-only "Driven by: App (mapping needs a driver update: …)" line is
 /// built by the caller from `limit(of:)`).
 enum RemapHint {
     static let flash = "Switch Mapping on first (button on the left)."
     static let mappingOn = "Mapping: click a label or a button to choose what it sends."
     static let live = "Live view. Switch Mapping on to change what a button sends."
+    /// Some control sends a key or the mouse and macOS has not been told it may (the status strip has the button).
+    static let needsOK = "Keys and mouse do nothing yet: GDHub needs your OK (the line at the top)."
 
     /// `flashing`: a click in the live view happened a moment ago (only meaningful while Mapping is off).
     static func text(remapping: Bool, flashing: Bool) -> String {

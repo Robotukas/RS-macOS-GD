@@ -33,16 +33,18 @@ extension PadOutput {
     }
 }
 
-/// What the click menu of one control shows (remap plan, "UI (R2)"; mockups v6, v7 and v7b). Pure: the native `NSMenu` is
-/// built from it top to bottom as: header, note, the conflict note, the groups with a separator between them, the
-/// footnote, a separator, "Reset to default" (only while remapped) and a separator, the re-learn item. A stick gets header, note, a separator and
-/// the re-learn item only.
+/// What the click menu of one control shows (remap plan, "UI (R2)"; mockups v6, v7, v7b and keyboard-mouse v8). Pure: `itemSpecs` turns it
+/// into the rows of the native `NSMenu`, top to bottom: header, note, the conflict note, the built-in item, the submenus Controller ▸, Media ▸,
+/// Keyboard ▸ and Mouse ▸, a line about triggers, the permission warning, Nothing, Reset to default (only while remapped), and for a developer the
+/// "App drives" footnote. A stick gets its own short menu (the stick, Mouse pointer ▸, W A S D keys, Arrow keys, a note, Reset to default).
 struct RemapMenuModel: Equatable {
     enum Kind: Equatable {
         /// One of `ControlMapping.remappableIDs` (paddles and SAX keys included): the full menu.
         case remappable
-        /// A stick: not remappable in this feature.
+        /// One of the two sticks: the stick, the mouse pointer, W A S D or the arrow keys.
         case stick
+        /// Any other control on the drawing: a header only.
+        case unsupported
     }
 
     struct Entry: Equatable, Identifiable {
@@ -67,10 +69,16 @@ struct RemapMenuModel: Equatable {
     }
 
     static let defaultTag = "default"
-    /// The mark on an entry with a `limit`.
+    /// The mark on an entry with a `limit` (developer only).
     static let limitTag = "App drives *"
     static let footnoteText = "* With this pick the App drives the controller until the next driver update."
-    static let stickNote = "Sticks are not remappable in this feature."
+    /// Under the submenu rows of a trigger.
+    static let triggerNote = "Keyboard, Media and Mouse: sent when pulled past half."
+    /// Under the keyboard and mouse rows while macOS has not been told GDHub may send keys.
+    static let permissionWarning = "Needs your OK in System Settings → Accessibility first. Until then this does nothing."
+    static let sectionTitle = "Keyboard and mouse"
+    /// "Pressing the stick in is L3, with its own menu."
+    static func stickNote(for id: String) -> String { "Pressing the stick in is \(id == "left_stick" ? "L3" : "R3"), with its own menu." }
     /// A paddle or SAX key left on "Controller's profile (built in)": mockup v7 (and v7b), word for word.
     static let controllersProfileNote = "Sends the button the controller's profile gives it, and follows that button's remap."
     /// A remapped paddle or SAX key: mockup v7b (`NOTE_RM`), word for word, approved on 11 November.
@@ -99,8 +107,18 @@ struct RemapMenuModel: Equatable {
     var footnote: String?
     /// nil unless the control is remapped.
     var reset: Reset?
-    /// "Re-learn button…" or "Re-learn stick…".
-    var relearnTitle: String
+    /// GDHub ▸ Developer is ticked: the "App drives" tags and footnote show.
+    var developer = false
+    /// macOS lets GDHub send keys and mouse (Accessibility); the permission warning shows while it does not.
+    var keysAllowed = true
+    /// What the control sends now (`ControlMapping.effectiveOutput`).
+    var current: ControlOutput = .nothing
+    /// What it sends if never touched.
+    var fallback: ControlOutput = .nothing
+    /// The keys used lately (`RecentKeys`), newest first.
+    var recentKeys: [KeyChord] = []
+    /// The control is a trigger (its keys and mouse are sent when pulled past half).
+    var isTrigger = false
 
     var entries: [Entry] { groups.flatMap { $0 } }
 
@@ -128,27 +146,40 @@ struct RemapMenuModel: Equatable {
 
     /// - Parameters:
     ///   - label: the control's label as the layout shows it ("G1").
-    ///   - kind: the control's layout kind; only `.stick` changes the wording ("Re-learn stick…").
+    ///   - kind: the control's layout kind (a trigger gets the line about being pulled past half).
     ///   - labelOf: the layout label of any control, for the signal-conflict note (it names a control in words; the raw id
     ///     is only the fallback for a control the layout does not draw).
+    ///   - developer: GDHub ▸ Developer is ticked (the "App drives" tags and footnote show).
+    ///   - keysAllowed: macOS lets GDHub send keys and mouse (`ControllerStatusModel.keysAllowed`).
+    ///   - recentKeys: `RecentKeys.load()`.
     init(controlID id: String, label: String, kind layoutKind: ControlLayout.Kind, mapping: ControlMapping,
-         labelOf: (String) -> String = { $0 }) {
+         labelOf: (String) -> String = { $0 }, developer: Bool = false, keysAllowed: Bool = true, recentKeys: [KeyChord] = []) {
         controlID = id
         conflictNote = nil
         header = "\(label) sends"
-        relearnTitle = layoutKind == .stick ? "Re-learn stick…" : "Re-learn button…"
+        self.developer = developer
+        self.keysAllowed = keysAllowed
+        self.recentKeys = recentKeys
+        isTrigger = layoutKind == .trigger
+        current = mapping.effectiveOutput(id)
+        fallback = mapping.defaultOutput(id)
         guard ControlMapping.remappableIDs.contains(id) else {
-            // Only the sticks are left (every button is remappable); any other control that is not gets no menu text.
-            kind = .stick
-            note = layoutKind == .stick ? Self.stickNote : nil
             groups = []
             footnote = nil
-            reset = nil
+            if ControlMapping.stickIDs.contains(id) {
+                kind = .stick
+                note = Self.stickNote(for: id)
+                reset = mapping.isRemapped(id) ? Reset(title: Self.resetTitle) : nil
+            } else {
+                kind = .unsupported
+                note = nil
+                reset = nil
+            }
             return
         }
         kind = .remappable
-        let current = mapping.effectiveOutput(id)
-        let fallback = mapping.defaultOutput(id)
+        let current = self.current
+        let fallback = self.fallback
         // A paddle or SAX key: its note follows its pick; every other control has one fixed note, or none.
         note = ControlMapping.identityBits(id) != 0
             ? (current == .builtIn ? Self.controllersProfileNote : Self.remappedKeyNote)

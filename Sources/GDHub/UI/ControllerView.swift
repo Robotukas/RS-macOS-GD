@@ -22,6 +22,7 @@ struct ControllerView: View {
     @ObservedObject var hostAudio: HostAudioState
     @StateObject private var menuPresenter = RemapMenuPresenter()
     @AppStorage("controllerViewTab") private var savedTab = ViewTab.all.rawValue
+    @AppStorage(DeveloperSetting.key) private var developer = false
 
     var body: some View {
         if let layout = device.layout {
@@ -36,6 +37,8 @@ struct ControllerView: View {
             // never the Developer panel (a plain VStack inside `frame(maxHeight: .infinity)` is centred, which
             // pushed the top of an overflowing run above the window edge).
             VStack(alignment: .leading, spacing: 12) {
+                // The way out of Developer mode and of Re-learn is at the top (the owner's rule for modes).
+                ModeBar(device: device)
                 if let dev = device.dev {
                     DevPanel(session: dev, onDone: {
                         if dev.isRunning { dev.stop() }
@@ -114,7 +117,8 @@ struct ControllerView: View {
                 }
                 .frame(minHeight: device.dev == nil ? 0 : 140, maxHeight: .infinity)
                 }
-                ZoneOverlapLine(device: device)
+                // The label check line is for developers (GDHub ▸ Developer).
+                if developer { ZoneOverlapLine(device: device) }
                 if let dev = device.dev, dev.finishedWithResults || !dev.rows.isEmpty {
                     DevResultTable(session: dev)
                         .layoutPriority(1)
@@ -122,7 +126,7 @@ struct ControllerView: View {
                 if !device.editor.isEditing && device.learn == nil && device.dev == nil {
                     ControllerStatusStrip(device: device, control: control)
                 }
-                LayoutToolbar(device: device, editor: device.editor)
+                LayoutToolbar(device: device, editor: device.editor, needsKeysOK: control.needsKeysPermission)
                 if device.dev == nil {
                     HStack(alignment: .top, spacing: 16) {
                         LearnToolbar(device: device)
@@ -276,7 +280,7 @@ private struct ControllerSideView: View {
                             coverage: learningId == c.id ? device.learn?.circleCovered : nil,
                             dev: dev?.control(c),
                             help: hotspotHelp(c),
-                            accessibilityText: RemapLabel(label: c.label, id: c.id, mapping: device.mapping, mode: labelMode).fullText,
+                            accessibilityText: RemapLabel(label: c.label, id: c.id, mapping: device.mapping, mode: labelMode, kind: c.kind).fullText,
                             accessibilityID: "remap.hotspot.\(c.id)",
                             onTap: { hotspotClick(c, at: ZoneDrawing.menuAnchor(frame)) }
                         )
@@ -1166,15 +1170,6 @@ private struct CalloutLayer: View {
         }
     }
 
-    /// The label, then (once remapped) the arrow and what it sends: orange, or grey for Nothing.
-    private func labelText(_ rl: RemapLabel, mark: String, color: Color) -> Text {
-        var t = Text(rl.text).foregroundColor(color)
-        if let s = rl.suffix {
-            t = t + Text(" " + s.text).foregroundColor(s.style == .nothing ? RemapColors.off : RemapColors.accent)
-        }
-        return t + Text(mark).foregroundColor(color)
-    }
-
     /// Edit layout: dashed in the label's colour. Remapped: 1 pt orange. Mapping: dashed blue-grey. Otherwise as before.
     @ViewBuilder
     private func labelBorder(col: Color, remapped: Bool, mapping: Bool) -> some View {
@@ -1205,10 +1200,10 @@ private struct CalloutLayer: View {
         let dimmed = (dev.map { $0.isRunning && $0.highlights[c.id] == nil } ?? false)
             || (zonesEditing && !editor.zoneSelection.contains(c.id))
         let mode: RemapLabel.Mode = editor.isEditing ? .editLayout : (device.isRemapping ? .mapping : .live)
-        let rl = RemapLabel(label: c.label, id: c.id, mapping: device.mapping, mode: mode)
+        let rl = RemapLabel(label: c.label, id: c.id, mapping: device.mapping, mode: mode, kind: c.kind)
         let remapped = rl.isRemapped
         let selected = device.remapMenuControl == c.id
-        let pill = labelText(rl, mark: mark, color: col)
+        let pill = RemapLabelContent(label: rl, mark: mark, color: col, fontSize: fs)
             .font(.system(size: fs, weight: .medium))
             .padding(.horizontal, fs * 0.5)
             .padding(.vertical, fs * 0.2)
@@ -1221,6 +1216,7 @@ private struct CalloutLayer: View {
             .fixedSize()
             .background(GeometryReader { g in Color.clear.preference(key: PillSizeKey.self, value: [c.id: g.frame(in: .named("grid"))]) })
             .onTapGesture { labelClick(c, pl) }
+            .help(rl.tooltip)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(rl.fullText)
             .accessibilityAddTraits(.isButton)
@@ -1265,8 +1261,8 @@ private struct CalloutLayer: View {
             if rl.suffix != nil {
                 // A centred pill that grew by " → Y" would shift its own name sideways. The plain pill keeps the place and
                 // the size; the remapped one is laid over it from the same left edge, so "G1" stays exactly where it was.
-                let plain = RemapLabel(label: c.label, id: c.id, mapping: device.mapping, mode: .editLayout)
-                labelText(plain, mark: mark, color: col)
+                let plain = RemapLabel(label: c.label, id: c.id, mapping: device.mapping, mode: .editLayout, kind: c.kind)
+                RemapLabelContent(label: plain, mark: mark, color: col, fontSize: fs)
                     .font(.system(size: fs, weight: .medium))
                     .padding(.horizontal, fs * 0.5)
                     .padding(.vertical, fs * 0.2)
@@ -1327,6 +1323,7 @@ private struct LearningPulse: View {
 
 private struct LearnToolbar: View {
     @ObservedObject var device: EnvisionProDevice
+    @AppStorage(DeveloperSetting.key) private var developer = false
 
     var body: some View {
         let learn = device.learn
@@ -1347,8 +1344,11 @@ private struct LearnToolbar: View {
                     Text("Last: \(learn.lastResult)").font(.callout).foregroundStyle(.secondary)
                 }
             } else {
-                Text("Use Learn all (guided) to teach every control, or switch Mapping on and choose Re-learn… in a control's menu to teach just that one. Keep the controller untouched until prompted.")
-                    .font(.callout).foregroundStyle(.secondary)
+                // Learning is for developers: the plain screen says nothing about it (Developer menu ▸ Learn all, Re-learn a control…).
+                if developer {
+                    Text("Use Developer ▸ Learn all (guided) to teach every control, or Developer ▸ Re-learn a control… to teach just that one. Keep the controller untouched until prompted.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
                 if !device.lastLearnResult.isEmpty {
                     Text("Last: \(device.lastLearnResult)").font(.callout).foregroundStyle(.secondary)
                 }
@@ -1376,6 +1376,8 @@ private struct LearnToolbar: View {
 private struct LayoutToolbar: View {
     @ObservedObject var device: EnvisionProDevice
     @ObservedObject var editor: LayoutEditor
+    /// A control sends keys or the mouse and macOS has not been told it may: the hint line points at the status strip.
+    let needsKeysOK: Bool
 
     var body: some View {
         HStack(spacing: 10) {
@@ -1444,31 +1446,14 @@ private struct LayoutToolbar: View {
                 }
             } else {
                 // The owner's rule (2026-11-10): a mode that cannot be used right now is not shown at all, instead of a
-                // greyed button that does not say why.
+                // greyed button that does not say why. Edit layout, Learn all (guided) and Developer live in the Developer menu.
                 let gate = device.modeGate
-                if gate.canBeginEditing {
-                    Button("Edit layout") { device.beginEditingLayout() }
-                }
                 if gate.mappingButtonEnabled {
                     Button(device.isRemapping ? "Mapping ✓ Done" : "Mapping") {
                         if device.isRemapping { device.endRemapping() } else { _ = device.beginRemapping() }
                     }
                     .help("Choose what a button sends: click a label or a button")
                     .accessibilityIdentifier("toolbar.mapping")
-                }
-                if gate.learnAllEnabled {
-                    Button("Learn all (guided)") { device.startGuidedLearn() }
-                }
-                if device.dev != nil || gate.canBeginDeveloper {
-                    Button(device.dev == nil ? "Developer" : "Developer ✓ Done") {
-                        if let dev = device.dev {
-                            if dev.isRunning { dev.stop() }
-                            device.endDeveloper()
-                        } else {
-                            _ = device.beginDeveloper()
-                        }
-                    }
-                    .help("Record what the virtual pad sends while the app tells you what to press")
                 }
                 // Nothing remapped, nothing to reset: the button is not shown (the owner's rule, 2026-11-10).
                 if device.isRemapping && !device.mapping.outputs.isEmpty {
@@ -1479,7 +1464,7 @@ private struct LayoutToolbar: View {
                 if let dev = device.dev {
                     DevToolbarHint(session: dev)
                 } else {
-                    RemapHintLine(device: device)
+                    RemapHintLine(device: device, needsKeysOK: needsKeysOK)
                 }
                 Spacer()
             }
@@ -1511,10 +1496,12 @@ private struct LayoutToolbar: View {
     }
 }
 
-/// The line next to the Mapping button: what a click does now, a signal conflict, who drives the controller when the driver
-/// cannot do the mapping yet, and the flash after a click in the live view (in that order of priority).
+/// The line next to the Mapping button: what a click does now, a signal conflict, keys that need macOS's OK, who drives the controller
+/// when the driver cannot do the mapping yet (developers only), and the flash after a click in the live view (in that order of priority).
 private struct RemapHintLine: View {
     @ObservedObject var device: EnvisionProDevice
+    let needsKeysOK: Bool
+    @AppStorage(DeveloperSetting.key) private var developer = false
 
     var body: some View {
         let flashing = !device.isRemapping && device.remapHintFlashing
@@ -1525,7 +1512,9 @@ private struct RemapHintLine: View {
             Text(conflict)
                 .font(.caption.weight(.semibold)).foregroundStyle(RemapColors.warning).lineLimit(1).truncationMode(.tail)
                 .help(conflict)
-        } else if let limit = device.remapLimit {
+        } else if needsKeysOK {
+            Text(RemapHint.needsOK).font(.caption).foregroundStyle(RemapColors.warning).lineLimit(1).truncationMode(.tail)
+        } else if developer, let limit = device.remapLimit {
             Text("Driven by: App (mapping needs a driver update: \(limit))")
                 .font(.caption).foregroundStyle(RemapColors.flash).lineLimit(1).truncationMode(.tail)
                 .help("Driven by: App (mapping needs a driver update: \(limit))")
@@ -1533,6 +1522,54 @@ private struct RemapHintLine: View {
             Text(RemapHint.text(remapping: device.isRemapping, flashing: false))
                 .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
         }
+    }
+}
+
+/// The bar at the top while Developer mode or Re-learn is on: what the mode is and its way out (the owner's rule: the way out of a mode is at
+/// the top). Edit layout keeps its own toolbar, which already has Done and Cancel.
+private struct ModeBar: View {
+    @ObservedObject var device: EnvisionProDevice
+
+    var body: some View {
+        if let dev = device.dev {
+            bar(title: "Developer mode", detail: "The template picker and the run panel show here.") {
+                Button("Developer ✓ Done") {
+                    if dev.isRunning { dev.stop() }
+                    device.endDeveloper()
+                }
+                .buttonStyle(.borderedProminent)
+                .help("Leave Developer mode")
+                .accessibilityIdentifier("modebar.developerDone")
+            }
+        } else if device.isRelearning {
+            let label = device.relearnTarget.flatMap { device.layout?.control(id: $0)?.label }
+            if device.learn != nil, let label {
+                bar(title: "Re-learning \(label)", detail: "Follow the line under the pictures.") {
+                    Button("Cancel") { device.endRelearn() }.accessibilityIdentifier("modebar.relearnCancel")
+                }
+            } else if let label {
+                bar(title: "\(label) re-learned.", detail: "Click another control to re-learn it, or press Done.") {
+                    Button("Done") { device.endRelearn() }.buttonStyle(.borderedProminent).accessibilityIdentifier("modebar.relearnDone")
+                }
+            } else {
+                bar(title: "Click the control to re-learn", detail: "") {
+                    Button("Cancel") { device.endRelearn() }.accessibilityIdentifier("modebar.relearnCancel")
+                }
+            }
+        }
+    }
+
+    private func bar<Trailing: View>(title: String, detail: String, @ViewBuilder trailing: () -> Trailing) -> some View {
+        HStack(spacing: 10) {
+            Text(title).font(.headline)
+            Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            Spacer()
+            trailing()
+        }
+        .padding(.horizontal)
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("modebar")
     }
 }
 
@@ -1648,7 +1685,7 @@ enum DragLog {
 }
 
 
-/// Battery and sleep-timer strip under the controller views.
+/// Battery, profile and (when keys need macOS's OK) the permission line, under the controller views. The turn-off timer is in the Controller menu.
 private struct ControllerStatusStrip: View {
     @ObservedObject var device: EnvisionProDevice
     @ObservedObject var control: ControllerStatusModel
@@ -1695,28 +1732,15 @@ private struct ControllerStatusStrip: View {
                 .accessibilityIdentifier("strip.profile")
                 .help(LightColors.profileHelp(description: control.lights, buttonLabel: profileButtonLabel))
             }
-            // Hidden (not greyed) while the controller is changed by a Developer run or another copy of the app.
-            if !control.sleepControlHidden {
+            // Keys and mouse need macOS's OK (Accessibility): one plain line with the button that opens the right page.
+            if control.needsKeysPermission {
                 Divider().frame(height: 18)
-                Text("Sleep after")
-                Picker("Sleep after", selection: SwiftUI.Binding<SleepSetting?>(
-                    get: { control.sleepSetting.flatMap { $0.isPreset ? $0 : nil } },
-                    set: { if let v = $0 { control.apply(v) } })) {
-                    ForEach(SleepSetting.presets, id: \.self) { Text($0.presetLabel).tag(Optional($0)) }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .frame(maxWidth: 380)
-                .disabled(!active || control.sleepSetting == nil || control.isBusy || !control.canChange)
-                if control.isBusy { ProgressView().controlSize(.small) }
-                if let s = control.sleepSetting, !s.isPreset {
-                    Text(s.displayText).foregroundStyle(.secondary)
-                }
-                if !active {
-                    Text("Turn the controller on to change this").font(.callout).foregroundStyle(.secondary)
-                } else if let e = control.lastError {
-                    Text(e).font(.callout).foregroundStyle(.red)
-                }
+                Text(PostEventPermission.stripText)
+                    .foregroundStyle(RemapColors.warning)
+                    .lineLimit(2)
+                    .accessibilityIdentifier("strip.keysNeedOK")
+                Button(PostEventPermission.stripButton) { NSWorkspace.shared.open(PostEventPermission.settingsURL()) }
+                    .accessibilityIdentifier("strip.openSettings")
             }
             Spacer()
         }

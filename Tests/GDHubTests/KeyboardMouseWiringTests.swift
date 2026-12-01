@@ -120,7 +120,9 @@ final class KeyboardMouseWiringTests: XCTestCase {
                 callers.append(url.lastPathComponent)
             }
         }
-        XCTAssertEqual(callers, ["PostEventPermission.swift"], "only the helper, and nobody calls the helper's request yet (the menu does, in P6)")
+        // The helper, and the Mapping menu's pick (`RemapMenuPresenter.apply`), which is the one place that asks: when the owner picks the
+        // first key or mouse output, never at launch.
+        XCTAssertEqual(callers.sorted(), ["PostEventPermission.swift", "RemapMenuPresenter.swift"])
     }
 
     func testThePermissionHelperAsksNothingAndNamesTheRightPage() {

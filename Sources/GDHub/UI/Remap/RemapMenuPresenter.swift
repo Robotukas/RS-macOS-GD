@@ -83,12 +83,14 @@ final class RemapPickBox: NSObject {
     init(_ pick: RemapPick) { self.pick = pick }
 }
 
-/// Makes the native `NSMenu` of the Mapping mode from the pure item list.
+/// Makes the native `NSMenu` of the Mapping mode from the pure item list. A `.submenu` row is a native submenu: it opens to the side.
 @MainActor
 enum RemapNSMenuBuilder {
     static let noteWidth: CGFloat = 250
     /// The warning amber of the conflict note (`RemapColors.warning`).
     static let warningColor = NSColor(srgbRed: 232.0 / 255, green: 179.0 / 255, blue: 57.0 / 255, alpha: 1)
+    /// How tall a picture in a menu row is.
+    static let glyphHeight: CGFloat = 13
 
     static func menu(for specs: [RemapMenuItemSpec], target: RemapMenuTarget) -> NSMenu {
         let menu = NSMenu()
@@ -102,39 +104,65 @@ enum RemapNSMenuBuilder {
         switch spec.kind {
         case .separator:
             return .separator()
-        case .header:
+        case .header, .section:
             let item = NSMenuItem(title: spec.title, action: nil, keyEquivalent: "")
             item.isEnabled = false
             item.attributedTitle = NSAttributedString(string: spec.title, attributes: [
-                .font: NSFont.systemFont(ofSize: 11, weight: .semibold),
+                .font: NSFont.systemFont(ofSize: 11, weight: spec.kind == .header ? .semibold : .regular),
                 .foregroundColor: NSColor.secondaryLabelColor,
             ])
             return item
-        case .note, .footnote, .conflict:
+        case .note, .footnote, .conflict, .footer, .warning:
             let item = NSMenuItem(title: spec.title, action: nil, keyEquivalent: "")
             item.isEnabled = false
             switch spec.kind {
             case .note: item.view = wrappedLabel(spec.title, color: .systemOrange)
             case .conflict: item.view = wrappedLabel(spec.title, color: warningColor, weight: .semibold)
+            case .warning: item.view = wrappedLabel(spec.title, color: warningColor)
             default: item.view = wrappedLabel(spec.title, color: .secondaryLabelColor)
             }
             return item
-        case .entry, .reset, .relearn:
+        case .submenu:
+            let item = NSMenuItem(title: spec.title, action: nil, keyEquivalent: "")
+            item.isEnabled = spec.isEnabled
+            item.state = spec.isOn ? .on : .off
+            let sub = menu(for: spec.children, target: target)
+            sub.title = spec.title                  // a submenu gives its title to the item that holds it
+            item.submenu = sub
+            if let detail = spec.detail { item.attributedTitle = titled(spec.title, tags: [], detail: detail) }
+            return item
+        case .entry, .reset:
             let item = NSMenuItem(title: spec.title, action: #selector(RemapMenuTarget.choose(_:)), keyEquivalent: "")
             item.target = target
             item.isEnabled = spec.isEnabled
             item.state = spec.isOn ? .on : .off
             if let pick = spec.pick { item.representedObject = RemapPickBox(pick) }
-            if !spec.tags.isEmpty {
-                let s = NSMutableAttributedString(string: spec.title, attributes: [.font: NSFont.menuFont(ofSize: 0)])
-                s.append(NSAttributedString(string: "   " + spec.tags.joined(separator: "   "), attributes: [
-                    .font: NSFont.menuFont(ofSize: 11),
-                    .foregroundColor: NSColor.secondaryLabelColor,
-                ]))
-                item.attributedTitle = s
-            }
+            if let glyph = spec.glyph, let image = RemapGlyphImage.image(for: glyph, height: glyphHeight) { item.image = image }
+            if !spec.tags.isEmpty { item.attributedTitle = titled(spec.title, tags: spec.tags, detail: nil) }
             return item
         }
+    }
+
+    /// The row's title with grey text after it: tags ("default") or the current pick (a symbol, or a small picture).
+    private static func titled(_ title: String, tags: [String], detail: RemapGlyph?) -> NSAttributedString {
+        let s = NSMutableAttributedString(string: title, attributes: [.font: NSFont.menuFont(ofSize: 0)])
+        let grey: [NSAttributedString.Key: Any] = [.font: NSFont.menuFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor]
+        if !tags.isEmpty { s.append(NSAttributedString(string: "   " + tags.joined(separator: "   "), attributes: grey)) }
+        guard let detail else { return s }
+        s.append(NSAttributedString(string: "   ", attributes: grey))
+        switch detail {
+        case .text(let t):
+            s.append(NSAttributedString(string: t, attributes: grey))
+        default:
+            if let image = RemapGlyphImage.image(for: detail, height: glyphHeight - 1, color: .secondaryLabelColor) {
+                let attachment = NSTextAttachment()
+                attachment.image = image
+                attachment.bounds = CGRect(x: 0, y: -2, width: image.size.width, height: image.size.height)
+                s.append(NSAttributedString(attachment: attachment))
+            }
+            if let trailing = detail.trailingText { s.append(NSAttributedString(string: " " + trailing, attributes: grey)) }
+        }
+        return s
     }
 
     /// A disabled item cannot wrap its title, so a long note is a small wrapping label in a custom view.
@@ -226,14 +254,20 @@ final class RemapMenuPresenter: ObservableObject {
             return
         }
         let model = RemapMenuModel(controlID: controlID, label: control.label, kind: control.kind, mapping: device.mapping,
-                                   labelOf: { device.layout?.control(id: $0)?.label ?? $0 })
-        let specs = model.itemSpecs(relearnEnabled: device.modeGate.canLearn)
-        let target = RemapMenuTarget { [weak device] pick in
-            guard let device else { return }
+                                   labelOf: { device.layout?.control(id: $0)?.label ?? $0 },
+                                   developer: DeveloperSetting.isOn(), keysAllowed: device.keysAllowed, recentKeys: RecentKeys.load())
+        let specs = model.itemSpecs()
+        let target = RemapMenuTarget { [weak self, weak device, weak anchor] pick in
+            guard let self, let device else { return }
             switch pick {
-            case .output(let output): device.setOutput(output, for: controlID)
+            case .output(let output): Self.apply(output, for: controlID, on: device)
             case .reset: device.resetOutput(for: controlID)
-            case .relearn: device.startLearn(controlId: controlID)
+            case .chooseKey:
+                // After the menu has closed: a window opened inside the menu's own tracking would be stuck behind it.
+                DispatchQueue.main.async { [weak self, weak device, weak anchor] in
+                    guard let self, let device else { return }
+                    self.openKeyWindow(controlID: controlID, label: control.label, device: device, over: anchor?.window)
+                }
             }
         }
         let menu = RemapNSMenuBuilder.menu(for: specs, target: target)
@@ -244,5 +278,41 @@ final class RemapMenuPresenter: ObservableObject {
         device.setRemapMenuControl(nil)
         isOpen = false
         withExtendedLifetime(target) {}
+    }
+
+    // MARK: Picking
+
+    /// Sets a control's output. The first pick that sends keys or the mouse while macOS has not been told it may asks macOS now (never
+    /// at launch): it shows its own dialog the first time.
+    static func apply(_ output: ControlOutput, for controlID: String, on device: EnvisionProDevice) {
+        if PostEventPermission.shouldAsk(for: output, allowed: device.keysAllowed) { PostEventPermission.request() }
+        device.setOutput(output, for: controlID)
+    }
+
+    // MARK: The key window
+
+    private var keyWindow: KeyWindowController?
+
+    /// "Choose on the keyboard…": the key window, as a sheet on the window the menu came from. Use sets the key and remembers it.
+    func openKeyWindow(controlID: String, label: String, device: EnvisionProDevice, over window: NSWindow?) {
+        guard keyWindow == nil else { return }
+        var current: KeyChord?
+        if case .key(let c) = device.mapping.effectiveOutput(controlID), !c.isMedia { current = c }
+        let model = KeyWindowModel(controlLabel: label, current: current, keysAllowed: device.keysAllowed)
+        let controller = KeyWindowController(model: model)
+        model.onUse = { [weak self, weak device, weak controller] chord in
+            if let device {
+                RecentKeys.remember(chord)
+                Self.apply(.key(chord), for: controlID, on: device)
+            }
+            controller?.close()
+            self?.keyWindow = nil
+        }
+        model.onCancel = { [weak self, weak controller] in
+            controller?.close()
+            self?.keyWindow = nil
+        }
+        keyWindow = controller
+        controller.present(over: window ?? NSApp.keyWindow ?? NSApp.mainWindow)
     }
 }

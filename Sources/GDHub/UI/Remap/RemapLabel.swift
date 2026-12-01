@@ -1,6 +1,9 @@
 import Foundation
 
-/// What a label pill shows: the control's label and, for a remapped control, an arrow and what it sends now ("G1 → Y").
+/// What a label pill shows: the control's name and, for a remapped control, an arrow and what it sends now (mockup keyboard-mouse v6-v8):
+/// a pad pick in words ("A → Y"), a key, mouse, media or stick pick as short symbols ("A → ⇧W", "RT → [mouse]", "Right stick → [pointer] ●●○"),
+/// all on one line. A remapped G1 to G5 shows only the symbol (their labels sit too close for more; grey "⊘" for Nothing). The tooltip gives the
+/// words ("A sends: ⇧ Shift + W").
 struct RemapLabel: Equatable {
     /// How the layout is being shown.
     enum Mode: Equatable {
@@ -11,37 +14,109 @@ struct RemapLabel: Equatable {
     }
 
     enum SuffixStyle: Equatable {
-        /// Remapped to a pad button: orange.
+        /// Remapped to a pad button, a key, a mouse button …: orange.
         case remapped
         /// Remapped to Nothing: grey.
         case nothing
     }
 
     struct Suffix: Equatable {
-        /// "→ Y"
+        /// "→ Y" for a pad pick; "→" in front of a glyph.
         var text: String
         var style: SuffixStyle
+        /// The symbol or picture after the arrow, for a key, mouse, media or stick pick.
+        var glyph: RemapGlyph?
+
+        init(text: String, style: SuffixStyle, glyph: RemapGlyph? = nil) {
+            self.text = text
+            self.style = style
+            self.glyph = glyph
+        }
     }
 
     /// The control's own label.
     var text: String
     var suffix: Suffix?
+    /// A remapped G1 to G5: the label shows only the suffix's glyph (no name, no arrow).
+    var symbolOnly = false
+    /// The words for the tooltip ("A sends: ⇧ Shift + W"), also what VoiceOver says.
+    var tooltip: String
 
-    /// "G1 → Y", or just the label; for accessibility.
-    var fullText: String { suffix.map { "\(text) \($0.text)" } ?? text }
+    /// "G1 → Y", or just the label; for accessibility (a symbol pick reads as the tooltip's words).
+    var fullText: String {
+        guard let suffix else { return text }
+        return suffix.glyph == nil ? "\(text) \(suffix.text)" : tooltip
+    }
 
     var isRemapped: Bool { suffix != nil }
 
-    init(label: String, id: String, mapping: ControlMapping, mode: Mode) {
+    /// The G keys (their labels are too close together for "G1 → …").
+    static func isSymbolOnlyKey(_ id: String) -> Bool { ["g1", "g2", "g3", "g4", "g5"].contains(id) }
+
+    init(label: String, id: String, mapping: ControlMapping, mode: Mode, kind: ControlLayout.Kind? = nil) {
         text = label
         suffix = nil
-        guard mode != .editLayout, mapping.isRemapped(id) else { return }
-        switch mapping.effectiveOutput(id) {
-        case .pad(let p): suffix = Suffix(text: "→ \(p.shortName)", style: .remapped)
-        case .nothing: suffix = Suffix(text: "→ Nothing", style: .nothing)
+        let isTrigger = kind == .trigger || id == "lt" || id == "rt"
+        tooltip = Self.tooltip(label: label, id: id, mapping: mapping, isTrigger: isTrigger)
+        guard mode != .editLayout else { tooltip = label; return }
+        guard mapping.isRemapped(id) else { return }
+        let output = mapping.effectiveOutput(id)
+        switch output {
+        case .pad(let p):
+            if Self.isSymbolOnlyKey(id) {
+                // Mockup v7: the pick alone, in orange ("Y" at G1's place).
+                suffix = Suffix(text: "→", style: .remapped, glyph: .text(p.shortName))
+                symbolOnly = true
+            } else {
+                suffix = Suffix(text: "→ \(p.shortName)", style: .remapped)
+            }
+        case .nothing:
+            if Self.isSymbolOnlyKey(id) {
+                suffix = Suffix(text: "→", style: .nothing, glyph: .nothing)
+                symbolOnly = true
+            } else {
+                suffix = Suffix(text: "→ Nothing", style: .nothing)
+            }
         case .builtIn: break      // the factory function of g2-g4: never stored as a remap
         case .key, .mouse, .wheel, .pointer, .stickKeys:
-            if let sent = mapping.effectiveOutput(id).inputName { suffix = Suffix(text: "→ \(sent)", style: .remapped) }
+            if let glyph = RemapGlyph(output: output) {
+                suffix = Suffix(text: "→", style: .remapped, glyph: glyph)
+                symbolOnly = Self.isSymbolOnlyKey(id)
+            }
+        }
+    }
+
+    // MARK: The tooltip
+
+    /// "<Label> sends: <words>": "A sends: ⇧ Shift + W", "Right stick sends: Mouse pointer, medium speed", "RT sends: Left click (when pulled past
+    /// half)", "G1 sends: Nothing (default)" for an unchanged control.
+    static func tooltip(label: String, id: String, mapping: ControlMapping, isTrigger: Bool) -> String {
+        let isStick = ControlMapping.stickIDs.contains(id)
+        let remapped = mapping.isRemapped(id)
+        let output = mapping.effectiveOutput(id)
+        var words: String
+        switch output {
+        case .pad(let p): words = p.menuTitle
+        case .nothing: words = isStick ? label : "Nothing"
+        case .builtIn: words = builtInWords(id)
+        case .key(let c): words = c.words
+        case .mouse(let b): words = b.name
+        case .wheel(let w): words = w.name
+        case .pointer(let s): words = "Mouse pointer, \(s.word) speed"
+        case .stickKeys(let k): words = k.name
+        }
+        if output.isKeyboardOrMouse, isTrigger { words += " (when pulled past half)" }
+        if !remapped { words += " (default)" }
+        return "\(label) sends: \(words)"
+    }
+
+    /// The built-in function in words: the volume keys, or the controller's own profile for a paddle or SAX key.
+    private static func builtInWords(_ id: String) -> String {
+        switch id {
+        case "g2": return "Volume down, as built in"
+        case "g3": return "Volume up, as built in"
+        case "g4": return "Mute, as built in"
+        default: return "Controller's profile"
         }
     }
 }
