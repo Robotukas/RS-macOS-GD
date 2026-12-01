@@ -402,8 +402,16 @@ Mapping; hidden, not greyed; the way out at the top.
     ✓, Move left / right, Remove from this app, Delete. Each is hidden where it cannot apply.
   - "+ Add app" lists the running apps. "Done" is at the top.
 - **Mapping mode** edits the profile shown on the chip.
-- **Controller menu:** "Let GDHub run the controller" ✓, the profile list, the sleep presets, and "Give the controller
-  back its own settings".
+- **Controller menu:** "Let GDHub run the controller" ✓, the profile list, and "Give the controller back its own settings".
+- **Rarely used things move to a Developer menu** (the owner, 2026-12-01: "Re-learn, developed mode, edit layout, sleep
+  after should be in place where rarely need to be accessed. We need to add Developer next to Controller and move to
+  Developer"; "From the GitHub menu add the Developer which will unhide Developer, Driver, Layout"):
+  - GDHub (app menu) ▸ "Developer" ✓, off at first: while off the menu bar is GDHub, Edit, Controller, Window, Help; on, it
+    shows Controller, Developer, Driver, Layout.
+  - The Developer menu: Developer mode, Edit layout, Learn all (guided), Re-learn a control… (a small mode: click the
+    control), Sleep after ▸.
+  - Gone from where they were: Re-learn from each control's menu; Edit layout, Learn all and Developer from the toolbar;
+    the Sleep after picker from the status strip and from the Controller menu.
 - The bar and the other profile lights on the picture show the profile's colour.
 
 ## Safety rules (they hold in every phase)
@@ -442,7 +450,7 @@ Mapping; hidden, not greyed; the way out at the top.
 
 ## Questions for the owner
 
-- K's mockup `docs/mockups/keyboard-mouse.html` v3 (v1 and v2 reviewed 2026-12-01: submenus, the on-screen keyboard, submenus sideways): OK, or what to change.
+- K's mockup `docs/mockups/keyboard-mouse.html` v4 (v1–v3 reviewed 2026-12-01: submenus, the on-screen keyboard, submenus sideways, the Developer menu): OK, or what to change.
 - After row 25, if GeForce NOW or Shadow do not see the keys: the driver's own keyboard and mouse (a driver update)?
 
 ## Answers
