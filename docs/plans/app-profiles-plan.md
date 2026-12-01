@@ -612,6 +612,14 @@ mouse pick needs no driver update; the line now says "Driven by: App (normal: SA
 always come from GDHub). Nothing to do." and every other reason ends "It works as it is; only a later driver update could
 take this over. Nothing to do." (`InputPathMenu.appDrives(because:)`, the Driver menu and the line next to Mapping).
 
+2026-12-01 17:48, after testing a key in Notes with the Dune Awakening profile: **"I have Dune Awakening profile and I
+tested on Notes, it doesn't work. It suppose to imitate keybard press"**. Two causes, neither in the key path (keysAllowed
+true): the retired row 24's run from 17:42 was still open, so the engine's test set (Test Blue) stood in for the owner's
+profiles; and the active profile was Default, not Dune Awakening, because every install restarts the engine and a start
+enters "any other app" on its first profile. Asked whether a pick should outlast a restart: **"No, start on Default"**
+(18:01). So a restart keeps starting on the first profile of the front app's list (answer 3 stands); a profile for a game
+comes on by itself only when the game's app is added to it.
+
 ## Not in this plan
 
 - Per-game detection inside GeForce NOW, Shadow or Wine.
