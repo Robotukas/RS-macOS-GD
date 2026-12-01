@@ -90,6 +90,12 @@ enum EngineCommand: Codable, Equatable, Sendable {
     /// over 6 s): answered "accepted" at once, the result comes as `operationFinished`; refused with a reason in words when the permission is
     /// missing. Only from the installed app. Additive: an older engine answers "unsupported command" and the protocol version stays 1.
     case postTestInput(opID: String)
+    /// Row 24 version 3: like `postTestInput`, but after 5 s the engine types HID usage 0x35, a space (0x2C) and usage 0x64 (the keys whose
+    /// characters depend on the keyboard type), with a short gap between presses. Same gates, answer and deadline. Additive.
+    case postTestKeys(opID: String)
+    /// Row 24 version 3: like `postTestInput`, but after 5 s the engine turns the wheel 5 steps up (the Wheel up output's step), 100 ms apart.
+    /// Same gates, answer and deadline. Additive.
+    case postTestWheel(opID: String)
     /// Developer mode's rows 22-24 (docs/plans/app-profiles-plan.md, "Templates"): the engine holds a set of test profiles for the run (Red, Blue,
     /// White; with `app`, a bundle id, that app has its own list) and composes from it instead of from the owner's profiles; off, or when the
     /// connection ends, everything is put back. The owner's profiles file is never written. A level like `setEditing`: answered at once, ends with
@@ -130,7 +136,7 @@ enum EngineCommand: Codable, Equatable, Sendable {
         switch self {
         case .hello: return .hello
         case .readStatus, .refreshProfile, .setEditing, .setTestProfiles, .selectProfile, .holdTestKey: return .read
-        case .controllerOp, .applySleep, .giveBack, .holdSetting, .leaseOp, .leaseRestore, .postTestInput: return .operation
+        case .controllerOp, .applySleep, .giveBack, .holdSetting, .leaseOp, .leaseRestore, .postTestInput, .postTestKeys, .postTestWheel: return .operation
         case .leaseBegin, .leaseConsent, .leasePowerStepSuspend, .leaseEnd: return .lease
         }
     }

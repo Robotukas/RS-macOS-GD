@@ -77,9 +77,11 @@ struct DevControllerOpSpec: Codable, Equatable {
     /// (`testSet` begins them, `testSetEnd` puts the owner's back; they also end with the run and with the connection) and the keys and mouse
     /// test (`postTestInput`: after 5 s the engine types `gdhub`, moves the pointer in a square and right-clicks). They take no lease and ask the
     /// controller for nothing, so a template with only these runs under the hold.
-    static let engineOps: Set<String> = ["testSet", "testSetEnd", "postTestInput"]
+    static let engineOps: Set<String> = ["testSet", "testSetEnd", "postTestInput", "postTestKeys", "postTestWheel"]
+    /// The engine's keys and mouse tests: a refusal of one is an answer to the question that follows, not a failure.
+    static let keysTestOps: Set<String> = ["postTestInput", "postTestKeys", "postTestWheel"]
     static let knownOps = ["softwareMode", "lights", "keysToApp", "keysToController", "heartbeat", "quiet", "readKeyTable", "readMode", "readProfile", "restore", "lightRewrite",
-                           "testSet", "testSetEnd", "postTestInput"]
+                           "testSet", "testSetEnd", "postTestInput", "postTestKeys", "postTestWheel"]
 
     init(op: String, led: Int? = nil, color: String? = nil, others: String? = nil, all: String? = nil,
          controls: [String]? = nil, on: Bool? = nil, expectRefusal: Bool? = nil, seconds: Double? = nil, keepLights: Bool? = nil,
@@ -112,7 +114,7 @@ struct DevControllerOpSpec: Codable, Equatable {
 
     /// Every op but the three reads has to be accepted; a read that gets no answer is a finding, not a failure. The keys test is a finding too: the
     /// engine refusing it (no permission, GDHub in front after the 5 s) is what the question that follows is about.
-    var mustBeAccepted: Bool { Self.knownOps.contains(op) && !Self.readOps.contains(op) && op != "postTestInput" }
+    var mustBeAccepted: Bool { Self.knownOps.contains(op) && !Self.readOps.contains(op) && !Self.keysTestOps.contains(op) }
 
     var expectsRefusal: Bool { expectRefusal == true }
 

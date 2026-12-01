@@ -228,6 +228,11 @@ None.
      both"**. The reason for D8 is met: a GeForce NOW stream reads GDHub's keys from its keyboard device.
   Still to measure (they need the owner's screen; moved to D8d): keys by position (§ and `), the wheel's direction, a key held
   across Mac sleep, a held key's repeat in a text field, other mouse software and the trackpad.
+- **D8d, row 24 v3 (2026-12-01)**: keys and mouse, 13 steps: TextEdit (`postTestInput`, then how big the pointer's square was),
+  keys by position (`postTestKeys`: usages 0x35, space, 0x64 → "§ space `" or "` space §"), the wheel (`postTestWheel`: five steps
+  up → which way the page moved), a password box, a GeForce NOW game, Notepad in Shadow. The reader gives seven lines for v3 and
+  still reads v1 and v2. Tests 2433 + 202; build check passed. The pointer speeds are tuned from the square's size and the owner's
+  play, not before.
 
 ## Answers
 

@@ -193,6 +193,8 @@ final class DevEngineOpsTests: XCTestCase {
             completion(testSetAnswer.0, testSetAnswer.1)
             if twice { completion(false, "late") }
         }
+        func postTestKeys(completion: @escaping @Sendable (Bool, String?) -> Void) { calls.append("keys"); completion(true, "typed keys") }
+        func postTestWheel(completion: @escaping @Sendable (Bool, String?) -> Void) { calls.append("wheel"); completion(true, "turned wheel") }
         func postTestInput(completion: @escaping @Sendable (Bool, String?) -> Void) {
             calls.append("input")
             guard !silent else { return }
@@ -212,6 +214,11 @@ final class DevEngineOpsTests: XCTestCase {
         XCTAssertEqual(input.note, "typed gdhub, moved the pointer in a 200 px square, right-clicked")
         XCTAssertEqual(engine.calls, ["on", "off", "input"])
         XCTAssertEqual(engine.apps, ["com.apple.finder", nil])
+        let keys = await DevEngineRunner.perform(DevControllerOpSpec(op: "postTestKeys"), engine: engine, tMs: 70)
+        let wheel = await DevEngineRunner.perform(DevControllerOpSpec(op: "postTestWheel"), engine: engine, tMs: 80)
+        XCTAssertEqual([keys.status, wheel.status], [0, 0])
+        XCTAssertEqual([keys.note, wheel.note], ["typed keys", "turned wheel"])
+        XCTAssertEqual(engine.calls.suffix(2), ["keys", "wheel"])
     }
 
     func testTheRunnerRecordsARefusalWithItsReason() async {
