@@ -26,7 +26,7 @@ final class EngineIsolationTests: XCTestCase {
         for rel in ["Output/VirtualHID/DextClient.swift", "Output/VirtualHID/DextControlling.swift",
                     "Output/VirtualHID/DextProtocol.swift", "Output/VirtualHID/DextStatusPoller.swift",
                     "Output/VirtualHID/HIDReportSizer.swift", "Mapping/ControlMapping.swift", "Mapping/MappingStore.swift",
-                    "Mapping/Profiles.swift", "Mapping/ProfilesStore.swift", "Mapping/ProfileComposer.swift",
+                    "Mapping/Profiles.swift", "Mapping/ProfilesStore.swift", "Mapping/ProfileComposer.swift", "Mapping/ProfileSwitching.swift",
                     "HID/ConsumerKeyMute.swift", "Mapping/MapBlobEncoder.swift", "Mapping/EchoFilter.swift",
                     "Devices/EnvisionPro/EnvisionProReport.swift", "Shared/ControllerStatus.swift", "Shared/GDHubID.swift",
                 ] + Self.controllerFiles {
@@ -61,7 +61,9 @@ final class EngineIsolationTests: XCTestCase {
                   // P2: the controller-hold, its values and files, and the frame-edge reader
                   "ControllerHold.swift", "ControllerHoldTypes.swift", "ControllerFrameEdges.swift",
                   // P4: the profiles, their file, the composer, and the engine's end of them
-                  "Profiles.swift", "ProfilesStore.swift", "ProfileComposer.swift", "EngineProfiles.swift", "FileValueWatcher.swift"] {
+                  "Profiles.swift", "ProfilesStore.swift", "ProfileComposer.swift", "EngineProfiles.swift", "FileValueWatcher.swift",
+                  // P4b, P5: the app in front, and switching
+                  "FrontAppWatcher.swift", "ProfileSwitching.swift", "ProfileSwitcher.swift"] {
             XCTAssertTrue(names.contains(n), "\(n) is not in the scanned set")
         }
     }
@@ -180,6 +182,22 @@ final class EngineIsolationTests: XCTestCase {
             let text = try String(contentsOf: url, encoding: .utf8)
             let imports = text.split(separator: "\n").filter { $0.hasPrefix("import ") }.map(String.init)
             XCTAssertTrue(Set(imports).isSubset(of: allowed), "\(url.lastPathComponent): \(imports)")
+        }
+    }
+}
+
+extension EngineIsolationTests {
+    /// P4b: the front-app source uses CoreGraphics, CoreFoundation and Darwin and nothing of the app's frameworks: no AppKit, no `NSWorkspace`
+    /// or `NSRunningApplication`, and it never runs on the pad's queue.
+    func testTheFrontAppSourceImportsOnlyCoreGraphicsCoreFoundationAndDarwin() throws {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Sources/GDHub/Engine/FrontAppWatcher.swift")
+        let text = try String(contentsOf: url, encoding: .utf8)
+        let imports = text.split(separator: "\n").filter { $0.hasPrefix("import ") }.map(String.init)
+        XCTAssertEqual(Set(imports), ["import Foundation", "import CoreGraphics", "import CoreFoundation", "import Darwin"])
+        for token in ["NSRunningApplication", "NSWorkspace", "AppKit", "vhidQueue", "DispatchQueue.main", "CGWindowListCreateImage"] {
+            let code = text.split(separator: "\n", omittingEmptySubsequences: false).map { $0.components(separatedBy: "//").first ?? "" }
+            XCTAssertFalse(code.contains { $0.contains(token) }, "FrontAppWatcher.swift uses \(token)")
         }
     }
 }

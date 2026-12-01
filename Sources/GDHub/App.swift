@@ -37,6 +37,7 @@ final class AppModel: ObservableObject {
     private var profileSlotSub: AnyCancellable?
     private var holdSub: AnyCancellable?
     private var profileSub: AnyCancellable?
+    private var editingSub: AnyCancellable?
     /// The volume-key writer of in-app mode (also after a fall-back to in-app). nil while the engine, or another copy, is the owner.
     private var volumeKeys: ConsumerKeyMute?
     private var lifecycleObservers: [NSObjectProtocol] = []
@@ -159,10 +160,15 @@ final class AppModel: ObservableObject {
             link.onSignal = { [weak link] signal in
                 leases?.noteSignal(signal)
                 guard case .connected = signal else { return }
+                remote?.editingAgain()                          // the engine's level ended with the old connection
                 link?.send(.readStatus) { reply in
                     guard let report = reply.status else { return }
                     DispatchQueue.main.async { MainActor.assumeIsolated { feed?.receive(report) } }
                 }
+            }
+            // The editing level: the engine switches no profile while Mapping, a learn, Edit layout or a Developer run is open.
+            editingSub = envision.objectWillChange.sink { [weak envision, weak remote] _ in
+                DispatchQueue.main.async { MainActor.assumeIsolated { remote?.setEditing(envision?.modeGate.editingLevel ?? false) } }
             }
             link.start()
         }

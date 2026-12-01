@@ -179,6 +179,12 @@ final class EngineControllerHost: ControllerCommanding, @unchecked Sendable {
         onChange?()
     }
 
+    /// P4: the app in front is now `app` (any thread; the engine's watcher says so at every change). The status carries it.
+    func frontAppChanged(_ app: FrontAppReadout) {
+        readout.update { $0.frontApp = app }
+        onChange?()
+    }
+
     /// The Profile button was released (`GamepadHIDReader.onProfileReleased`): the control reads the slot soon.
     func profileReleased() {
         let control = control

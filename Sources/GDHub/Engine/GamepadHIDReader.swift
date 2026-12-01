@@ -28,9 +28,9 @@ final class GamepadHIDReader: @unchecked Sendable {
     /// hops to `ControlActor` only when it fires, so the hot path pays for two bit tests and nothing else.
     var profileEdge = ProfileReleaseEdge(controlId: nil)
     var onProfileReleased: (() -> Void)?
-    /// P2: software mode (report 0x06 byte 15 bit 0x02) and the G1...G5 / Profile keys, seen in the frames (`ControllerFrameEdges`). Set
-    /// before `start()`; stepped on `queue`. The callback runs only when something changed, never per frame, and the engine hops to
-    /// `ControlActor` from it.
+    /// P2, P5: software mode (report 0x06 byte 15 bit 0x02), the G1...G5 / Profile keys and the Profile combos, seen in the frames
+    /// (`ControllerFrameEdges`). Set before `start()`; stepped on `queue`. The callback runs only when something changed, never per frame, and
+    /// the engine hops to another queue from it. While Profile is held in software mode the pad is given the frame without the G keys.
     var frameEdges = ControllerFrameEdges()
     var onFrameEdges: ((ControllerFrameEdges.Change, ControllerFrameEdges) -> Void)?
     private var frameEdgesArmed = false
@@ -95,7 +95,9 @@ final class GamepadHIDReader: @unchecked Sendable {
 
     private func deviceRemoved() {
         Self.log.notice("controller interface down")
+        let silenced = frameEdges.muteWanted
         frameEdges.reset()
+        if silenced { onFrameEdges?(.mute, frameEdges) }            // the temporary silence ends with the controller
         presence.interfaceDown()
     }
 
@@ -109,15 +111,17 @@ final class GamepadHIDReader: @unchecked Sendable {
             if profileEdge.revision != core.mappingRevision { profileEdge.bind(core.mapping, revision: core.mappingRevision) }
             if profileEdge.step(frame) { onProfileReleased?() }
         }
+        var padFrame = frame
         if frameEdgesArmed {
             let change = frameEdges.step(frame)
             if !change.isEmpty { onFrameEdges?(change, frameEdges) }
+            padFrame = frameEdges.padFrame(frame)
         }
         if let lw = liveWatch, lw.enabled { lw.feed(report: report, length: length) }
         if let ring, ring.enabled { ring.record(timestamp: timeStamp, report: report, length: length) }
         let tK = LatencyMeter.nanos(fromMach: timeStamp)
         stat.record(tK: tK, tC: tC)
         presence.report(atNs: tC)
-        core.sink.submit(frame: frame, mapping: core.mapping, revision: core.mappingRevision, tK: tK, tC: tC)
+        core.sink.submit(frame: padFrame, mapping: core.mapping, revision: core.mappingRevision, tK: tK, tC: tC)
     }
 }

@@ -30,6 +30,28 @@ final class EngineControllerRemote: ControllerRemote, @unchecked Sendable {
         operation(.holdSetting(opID: makeOpID(), on: on), what: "setting")
     }
 
+    /// The "editing" level (docs/plans/app-profiles-plan.md, P5): what this copy last asked for, so a change goes over the link once and a new
+    /// connection can say it again.
+    private let editing = Locked(false)
+
+    /// Mapping mode, a learn, Edit layout or a Developer run is open (or no longer): the engine switches no profile while it is on. Sent only when
+    /// it changed; the engine's copy ends with the connection, so `editingAgain` repeats it after a reconnect.
+    func setEditing(_ on: Bool) {
+        guard editing.update({ let changed = $0 != on; $0 = on; return changed }) else { return }
+        sendEditing(on)
+    }
+
+    /// The link is up again (a reconnect, or a new engine): the level the engine held for the old connection is gone, so it is asked for again.
+    func editingAgain() {
+        if editing.get() { sendEditing(true) }
+    }
+
+    private func sendEditing(_ on: Bool) {
+        link.send(.setEditing(on: on)) { reply in
+            if !reply.ok { Self.log.notice("link: editing level not taken: \(reply.error ?? "?", privacy: .public)") }
+        }
+    }
+
     func refreshProfileSoon() {
         link.send(.refreshProfile) { reply in
             if !reply.ok { Self.log.notice("link: profile refresh refused: \(reply.error ?? "?", privacy: .public)") }

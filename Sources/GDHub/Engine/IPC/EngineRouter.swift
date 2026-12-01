@@ -126,6 +126,11 @@ final class EngineRouter: @unchecked Sendable {
                                                                     mayChangeController: context.mayChangeController)))
         case .readStatus, .refreshProfile:
             read(command, context: context, reply: reply)
+        case .setEditing:
+            guard context.mayChangeController else {
+                return answer(reply, .failure("not allowed: this app copy may only read the controller"))
+            }
+            read(command, context: context, reply: reply)
         case .controllerOp(let opID, let name, let deadlineSeconds):
             operation(EngineOperation(opID: opID, name: name,
                                       deadline: min(max(deadlineSeconds, 0.1), EngineIPC.maxOperationDeadline), command: command),

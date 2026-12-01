@@ -47,6 +47,8 @@ final class ControllerStatusModel: ObservableObject {
     @Published private(set) var hold = HoldReadout()
     /// The engine's active profile (docs/plans/app-profiles-plan.md, P4): id, name and colour. nil in in-app mode and before the engine says.
     @Published private(set) var profile: ProfileReadout?
+    /// The app the engine sees in front (bundle id and name): no view shows it yet. nil in in-app mode and before the engine says.
+    @Published private(set) var frontApp: FrontAppReadout?
     /// The Controller menu shows "Let GDHub run the controller": only where the engine holds the controller and this copy may change it
     /// (hidden in in-app and display-only modes).
     var holdSettingAvailable: Bool { remote != nil && control == nil && canChange }
@@ -126,6 +128,7 @@ final class ControllerStatusModel: ObservableObject {
                                sleepControlHidden: r.sleepControlHidden))
         if hold != r.hold { hold = r.hold }
         if profile != r.profile { profile = r.profile }
+        if frontApp != r.frontApp { frontApp = r.frontApp }
     }
 
     func setSleepControlHidden(_ hidden: Bool) {

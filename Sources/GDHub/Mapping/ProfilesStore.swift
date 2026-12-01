@@ -34,8 +34,9 @@ struct ProfilesStore {
     /// The backups, newest first (the migration copy is not one).
     func backups() -> [URL] {
         let urls = (try? FileManager.default.contentsOfDirectory(at: backupsDirectory, includingPropertiesForKeys: nil)) ?? []
+        // Without the extension, so a second backup in the same millisecond ("...-123-2") sorts after the first ("...-123"), not before it.
         return urls.filter { $0.pathExtension == "json" && $0.lastPathComponent.hasPrefix(Self.backupPrefix) }
-            .sorted { $0.lastPathComponent > $1.lastPathComponent }
+            .sorted { $0.deletingPathExtension().lastPathComponent > $1.deletingPathExtension().lastPathComponent }
     }
 
     /// The migration copies (normally one).
