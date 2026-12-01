@@ -1,12 +1,12 @@
 import XCTest
 @testable import GDHub
 
-/// Picker rows 22 to 25 of docs/plans/app-profiles-plan.md (`profiles-switch`, `profiles-front-app`, `profiles-combo-fast`, `keys-mouse-reach`):
+/// Picker rows 22 to 24 of docs/plans/app-profiles-plan.md (`profiles-switch`, `profiles-front-app`, `keys-mouse-reach`):
 /// their shape and flags, the owner's rule that every question lists every outcome in plain words, what the run core and the session do with the
-/// engine's asks (`testSet`, `testSetEnd`, `postTestInput`), the Start blocks, and the status the app mirrors for row 25.
+/// engine's asks (`testSet`, `testSetEnd`, `postTestInput`), the Start blocks, and the status the app mirrors for row 24.
 final class ProfileTemplatesTests: XCTestCase {
     private let layout = ControlLayout.loadFromBundle()!
-    private let rows = ["profiles-switch", "profiles-front-app", "profiles-combo-fast", "keys-mouse-reach"]
+    private let rows = ["profiles-switch", "profiles-front-app", "keys-mouse-reach"]
 
     private func template(_ id: String) throws -> DevTemplate {
         try XCTUnwrap(DevBuiltins.generate(layout: layout).first { $0.id == id }, id)
@@ -19,15 +19,14 @@ final class ProfileTemplatesTests: XCTestCase {
     // MARK: Place and flags
 
     func testTheRowsFollowRow21InThePickerAndValidate() throws {
-        XCTAssertEqual(Array(DevTemplates.builtInOrder.suffix(5)), ["hold-check"] + rows)
+        XCTAssertEqual(Array(DevTemplates.builtInOrder.suffix(4)), ["hold-check"] + rows)
         XCTAssertEqual(DevTemplates.builtInOrder.firstIndex(of: "profiles-switch"), 21, "row 22")
         XCTAssertEqual(DevTemplates.builtInOrder.firstIndex(of: "profiles-front-app"), 22, "row 23")
-        XCTAssertEqual(DevTemplates.builtInOrder.firstIndex(of: "profiles-combo-fast"), 23, "row 24")
-        XCTAssertEqual(DevTemplates.builtInOrder.firstIndex(of: "keys-mouse-reach"), 24, "row 25")
+        XCTAssertEqual(DevTemplates.builtInOrder.firstIndex(of: "keys-mouse-reach"), 23, "row 24")
         XCTAssertEqual(DevBuiltins.generate(layout: layout).map(\.id), DevTemplates.builtInOrder)
         for id in rows {
             let t = try template(id)
-            // Row 25 is version 2: version 1 asked for a GeForce NOW setting the Mac app does not have.
+            // Row 24 is version 2: version 1 asked for a GeForce NOW setting the Mac app does not have.
             XCTAssertEqual(t.version, id == "keys-mouse-reach" ? 2 : 1, id)
             XCTAssertEqual(t.validation(layout: layout).errors, [], id)
             XCTAssertEqual(t.validation(layout: layout).warnings, [], id)
@@ -42,12 +41,11 @@ final class ProfileTemplatesTests: XCTestCase {
     func testTitlesAreTheOnesTheOwnerPicks() throws {
         XCTAssertEqual(try template("profiles-switch").title, "Profiles: Profile and Profile + G1…G5 (P7)")
         XCTAssertEqual(try template("profiles-front-app").title, "Profiles: the app in front (P7)")
-        XCTAssertEqual(try template("profiles-combo-fast").title, "Profiles: Profile + G2 as fast as you can (P7)")
         XCTAssertEqual(try template("keys-mouse-reach").title, "Keyboard and mouse: where they reach (K)")
     }
 
-    func testRows22To24RunUnderTheHoldAndRow25NeedsTheEnginesKeys() throws {
-        for id in ["profiles-switch", "profiles-front-app", "profiles-combo-fast"] {
+    func testRows22And23RunUnderTheHoldAndRow24NeedsTheEnginesKeys() throws {
+        for id in ["profiles-switch", "profiles-front-app"] {
             let t = try template(id)
             XCTAssertEqual(t.underHold, true, id)
             XCTAssertEqual(t.requires?.hold, true, id)
@@ -130,36 +128,7 @@ final class ProfileTemplatesTests: XCTestCase {
 
     // MARK: Row 24
 
-    func testRow24TenFastCombosJudgedOnTheVolumeAndThePad() throws {
-        let t = try template("profiles-combo-fast")
-        XCTAssertEqual(t.steps.map(\.id), ["start", "combos", "bar", "sound", "volume-g2", "volume-g3", "end"])
-        let combos = try step(t, "combos")
-        XCTAssertEqual(combos.kind, "digital")
-        XCTAssertEqual(combos.controls, ["profile", "g2"])
-        XCTAssertEqual(combos.expect?.times, 10)
-        XCTAssertEqual(combos.expect?.volume, "unchanged", "the sound does not move")
-        XCTAssertEqual(combos.expect?.items, DevExpectedItems(), "the pad gets nothing from G2")
-        XCTAssertNil(combos.expect?.background, "both are pressed together, ten times: Profile is not held throughout")
-        XCTAssertEqual(combos.title, "Press Profile and G2 together, ten times, as fast as you can")
-        XCTAssertEqual(combos.requires?.mapping, ["g2": "built_in"], "G2 must still be the volume key, or 'unchanged' proves nothing")
-        // G2 and G3 on their own change the sound again: the silence of the combos was lifted.
-        for (id, key) in [("volume-g2", "g2"), ("volume-g3", "g3")] {
-            let s = try step(t, id)
-            XCTAssertEqual(s.controls, [key], id)
-            XCTAssertEqual(s.expect?.volume, "changes", id)
-            XCTAssertEqual(s.expect?.items, DevExpectedItems(), id)
-            XCTAssertEqual(s.requires?.mapping, [key: "built_in"], id)
-        }
-        XCTAssertEqual(answers(try step(t, "sound")), [
-            "Nothing: the sound did not change and no volume display showed", "The sound went down", "The sound went up", "The sound muted",
-            "A volume display showed on screen but the sound did not change", "I could not tell", "Something else", "Not sure"])
-        // The run records the receiver, so the controller's volume-key reports are kept with the pad.
-        XCTAssertEqual(t.recordReceiver, true)
-    }
-
-    // MARK: Row 25
-
-    func testRow25OneOpenStepAndOneResultStepForEachPlace() throws {
+    func testRow24OneOpenStepAndOneResultStepForEachPlace() throws {
         let t = try template("keys-mouse-reach")
         XCTAssertEqual(t.version, 2, "version 1 asked for a GeForce NOW setting the Mac app does not have")
         XCTAssertEqual(t.steps.map(\.id), ["open-mac", "reach-mac", "open-gfn", "reach-gfn", "open-shadow", "reach-shadow"])
@@ -213,7 +182,7 @@ final class ProfileTemplatesTests: XCTestCase {
             }
         }
         // A question about what changed starts with "nothing changed" or "nothing happened" (the owner's rule of 2026-11-30).
-        for id in ["profiles-switch", "profiles-front-app", "profiles-combo-fast"] {
+        for id in ["profiles-switch", "profiles-front-app"] {
             let t = try template(id)
             for s in t.steps where s.kind == "ask" && s.id.hasPrefix("bar") {
                 XCTAssertTrue(answers(s)?.first?.hasPrefix("Nothing changed") == true, "\(id) \(s.id)")
@@ -226,7 +195,7 @@ final class ProfileTemplatesTests: XCTestCase {
 
     /// Nothing is named by an internal id in what the owner reads: no step id, control id, op name or file name in a title, detail or answer.
     func testNothingIsNamedByAnInternalId() throws {
-        let idWords = ["gdhub-test", "profiles-switch", "profiles-front-app", "profiles-combo-fast", "keys-mouse-reach", "testSet", "postTestInput",
+        let idWords = ["gdhub-test", "profiles-switch", "profiles-front-app", "keys-mouse-reach", "testSet", "postTestInput",
                         "hold-check", "g2_", "paddle_", "dpad_", "underHold", "requires", "keysAllowed", "bundleID", "com.apple.finder"]
         for id in rows {
             let t = try template(id)
@@ -244,8 +213,8 @@ final class ProfileTemplatesTests: XCTestCase {
         }
     }
 
-    func testTheStepsOfRows22To24TakeNoTimeLimitOfTheirOwnBeyondTheJudgedWindows() throws {
-        for id in ["profiles-switch", "profiles-front-app", "profiles-combo-fast"] {
+    func testTheStepsOfRows22And23TakeNoTimeLimitOfTheirOwnBeyondTheJudgedWindows() throws {
+        for id in ["profiles-switch", "profiles-front-app"] {
             for s in try template(id).steps where s.kind == "ask" { XCTAssertNil(s.seconds, "\(id) \(s.id): the owner takes as long as the question takes") }
         }
     }
@@ -268,11 +237,6 @@ final class ProfileTemplatesTests: XCTestCase {
             XCTAssertEqual(resolved.count, t.steps.count, id)
             XCTAssertTrue(resolved.allSatisfy { $0.skipReason == nil }, "\(id): nothing is skipped on the default mapping")
         }
-        // Row 24's G2 and G3 steps are skipped, with their reason, when G2 is not the volume key.
-        var mapping = ControlMapping.default
-        mapping.setOutput(.pad(.y), for: "g2")
-        let resolved = DevResolvedStep.resolve(template: try template("profiles-combo-fast"), mapping: mapping, layout: layout)
-        XCTAssertEqual(resolved.filter { $0.skipReason != nil }.map(\.step.id), ["combos", "volume-g2"])
     }
 
     // MARK: The model
@@ -355,10 +319,10 @@ final class ProfileTemplatesTests: XCTestCase {
         XCTAssertNil(DevRequirementCheck.engineBlock(template: try template("hold-check"), mode: .inApp, linked: false), "row 21 has no asks of the engine")
     }
 
-    func testRows22To24AlsoNeedTheHold() throws {
+    func testRows22And23AlsoNeedTheHold() throws {
         var hold = HoldReadout()
         hold.setting = false
-        for id in ["profiles-switch", "profiles-front-app", "profiles-combo-fast"] {
+        for id in ["profiles-switch", "profiles-front-app"] {
             let why = try XCTUnwrap(DevRequirementCheck.holdBlock(template: try template(id), hold: hold, mode: .engine), id)
             XCTAssertTrue(why.contains("Let GDHub run the controller"), why)
         }

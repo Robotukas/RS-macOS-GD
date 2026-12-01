@@ -10,7 +10,7 @@ final class DevControllerTemplateTests: XCTestCase {
         XCTAssertEqual(Array(DevTemplates.builtInOrder.prefix(12)),
                        ["full", "sticks", "gkeys", "paddles-sax-echo", "remap-g1-as-y", "remap-swap-a-b", "gkeys-volume",
                         "t7-rt-hold-toggle", "t8-latency", "echo-survey", "remap-paddles", "remap-triggers"])
-        XCTAssertEqual(Array(DevTemplates.builtInOrder.dropFirst(12)), ids + ["hold-check", "profiles-switch", "profiles-front-app", "profiles-combo-fast", "keys-mouse-reach"])
+        XCTAssertEqual(Array(DevTemplates.builtInOrder.dropFirst(12)), ids + ["hold-check", "profiles-switch", "profiles-front-app", "keys-mouse-reach"])
         XCTAssertEqual(DevBuiltins.generate(layout: layout).map(\.id), DevTemplates.builtInOrder)
     }
 
@@ -336,7 +336,7 @@ final class DevControllerTemplateTests: XCTestCase {
     }
 
     func testRows19And20TakeTheRowsAfter18AndTheBundledFilesFollowThem() throws {
-        XCTAssertEqual(DevTemplates.builtInOrder.count, 25)
+        XCTAssertEqual(DevTemplates.builtInOrder.count, 24)
         let entries = DevTemplates.load(folder: FileManager.default.temporaryDirectory.appendingPathComponent("none-\(UUID().uuidString)"), layout: layout)
         for id in ["hw-light-rewrite", "hw-every-control"] {
             let entry = try XCTUnwrap(entries.first { $0.id == id }, "\(id) is bundled")

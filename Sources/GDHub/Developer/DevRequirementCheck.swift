@@ -74,7 +74,7 @@ enum DevRequirementCheck {
         return nil
     }
 
-    /// The Start block of a template with `requires.keys` (row 25): the engine may post keyboard and mouse events only when macOS has GDHub turned on
+    /// The Start block of a template with `requires.keys` (row 24): the engine may post keyboard and mouse events only when macOS has GDHub turned on
     /// under Privacy & Security, `PostEventPermission.listName` (`keysAllowed` in the engine status, as the app's mirror has it). nil when it may, or when the template
     /// does not ask.
     static func keysBlock(template: DevTemplate, keysAllowed: Bool, mode: GUIMode) -> String? {

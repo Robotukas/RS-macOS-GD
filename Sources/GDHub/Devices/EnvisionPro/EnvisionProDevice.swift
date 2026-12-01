@@ -201,7 +201,7 @@ final class EnvisionProDevice: ObservableObject, DeviceModule {
     @Published private(set) var hold = HoldReadout()
     /// Whether macOS lets the engine post keyboard and mouse events (Accessibility), as the app's mirror of the engine status has it
     /// (`ControllerStatusModel.keysAllowed`; the app wires it to `noteKeysAllowed`). false in in-app mode and before the engine says. Developer mode
-    /// reads it: a template with `requires.keys` (row 25) is refused in the picker until it is true.
+    /// reads it: a template with `requires.keys` (row 24) is refused in the picker until it is true.
     @Published private(set) var keysAllowed = false
     /// Engine mode: what a Developer run asks of the engine besides the controller's channel (the test profiles, the keys test); the app sets it.
     var developerEngine: DevEngineOps?

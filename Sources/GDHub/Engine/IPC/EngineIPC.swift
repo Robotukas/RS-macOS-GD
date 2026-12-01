@@ -85,7 +85,7 @@ enum EngineCommand: Codable, Equatable, Sendable {
     /// ends with the connection that set it. Only from the installed app. An engine that does not know it answers "unsupported command" and an older
     /// app never sends it: the protocol version stays 1.
     case setEditing(on: Bool)
-    /// Developer mode's row 25 (`keys-mouse-reach`, docs/plans/app-profiles-plan.md, "K"): if the engine may post keyboard and mouse events, it
+    /// Developer mode's row 24 (`keys-mouse-reach`, docs/plans/app-profiles-plan.md, "K"): if the engine may post keyboard and mouse events, it
     /// waits 5 s, types `gdhub`, moves the pointer in a 200 px square (10 steps a side, deltas set) and right-clicks. An operation (it takes
     /// over 6 s): answered "accepted" at once, the result comes as `operationFinished`; refused with a reason in words when the permission is
     /// missing. Only from the installed app. Additive: an older engine answers "unsupported command" and the protocol version stays 1.

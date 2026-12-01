@@ -394,7 +394,7 @@ final class OutputPoster: OutputPosting, @unchecked Sendable {
     static let testSide = 200
     static let testStepsPerSide = 10
 
-    /// Row 25 (`keys-mouse-reach`): after 5 s, types `gdhub`, moves the pointer in a 200 px square (10 steps a side, deltas set) and right-clicks;
+    /// Row 24 (`keys-mouse-reach`): after 5 s, types `gdhub`, moves the pointer in a 200 px square (10 steps a side, deltas set) and right-clicks;
     /// `completion` follows from the poster's queue. Returns the refusal in words when the permission is missing (nothing is scheduled then),
     /// else nil. The test goes through the gates but one: the editing level is set while a Developer run is open, so it does not stop it; GDHub
     /// in front at the 5 s mark does (the keys would go into GDHub). Any thread.

@@ -984,7 +984,7 @@ class ProfilesSummaryTests(unittest.TestCase):
         self.assertIn("P7 Finder in front again (finder-again), bar asked: Changed to Blue (White: the profile last used there).", lines)
         self.assertEqual(len(lines), 8)
 
-    # Row 24
+    # Retired row 24 (profiles-combo-fast, old runs)
 
     def test_row_24_the_combos_the_sound_and_the_keys_alone(self):
         steps = [
@@ -1005,7 +1005,7 @@ class ProfilesSummaryTests(unittest.TestCase):
         self.assertIn("P7 G3 alone afterwards (volume-g3): pass: The volume went up (the sound goes up again).", lines)
         self.assertEqual(len(lines), 7)
 
-    # Row 25
+    # Row 24 (keys-mouse-reach; row 25 until 2026-12-01)
 
     def reach_steps(self):
         a = "All of it: gdhub typed, the pointer moved in a square, a right-click menu"

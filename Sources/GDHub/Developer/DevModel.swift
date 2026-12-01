@@ -291,7 +291,7 @@ struct DevTemplateRequires: Codable, Equatable {
     /// plain reason until it is (app-profiles plan, row 21). Read from the app's mirror of the engine status.
     var hold: Bool?
     /// true = the engine may post keyboard and mouse events (macOS's Accessibility permission, `keysAllowed` in the engine status): the picker
-    /// refuses the template with a plain reason until it does (row 25). Left out of the file when nil.
+    /// refuses the template with a plain reason until it does (row 24). Left out of the file when nil.
     var keys: Bool?
     init(hold: Bool? = nil, keys: Bool? = nil) { self.hold = hold; self.keys = keys }
 }

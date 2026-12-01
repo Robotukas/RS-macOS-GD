@@ -53,7 +53,7 @@ final class ControllerStatusModel: ObservableObject {
     /// The app the engine sees in front (bundle id and name): no view shows it yet. nil in in-app mode and before the engine says.
     @Published private(set) var frontApp: FrontAppReadout?
     /// Keys and mouse (docs/plans/app-profiles-plan.md, "K"): some control sends a key or a mouse button (`keysNeeded`), and whether macOS lets the
-    /// engine post them (`keysAllowed`, Accessibility). false in in-app mode and before the engine says. Developer mode's row 25 reads `keysAllowed`.
+    /// engine post them (`keysAllowed`, Accessibility). false in in-app mode and before the engine says. Developer mode's row 24 reads `keysAllowed`.
     @Published private(set) var keysNeeded = false
     @Published private(set) var keysAllowed = false
     /// Some control sends keys or the mouse and macOS has not been told GDHub may: the status strip says so, with a button for the right page.

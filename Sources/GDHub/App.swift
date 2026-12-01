@@ -105,7 +105,7 @@ final class AppModel: ObservableObject {
         }
         // The engine's hold status, for Developer mode (row 21: the picker's requirement and the step records).
         holdSub = status.$hold.sink { [weak envision] hold in envision?.noteHold(hold) }
-        // Whether macOS lets the engine type and click (row 25's requirement).
+        // Whether macOS lets the engine type and click (row 24's requirement).
         keysSub = status.$keysAllowed.sink { [weak envision] allowed in envision?.noteKeysAllowed(allowed) }
         // The engine's active profile: the screens show its outputs (nothing is saved for a switch).
         profileSub = status.$profile.sink { [weak envision] profile in envision?.adoptActiveProfile(id: profile?.id) }

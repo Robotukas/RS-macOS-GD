@@ -63,7 +63,7 @@ final class EngineControllerRemote: ControllerRemote, @unchecked Sendable {
         }
     }
 
-    /// Developer mode's row 25 (`keys-mouse-reach`): asks the engine to type `gdhub`, move the pointer in a 200 px square and right-click, 5 s
+    /// Developer mode's row 24 (`keys-mouse-reach`): asks the engine to type `gdhub`, move the pointer in a 200 px square and right-click, 5 s
     /// from now. `completion(ok, detail)` is called once, from the link's queue: at once with `ok: false` and the reason when the engine refuses
     /// (the permission is missing, an old engine, a copy that may not change the controller), else when the test has run.
     func postTestInput(completion: @escaping @Sendable (Bool, String?) -> Void) {

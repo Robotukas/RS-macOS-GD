@@ -40,10 +40,11 @@ screen; the setting turned off), and the hold's status as the app saw it: at the
 during one (state, lapses in the last minute and in all, set-ups since the engine started), and the totals over the run. The status
 is the attempt's `hold` (absent from every other run).
 
-Rows 22 to 25 (profiles-switch, profiles-front-app, profiles-combo-fast: P7; keys-mouse-reach: K) run with no controller op, so the header
-says the run did not ask the controller for anything. Each prints its checks in the order of the template, labelled P7 (rows 22-24: the
-engine's test set going in and coming back, every press judged on the pad, the owner's answer about the bar after each switch, and for row 24
-the volume's verdict and the answer about the sound) or K (row 25: for each place, the answer to "open it", the engine's keys test with its
+Rows 22 to 24 are profiles-switch, profiles-front-app (P7) and keys-mouse-reach (K); profiles-combo-fast was row 24 until 2026-12-01 and is
+retired, its old runs still read. All run with no controller op, so the header
+says the run did not ask the controller for anything. Each prints its checks in the order of the template, labelled P7 (profiles-switch and
+profiles-front-app: the engine's test set going in and coming back, every press judged on the pad, the owner's answer about the bar after each
+switch, and for the retired profiles-combo-fast the volume's verdict and the answer about the sound) or K (keys-mouse-reach: for each place, the answer to "open it", the engine's keys test with its
 answer or refusal, and what the owner said came through). What the plan expects is quoted in brackets; nothing is judged.
 
 Exit 0: the file was read. 2: a file cannot be used (unreadable, not a report, or a schema newer than 1). Standard library
@@ -789,11 +790,12 @@ def summary_p3_hold(by, steps):
     return lines
 
 
-# ---- Rows 22 to 25: profiles (P7) and keys and mouse (K) ---------------------------------------------------------------
+# ---- Rows 22 to 24: profiles (P7) and keys and mouse (K) ---------------------------------------------------------------
 #
-# Rows 22-24 run under the hold with the engine's test set of three profiles (Red, Blue, White; Blue sends B as A); row 25 asks the engine to type
+# Rows 22-23 (and the retired profiles-combo-fast, row 24 until 2026-12-01, whose old runs still read) run under the hold with the engine's test set
+# of three profiles (Red, Blue, White; Blue sends B as A); keys-mouse-reach (row 24) asks the engine to type
 # `gdhub`, move the pointer in a square and right-click, in each place the owner opened. No controller op is made, so the header says
-# `controllerChanged: -` for all four; the engine's asks (`testSet`, `testSetEnd`, `postTestInput`) are ops with their own record (status 0 =
+# `controllerChanged: -` for all of them; the engine's asks (`testSet`, `testSetEnd`, `postTestInput`) are ops with their own record (status 0 =
 # done, 1 = the engine refused or did not answer, and the reason in the note). The summary quotes what the file holds, with what the plan
 # expects in brackets so the line can be read on its own; it does not judge.
 
