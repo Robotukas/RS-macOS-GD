@@ -101,12 +101,40 @@ struct AppMatch: Codable, Equatable, Sendable {
     var bundleID: String?
     var path: String?
     var name: String?
+
+    /// True when `app` is this one: by bundle id when both sides have one, else by path (the `.app` folder, or the executable of a program
+    /// that is not in a bundle).
+    func matches(_ app: FrontApp) -> Bool {
+        if let b = bundleID, !b.isEmpty, let ab = app.bundleID { return b == ab }
+        if let p = path, !p.isEmpty, let ap = app.path { return p == ap }
+        return false
+    }
+}
+
+/// The app that has the front window, as the engine sees it (`FrontAppWatcher`): its bundle id when it is in an `.app` bundle, the path of
+/// that bundle (else of the executable), and a name for the screens.
+struct FrontApp: Equatable, Sendable {
+    var bundleID: String?
+    var path: String?
+    var name: String?
+
+    /// What the engine says of it in its status (the path stays in the engine).
+    var readout: FrontAppReadout { FrontAppReadout(bundleID: bundleID, name: name) }
+}
+
+/// What the engine's status says of the app in front: bundle id (nil for a program that is not in a bundle) and name.
+struct FrontAppReadout: Codable, Equatable, Sendable {
+    var bundleID: String?
+    var name: String?
 }
 
 /// One app with its own list of profiles (position 1, 2, 3 ... is what Profile + G1...G5 jumps to).
 struct ProfileApp: Codable, Equatable, Sendable {
     var match: AppMatch
     var profiles: [String]
+
+    /// What the state file calls this app (`ProfilesState.lastUsed`): its bundle id, else its path.
+    var key: String { match.bundleID ?? match.path ?? match.name ?? "" }
 }
 
 /// `envision-pro-profiles.json` (schema 1): the profiles, the apps with their own lists, and the list every other app uses.
@@ -205,7 +233,8 @@ struct ProfilesState: Equatable, Sendable, Codable {
     var schema = 1
     /// The active profile's id; nil until the engine has chosen one.
     var active: String?
-    /// App key (its bundle id, else its path) -> the profile last used there. Empty until switching arrives.
+    /// App key (`ProfileApp.key`: its bundle id, else its path) -> the profile last used there. Only apps with a list of their own are kept: any
+    /// other app always starts on the first of `otherApps`.
     var lastUsed: [String: String] = [:]
 
     init(active: String? = nil, lastUsed: [String: String] = [:]) {

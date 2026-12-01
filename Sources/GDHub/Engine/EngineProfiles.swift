@@ -3,8 +3,8 @@ import os
 
 /// The engine's end of the profiles (docs/plans/app-profiles-plan.md, "P4: the profiles and the composer"): it holds the mapping file's learned
 /// bindings, the profiles file and the active profile in one `ProfileComposer`, watches both files, and says "changed" with the mapping to drive
-/// and the active profile whenever either moves. It keeps the active profile's id in `state/profiles-state.json` (and the profile last used per
-/// app, empty until switching arrives). A switch writes no file but that one.
+/// and the active profile whenever either moves. It keeps the active profile's id in `state/profiles-state.json`, with the profile last used in
+/// each app that has a list of its own (`select`, from `ProfileSwitcher`). A switch writes no file but that one.
 ///
 /// With no profiles file yet (the app has not run since profiles arrived) the engine composes from the mapping file's own `outputs`, as a "Default"
 /// made in memory (`ProfilesFile.migrated`): the mapping it drives is today's, unchanged. The app makes the file.
@@ -56,6 +56,32 @@ final class EngineProfiles: @unchecked Sendable {
     /// The active profile: id, name, colour.
     var activeProfile: ProfileReadout { box.get().active.readout }
 
+    /// The profiles file as the engine has it (the one made in memory while there is none).
+    var profilesFile: ProfilesFile { box.get().profiles }
+
+    /// The profile last used in each app with a list of its own, by `ProfileApp.key`.
+    var lastUsed: [String: String] { savedState.get().lastUsed }
+
+    /// Switches to profile `id` (`ProfileSwitcher`'s one call): the composer's active id, and `state/profiles-state.json` with `id` as the one last
+    /// used in the app `appKey` names (nil for any other app: nothing is kept for them). Writes no other file. Does nothing while there is no
+    /// profiles file (the in-memory Default is the only profile) or when `id` names none. Says "changed" through `onChange` as any change does.
+    /// Any queue but the pad's.
+    func select(id: String, appKey: String?) {
+        guard hasFile.get() else { return }
+        var known = false
+        box.update { c in
+            guard c.profiles.profile(id: id) != nil else { return }
+            known = true
+            c.activeID = id
+        }
+        guard known else { return }
+        persist { s in
+            s.active = id
+            if let appKey { s.lastUsed[appKey] = id }
+        }
+        announce()
+    }
+
     /// Starts both watchers and says what is in force (`onChange`, once). Call after `onChange` is set.
     func start() {
         let composer = box.get()
@@ -80,6 +106,17 @@ final class EngineProfiles: @unchecked Sendable {
         profilesWatcher?.stop(); profilesWatcher = nil
     }
 
+    /// Changes the state and writes the file when it differs (under one lock, so two queues never lose each other's update).
+    private func persist(_ change: (inout ProfilesState) -> Void) {
+        savedState.update { saved in
+            var next = saved
+            change(&next)
+            guard next != saved else { return }
+            saved = next
+            stateStore.save(next)
+        }
+    }
+
     /// Writes the state file when the active profile is not the one it names (only once there is a profiles file: an in-memory Default is
     /// nobody's choice), and tells `onChange` when what is in force differs from what it was last told.
     private func announce() {
@@ -88,13 +125,7 @@ final class EngineProfiles: @unchecked Sendable {
         let composed = composer.composed()
         if hasFile.get() {
             let id = composer.resolvedActiveID
-            let saved = savedState.get()
-            if saved.active != id {
-                var next = saved
-                next.active = id
-                stateStore.save(next)
-                savedState.update { $0 = next }
-            }
+            persist { $0.active = id }
         }
         let changed = announced.update { last -> Bool in
             if let last, last.mapping == composed, last.profile == profile { return false }

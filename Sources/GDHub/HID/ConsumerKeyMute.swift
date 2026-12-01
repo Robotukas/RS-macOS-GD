@@ -13,6 +13,14 @@ protocol ConsumerServiceAccess: AnyObject {
     func userKeyMapping(of id: UInt64) -> [[String: NSNumber]]?
     /// Sets `UserKeyMapping` on that one service. False when the system refused.
     func setUserKeyMapping(_ pairs: [[String: NSNumber]], on id: UInt64) -> Bool
+    /// The fast path (the temporary silence of the profile switching): sets the property on the service as it was found by the last listing,
+    /// without listing again. False when that service is not known or the system refused; the caller then takes the full path.
+    func setUserKeyMappingKnown(_ pairs: [[String: NSNumber]], on id: UInt64) -> Bool
+}
+
+extension ConsumerServiceAccess {
+    /// An access that keeps no list of services has no fast path.
+    func setUserKeyMappingKnown(_ pairs: [[String: NSNumber]], on id: UInt64) -> Bool { false }
 }
 
 /// Switches off the volume function of a remapped G2 / G3 / G4 (remap plan, "Volume off for a mapped G2-G4").
@@ -25,6 +33,12 @@ protocol ConsumerServiceAccess: AnyObject {
 /// synchronously (`start`, `update` and `didWake` only enqueue). `stop()` waits for the clear, at most one second, and must
 /// not be called on the frame queue.
 ///
+/// **The temporary silence** (`setTemporary`, docs/plans/app-profiles-plan.md, "P5"): while Profile is held, G2-G4's media keys are switched
+/// off whatever the mapping says, so Profile + G2 does not change the volume. What is written is the mapping's set together with it. It has a
+/// fast path: a higher priority on the queue, the service the last full apply found, no listing and no read-back (a key press is waiting on it).
+/// Anything the fast path cannot do (no service known, a refusal) is done by the full apply. A new object starts with nothing applied, so an
+/// engine that came back after a crash writes its first full set over whatever the dead one left.
+///
 /// One writer: the engine process in engine mode; the GUI only in in-app mode. A process that is not the writer must not
 /// create or start one of these: a stopped or never-started object neither sets nor clears.
 final class ConsumerKeyMute: @unchecked Sendable {
@@ -36,6 +50,9 @@ final class ConsumerKeyMute: @unchecked Sendable {
     static let propertyName = "UserKeyMapping"
     /// Consumer-page usages (page 0x0C in the high half) of the keys G2-G4 send: volume down, volume up, mute.
     static let usageByControl: [String: UInt64] = ["g2": 0xC_0000_00EA, "g3": 0xC_0000_00E9, "g4": 0xC_0000_00E2]
+    /// The usages the temporary silence of the profile switching turns off: G2-G4's volume down, volume up and mute (the same three keys the
+    /// mapping's set can hold).
+    static let holdSilenced: Set<UInt64> = Set(usageByControl.values)
     /// Delays (seconds) of the applies that follow a service appearing: its HID event service registers a moment later.
     static let appearDelays: [TimeInterval] = [0, 0.1, 0.3, 1.0]
     static let stopWait: TimeInterval = 1.0
@@ -72,7 +89,9 @@ final class ConsumerKeyMute: @unchecked Sendable {
     private let access: ConsumerServiceAccess
     private let watcher: ConsumerServiceWatcher?
     private var running = false
-    private var desired = Set<UInt64>()
+    private var desired = Set<UInt64>()                   // what the mapping switches off
+    private var temporary = Set<UInt64>()                 // what the held Profile switches off as well
+    private var effective: Set<UInt64> { desired.union(temporary) }
     private var applied: [UInt64: Set<UInt64>] = [:]       // per service: the set last written (or found already right)
     private var failed = false                             // the last apply had a refused set: any trigger retries it
 
@@ -102,6 +121,16 @@ final class ConsumerKeyMute: @unchecked Sendable {
             guard d != desired || failed else { return }
             desired = d
             apply(reason: "mapping changed")
+        }
+    }
+
+    /// The held Profile's silence: `usages` (normally `holdSilenced`, or empty to end it) are switched off in addition to the mapping's set. Returns
+    /// at once; the work runs on the fast path (see the type's comment). Ignored before `start` and after `stop`.
+    func setTemporary(_ usages: Set<UInt64>) {
+        queue.async(qos: .userInteractive, flags: .enforceQoS) { [self] in
+            guard running, usages != temporary else { return }
+            temporary = usages
+            applyKnown()
         }
     }
 
@@ -137,6 +166,7 @@ final class ConsumerKeyMute: @unchecked Sendable {
                 else { Self.log.error("clearing on service \(id) was refused (stop)") }
             }
             applied = [:]
+            temporary = []
             failed = false
         }
         if DispatchQueue.getSpecific(key: Self.onQueue) != nil { work(); return }
@@ -160,7 +190,21 @@ final class ConsumerKeyMute: @unchecked Sendable {
         }
     }
 
+    /// The fast path of `setTemporary`: the services the last apply wrote to get the new set at once, with no listing and no read-back. With no
+    /// known service, or when one refuses, the full apply takes over.
+    private func applyKnown() {
+        let want = effective
+        guard !applied.isEmpty else { apply(reason: "temporary set"); return }
+        let pairs = Self.pairs(for: want)
+        var slow = false
+        for id in applied.keys.sorted() where applied[id] != want {
+            if access.setUserKeyMappingKnown(pairs, on: id) { applied[id] = want } else { slow = true }
+        }
+        if slow { apply(reason: "temporary set") }
+    }
+
     private func apply(reason: String) {
+        let desired = effective                                      // the mapping's set and the held Profile's
         let ids = access.matchingServiceIDs()
         applied = applied.filter { ids.contains($0.key) }          // a service that went away is forgotten: a new one is new
         guard !ids.isEmpty else {
@@ -192,6 +236,8 @@ final class ConsumerKeyMute: @unchecked Sendable {
 /// `ConsumerKeyMute`'s queue only. Matches the receiver's Consumer service exactly and never touches any other service.
 final class HIDConsumerServiceAccess: ConsumerServiceAccess, @unchecked Sendable {
     private var client: IOHIDEventSystemClient?
+    /// The services the last listing found, kept for the fast path (they stay valid until the next listing replaces `client`).
+    private var known: [UInt64: IOHIDServiceClient] = [:]
 
     private func number(_ s: IOHIDServiceClient, _ key: String) -> Int? {
         (IOHIDServiceClientCopyProperty(s, key as CFString) as? NSNumber)?.intValue
@@ -207,13 +253,15 @@ final class HIDConsumerServiceAccess: ConsumerServiceAccess, @unchecked Sendable
     /// client is kept so the services it returned stay valid until the next call.
     private func matching() -> [(id: UInt64, service: IOHIDServiceClient)] {
         client = IOHIDEventSystemClientCreateSimpleClient(kCFAllocatorDefault)
-        guard let client else { return [] }
+        guard let client else { known = [:]; return [] }
         let all = (IOHIDEventSystemClientCopyServices(client) as? [IOHIDServiceClient]) ?? []
-        return all.compactMap { s in
+        let found: [(id: UInt64, service: IOHIDServiceClient)] = all.compactMap { s in
             guard number(s, "VendorID") == ConsumerKeyMute.vendorID, number(s, "ProductID") == ConsumerKeyMute.productID,
                   number(s, "PrimaryUsagePage") == ConsumerKeyMute.usagePage, let id = registryID(s) else { return nil }
             return (id, s)
         }
+        known = Dictionary(found.map { ($0.id, $0.service) }, uniquingKeysWith: { _, last in last })   // valid as long as `client` is
+        return found
     }
 
     func matchingServiceIDs() -> [UInt64] { matching().map(\.id) }
@@ -226,8 +274,17 @@ final class HIDConsumerServiceAccess: ConsumerServiceAccess, @unchecked Sendable
     }
 
     func setUserKeyMapping(_ pairs: [[String: NSNumber]], on id: UInt64) -> Bool {
-        guard let s = matching().first(where: { $0.id == id })?.service else { return false }
-        return IOHIDServiceClientSetProperty(s, ConsumerKeyMute.propertyName as CFString, pairs as CFArray)
+        write(pairs, to: matching().first(where: { $0.id == id })?.service)
+    }
+
+    func setUserKeyMappingKnown(_ pairs: [[String: NSNumber]], on id: UInt64) -> Bool {
+        write(pairs, to: known[id])
+    }
+
+    /// The one place the property is set, and only ever on one named service (never the event system as a whole).
+    private func write(_ pairs: [[String: NSNumber]], to service: IOHIDServiceClient?) -> Bool {
+        guard let service else { return false }
+        return IOHIDServiceClientSetProperty(service, ConsumerKeyMute.propertyName as CFString, pairs as CFArray)
     }
 }
 

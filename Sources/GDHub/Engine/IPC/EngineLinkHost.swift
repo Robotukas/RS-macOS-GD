@@ -91,6 +91,12 @@ extension ControllerCommanding {
     func setHold(_ on: Bool, completion: @escaping @Sendable (Bool, String?) -> Void) { completion(false, "this engine has no controller hold") }
 }
 
+/// What the engine does with the app's "editing" level (docs/plans/app-profiles-plan.md, P5): it is held for the connection in `context` and
+/// ends with it. `EditingLevel` is the real one.
+protocol EditingLevelSetting: AnyObject, Sendable {
+    func setEditing(_ on: Bool, context: EngineCallContext)
+}
+
 /// What the engine's controller side does for Developer mode's lease (controller-in-engine-plan, C3b). Like `ControllerCommanding`: each
 /// method returns at once, the work runs on `ControlActor` in the order of the calls (the router's order for one connection), and the
 /// completion follows from there. The lease belongs to the connection in `context` (`context.scope`): when that ends, the lease ends with
@@ -112,11 +118,14 @@ final class EngineControllerHandler: EngineCommandHandler {
     private let status: () -> EngineControllerStatus
     private let commands: ControllerCommanding?
     private let leases: ControllerLeasing?
+    private let editing: EditingLevelSetting?
 
-    init(status: @escaping () -> EngineControllerStatus, commands: ControllerCommanding? = nil, leases: ControllerLeasing? = nil) {
+    init(status: @escaping () -> EngineControllerStatus, commands: ControllerCommanding? = nil, leases: ControllerLeasing? = nil,
+         editing: EditingLevelSetting? = nil) {
         self.status = status
         self.commands = commands
         self.leases = leases
+        self.editing = editing
     }
 
     func read(_ command: EngineCommand, context: EngineCallContext, reply: @escaping (EngineReply) -> Void) {
@@ -126,6 +135,10 @@ final class EngineControllerHandler: EngineCommandHandler {
         case .refreshProfile:
             guard let commands else { return reply(.failure("the engine does not hold the controller")) }
             commands.refreshProfileSoon()
+            reply(EngineReply(ok: true))
+        case .setEditing(let on):
+            guard let editing else { return reply(.failure("this engine does not switch profiles")) }
+            editing.setEditing(on, context: context)
             reply(EngineReply(ok: true))
         case .leaseBegin(let owner):
             guard let leases else { return reply(.failure("the engine does not hold the controller")) }

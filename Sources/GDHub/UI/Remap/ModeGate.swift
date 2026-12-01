@@ -36,6 +36,10 @@ struct ModeGate: Equatable {
     /// A display-only copy of the app (the engine belongs to another copy): it may not change what a button sends.
     var displayOnly = false
 
+    /// Something is open that must not have its profile switched under it: Mapping, a learn, Edit layout or Developer mode. The app tells the
+    /// engine (`EngineControllerRemote.setEditing`), which switches nothing while it is set.
+    var editingLevel: Bool { isEditing || devOn || remapping || learning != .none }
+
     // MARK: Which mode may begin
 
     var canBeginRemapping: Bool { !isEditing && !devOn && !displayOnly }

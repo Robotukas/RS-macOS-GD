@@ -14,6 +14,9 @@ final class EngineService: @unchecked Sendable {
     private let meterQueue = DispatchQueue(label: "com.interlinked.gdhub.enginemeter", qos: .utility)
     /// C2: the controller status file's writer (its own queue; never `vhidQueue`).
     private let controllerStatusQueue = DispatchQueue(label: "com.interlinked.gdhub.ctlstatus", qos: .utility)
+    /// P4: the front-app watcher's own queue (a window list once a second; never `vhidQueue`), and P5: the switcher's.
+    private let frontAppQueue = DispatchQueue(label: "com.interlinked.gdhub.frontapp", qos: .utility)
+    private let switchQueue = DispatchQueue(label: "com.interlinked.gdhub.switcher", qos: .userInitiated)
 
     private let dext: DextClient
     private let sink: VirtualPadSink
@@ -38,6 +41,9 @@ final class EngineService: @unchecked Sendable {
     private let store = MappingStore.envisionPro
     /// P4: the mapping file's learned bindings with the profiles file and the active profile, watched (`ProfileComposer` inside).
     private let profiles: EngineProfiles
+    /// P5: Profile's short press, Profile + G1...G5 and the app in front switch the active profile; the app's "editing" level holds them.
+    private let switcher: ProfileSwitcher
+    private var frontApp: FrontAppWatcher?
     /// P2: whether the controller-hold is engaged (on `vhidQueue`). While it is, the engine drives the mapping with the paddles and SAX keys
     /// composed (`ProfileComposer.forHold`), never the stored one.
     private var holdEngaged = false
@@ -70,6 +76,8 @@ final class EngineService: @unchecked Sendable {
         }
         let profiles = EngineProfiles(shared: mapping, mapping: store, queue: controlQueue)
         self.profiles = profiles
+        let switcher = ProfileSwitcher(profiles: profiles, queue: switchQueue)
+        self.switcher = switcher
         core = EngineCore(queue: vhidQueue, dext: client, sink: padSink, scheduler: DispatchSinkScheduler(queue: vhidQueue),
                           mapping: profiles.composed(holdEngaged: false), options: options)
         presence = ControllerPresence(queue: vhidQueue)
@@ -115,14 +123,9 @@ final class EngineService: @unchecked Sendable {
             reader.profileEdge = ProfileReleaseEdge(controlId: profileButton)
             reader.onProfileReleased = { controllerHost?.profileReleased() }
         }
-        // P2: software mode in the frames (a lapse of the hold) and the hold being engaged (the paddles and SAX keys go through the App path).
-        if let controllerHost {
-            reader.onFrameEdges = { change, _ in
-                if change.contains(.softwareModeOn) { controllerHost.softwareModeChanged(on: true) }
-                else if change.contains(.softwareModeOff) { controllerHost.softwareModeChanged(on: false) }
-            }
-        }
-        let host = EngineLinkHost(instance: instance, handler: EngineControllerHandler(status: statusNow, commands: controllerHost, leases: controllerHost))
+        // The frame edges (`ControllerFrameEdges`) are wired in `start()`: software mode, the hold's silence of G2-G4's media keys and the switching.
+        let host = EngineLinkHost(instance: instance, handler: EngineControllerHandler(status: statusNow, commands: controllerHost, leases: controllerHost,
+                                                                                      editing: switcher.editing))
         // A change the screens show goes to the app as an event at once; the file is written by the same flush.
         ctlPublisher.onSignificantChange = { [weak host] report in host?.broadcast(.controllerStatus(report)) }
         // C3b: each slot reading goes to the app with its time, for Developer mode (the status above carries only the latest value).
@@ -192,6 +195,20 @@ final class EngineService: @unchecked Sendable {
             consoleGate = gate
         }
 
+        // P2, P5: what the frame path reports, on `vhidQueue` and only when something changed. Set before the reader starts. Software mode goes to
+        // the hold (a lapse); the held Profile's silence of G2-G4's media keys goes to `volumeKeys` (a queue of its own, a fast path); the
+        // switching goes to the switcher's queue. Nothing here waits.
+        reader.onFrameEdges = { [weak self] change, edges in
+            guard let self else { return }
+            if let host = self.controllerHost {
+                if change.contains(.softwareModeOn) { host.softwareModeChanged(on: true) }
+                else if change.contains(.softwareModeOff) { host.softwareModeChanged(on: false) }
+            }
+            if change.contains(.mute) { self.volumeKeys.setTemporary(edges.muteWanted ? ConsumerKeyMute.holdSilenced : []) }
+            if change.contains(.profileNext) { self.switcher.profileStep() }
+            if change.contains(.profileJump) { self.switcher.profileJump(position: edges.jumpPosition) }
+        }
+
         vhidQueue.async { [self] in
             core.start()
             reader.start()
@@ -211,6 +228,14 @@ final class EngineService: @unchecked Sendable {
             self.controllerHost?.activeProfileChanged(profile)
         }
         profiles.start()
+        // P4: the app in front, from the window list once a second (off `vhidQueue`). The status carries it; the switcher acts on it.
+        let watcher = FrontAppWatcher(queue: frontAppQueue)
+        watcher.onChange = { [weak self] app in
+            self?.controllerHost?.frontAppChanged(app.readout)
+            self?.switcher.frontAppChanged(app)
+        }
+        watcher.start()
+        frontApp = watcher
         controllerHost?.onHoldEngaged = { [weak self] on in
             guard let self else { return }
             self.vhidQueue.async { self.holdEngaged = on; self.applyMapping() }
@@ -313,6 +338,7 @@ final class EngineService: @unchecked Sendable {
                 volumeKeys.stop()                          // clears UserKeyMapping (waits at most 1 s); not on vhidQueue
             },
             stopEndpoints: { [self] in
+                frontApp?.stop()
                 interfaceFour.stop()                       // closes interface 4; its own queue
                 linkListener?.stop()
                 linkUp.update { $0 = false }

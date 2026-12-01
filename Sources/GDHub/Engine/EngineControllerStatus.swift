@@ -63,6 +63,9 @@ struct EngineControllerReadout: Codable, Equatable, Sendable {
     var hold = HoldReadout()
     /// The active profile (docs/plans/app-profiles-plan.md, P4): its id, name and colour. nil in a status from an engine that has none.
     var profile: ProfileReadout?
+    /// The app in front, as the engine's watcher sees it (docs/plans/app-profiles-plan.md, P4): bundle id and name. nil before it has seen one,
+    /// and in a status from an engine that has no watcher.
+    var frontApp: FrontAppReadout?
 
     init() {}
 
@@ -70,6 +73,7 @@ struct EngineControllerReadout: Codable, Equatable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         hold = try c.decodeIfPresent(HoldReadout.self, forKey: .hold) ?? HoldReadout()
         profile = try c.decodeIfPresent(ProfileReadout.self, forKey: .profile)
+        frontApp = try c.decodeIfPresent(FrontAppReadout.self, forKey: .frontApp)
         batteryPercent = try c.decodeIfPresent(Double.self, forKey: .batteryPercent)
         sleepSetting = try c.decodeIfPresent(SleepSetting.self, forKey: .sleepSetting)
         profileSlot = try c.decodeIfPresent(Int.self, forKey: .profileSlot)

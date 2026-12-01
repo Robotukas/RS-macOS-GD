@@ -80,6 +80,11 @@ enum EngineCommand: Codable, Equatable, Sendable {
     /// sets the hold up when the controller is on; off, it gives the controller back first (an operation: a restore takes seconds). Only
     /// from the installed app.
     case holdSetting(opID: String, on: Bool)
+    /// The app's "editing" level (docs/plans/app-profiles-plan.md, P5): on while Mapping mode, a learn, Edit layout or a Developer run is open;
+    /// the engine switches no profile while it is on. A level, not a command to change the controller, so it is answered at once like a read; it
+    /// ends with the connection that set it. Only from the installed app. An engine that does not know it answers "unsupported command" and an older
+    /// app never sends it: the protocol version stays 1.
+    case setEditing(on: Bool)
 
     // Developer mode's controller lease (C3b). The lease lives in the engine, on `ControlActor`, bound to the connection that began it;
     // every command below changes (or may change) the controller, so only the installed app is let through (`EnginePeerPolicy`).
@@ -102,7 +107,7 @@ enum EngineCommand: Codable, Equatable, Sendable {
     var kind: Kind {
         switch self {
         case .hello: return .hello
-        case .readStatus, .refreshProfile: return .read
+        case .readStatus, .refreshProfile, .setEditing: return .read
         case .controllerOp, .applySleep, .giveBack, .holdSetting, .leaseOp, .leaseRestore: return .operation
         case .leaseBegin, .leaseConsent, .leasePowerStepSuspend, .leaseEnd: return .lease
         }
