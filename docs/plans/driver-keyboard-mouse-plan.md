@@ -212,6 +212,18 @@ None.
   "driver path or permission", the journal schema 2 `{path, held}`, the core's one heartbeat, `keysPath`, the "Hold a test key
   for 10 s" Developer item (F18), the strip line and the Driver menu's Keyboard and Mouse lines. While the devices are not up yet
   and the permission is there, keys go as events meanwhile (`keysPath` still says `waitingForDriver`).
+- **D8c, installed 2026-12-01 19:38–19:41** (main at 5654020; backup and the driver-24 app in
+  `~/GDHub-rollback/pre-d8-1201-1938/`): U1–U5 replaced driver 24 by 25 in 5 s, no approval asked ("replacing dext 24 -> 25");
+  the tap was attached before and after the owner's power-cycle (L1: `if3-child=GDHubReceiverTap`); U7 engine back, connected to
+  build 25, runs = 1 for 30 s, no new crash report (app or driver), layout, mapping and profiles unchanged. Measured:
+  1. `hidutil list`: "GDHub Virtual Keyboard" 1209:4744 (usage 6) and "GDHub Virtual Mouse" 1209:4745 (usage 2), each with
+     `AppleUserHIDEventDriver` attached, as `GDHubVirtualInput` (so a made device does carry `GDHubSlot`); the engine's status
+     `keysPath: driver`, keyboard on, mouse on. **No Keyboard Setup Assistant** appeared (country code 32).
+  2. The keyboard's own counter (`DebugState InputReportCount` in ioreg): the Developer "Hold a test key for 10 s" (F18) added
+     exactly 2 reports (down, up).
+  3. Stuck key: the test key held, the engine stopped with `kill -STOP` for 4 s, then resumed: the keyboard got one more report
+     than the plain run (1 at creation, down, **the driver's all-up during the stop**, the engine's re-send on resume, up). The
+     exact release time is not measured: the Release driver writes no log lines.
 
 ## Answers
 
