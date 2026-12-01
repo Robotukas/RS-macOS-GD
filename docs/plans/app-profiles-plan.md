@@ -284,7 +284,8 @@ turbo, layers and long or double presses stay out.
   2026-12-01, on v5's "Right stick → Mouse pointer (medium)": "Use symbols if you, because is too cluncky and also user
   can show detailed information in tooltip"): keys as the Mac's key symbols ("A → ⇧W", "G1 → ⌘⇥"), the mouse and wheel
   as a mouse symbol with L, R, M, 4, 5, ↑ or ↓, the pointer as a pointer symbol with ●○○ to ●●● for its speed, media keys
-  as speaker and play symbols; the tooltip says it in words ("Right stick sends: Mouse pointer, medium speed").
+  as speaker and play symbols; the tooltip says it in words ("Right stick sends: Mouse pointer, medium speed"). A remapped G1–G5 shows only the symbol
+  ("⌘⇥" at G1's place), since their labels sit too close for "G1 → …" (the owner: "Symbol only").
 - **Engine side, built 2026-12-01 (no UI yet):**
   - Model: `Mapping/KeyChord.swift` (`KeyChord`, `MouseButton`, `WheelStep`, `PointerSpeed`, `StickKeySet`, the key-name table) and four new
     `ControlOutput` cases beyond `.key`, `.mouse`, `.wheel`: `.pointer(speed)` and `.stickKeys(set)`, **valid only on `left_stick` / `right_stick`**
@@ -486,7 +487,7 @@ Mapping; hidden, not greyed; the way out at the top.
 
 ## Questions for the owner
 
-- K's mockup `docs/mockups/keyboard-mouse.html` v4 (v1–v3 reviewed 2026-12-01: submenus, the on-screen keyboard, submenus sideways; v4: the Developer menu, the chip's profile actions, folders; v5: the turn-off timer in the Controller menu, developer things hidden; v6: symbols on the labels, words in tooltips): OK, or what to change.
+- K's mockup `docs/mockups/keyboard-mouse.html` v4 (v1–v3 reviewed 2026-12-01: submenus, the on-screen keyboard, submenus sideways; v4: the Developer menu, the chip's profile actions, folders; v5: the turn-off timer in the Controller menu, developer things hidden; v6: symbols on the labels, words in tooltips; v7: G1–G5 symbol only): OK, or what to change.
 - After row 25, if GeForce NOW or Shadow do not see the keys: the driver's own keyboard and mouse (a driver update)?
 
 ## Answers
