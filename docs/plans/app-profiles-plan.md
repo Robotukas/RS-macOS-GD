@@ -392,7 +392,15 @@ On the existing screen, the owner's rules: a click on a label or chip opens a pl
 Mapping; hidden, not greyed; the way out at the top.
 
 - **Profile chip** in `ControllerStatusStrip`, where the profile dot is now: `● Racing · GeForce NOW ▾`. Its menu: the
-  app in front's profiles, numbered 1…5, with a tick on the current one; "Edit profiles…".
+  app in front's profiles, numbered 1…5, with a tick on the current one; "New profile…" (name and folder), "Rename
+  "<name>"…", "Colour ▸", "Delete "<name>"…" (hidden when it is the only one; asks first, a copy stays in the backups);
+  "Edit profiles…" (the owner, 2026-12-01: "we do have edit profile but I don't see there to add new or delete profile").
+- **Folders** (the owner, 2026-12-01: "allow to organise profiles with Folder and subfolder structure"): Profiles mode has
+  a library, a tree of folders and subfolders (any depth) holding the profiles; a folder's menu: New subfolder…, New
+  profile here…, Rename…, Move to ▸, Delete folder… (its contents move up; no profile is deleted with a folder); a
+  profile's menu adds Move to folder ▸ and Add to app ▸; drag and drop moves too. Picking a profile for an app follows
+  the folders in sideways menus. The file gains `folders` (`{id, name, parent}`) and each profile an optional `folder`
+  id, both additive (an older file reads as all at the top level); the engine ignores folders.
 - **Profiles mode:**
   - In the toolbar, beside Edit layout and Mapping; a `ModeGate` mode, shown when the setting is on, so profiles can be
     edited while the controller is off.
@@ -450,7 +458,7 @@ Mapping; hidden, not greyed; the way out at the top.
 
 ## Questions for the owner
 
-- K's mockup `docs/mockups/keyboard-mouse.html` v4 (v1–v3 reviewed 2026-12-01: submenus, the on-screen keyboard, submenus sideways, the Developer menu): OK, or what to change.
+- K's mockup `docs/mockups/keyboard-mouse.html` v4 (v1–v3 reviewed 2026-12-01: submenus, the on-screen keyboard, submenus sideways; v4: the Developer menu, the chip's profile actions, folders): OK, or what to change.
 - After row 25, if GeForce NOW or Shadow do not see the keys: the driver's own keyboard and mouse (a driver update)?
 
 ## Answers
