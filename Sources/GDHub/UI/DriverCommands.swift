@@ -5,6 +5,8 @@ struct DriverCommands: View {
     @ObservedObject var driver: DriverManager
     /// Developer mode: a run owns the input path while it is on, so the menu is disabled then.
     var device: EnvisionProDevice?
+    /// Engine mode: what the engine's status file says of its keyboard and mouse (the app holds no driver connection of its own there).
+    var keys: ControllerStatusModel?
 
     var statusText: String {
         switch driver.state {
@@ -91,6 +93,7 @@ struct DriverCommands: View {
         Text(driver.engineStatus.menuText)
         Text(driver.inputPathStatusText)
         Text(driver.controllerLinkText)
+        if let keys { KeyDeviceLines(status: keys) }
         if let device {
             DevRunWatcher(device: device) { inputPathMenu(devRunActive: $0) }
         } else {
@@ -193,5 +196,15 @@ private struct DevRunWatcher<Content: View>: View {
 
     var body: some View {
         DevObserved(session: device.dev) { content($0?.isRunning == true) }
+    }
+}
+
+/// The Driver menu's two lines for the driver's keyboard and mouse ("Keyboard: on", "Mouse: waiting", "off"), read from the engine's status.
+private struct KeyDeviceLines: View {
+    @ObservedObject var status: ControllerStatusModel
+
+    var body: some View {
+        Text("Keyboard: \(status.keyboardDevice.menuWord)")
+        Text("Mouse: \(status.mouseDevice.menuWord)")
     }
 }

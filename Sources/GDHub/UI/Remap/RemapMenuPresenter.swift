@@ -255,7 +255,7 @@ final class RemapMenuPresenter: ObservableObject {
         }
         let model = RemapMenuModel(controlID: controlID, label: control.label, kind: control.kind, mapping: device.mapping,
                                    labelOf: { device.layout?.control(id: $0)?.label ?? $0 },
-                                   developer: DeveloperSetting.isOn(), keysAllowed: device.keysAllowed, recentKeys: RecentKeys.load())
+                                   developer: DeveloperSetting.isOn(), keysAllowed: device.keysNeedNoPermission, recentKeys: RecentKeys.load())
         let specs = model.itemSpecs()
         let target = RemapMenuTarget { [weak self, weak device, weak anchor] pick in
             guard let self, let device else { return }
@@ -285,7 +285,7 @@ final class RemapMenuPresenter: ObservableObject {
     /// Sets a control's output. The first pick that sends keys or the mouse while macOS has not been told it may asks macOS now (never
     /// at launch): it shows its own dialog the first time.
     static func apply(_ output: ControlOutput, for controlID: String, on device: EnvisionProDevice) {
-        if PostEventPermission.shouldAsk(for: output, allowed: device.keysAllowed) { PostEventPermission.request() }
+        if PostEventPermission.shouldAsk(for: output, allowed: device.keysNeedNoPermission) { PostEventPermission.request() }
         device.setOutput(output, for: controlID)
     }
 
@@ -298,7 +298,7 @@ final class RemapMenuPresenter: ObservableObject {
         guard keyWindow == nil else { return }
         var current: KeyChord?
         if case .key(let c) = device.mapping.effectiveOutput(controlID), !c.isMedia { current = c }
-        let model = KeyWindowModel(controlLabel: label, current: current, keysAllowed: device.keysAllowed)
+        let model = KeyWindowModel(controlLabel: label, current: current, keysAllowed: device.keysNeedNoPermission)
         let controller = KeyWindowController(model: model)
         model.onUse = { [weak self, weak device, weak controller] chord in
             if let device {

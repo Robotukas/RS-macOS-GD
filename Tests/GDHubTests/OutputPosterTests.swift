@@ -46,10 +46,12 @@ final class FakePostAccess: PostEventAccessChecking, @unchecked Sendable {
 final class MemoryJournal: HeldJournalStoring, @unchecked Sendable {
     let held = Locked<[String]>([])
     let writes = Locked<[[String]]>([])
+    /// The way the held set went down on (`OutputRoute`): what the next `read` says, and the last `write`'s.
+    let route = Locked<OutputRoute>(.events)
     /// Shared with the sink's log in one test: every write is also a line there.
     var onWrite: (([String]) -> Void)?
-    func read() -> [String] { held.get() }
-    func write(_ h: [String]) { held.update { $0 = h }; writes.update { $0.append(h) }; onWrite?(h) }
+    func read() -> (route: OutputRoute, held: [String]) { (route.get(), held.get()) }
+    func write(_ h: [String], route r: OutputRoute) { held.update { $0 = h }; route.update { $0 = r }; writes.update { $0.append(h) }; onWrite?(h) }
 }
 
 /// The poster with a manual clock on its own queue: `advance` runs the timers on that queue, as the real ones do.
@@ -365,7 +367,7 @@ final class OutputPosterTests: XCTestCase {
 
     func testTheJournalIsClearedWithoutPostingWhenThePermissionIsGone() {
         let store = MemoryJournal()
-        store.write(["key:7:4", "nonsense", "mouse:left"])
+        store.write(["key:7:4", "nonsense", "mouse:left"], route: .events)
         let r = PosterRig(started: false, journalStore: store)
         r.access.allowed = false
         r.poster.start(); r.flush()
@@ -378,14 +380,21 @@ final class OutputPosterTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: dir) }
         let url = dir.appendingPathComponent("state/held-outputs.json")
         let file = HeldJournalFile(url: url)
-        XCTAssertEqual(file.read(), [])
-        file.write(["key:7:26+shift", "mouse:left"])
-        XCTAssertEqual(file.read(), ["key:7:26+shift", "mouse:left"])
-        file.write([])
+        XCTAssertEqual(file.read().held, [])
+        file.write(["key:7:26+shift", "mouse:left"], route: .events)
+        XCTAssertEqual(file.read().held, ["key:7:26+shift", "mouse:left"])
+        XCTAssertEqual(file.read().route, .events)
+        file.write(["key:7:4"], route: .driver)
+        XCTAssertEqual(file.read().route, .driver, "the way the held set went down on is kept")
+        file.write([], route: .events)
         XCTAssertFalse(FileManager.default.fileExists(atPath: url.path), "an empty set leaves no file")
         XCTAssertTrue(HeldJournalFile.fileName.hasSuffix("state/held-outputs.json"))
         try Data("not json".utf8).write(to: { try? FileManager.default.createDirectory(at: dir.appendingPathComponent("state"), withIntermediateDirectories: true); return url }())
-        XCTAssertEqual(file.read(), [])
+        XCTAssertEqual(file.read().held, [])
+        // The format the build before D8 wrote (schema 1, no way) reads as events.
+        try Data(#"{"held":["key:7:4"],"schema":1}"#.utf8).write(to: url)
+        XCTAssertEqual(file.read().held, ["key:7:4"])
+        XCTAssertEqual(file.read().route, .events)
     }
 
     // MARK: Developer mode's test (row 24)

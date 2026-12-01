@@ -95,6 +95,12 @@ extension ControllerCommanding {
 protocol InputTesting: AnyObject, Sendable {
     /// nil: accepted, and `completion(ok, detail)` follows once the test has run (or stopped). Else the refusal in words, and no completion.
     func runTestInput(completion: @escaping (Bool, String?) -> Void) -> String?
+    /// `EngineCommand.holdTestKey`: holds F18 for `seconds`, then lets go. nil: the key is down; else the refusal in words.
+    func holdTestKey(seconds: Double) -> String?
+}
+
+extension InputTesting {
+    func holdTestKey(seconds: Double) -> String? { "this engine does not hold a test key" }
 }
 
 extension OutputPoster: InputTesting {}
@@ -174,6 +180,9 @@ final class EngineControllerHandler: EngineCommandHandler {
         case .selectProfile(let id):
             guard let selecting else { return reply(.failure("this engine does not switch profiles")) }
             reply(Self.answer(selecting.selectProfile(id: id)))
+        case .holdTestKey(let seconds):
+            guard let input else { return reply(.failure("this engine does not send keys or mouse")) }
+            reply(Self.answer(input.holdTestKey(seconds: seconds)))
         case .leaseBegin(let owner):
             guard let leases else { return reply(.failure("the engine does not hold the controller")) }
             leases.leaseBegin(owner: owner, context: context) { refusal in reply(Self.answer(refusal)) }

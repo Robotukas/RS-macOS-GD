@@ -81,8 +81,8 @@ final class KeyboardMouseWiringTests: XCTestCase {
         // the frame path
         XCTAssertTrue(try source("Engine/GamepadHIDReader.swift").contains("if let router = outputRouter, router.isActive { router.step(padFrame) }"))
         // the status
-        XCTAssertTrue(t.contains("r.keysNeeded = outputPoster.status.needed"))
-        XCTAssertTrue(t.contains("r.keysAllowed = outputPoster.status.allowed"))
+        XCTAssertTrue(t.contains("r.keysAllowed = posting.canSend"))
+        XCTAssertTrue(t.contains("r.keysNeeded = posting.needed"))
     }
 
     func testTheShutdownLetsGoOfTheKeysBeforeTheControllerRestore() {
