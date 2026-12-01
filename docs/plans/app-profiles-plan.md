@@ -154,7 +154,7 @@ The sources, in order:
 
 1. `CGWindowListCopyWindowInfo` once a second (the frontmost layer-0 window's owner PID, then `proc_pidpath`). It opens a
    WindowServer connection. The frontmost window is not always the active app (full-screen Spaces, apps activated
-   without windows).
+   without windows). **Chosen (measured 2026-12-01, see K): no RunningBoard tracking, about 1 ms a call.**
 2. A tiny second LaunchAgent (`GDHub --front-app`) that runs `NSWorkspace` with a run loop and sends each change to the
    engine over XPC. The engine stays clean, and it works without the app.
 3. The app sends the front app over the link while it runs.
@@ -253,6 +253,14 @@ turbo, layers and long or double presses stay out.
     changes, the hold ends, the engine stops, and at the engine's next start after a crash (a small journal of what is
     held, in `state/`).
   - **Nothing is posted while GDHub itself is in front**, so a press in Mapping mode never types or clicks in GDHub.
+- **Measured 2026-12-01 (a throwaway launchd probe, `com.rsugd.frontprobe`, no NSApplication, ProcessType Interactive):**
+  - `CGWindowListCopyWindowInfo` each second: about 0.5–3.7 ms a call (50 ms the first), the front layer-0 window's owner
+    matched `lsappinfo front`, no Screen Recording permission needed; runningboardd wrote no line about the probe and its
+    darwin priority stayed 0. So P4's front-app source is (1), in the engine, once a second, off `vhidQueue`.
+  - One mouse-move event posted while the probe was **not** trusted: dropped, and macOS put up its Accessibility dialog
+    (`universalAccessAuthWarn`) for the probe. So **the engine never posts until `CGPreflightPostEventAccess()` is true**;
+    only the app asks (`CGRequestPostEventAccess`), at the moment the owner picks the first key or mouse output. Still to
+    measure: a trusted engine posting, under Game Mode (the first install with K).
 - **Permission:** posting needs GDHub turned on in System Settings → Privacy & Security → Accessibility
   (`CGPreflightPostEventAccess`; the app asks with `CGRequestPostEventAccess` when the first key or mouse output is picked).
   The app is signed with the team identity, so the grant lasts across builds. Until it is granted those controls do
