@@ -42,7 +42,7 @@ The user's goal, in their words: *"steam, shadow pc and geforce now must see"* t
 - **Other software on this Mac affects the hosts:**
   - Razer's dext publishes a non-virtual 045E:028E v0x0114 pad with Transport USB, which is a phantom pad in the hosts.
   - ShadowUSB (a root LaunchDaemon) has already auto-forwarded this receiver into the Shadow VM. Its log `/var/log/tech.shadow.shadowusb.daemon.log` is world-readable.
-  - GFN reads the keyboard and mouse as raw IOHID (`HIDKeyboardManager` and `HIDRawMouseManager` are enabled), so keystrokes injected with CGEvent probably do not reach a GFN stream while "Direct mouse input" is on ([NVIDIA a_id 4868](https://nvidia.custhelp.com/app/answers/detail/a_id/4868)).
+  - GFN reads the keyboard and mouse as raw IOHID (`HIDKeyboardManager` and `HIDRawMouseManager` are enabled), so keystrokes injected with CGEvent probably do not reach a GFN stream while "Direct mouse input" is on ([NVIDIA a_id 4868](https://nvidia.custhelp.com/app/answers/detail/a_id/4868)). **Correction 2026-12-01:** GeForce NOW 2.0.90 for the Mac has no "Direct mouse input" setting (none of its interface texts names it); app-profiles-plan K, row 25 v2.
   - Posting CGEvents needs only the user's PostEvent approval, not an entitlement ([thread 724603](https://developer.apple.com/forums/thread/724603)).
 
 ---

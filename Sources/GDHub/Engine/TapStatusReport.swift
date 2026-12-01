@@ -151,6 +151,19 @@ final class TapStatusPublisher: @unchecked Sendable {
 /// The Driver menu's "who drives the virtual controller" status line as a pure function of what the GUI knows. Every state has its own wording; the
 /// plan's examples are "Driven by: App", "Driven by: App (mapping needs a driver update: <reason>)" and "Driven by: Driver (shadow)".
 enum InputPathMenu {
+    /// "Driven by: App" when the driver does not do the mapping itself, said so that the owner knows what to do: nothing (the owner,
+    /// 2026-12-01, on "Driven by: App (mapping needs a driver update: SAX left sends 1: keys and mouse are sent by GDHub, not the driver)":
+    /// "this message as well is confusing. make it clear what I need to do"). Keys and the mouse always come from GDHub, so a key or mouse
+    /// pick is no limit at all; every other reason is something only a later driver version could take over, and until then GDHub drives
+    /// the controller, so it works as it is. The Driver menu and the line next to Mapping (developer only) both show it.
+    static func appDrives(because reason: String) -> String {
+        let keys = ": " + MapBlobEncoder.keysAndMouseReason
+        if reason.hasSuffix(keys) {
+            return "Driven by: App (normal: \(reason.dropLast(keys.count)), and keys and the mouse always come from GDHub). Nothing to do."
+        }
+        return "Driven by: App (\(reason)). It works as it is; only a later driver update could take this over. Nothing to do."
+    }
+
     /// - Parameters:
     ///   - mode: how this GUI relates to the pad; only `.engine` has an engine to ask.
     ///   - engineRunningPid: the pid launchd reports for the running engine, nil when it is not running.
@@ -178,7 +191,7 @@ enum InputPathMenu {
         if let note = r.mappingNote, r.armed != "inert" || r.path == "shadow" || r.path == "driver" {
             // A blob the engine itself rejected is a bug in GDHub, not something a driver update fixes.
             if note.hasPrefix("internal:") { return "Driven by: App (\(note))" }
-            return "Driven by: App (mapping needs a driver update: \(note))"
+            return appDrives(because: note)
         }
         switch r.armed {
         case "live":

@@ -879,13 +879,18 @@ def summary_p7_combo(by):
     return lines
 
 
-REACH_PLACES = (("mac", "TextEdit on the Mac"), ("gfn-on", "GeForce NOW, Direct mouse input ON"),
-                ("gfn-off", "GeForce NOW, Direct mouse input OFF"), ("shadow", "Notepad in Shadow PC"))
+REACH_PLACES = (("mac", "TextEdit on the Mac"), ("gfn", "GeForce NOW"), ("shadow", "Notepad in Shadow PC"))
+# Version 1 asked for GeForce NOW twice, with "Direct mouse input" on and off: GeForce NOW 2.0.90 for the Mac has no such setting (checked
+# 2026-12-01), so both of its GeForce NOW places were GeForce NOW as it is.
+REACH_PLACES_V1 = (("mac", "TextEdit on the Mac"),
+                   ("gfn-on", "GeForce NOW (version 1 asked for Direct mouse input ON, a setting the Mac app does not have)"),
+                   ("gfn-off", "GeForce NOW (version 1 asked for Direct mouse input OFF, a setting the Mac app does not have)"),
+                   ("shadow", "Notepad in Shadow PC"))
 
 
-def summary_k_reach(by):
+def summary_k_reach(by, version=2):
     lines = []
-    for key, name in REACH_PLACES:
+    for key, name in (REACH_PLACES_V1 if version < 2 else REACH_PLACES):
         opened, reach = by.get("open-%s" % key), by.get("reach-%s" % key)
         if opened is None and reach is None:
             lines.append("K %s: step not in the file." % name)
@@ -924,7 +929,7 @@ def summary_lines(template_id, steps, version=1, hardware=None):
     if template_id == "profiles-combo-fast":
         return summary_p7_combo(by)
     if template_id == "keys-mouse-reach":
-        return summary_k_reach(by)
+        return summary_k_reach(by, version)
     return []
 
 

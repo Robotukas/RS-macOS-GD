@@ -96,9 +96,22 @@ final class InputPathMenuTests: XCTestCase {
                        "Driven by: App (driver path stopped after repeated fallbacks; choose Driver to try again)")
     }
 
+    /// The owner's screenshot, 2026-12-01: "this message as well is confusing. make it clear what I need to do".
+    func testAKeyOnAControlSaysItIsNormalAndNothingIsToDo() throws {
+        var m = ControlMapping()
+        m.outputs["sax_left"] = .key(try XCTUnwrap(KeyChord(page: 7, usage: 0x1E)))
+        let reason = try XCTUnwrap(MapBlobEncoder.remapLimitInWords(m))
+        XCTAssertEqual(reason, "SAX left sends 1: keys and mouse are sent by GDHub, not the driver")
+        XCTAssertEqual(InputPathMenu.appDrives(because: reason),
+                       "Driven by: App (normal: SAX left sends 1, and keys and the mouse always come from GDHub). Nothing to do.")
+        XCTAssertEqual(text(report { $0.path = "shadow"; $0.armed = "shadow"; $0.mappingNote = reason }),
+                       "Driven by: App (normal: SAX left sends 1, and keys and the mouse always come from GDHub). Nothing to do.")
+        XCTAssertFalse(InputPathMenu.appDrives(because: reason).contains("driver update"))
+    }
+
     func testUnsupportedMappingShowsTheReason() {
         XCTAssertEqual(text(report { $0.path = "shadow"; $0.armed = "shadow"; $0.mappingNote = "echo suppression" }),
-                       "Driven by: App (mapping needs a driver update: echo suppression)")
+                       "Driven by: App (echo suppression). It works as it is; only a later driver update could take this over. Nothing to do.")
         XCTAssertEqual(text(report { $0.path = "shadow"; $0.armed = "shadow"; $0.mappingNote = "internal: blob rejected locally (x)" }),
                        "Driven by: App (internal: blob rejected locally (x))", "a driver update would not fix this one")
         XCTAssertEqual(text(report { $0.mappingNote = "echo suppression" }), "Driven by: App",

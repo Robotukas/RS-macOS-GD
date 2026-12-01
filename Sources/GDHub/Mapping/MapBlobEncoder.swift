@@ -170,6 +170,10 @@ enum MapBlobEncoder {
     /// (`GDHMv1PinTests`) pins it.
     static func remapLimitInWords(_ mapping: ControlMapping) -> String? { limit(mapping, inWords: true) }
 
+    /// The reason a key or mouse pick gives. It is no limit of this driver: the driver never sends keys or the mouse, GDHub's engine always
+    /// does (`InputPathMenu.appDrives(because:)` says so to the owner).
+    static let keysAndMouseReason = "keys and mouse are sent by GDHub, not the driver"
+
     private static func limit(_ mapping: ControlMapping, inWords words: Bool) -> String? {
         guard !mapping.outputs.isEmpty else { return nil }
         func control(_ id: String) -> String { words ? (controlWords[id] ?? id) : id }
@@ -179,7 +183,7 @@ enum MapBlobEncoder {
         for id in ControlMapping.remappableIDs + ControlMapping.stickIDs {
             let output = mapping.effectiveOutput(id)
             if let sent = output.inputName {
-                return "\(control(id)) sends \(sent): keys and mouse are sent by GDHub, not the driver"
+                return "\(control(id)) sends \(sent): \(keysAndMouseReason)"
             }
         }
         // A remapped paddle or SAX key next, so that no message below can name one of them by its raw id.
