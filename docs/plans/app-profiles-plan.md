@@ -449,6 +449,10 @@ leaves the trigger values out.
   during Profile + G2, which the "Profile held" rule (P5) is there to stop; and the judge could not read the pad twice.
   G2 and G3 alone change the volume again afterwards (pass). **Open: find out why** (G2 down before Profile? the
   temporary mute? the 166 reports), and why the pad state is unknown in rows 23 and 24.
+- **Row 25 `keys-mouse-reach` v1 (15:56, stopped 16:03 at the "Direct mouse input OFF" step):** TextEdit on the Mac: "All
+  of it" (gdhub typed, the pointer moved in a square, a right-click menu). **A GeForce NOW game: "All of it"** too, so the
+  engine's posted keys and mouse reach a GFN stream; no driver keyboard is needed for GFN. Shadow PC: not run yet (row 25
+  v2, installed 16:16, asks for TextEdit, GeForce NOW and Shadow).
 
 ## UI (P6; from the approved mockup)
 
@@ -537,7 +541,7 @@ Mapping; hidden, not greyed; the way out at the top.
 
 ## Questions for the owner
 
-None open. Row 25 may bring one (the driver's own keyboard and mouse if GeForce NOW or Shadow do not see the keys).
+None open. Row 25 in Shadow may bring one (the driver's own keyboard and mouse if Shadow does not see the keys; GeForce NOW does).
 
 ## Answers
 
