@@ -10,6 +10,7 @@
 #include "GDHubVirtualHID.h"
 #include "GDHubVirtualHIDUserClient.h"
 #include "GDHubVirtualPad.h"
+#include "GDHubVirtualInput.h"
 #include "GDHubReceiverTap.h"
 
 static void * opLockNew(void)               { return IOLockAlloc(); }
@@ -32,6 +33,17 @@ gdhr * GDHubReg(void)
 GDHubVirtualPad * GDHubCopyPad(void)
 {
     return static_cast<GDHubVirtualPad *>(static_cast<OSObject *>(gdhr_copy_pad(GDHubReg())));
+}
+
+// D8: the keyboard and mouse slots only ever hold a GDHubVirtualInput (gdhr_input_started is called from its handleStart only).
+GDHubVirtualInput * GDHubCopyInput(uint32_t slot)
+{
+    return static_cast<GDHubVirtualInput *>(static_cast<OSObject *>(gdhr_copy_input(GDHubReg(), slot)));
+}
+
+OSData * GDHubCopyInputSpec(uint32_t slot)
+{
+    return OSDynamicCast(OSData, static_cast<OSObject *>(gdhr_input_copy_spec(GDHubReg(), slot)));
 }
 
 GDHubVirtualHID * GDHubCopyRoot(void)
@@ -74,9 +86,12 @@ bool GDHubReleaseOwner(GDHubVirtualHIDUserClient * uc)
     // The core hands back the owner's pad if it is still registered ("no pad outlives its owner"); terminate it here,
     // outside the registry lock. A pad that the tap is driving (LIVE) is PINNED instead: it stays, the mapping stays, and the
     // root's 30 s timer is armed (plan 6.3).
+    // The owner's keyboard and mouse are never pinned (D8): the core hands them back in the same critical section, whatever the pad
+    // does, and they are terminated below. Each sends its own all-up report in its Stop.
     int pinned = 0;
-    OSObject * left = static_cast<OSObject *>(gdhr_release_owner_pin(GDHubReg(), static_cast<OSObject *>(uc), mach_absolute_time(),
-                                                                     nsToTicksReg((uint64_t)GDH_ORPHAN_MS * 1000000ull), &pinned));
+    void * inputs[GDHR_INPUT_SLOTS] = {nullptr, nullptr};
+    OSObject * left = static_cast<OSObject *>(gdhr_release_owner_all(GDHubReg(), static_cast<OSObject *>(uc), mach_absolute_time(),
+                                                                     nsToTicksReg((uint64_t)GDH_ORPHAN_MS * 1000000ull), &pinned, inputs));
     if (pinned) {
         GDLog("owner left a pinned pad: the tap keeps driving it, orphan timer %u s", (unsigned)(GDH_ORPHAN_MS / 1000));
         GDHubOrphanArm(0);
@@ -90,6 +105,11 @@ bool GDHubReleaseOwner(GDHubVirtualHIDUserClient * uc)
         GDLog("owner released with a pad still registered: terminating it");
         gdhr_ctr_add(GDHubReg(), GDHR_CTR_PAD_DESTROYS, 1);
         GDHubTerminateAndRelease(left);
+    }
+    for (uint32_t i = 0; i < GDHR_INPUT_SLOTS; i++) {
+        if (!inputs[i]) continue;
+        GDLog("owner released with slot %u still registered: terminating it", (unsigned)(i + 1));
+        GDHubTerminateAndRelease(static_cast<OSObject *>(inputs[i]));
     }
     return pinned != 0;
 }

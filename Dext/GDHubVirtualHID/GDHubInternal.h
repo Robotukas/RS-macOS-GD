@@ -25,7 +25,7 @@
 #endif
 // Dext log lines are live-only and are cut at about 256 characters: keep every line under 250.
 #define GDLog(fmt, ...) os_log(OS_LOG_DEFAULT, "GDHub: " fmt, ##__VA_ARGS__)
-class GDHubVirtualHID; class GDHubVirtualHIDUserClient; class GDHubVirtualPad; class GDHubReceiverTap;
+class GDHubVirtualHID; class GDHubVirtualHIDUserClient; class GDHubVirtualPad; class GDHubVirtualInput; class GDHubReceiverTap;
 
 // Pad submission sources (GDHUB_PADSRC_*) and neutral reasons (log text only; not part of the wire protocol).
 #define GDHUB_NEUTRAL_UC_REQUEST    1
@@ -36,13 +36,17 @@ class GDHubVirtualHID; class GDHubVirtualHIDUserClient; class GDHubVirtualPad; c
 #define GDHUB_NEUTRAL_POWER         6      // tap SetPowerState(Off)
 #define GDHUB_NEUTRAL_HOLD          7      // the engine's neutral request while the tap drives the pad
 #define GDHUB_NEUTRAL_ORPHAN        8      // the 30 s timer or RELEASE_PAD removing an unowned pad
+#define GDHUB_NEUTRAL_RETIRE        9      // D8: a keyboard or mouse being taken down (destroyDevice, user client Stop, root Stop)
+#define GDHUB_NEUTRAL_DEVSTOP       10     // D8: the keyboard or mouse's own Stop (the last word before it goes)
 
 // ---------------------------------------------------------------------------------------------------------------
 // Call-order invariant (receiver-takeover plan 4.2). Ranks: user client 1, root 2, tap 3 (T4), pad 4. The only
-// synchronous cross-object calls are UC -> root (CreatePad, DestroyPad) and UC -> pad (submitInput, postNeutralFrom).
+// synchronous cross-object calls are UC -> root (CreatePad, DestroyPad), UC -> pad (submitInput, postNeutralFrom) and, from D8,
+// UC -> root (CreateInput, DestroyInput), UC -> keyboard/mouse (postInput, postInputNeutral) and root -> keyboard/mouse
+// (postInputNeutral). The keyboard/mouse device has rank 5 (GDHR_RANK_INPUT): a leaf like the pad, it calls no GDHub object.
 // GDH_SYNC wraps every one of them, in every build.
 //  - Compile time: the caller's rank must be below the target's, so a call toward a lower or equal rank cannot be built.
-//    With the four call sites above and a root and a pad that call no GDHub object, no wait cycle is expressible.
+//    With these call sites and a root, a pad and a keyboard/mouse that call no GDHub object, no wait cycle is expressible.
 //  - Run time: if the target's queue is already on this thread's queue stack (OnQueue(), IODispatchQueue.iig:104-105,
 //    which is also true for a queue that invoked a second queue) the call is an inline nested call, not a cycle: the
 //    thread already owns that queue. It is counted in `syncInline` and logged once per call site. Build 18 measured
@@ -97,11 +101,14 @@ GDHubVirtualPad *            GDHubCopyPad(void);
 GDHubVirtualHID *            GDHubCopyRoot(void);
 GDHubVirtualHIDUserClient *  GDHubCopyOwner(uint64_t * gen);
 OSData *                     GDHubCopyPadSpec(void);                  // the spec the pad being created must use
+GDHubVirtualInput *          GDHubCopyInput(uint32_t slot);           // D8: the live keyboard (slot 1) or mouse (slot 2), or nullptr; +1
+OSData *                     GDHubCopyInputSpec(uint32_t slot);       // D8: the spec of keyboard (1) or mouse (2) being created; +1
 uint64_t                     GDHubClaimOwner(GDHubVirtualHIDUserClient * uc);   // generation (> 0), or 0 if owned by another client
 bool                         GDHubReleaseOwner(GDHubVirtualHIDUserClient * uc); // also terminates the owner's pad if one is left; true = the pad was PINNED (stays, orphan timer armed)
 void                         GDHubTerminateAndRelease(OSObject * service);      // Terminate(0), then release; nullptr is fine
 IODispatchQueue *            GDHubRootQueue(GDHubVirtualHID * root);   // valid while `root` is retained
 IODispatchQueue *            GDHubPadQueue(GDHubVirtualPad * pad);     // valid while `pad` is retained
+IODispatchQueue *            GDHubInputQueue(GDHubVirtualInput * dev); // D8: valid while `dev` is retained
 bool                         GDHubPadReadMeter(GDHubVirtualPad * pad, gdh_summary * hop, gdh_summary * hr, uint32_t * windows);
 size_t                       GDHubBuildStatus2(uint8_t * buf, size_t cap);
 

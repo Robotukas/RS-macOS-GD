@@ -55,12 +55,30 @@
 			<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
 			<key>CFBundleIdentifierKernel</key>
 			<string>com.apple.kpi.iokit</string>
+			<key>GDHubKeyboardProperties</key>
+			<dict>
+				<key>GDHubSlot</key>
+				<integer>1</integer>
+				<key>IOClass</key>
+				<string>AppleUserHIDDevice</string>
+				<key>IOUserClass</key>
+				<string>GDHubVirtualInput</string>
+			</dict>
 			<key>GDHubPadProperties</key>
 			<dict>
 				<key>IOClass</key>
 				<string>AppleUserHIDDevice</string>
 				<key>IOUserClass</key>
 				<string>GDHubVirtualPad</string>
+			</dict>
+			<key>GDHubPointerProperties</key>
+			<dict>
+				<key>GDHubSlot</key>
+				<integer>2</integer>
+				<key>IOClass</key>
+				<string>AppleUserHIDDevice</string>
+				<key>IOUserClass</key>
+				<string>GDHubVirtualInput</string>
 			</dict>
 			<key>IOClass</key>
 			<string>IOUserService</string>

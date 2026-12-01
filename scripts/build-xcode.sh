@@ -195,6 +195,23 @@ for k in IOMatchCategory Transport; do
 done
 [[ $(plutil -extract IOKitPersonalities.GDHubReceiverTap.IOProviderClass raw -o - "$P" 2>/dev/null) == IOHIDInterface ]] \
   || { echo "tap IOProviderClass != IOHIDInterface"; exit 2; }
+# D8: the root creates the keyboard and the mouse from two property tables of its own personality (Create(root, "<name>")); each must
+# be there with the class that makes it, or the create fails at run time with nothing in the build to say why.
+for k in GDHubPadProperties GDHubKeyboardProperties GDHubPointerProperties; do
+  plutil -extract "IOKitPersonalities.GDHubVirtualHID.$k" xml1 -o - "$P" >/dev/null 2>&1 \
+    || { echo "root personality lacks $k (the root's Create would fail)"; exit 2; }
+done
+# GDHubSlot is how a device learns which of the two it is (an integer: 1 keyboard, 2 mouse); a wrong or string value would stop it starting.
+[[ $(plutil -extract IOKitPersonalities.GDHubVirtualHID.GDHubKeyboardProperties.GDHubSlot xml1 -o - "$P" 2>/dev/null | grep -c '<integer>1</integer>') == 1 ]] \
+  || { echo "GDHubKeyboardProperties.GDHubSlot is not the integer 1"; exit 2; }
+[[ $(plutil -extract IOKitPersonalities.GDHubVirtualHID.GDHubPointerProperties.GDHubSlot xml1 -o - "$P" 2>/dev/null | grep -c '<integer>2</integer>') == 1 ]] \
+  || { echo "GDHubPointerProperties.GDHubSlot is not the integer 2"; exit 2; }
+for k in GDHubKeyboardProperties GDHubPointerProperties; do
+  [[ $(plutil -extract "IOKitPersonalities.GDHubVirtualHID.$k.IOUserClass" raw -o - "$P" 2>/dev/null) == GDHubVirtualInput ]] \
+    || { echo "$k IOUserClass != GDHubVirtualInput"; exit 2; }
+  [[ $(plutil -extract "IOKitPersonalities.GDHubVirtualHID.$k.IOClass" raw -o - "$P" 2>/dev/null) == AppleUserHIDDevice ]] \
+    || { echo "$k IOClass != AppleUserHIDDevice"; exit 2; }
+done
 need "$APP" "$APP/Contents/embedded.provisionprofile" com.apple.developer.system-extension.install \
      com.apple.developer.team-identifier
 # The dext's own rules (GDHubVirtualHIDUserClient::callerIsGDHub) check the VALUES, and the engine runs this same binary.

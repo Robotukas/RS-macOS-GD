@@ -1,0 +1,31 @@
+#ifndef GDHubVirtualInput_h
+#define GDHubVirtualInput_h
+#include <Availability.h>
+#include <DriverKit/IOService.iig>
+#include <HIDDriverKit/IOUserHIDDevice.iig>
+// D8: the keyboard (slot 1) and the mouse (slot 2): ONE class for both, an IOUserHIDDevice like the pad but a plain one. No tap, no
+// hold, no source arbitration; those belong to the pad alone. Which of the two it is comes from the GDHubSlot of its personality table,
+// and the spec the user client staged for that slot (identity, descriptor, neutral reports). It runs on its own default queue (rank 5) and calls no GDHub object.
+class GDHubVirtualInput : public IOUserHIDDevice {
+public:
+    virtual bool init() override;
+    virtual void free() override;
+    // Do NOT override Start (as for the pad): registration comes from "RegisterService" in the description.
+    virtual bool handleStart(IOService * provider) override;
+    virtual kern_return_t Stop(IOService * provider) override;
+    // All-up before the Mac sleeps (a Create()'d child is not on the power tree unless it joins it: see the .cpp).
+    virtual kern_return_t SetPowerState(uint32_t powerFlags) override;
+    virtual OSDictionary * newDeviceDescription(void) override;
+    virtual OSData * newReportDescriptor(void) override;
+    virtual kern_return_t setReport(IOMemoryDescriptor * report, IOHIDReportType reportType, IOOptionBits options,
+                                    uint32_t completionTimeout, OSAction * action) override;
+    virtual kern_return_t getReport(IOMemoryDescriptor * report, IOHIDReportType reportType, IOOptionBits options,
+                                    uint32_t completionTimeout, OSAction * action) override;
+    // RPCs (no LOCALONLY): dispatched onto this device's default queue (rank 5), where they are the only callers of handleReport.
+    // `report` is a fixed-length buffer whose length was set once; `length` is its valid length.
+    virtual kern_return_t postInput(IOMemoryDescriptor * report, uint32_t length);
+    // Posts every neutral report of the spec (all keys up, all buttons up, no movement) from prefilled buffers. `reason` is a
+    // GDHUB_NEUTRAL_* value, for the log only.
+    virtual kern_return_t postInputNeutral(uint32_t reason);
+};
+#endif

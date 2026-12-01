@@ -2,10 +2,13 @@
 // D2: NewUserClient creates GDHubVirtualHIDUserClient; the single authorized owner is tracked in the registry.
 // T3: the root owns the pad. CreatePad/DestroyPad run on the root's queue; the pad's provider is the root, so it
 // survives a user client only if someone chooses to keep it (T3 does not: the user client destroys it, G5).
+// D8: the root also owns the keyboard (slot 1) and the mouse (slot 2): CreateInput/DestroyInput, the same shape as the pad's, and
+// never pinned: Stop and devTerminate take them, neutral first, then terminate.
 #include "GDHubInternal.h"
 #include "GDHubVirtualHID.h"
 #include "GDHubVirtualHIDUserClient.h"
 #include "GDHubVirtualPad.h"
+#include "GDHubVirtualInput.h"
 
 struct GDHubVirtualHID_IVars {
     IODispatchQueue * queue;     // retained copy of this service's default queue (for GDH_SYNC at call sites)
@@ -73,12 +76,29 @@ kern_return_t IMPL(GDHubVirtualHID, Start)
     return kIOReturnSuccess;
 }
 
+// Takes a keyboard or mouse that has already been cleared out of the registry down: all-up first (it cannot be posted to any more
+// by anyone else, the registry no longer names it), then Terminate. The device sends one more all-up in its own Stop; two are
+// harmless. Takes the caller's +1. nullptr is fine. Root queue.
+static void retireInput(OSObject * obj)
+{
+    if (!obj) return;
+    GDHubVirtualInput * dev = static_cast<GDHubVirtualInput *>(obj);
+    GDH_SYNC(GDHR_RANK_ROOT, GDHR_RANK_INPUT, GDHubInputQueue(dev), "postInputNeutral(retire)");
+    dev->postInputNeutral(GDHUB_NEUTRAL_RETIRE);
+    GDHubTerminateAndRelease(obj);
+}
+
 kern_return_t IMPL(GDHubVirtualHID, Stop)
 {
     GDLog("root stop");
     __atomic_store_n(&ivars->stopped, true, __ATOMIC_RELAXED);
     // Children are normally stopped before their provider; this catches a pad that is still registered (belt and braces).
     int rc = 0;
+    for (uint32_t slot = GDHUB_SLOT_KEYBOARD; slot <= GDHUB_SLOT_POINTER; slot++) {
+        OSObject * dev = static_cast<OSObject *>(gdhr_input_take(GDHubReg(), slot, 0, &rc));
+        if (dev) GDLog("root stop: retiring the registered slot %u", (unsigned)slot);
+        retireInput(dev);
+    }
     OSObject * pad = static_cast<OSObject *>(gdhr_pad_take(GDHubReg(), 0, &rc));
     if (pad) {
         GDLog("root stop: terminating the registered pad");
@@ -252,5 +272,49 @@ kern_return_t IMPL(GDHubVirtualHID, DestroyPad)
     if (!pad) return fromRegistry(rc);
     gdhr_ctr_add(reg, GDHR_CTR_PAD_DESTROYS, 1);
     GDHubTerminateAndRelease(pad);
+    return kIOReturnSuccess;
+}
+
+// D8: the keyboard and mouse. Runs on the root's default queue, and is CreatePad's twin: the registry's input slot is CREATING (begin),
+// Create() starts the device on its own queue, and its handleStart registers it (LIVE) before Create returns; if Create returns first the
+// slot is still CREATING and the device registers itself at the end of its start. A slot that fails is emptied and its device, if any,
+// terminated. The two slots are independent: each device reads its own slot (GDHubSlot) from its personality table, so both may be
+// CREATING at once.
+kern_return_t IMPL(GDHubVirtualHID, CreateInput)
+{
+    if (slot != GDHUB_SLOT_KEYBOARD && slot != GDHUB_SLOT_POINTER) return kIOReturnBadArgument;
+    gdhr * reg = GDHubReg();
+    int rc = gdhr_input_begin_create(reg, slot, ownerGen);
+    if (rc != GDHR_OK) { GDLog("CreateInput(%u) refused (registry %d)", (unsigned)slot, rc); return fromRegistry(rc); }
+
+    IOService * child = nullptr;
+    const char * name = (slot == GDHUB_SLOT_KEYBOARD) ? "GDHubKeyboardProperties" : "GDHubPointerProperties";
+    kern_return_t kr = Create(this, name, &child);
+    int cls = (kr == kIOReturnSuccess && child) ? gdhr_input_classify(reg, slot, static_cast<OSObject *>(child), ownerGen) : GDHR_CLS_NONE;
+    if (cls == GDHR_CLS_CREATING) {
+        GDLog("CreateInput(%u): Create returned before the device started", (unsigned)slot);
+        child->release();                      // Create's +1; the device registers itself at the end of its start
+        return kIOReturnSuccess;
+    }
+    if (cls != GDHR_CLS_LIVE) {
+        GDLog("CreateInput(%u): Create failed 0x%x child=%d", (unsigned)slot, (unsigned)kr, (int)(child != nullptr));
+        gdhr_ctr_add(reg, GDHR_CTR_CREATE_FAILS, 1);
+        GDHubTerminateAndRelease(static_cast<OSObject *>(gdhr_input_take(reg, slot, ownerGen, &rc)));
+        GDHubTerminateAndRelease(child);
+        return kr != kIOReturnSuccess ? kr : kIOReturnError;
+    }
+    child->release();                          // the registry holds its own reference to a started device
+    return kIOReturnSuccess;
+}
+
+// Runs on the root's default queue: the registry pointer is cleared (so nothing new can be posted), the device gets its all-up report,
+// then it is terminated. No device is a successful no-op; a stale generation is refused.
+kern_return_t IMPL(GDHubVirtualHID, DestroyInput)
+{
+    if (slot != GDHUB_SLOT_KEYBOARD && slot != GDHUB_SLOT_POINTER) return kIOReturnBadArgument;
+    int rc = GDHR_OK;
+    OSObject * dev = static_cast<OSObject *>(gdhr_input_take(GDHubReg(), slot, ownerGen, &rc));
+    if (!dev) return fromRegistry(rc);
+    retireInput(dev);
     return kIOReturnSuccess;
 }

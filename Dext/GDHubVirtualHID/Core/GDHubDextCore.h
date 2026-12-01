@@ -3,10 +3,11 @@
  * target of the same name, where Tests/GDHubTests exercises them. Plain C99 over <stdint.h> and compiler atomic
  * builtins; no libc calls. Objects are opaque `void *` that the caller can retain and release through `gdhr_ops`.
  *
- *   1. Registry state machine (plan receiver-takeover §4.3): the process-global table of the owner user client and
- *      the pad slot, with +1 accessors, "release only after unlocking", and the atomic words.
+ *   1. Registry state machine (plan receiver-takeover §4.3): the process-global table of the owner user client, the
+ *      pad slot and (D8) the keyboard and mouse slots, with +1 accessors, "release only after unlocking", and the atomic words.
  *   2. Meter (plan §9.1): fixed-bucket histograms for `hop` and `hr`, 10 s windows, a seqlock-published summary.
  *   3. GDHubStatus2 packer and CRC-32.
+ *   4. (D8) The watchdog's per-slot rule: when a slot's neutral report is due, and the flag that stops it repeating.
  */
 #ifndef GDHubDextCore_h
 #define GDHubDextCore_h
@@ -25,6 +26,7 @@ extern "C" {
 #define GDHR_RANK_ROOT  2
 #define GDHR_RANK_TAP   3    /* T4 */
 #define GDHR_RANK_PAD   4
+#define GDHR_RANK_INPUT 5    /* D8: the keyboard and mouse device (GDHubVirtualInput). Like the pad it calls no GDHub object, so it is a leaf */
 
 /* Pad source word: who may post. T3 uses NONE and UC only (same values as GDHUB_PADSRC_* in GDHubProtocol.h). */
 #define GDHR_SRC_NONE   0
@@ -37,6 +39,15 @@ extern "C" {
 #define GDHR_PAD_STAGED    1
 #define GDHR_PAD_CREATING  2
 #define GDHR_PAD_LIVE      3
+
+/* D8: the keyboard and mouse slots (driver slots 1 and 2) have the same four states. */
+#define GDHR_SLOT_KEYBOARD  1       /* the same numbers as GDHUB_SLOT_* in GDHubProtocol.h */
+#define GDHR_SLOT_POINTER   2
+#define GDHR_INPUT_SLOTS    2
+#define GDHR_IN_NONE        0       /* the same values as GDHR_PAD_* */
+#define GDHR_IN_STAGED      1
+#define GDHR_IN_CREATING    2
+#define GDHR_IN_LIVE        3
 
 /* Results. */
 #define GDHR_OK          0
@@ -123,6 +134,15 @@ typedef struct gdhr_ops {
     void  (*release)(void *object);       /* called only after the registry lock has been dropped */
 } gdhr_ops;
 
+/* One keyboard or mouse slot (D8): the same life cycle as the pad's, without its arbitration words. All guarded by the registry lock. */
+typedef struct gdhr_input_slot {
+    uint32_t        state;                /* GDHR_IN_* */
+    uint32_t        specCrc;
+    void           *dev;                  /* retained, LIVE only */
+    void           *spec;                 /* retained, STAGED..LIVE */
+    uint64_t        gen;                  /* owner generation that staged it */
+} gdhr_input_slot;
+
 typedef struct gdhr {
     void           *lock;                 /* installed once by compare-and-swap */
     uint32_t        ready;                /* set after `ops` is stored */
@@ -139,6 +159,7 @@ typedef struct gdhr {
     void           *tapQueue;             /* retained default queue of that tap, for DispatchAsync pokes */
     uint32_t        padSpecCrc;
     uint64_t        padGen;               /* owner generation that staged the pad */
+    gdhr_input_slot input[GDHR_INPUT_SLOTS];     /* D8: [0] = keyboard (slot 1), [1] = mouse (slot 2); never pinned */
     /* atomic words (any thread, no lock) */
     uint32_t        padSource;
     uint32_t        desiredState;         /* INERT, COUNT, SHADOW or LIVE; starts INERT in every process */
@@ -245,6 +266,36 @@ int   gdhr_pad_is(gdhr *r, void *pad);                                       /* 
 int   gdhr_pad_classify(gdhr *r, void *pad, uint64_t gen);
 void *gdhr_copy_pad(gdhr *r);                                                /* +1 or NULL */
 uint32_t gdhr_pad_state(gdhr *r);
+
+/* ---------------------------------------------------------------------------------------------------------------
+ * D8: the keyboard and mouse slots (driver slots 1 and 2, GDHUB_SLOT_KEYBOARD and GDHUB_SLOT_POINTER). One small table beside the
+ * pad's, with the same life cycle (NONE -> STAGED -> CREATING -> LIVE, any state back to NONE) and none of the pad's extras: no
+ * source word, no tap, no mapping and no pinning. Nothing here reads or writes a pad field (padState, padSource, orphaned,
+ * desiredState, the mapping), so creating or destroying slot 1 or 2 can never touch the pad or its orphan state.
+ * `slot` is the driver's slot number (1 or 2); anything else is GDHR_E_ARG (or NULL / 0 for a lookup).
+ */
+
+int   gdhr_input_stage(gdhr *r, uint32_t slot, uint64_t gen, void *spec, uint32_t specCrc);   /* NONE -> STAGED, retains spec */
+int   gdhr_input_unstage(gdhr *r, uint32_t slot, uint64_t gen);                               /* STAGED -> NONE (idempotent) */
+/* STAGED -> CREATING. The two slots are independent: both may be CREATING at once (the engine creates the keyboard and at once the
+ * mouse, and Create() may return before a device has started). Each device knows its own slot from its personality table (GDHubSlot)
+ * and asks for that slot's spec and registers that slot only. */
+int   gdhr_input_begin_create(gdhr *r, uint32_t slot, uint64_t gen);
+void *gdhr_input_copy_spec(gdhr *r, uint32_t slot);                                           /* +1 spec of `slot` while CREATING or LIVE, else NULL */
+int   gdhr_input_started(gdhr *r, uint32_t slot, void *dev);                                  /* CREATING -> LIVE, retains dev; any other state of `slot`: GDHR_E_STATE */
+void  gdhr_input_stopped(gdhr *r, void *dev);                                                 /* LIVE (this device) -> NONE; no-op for a stranger */
+/* Destroy: the registry pointer is cleared and the device is returned (+1, the registry's own reference moves to the caller), or
+ * NULL. `gen` 0 takes whatever is there (root Stop, abort paths); a stale generation yields GDHR_E_NOT_OWNER in *rc and leaves
+ * the slot alone. Any state returns to NONE. */
+void *gdhr_input_take(gdhr *r, uint32_t slot, uint64_t gen, int *rc);
+int   gdhr_input_classify(gdhr *r, uint32_t slot, void *dev, uint64_t gen);                   /* GDHR_CLS_* as for the pad */
+void *gdhr_copy_input(gdhr *r, uint32_t slot);                                                /* +1 or NULL (LIVE only) */
+uint32_t gdhr_input_state(gdhr *r, uint32_t slot);                                            /* GDHR_IN_*; NONE for a bad slot */
+/* The owner goes away: exactly gdhr_release_owner_pin, and in the same critical section every keyboard and mouse slot of that
+ * owner is emptied and its device handed back in inputs[slot - 1] (+1, NULL where there was none) for the caller to terminate.
+ * Input slots are NEVER pinned, whatever drives the pad: a pinned pad stays pinned, its keyboard and mouse do not. Pass NULL for
+ * `inputs` only if no input slot can exist (then they are left alone). */
+void *gdhr_release_owner_all(gdhr *r, void *uc, uint64_t nowTicks, uint64_t orphanTicks, int *pinned, void *inputs[GDHR_INPUT_SLOTS]);
 
 /* Atomic words and counters (lock-free). */
 uint32_t gdhr_pad_source(const gdhr *r);
@@ -424,6 +475,26 @@ typedef struct gdh_parity {
 
 void gdh_parity_write(gdh_parity *p, const gdh_parity_rec *rec);   /* single writer */
 int  gdh_parity_read(const gdh_parity *p, gdh_parity_rec *out);    /* 1 = consistent copy; 0 = writer busy for 8 tries */
+
+/* ---------------------------------------------------------------------------------------------------------------
+ * D8: the heartbeat watchdog, per slot. The user client records one "last activity" time (a heartbeat, a post or a neutral request
+ * from the owner). When it is older than the timeout, each live slot gets its neutral report ONCE; the slot's flag then stays set
+ * until that slot's next successful post clears it, so a silent client is neutralised once per silence, not every 250 ms.
+ *  - Slot 0 (the pad): as before D8, and only while the engine drives it. While the receiver tap drives the pad (padSource TAP) the
+ *    engine may be silent or stopped (plan 6.4) and the tap has its own silence neutral, so the pad is skipped.
+ *  - Slots 1 and 2 (keyboard, mouse): whatever drives the pad. A held key must never outlive a dead engine, tap or no tap.
+ */
+#define GDH_WD_SLOTS 3                        /* driver slots 0, 1 and 2 */
+typedef struct gdh_watchdog {
+    uint32_t neutralised[GDH_WD_SLOTS];       /* atomic words: 1 = this slot has had its neutral since its last post */
+} gdh_watchdog;
+
+void gdh_wd_reset(gdh_watchdog *w);                     /* hello: every flag clear */
+void gdh_wd_posted(gdh_watchdog *w, uint32_t slot);     /* a successful post to `slot` (or its creation) clears its flag */
+/* 1 exactly once per silence for a slot that is created, not yet neutralised, has seen activity (last != 0) and has been silent for
+ * more than timeoutTicks; the flag is set by the call that returns 1, so the caller posts the neutral. `padSource` (a GDHR_SRC_*
+ * value) matters for slot 0 only. A bad slot is never due. */
+int  gdh_wd_due(gdh_watchdog *w, uint32_t slot, int created, uint64_t last, uint64_t now, uint64_t timeoutTicks, uint32_t padSource);
 
 /* ---------------------------------------------------------------------------------------------------------------
  * Meter (plan §9.1). 61 bounded buckets: edges at 1, 2, 3, 5, 8, 12, 18 and 25 us (so a p50 of a few microseconds

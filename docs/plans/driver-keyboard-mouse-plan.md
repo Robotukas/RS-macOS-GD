@@ -171,8 +171,8 @@ changes before the owner says so (safety rule 5 of docs/plans/app-profiles-plan.
 
 | # | Phase | Done when | Status |
 |---|---|---|---|
-| 1 | D8a Driver: the input class, slots 1 and 2 in the registry, root and user client, per-slot watchdog, capabilities (branch) | Dext and core tests green; build check passes for driver 25 (not installed) | ▶ current |
-| 2 | D8b Engine: `DriverHIDSink`, the queue hand-off, `keysPath`, the gate, path changes and the journal, the heartbeat, the test-key op; the strip line and Driver menu lines (branch) | Tests green | planned |
+| 1 | D8a Driver: the input class, slots 1 and 2 in the registry, root and user client, per-slot watchdog, capabilities (branch) | Dext and core tests green; build check passes for driver 25 (not installed) | ✅ done 2026-12-01: tests 2356 + 200, build check passed (branch) |
+| 2 | D8b Engine: `DriverHIDSink`, the queue hand-off, `keysPath`, the gate, path changes and the journal, the heartbeat, the test-key op; the strip line and Driver menu lines (branch) | Tests green | ▶ current |
 | 3 | D8c Merge, install driver 25 (U1–U7, compare, crash watch) and measure 1–5; set the country code | Devices up; TextEdit typed; stuck-key release, sleep, keys by position, wheel and repeat measured | planned |
 | 4 | D8d Pointer speeds and wheel tuned in the engine (no driver change), row 24 v3 built | Tests green; installed app-only | planned |
 | 5 | D8e The owner: row 24 v3; Dune Awakening in GeForce NOW during play | The owner's answers recorded | planned |
@@ -195,6 +195,16 @@ test runs haiku/low; opus/high only for a dext bug sonnet cannot fix. One implem
 ## Questions for the owner
 
 None.
+
+## Built
+
+- **D8a (2026-12-01)**: one class `GDHubVirtualInput` for both devices; it reads its slot from its own property table (`GDHubSlot`
+  1 or 2 in `GDHubKeyboardProperties` / `GDHubPointerProperties`), so both can be made at once; registry slots 1 and 2 (never
+  pinned; `gdhr_release_owner_all`), the root's `CreateInput`/`DestroyInput`, the user client per slot (create before the orphan
+  path), the watchdog per slot in the core (`gdh_wd_due`), hello's capability bits. No selector or protocol change. For D8b:
+  `createDevice` answers NotReady when the device has not started yet (nothing kept: retry); post lengths 31 and 3 (keyboard),
+  8 (mouse). Measured at the install (D8c): that a made device carries `GDHubSlot` (log "input start: slot …"), and whether
+  `SetPowerState` reaches it (no `JoinPMTree`, as the pad).
 
 ## Answers
 
