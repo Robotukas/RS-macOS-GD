@@ -447,8 +447,18 @@ leaves the trigger values out.
   volume going up and down, as well prfile colour to bue"; the sound "went down". The combos step was not judged
   ("pad state unknown"); the run recorded 166 consumer (volume) reports during the combos. So G2 changed the volume
   during Profile + G2, which the "Profile held" rule (P5) is there to stop; and the judge could not read the pad twice.
-  G2 and G3 alone change the volume again afterwards (pass). **Open: find out why** (G2 down before Profile? the
-  temporary mute? the 166 reports), and why the pad state is unknown in rows 23 and 24.
+  G2 and G3 alone change the volume again afterwards (pass).
+  **Why (read from the recording, 2026-12-01 16:50):** the order of the two presses. In the three attempts the owner
+  pressed Profile first 120 times and G2 first 24 times (G2 1–61 ms before Profile, most under 25 ms: "at the same time").
+  Replaying `ControllerFrameEdges` on the frames: with Profile first every volume press fell inside the silence (the last
+  attempt: 69 of 69); with G2 first none did, because the rule arms the silence only when Profile goes down with no G2–G4
+  down, and such a press is no combo at all: G2 reaches the pad and the volume, and Profile's release is a **step**, not
+  the jump (the colour the owner saw). The controller's own volume report lags the G2 frame by 12–105 ms, so arming the
+  silence when Profile arrives would still miss 10 of the 24 (the report came less than 8 ms after Profile, or before it).
+  **Why the pad state was unknown:** the Developer pad reader starts afresh with each run window (15:39:12, 15:42:20); the
+  virtual pad answers no GetReport (no "seeded" line), and it reports only on a change. So a step right after the start
+  whose right answer is "the pad gets nothing" can never be judged (row 24 combos), and the first press after the start is
+  judged from nothing (row 23 B in Red).
 - **Row 25 `keys-mouse-reach` v1 (15:56, stopped 16:03 at the "Direct mouse input OFF" step):** TextEdit on the Mac: "All
   of it" (gdhub typed, the pointer moved in a square, a right-click menu). **A GeForce NOW game: "All of it"** too, so the
   engine's posted keys and mouse reach a GFN stream; no driver keyboard is needed for GFN. Shadow PC: not run yet (row 25
