@@ -269,10 +269,17 @@ turbo, layers and long or double presses stay out.
   input" is on (output-layer §1, NVIDIA a_id 4868), so posted events probably do not reach a GFN stream then; Shadow is not
   known. Row 25 asks in each place. If a place does not see them, the fix is a keyboard and mouse of GDHub's own driver
   (driverkit-dext-design D8): a driver update, which needs the owner's word first (safety rule 5).
-- **UI** (in P6, from mockup `docs/mockups/keyboard-mouse.html`): the control's Mapping menu gains "Keyboard key…" (a
-  small window: press the key, with ⇧ ⌃ ⌥ ⌘ if wanted; Use or Cancel) and "Mouse ▸" (Left click, Right click, Middle
-  click, Back, Forward, Wheel up, Wheel down); a stick's label opens the stick choice above. Labels show what is sent
-  ("A → ⇧ W", "RT → Left click").
+- **Media keys** (`.key` on HID page 12): Volume up, Volume down, Mute, Play/Pause, Next track, Previous track, posted as
+  the system-defined events a keyboard's media keys make.
+- **UI** (in P6, from mockup `docs/mockups/keyboard-mouse.html` v2): a control's Mapping menu is its header, its built-in
+  item if it has one, then four submenus, **Controller ▸** (the game pad outputs), **Media ▸**, **Keyboard ▸** (the
+  current key, up to five recent keys, "Choose on the keyboard…") and **Mouse ▸** (Left click, Right click, Middle click,
+  Back, Forward, Wheel up, Wheel down), then Nothing, Reset to default, Re-learn (the owner, 2026-12-01: "Group
+  Controller, Media, Keyboard and Mouse into a sub-menu."). "Choose on the keyboard…" opens an on-screen Mac keyboard
+  (British ISO, plus F13–F19, Home, End, Page Up/Down, ⌦, Insert) where keys and ⇧ ⌃ ⌥ ⌘ are clicked with the mouse, so a
+  combination macOS keeps for itself (⌘ Tab, ⌘ Space) can be chosen; a typed key works too (the owner: "pressing a macOS
+  system key takes priority. Allow choosing keyboard buttons by selecting them with the mouse."). A stick's label opens
+  the stick choice above. Labels show what is sent ("A → ⇧ W", "RT → Left click").
 
 ## Templates (each a Developer-mode template; Back always there; every ask lists every outcome)
 
@@ -434,7 +441,7 @@ Mapping; hidden, not greyed; the way out at the top.
 
 ## Questions for the owner
 
-- K's mockup `docs/mockups/keyboard-mouse.html`: OK, or what to change (sent 2026-12-01).
+- K's mockup `docs/mockups/keyboard-mouse.html` v2 (v1 reviewed 2026-12-01: submenus, the on-screen keyboard): OK, or what to change.
 - After row 25, if GeForce NOW or Shadow do not see the keys: the driver's own keyboard and mouse (a driver update)?
 
 ## Answers
