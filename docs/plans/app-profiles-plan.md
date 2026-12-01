@@ -588,7 +588,7 @@ Mapping; hidden, not greyed; the way out at the top.
 
 ## Questions for the owner
 
-Open: **D8, a keyboard and mouse of GDHub's own driver**, so keys and the mouse reach a GeForce NOW game (it reads only devices in a stream; 2026-12-01 18:12). Planned in docs/plans/driver-keyboard-mouse-plan.md (v2); the owner approved it 2026-12-01 18:34 ("Approve").
+Open: **D8, a keyboard and mouse of GDHub's own driver**, so keys and the mouse reach a GeForce NOW game (it reads only devices in a stream; 2026-12-01 18:12). Planned in docs/plans/driver-keyboard-mouse-plan.md (v2); the owner approved it 2026-12-01 18:34 ("Approve"). **Done for GeForce NOW**: driver 25 installed 19:41; the owner, 19:49, SAX left → 1 in Notes and in a GeForce NOW game: "Works in both".
 
 ## Answers
 
