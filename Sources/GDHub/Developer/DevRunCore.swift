@@ -1397,7 +1397,7 @@ struct DevRunCore {
         // A pad that said nothing before the step but spoke during the ready phase is known by then.
         var entry = c.entry ?? (c.reports.contains { $0.tNs < ws } ? PadDecodedState.neutral : nil)
         // Still nothing: the Developer pad reader starts afresh with each run, the virtual pad answers no GetReport and reports only on a change,
-        // so a step whose right answer is "the pad gets nothing" never hears from the pad at all (row 24, 2026-12-01). The receiver frame just
+        // so a step whose right answer is "the pad gets nothing" never hears from the pad at all (the retired profiles-combo-fast row, 2026-12-01). The receiver frame just
         // before the window opened was at rest (`summary(for:).neutral`, which also needs none of the step's digital controls active), and a
         // controller at rest gives a neutral pad under any mapping: so the pad was at rest. No frame before the window, or one that was not at
         // rest: still unknown.

@@ -326,8 +326,8 @@ template tests check row 21. The first row 19 run (2026-11-30 08:35, version 1: 
 | 21 | `hold-check` | GDHub holds the controller | P3 | Under the hold: the bar stays lit 2 min; set up again after the controller is switched off and on, and after the Mac sleeps and wakes; after 10 min with a full-screen app in front, the bar still lit and the mode held; paddles and SAX send their buttons; G2–G4 change the volume; turning the setting off gives the controller back |
 | 22 | `profiles-switch` | Profiles: Profile and Profile + G1…G5 | P7 | A test set of three profiles (red, blue, white; B on A in one): short presses step and wrap; Profile + G1…G3 jump; the bar and the pad follow |
 | 23 | `profiles-front-app` | Profiles: the app in front | P7 | The test set bound to Finder: the owner switches to Finder and back; the bar and the pad follow |
-| 24 | `profiles-combo-fast` | Profiles: Profile + G2 as fast as you can | P7 | Ten fast Profile + G2 combos: the volume does not move, and the pad gets nothing from G2 |
-| 25 | `keys-mouse-reach` | Keyboard and mouse: where they reach | K, P7 | The owner opens each place in turn (TextEdit on the Mac, a text box in a GeForce NOW game, Notepad in Shadow; v1 asked for GeForce NOW twice, with a "Direct mouse input" setting the Mac app does not have); 5 s after Go GDHub types `gdhub`, moves the pointer in a square and right-clicks; the owner answers what came through, every outcome listed |
+| ~~24~~ | `profiles-combo-fast` | Profiles: Profile + G2 as fast as you can | P7 | **Retired 2026-12-01** (the owner: "If you press and hold Profile, and press g2 it always works"; the recording agreed, 120 of 120). Old runs still read. |
+| 24 | `keys-mouse-reach` | Keyboard and mouse: where they reach | K, P7 | The owner opens each place in turn (TextEdit on the Mac, a text box in a GeForce NOW game, Notepad in Shadow; v1 asked for GeForce NOW twice, with a "Direct mouse input" setting the Mac app does not have); 5 s after Go GDHub types `gdhub`, moves the pointer in a square and right-clicks; the owner answers what came through, every outcome listed | Row 25 until 2026-12-01.
 
 **Rows 22–25 built 2026-12-01 (not installed):** `profiles-switch` (18 steps: test set in; B in Red; Profile short press and the bar, B in Blue,
 press and bar, press and bar (wraps); Profile + G3, G2, G1, G4, each with the bar; own profiles back), `profiles-front-app` (9: test set bound to
@@ -476,7 +476,11 @@ leaves the trigger values out.
     otherwise it stays "pad state unknown". (Built: a judged step's window opens only while Go is set, and any frame not at
     rest withdraws Go, so for those steps that frame is always at rest.)
   - **Built and installed 2026-12-01 17:23** (engine steady, layout, mapping and profiles unchanged); tests 2329 + 200.
-    To check: row 24 again, both at once in any order.
+    The owner, asked to run row 24 again (17:46): "I think ot very silly to say. Press together as quick as possible. It never
+    will be same sequance, because of use physics. When pres profile and g2 it change colour other wise volume down if is a
+    mistake with speed. What is you purpose of test?"; then (17:47) **"I you press and hold Profile, and press g2 it always
+    works"**. That is the result for P7: held Profile then G2 switches every time with the volume still (the recording: 120
+    of 120). Row 24 `profiles-combo-fast` is retired; `keys-mouse-reach` is picker row 24 from the next install.
 - **Row 25 `keys-mouse-reach` v1 (15:56, stopped 16:03 at the "Direct mouse input OFF" step):** TextEdit on the Mac: "All
   of it" (gdhub typed, the pointer moved in a square, a right-click menu). **A GeForce NOW game: "All of it"** too, so the
   engine's posted keys and mouse reach a GFN stream; no driver keyboard is needed for GFN. Shadow PC: not run yet (row 25
@@ -569,7 +573,7 @@ Mapping; hidden, not greyed; the way out at the top.
 
 ## Questions for the owner
 
-None open. Row 25 in Shadow may bring one (the driver's own keyboard and mouse if Shadow does not see the keys; GeForce NOW does).
+None open. Row 24 (keys and mouse) in Shadow may bring one (the driver's own keyboard and mouse if Shadow does not see the keys; GeForce NOW does).
 
 ## Answers
 

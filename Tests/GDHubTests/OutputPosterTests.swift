@@ -388,7 +388,7 @@ final class OutputPosterTests: XCTestCase {
         XCTAssertEqual(file.read(), [])
     }
 
-    // MARK: Developer mode's test (row 25)
+    // MARK: Developer mode's test (row 24)
 
     func testTheTestIsRefusedWithAReasonWithoutThePermission() {
         let r = PosterRig()

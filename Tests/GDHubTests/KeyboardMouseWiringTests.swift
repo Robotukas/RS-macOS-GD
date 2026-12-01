@@ -133,7 +133,7 @@ final class KeyboardMouseWiringTests: XCTestCase {
     }
 }
 
-/// Row 25's command over the link: the app asks, the engine's poster refuses with a reason or runs, and the result comes back to the caller.
+/// Row 24's command over the link: the app asks, the engine's poster refuses with a reason or runs, and the result comes back to the caller.
 @MainActor
 final class KeysTestInputLinkTests: XCTestCase {
     private final class FakeInput: InputTesting, @unchecked Sendable {

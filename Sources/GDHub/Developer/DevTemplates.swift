@@ -41,7 +41,7 @@ enum DevTemplates {
                                "gkeys-volume", "t7-rt-hold-toggle", "t8-latency", "echo-survey", "remap-paddles", "remap-triggers",
                                "hw-read", "hw-lights", "hw-software-mode", "hw-profile-to-app", "hw-gkeys-to-app", "hw-after-power-off",
                                "hw-light-rewrite", "hw-every-control", "hold-check",
-                               "profiles-switch", "profiles-front-app", "profiles-combo-fast", "keys-mouse-reach"]
+                               "profiles-switch", "profiles-front-app", "keys-mouse-reach"]
 
     /// `~/Library/Application Support/GDHub/dev-scripts/` (or under `GDHUB_SUPPORT_DIR`).
     static var folderURL: URL { MappingStore.defaultURL(fileName: "dev-scripts") }

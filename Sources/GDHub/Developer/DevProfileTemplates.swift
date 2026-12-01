@@ -1,19 +1,19 @@
 import Foundation
 
-// Picker rows 22 to 25 (docs/plans/app-profiles-plan.md, "Templates"): the owner's checks of switching profiles and of keys and mouse.
+// Picker rows 22 to 24 (docs/plans/app-profiles-plan.md, "Templates"): the owner's checks of switching profiles and of keys and mouse.
 //   22 `profiles-switch`     Profile and Profile + G1...G5, on a test set of three profiles
 //   23 `profiles-front-app`  the app in front picks the profile (the test set bound to Finder)
-//   24 `profiles-combo-fast` Profile + G2 as fast as you can: the volume does not move, the pad gets nothing from G2
-//   25 `keys-mouse-reach`    where the engine's keys and mouse reach (TextEdit, GeForce NOW with Direct mouse input on and off, Notepad in Shadow)
-// Rows 22 to 24 run under the hold (`underHold`, `requires.hold`) and begin the engine's test set with the `testSet` op (Red, Blue, White; Blue sends
+//   24 `keys-mouse-reach`    where the engine's keys and mouse reach (TextEdit, a GeForce NOW game, Notepad in Shadow PC)
+// `profiles-combo-fast` (Profile + G2 as fast as you can) was retired 2026-12-01: holding Profile then pressing G2 always works.
+// Rows 22 and 23 run under the hold (`underHold`, `requires.hold`) and begin the engine's test set with the `testSet` op (Red, Blue, White; Blue sends
 // B as A), so the owner's own profiles are never touched: the set ends with the run, with the run's connection, and after a crash at the engine's next
-// start. The pad is judged by the run (a recorded press), the bar by a question. Row 25 needs the engine's `keysAllowed` (`requires.keys`).
+// start. The pad is judged by the run (a recorded press), the bar by a question. Row 24 needs the engine's `keysAllowed` (`requires.keys`).
 // Every question lists every outcome in plain words (the owner's rule of 2026-11-30): a "nothing happened" answer near the top, then each kind of
 // result, then "Something else" and "Not sure"; the typed-answer box is part of every ask. Nothing is named by an internal id.
 
 extension DevBuiltins {
     static func profileTests(layout: ControlLayout) -> [DevTemplate] {
-        [profilesSwitch(layout: layout), profilesFrontApp(layout: layout), profilesComboFast(layout: layout), keysMouseReach()]
+        [profilesSwitch(layout: layout), profilesFrontApp(layout: layout), keysMouseReach()]
     }
 
     // MARK: Answers
@@ -114,7 +114,7 @@ extension DevBuiltins {
                 + "(Red, Blue, White; Blue sends B as A), then checks that short presses of Profile step through them and wrap round, that Profile + "
                 + "G1, G2 and G3 jump to the first, second and third, and that Profile + G4 does nothing. After every switch you say what the bar shows, "
                 + "and the pad is judged on every press (Profile and the G keys send the pad nothing; B shows as B or as A). \(setNote) The sound is "
-                + "not part of this test (row 24 does that). About 5 minutes. \(profilesPlanNote) (P7, row 22).",
+                + "not part of this test. About 5 minutes. \(profilesPlanNote) (P7, row 22).",
             recordReceiver: true, underHold: true, requires: DevTemplateRequires(hold: true), steps: steps)
     }
 
@@ -153,47 +153,6 @@ extension DevBuiltins {
 
     // MARK: Row 24
 
-    /// Row 24 `profiles-combo-fast`: ten fast Profile + G2 combos. The volume must not move (judged from the Mac's sound output and the controller's
-    /// volume-key reports) and the pad must get nothing; then G2 and G3 alone must change the volume again (the silence is lifted).
-    static func profilesComboFast(layout: ControlLayout) -> DevTemplate {
-                func label(_ id: String) -> String { layout.control(id: id)?.label ?? id }
-        let g2 = label("g2"), g3 = label("g3")
-        var combos = padPress("combos", ["profile", "g2"], title: "Press Profile and \(g2) together, ten times, as fast as you can",
-                              detail: "Press both at once, let go of both, and again, ten times in all, as fast as you can. Profile + \(g2) jumps to the second profile: "
-                                  + "the Mac's sound must not move and the pad must get nothing.",
-                              buttons: [], times: 10, seconds: 30, volume: .unchanged)
-        combos = requiring(["g2": "built_in"], combos)
-        let sound = ["Nothing: the sound did not change and no volume display showed", "The sound went down", "The sound went up", "The sound muted",
-                     "A volume display showed on screen but the sound did not change", "I could not tell"] + closing
-        var down = padPress("volume-g2", ["g2"], title: "Press \(g2) once", detail: "On its own it still turns the Mac's sound down: the silence of the combos must be lifted.",
-                            buttons: [], volume: .changes)
-        down = requiring(["g2": "built_in"], down)
-        var up = padPress("volume-g3", ["g3"], title: "Press \(g3) once", detail: "On its own it turns the Mac's sound up again.", buttons: [], volume: .changes)
-        up = requiring(["g3": "built_in"], up)
-        let steps: [DevStep] = [
-            engineAsk("start", "The test profiles are in. Set the Mac's sound to about half and not muted. What colour is the bar?",
-                      "Look at the light bar on the controller. The Mac's own speakers, not a headset with its own volume wheel.", choices: barAtStart,
-                      ops: [DevControllerOpSpec(op: "testSet")]),
-            combos,
-            barAsk("bar", "What colour is the bar now?", "Profile + \(g2) jumps to the second profile, Blue. Look at the light bar on the controller."),
-            engineAsk("sound", "What did the Mac's sound do while you pressed?", "Listen, and watch the screen for a volume display.", choices: sound),
-            down,
-            up,
-            engineAsk("end", "Your own profiles are put back now. What does the bar show?", "Look at the light bar on the controller.", choices: barAtEnd,
-                      ops: [DevControllerOpSpec(op: "testSetEnd")]),
-        ]
-        return DevTemplate(
-            id: "profiles-combo-fast", version: 1, title: "Profiles: Profile + G2 as fast as you can (P7)",
-            notes: "Run it with Controller → Let GDHub run the controller turned on, the Mac's sound at about half and not muted (the Mac's own speakers: a "
-                + "headset with its own volume wheel cannot be checked), and G2 and G3 at their built-in functions in Mapping. It puts three test profiles "
-                + "in, then you press Profile and G2 together ten times as fast as you can. The Mac's sound must not move (the run watches the sound "
-                + "output and the controller's volume-key reports) and the pad must get nothing from G2; a question asks what you heard and saw. Then G2 "
-                + "and G3 on their own must change the sound again. \(setNote) About 3 minutes. \(profilesPlanNote) (P7, row 24).",
-            recordReceiver: true, underHold: true, requires: DevTemplateRequires(hold: true), steps: steps)
-    }
-
-    // MARK: Row 25
-
     /// What can come through, every outcome in plain words (typed answers are always possible too).
     static let reachAnswers = [
         "Nothing happened",
@@ -209,7 +168,7 @@ extension DevBuiltins {
         "Something else", "Not sure",
     ]
 
-    /// Row 25 `keys-mouse-reach`: for each place the owner opens it and presses Go (the answer to the first question); then the run asks the engine to
+    /// Row 24 `keys-mouse-reach`: for each place the owner opens it and presses Go (the answer to the first question); then the run asks the engine to
     /// type `gdhub`, move the pointer in a square and right-click, 5 seconds later, and the next question asks what came through.
     static func keysMouseReach() -> DevTemplate {
         func place(_ key: String, _ name: String, open: String) -> [DevStep] {
@@ -235,7 +194,7 @@ extension DevBuiltins {
                 + "it and press Go in GDHub, then click into the place within 5 seconds: the engine then types gdhub, moves the pointer in a square and "
                 + "right-clicks, and you say what came through (nothing, all of it, or each part alone). GDHub sends nothing while its own window is in front, "
                 + "so click into the place; nothing is changed on the controller or in your profiles. If a place does not see the keys, the way on is a "
-                + "keyboard and mouse of GDHub's own driver, which is a driver update and needs your word first. About 4 minutes. \(profilesPlanNote) (K, row 25).",
+                + "keyboard and mouse of GDHub's own driver, which is a driver update and needs your word first. About 4 minutes. \(profilesPlanNote) (K, row 24).",
             recordReceiver: nil, requires: DevTemplateRequires(keys: true), steps: steps)
     }
 }

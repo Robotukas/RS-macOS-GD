@@ -126,9 +126,6 @@ final class DevTemplateTests: XCTestCase {
             if t.id == "hold-check" {
                 // Row 21: only its three G-key volume steps need the built-in functions; the rest runs on any mapping.
                 XCTAssertEqual(t.steps.filter { $0.requires != nil }.map(\.id), ["volume-g2", "volume-g3", "volume-g4"], t.id)
-            } else if t.id == "profiles-combo-fast" {
-                // Row 24: the combos and the two G-key volume steps need the built-in functions; the rest runs on any mapping.
-                XCTAssertEqual(t.steps.filter { $0.requires != nil }.map(\.id), ["combos", "volume-g2", "volume-g3"], t.id)
             } else if t.id.hasPrefix("remap-") || t.id == "gkeys-volume" || t.id == "hw-gkeys-to-app" {
                 XCTAssertTrue(t.steps.allSatisfy { $0.requires != nil }, t.id)
             } else {
@@ -208,7 +205,7 @@ final class DevTemplateTests: XCTestCase {
     func testBundledFilesAreTheGeneratorsOutputAndValidate() throws {
         let entries = DevTemplates.load(folder: fresh(), layout: layout)
         let generated = DevBuiltins.generate(layout: layout)
-        XCTAssertEqual(entries.map(\.id), generated.map(\.id), "full, sticks, gkeys, paddles-sax-echo, remap-g1-as-y, remap-swap-a-b, gkeys-volume, t7-rt-hold-toggle, t8-latency, echo-survey, remap-paddles, remap-triggers, hw-read, hw-lights, hw-software-mode, hw-profile-to-app, hw-gkeys-to-app, hw-after-power-off, hw-light-rewrite, hw-every-control, hold-check, profiles-switch, profiles-front-app, profiles-combo-fast, keys-mouse-reach, in that order")
+        XCTAssertEqual(entries.map(\.id), generated.map(\.id), "full, sticks, gkeys, paddles-sax-echo, remap-g1-as-y, remap-swap-a-b, gkeys-volume, t7-rt-hold-toggle, t8-latency, echo-survey, remap-paddles, remap-triggers, hw-read, hw-lights, hw-software-mode, hw-profile-to-app, hw-gkeys-to-app, hw-after-power-off, hw-light-rewrite, hw-every-control, hold-check, profiles-switch, profiles-front-app, keys-mouse-reach, in that order")
         for (entry, want) in zip(entries, generated) {
             XCTAssertEqual(entry.source, .builtIn)
             XCTAssertEqual(entry.url.lastPathComponent, DevBuiltins.fileName(for: want))
@@ -542,7 +539,7 @@ final class DevTemplateTests: XCTestCase {
 
     func testAMissingFolderIsFine() {
         let entries = DevTemplates.load(folder: fresh().appendingPathComponent("nope"), layout: layout)
-        XCTAssertEqual(entries.count, 25)
+        XCTAssertEqual(entries.count, 24)
     }
 
     func testWarningsKeepATemplateRunnable() throws {
@@ -656,8 +653,8 @@ final class DevTemplateTests: XCTestCase {
             "remap-triggers": "f712c4cf913666ca4e3106c5b8a7e9c2a80a7e14a01718f85c2c4c01f947af18",
         ]
         let generated = DevBuiltins.generate(layout: layout)
-        // rows 13-25 (controller tests, profiles, keys) are new files; only rows 1-12 are pinned
-        XCTAssertEqual(Set(generated.map(\.id)).subtracting(DevTemplates.builtInOrder.suffix(13)), Set(pinned.keys))
+        // rows 13-24 (controller tests, profiles, keys) are new files; only rows 1-12 are pinned
+        XCTAssertEqual(Set(generated.map(\.id)).subtracting(DevTemplates.builtInOrder.suffix(12)), Set(pinned.keys))
         for t in generated where pinned[t.id] != nil {
             XCTAssertEqual(DevRunReportStore.templateSha256(t), pinned[t.id], "\(t.id) changed")
         }
@@ -666,7 +663,7 @@ final class DevTemplateTests: XCTestCase {
     // MARK: echo survey (picker row 10) and the record kind
 
     func testTheEchoSurveyIsRowTenAmongTheBuiltInsAndAfterNineExistingOnes() {
-        XCTAssertEqual(DevTemplates.builtInOrder.count, 25)
+        XCTAssertEqual(DevTemplates.builtInOrder.count, 24)
         XCTAssertEqual(DevTemplates.builtInOrder[9], "echo-survey", "appended: rows 1 to 9 keep their numbers")
         XCTAssertEqual(DevTemplates.builtInOrder[10], "remap-paddles", "row 11, appended after the survey")
         XCTAssertEqual(DevTemplates.builtInOrder[11], "remap-triggers", "row 12")
@@ -679,7 +676,7 @@ final class DevTemplateTests: XCTestCase {
         let ids = DevTemplates.load(folder: dir, layout: layout).map(\.id)
         XCTAssertEqual(ids.firstIndex(of: "echo-survey"), 9)
         XCTAssertEqual(ids.firstIndex(of: "remap-triggers"), 11)
-        XCTAssertEqual(ids.firstIndex(of: "volume-spike"), 25)
+        XCTAssertEqual(ids.firstIndex(of: "volume-spike"), 24)
     }
 
     /// Review of S4, finding 6: the bar shows the checklist part of the notes on one line (the picks, the Profile warning,

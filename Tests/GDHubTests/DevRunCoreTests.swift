@@ -521,7 +521,7 @@ final class DevRunCoreTests: XCTestCase {
         XCTAssertEqual(r.verdict(0), .pass, "a resting receiver frame stands in for the missing pad state")
     }
 
-    /// Row 24 (2026-12-01): the Developer pad reader starts afresh with each run and the virtual pad reports only on a change, so a step whose
+    /// The retired profiles-combo-fast row (2026-12-01): the Developer pad reader starts afresh with each run and the virtual pad reports only on a change, so a step whose
     /// right answer is "the pad gets nothing" never hears from the pad. A controller at rest gives a neutral pad under any mapping.
     func testAStepWhoseRightAnswerIsNothingOnThePadIsJudgedFromARestingReceiver() {
         let r = Rig()
