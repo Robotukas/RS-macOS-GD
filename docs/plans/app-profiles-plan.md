@@ -418,12 +418,17 @@ Mapping; hidden, not greyed; the way out at the top.
   app in front's profiles, numbered 1…5, with a tick on the current one; "New profile…" (name and folder), "Rename
   "<name>"…", "Colour ▸", "Delete "<name>"…" (hidden when it is the only one; asks first, a copy stays in the backups);
   "Edit profiles…" (the owner, 2026-12-01: "we do have edit profile but I don't see there to add new or delete profile").
-- **Folders** (the owner, 2026-12-01: "allow to organise profiles with Folder and subfolder structure"): Profiles mode has
-  a library, a tree of folders and subfolders (any depth) holding the profiles; a folder's menu: New subfolder…, New
+- **Folders** (the owner, 2026-12-01: "allow to organise profiles with Folder and subfolder structure"; on v7: "This list
+  will get very long once you have plenty of games and apps. We need a left panel for Folder, with a subfolder, maybe."):
+  Profiles mode is two panels: on the left a search field, "Any other app", and the tree of folders and subfolders (any
+  depth, with counts), which hold games/apps and profiles alike; on the right what is in the selected folder (its games
+  with their numbered profile chips and "+", then its unused profiles); search covers every folder. On a narrow window the
+  panels stack. The chip's menu stays short: the app in front's profiles, "Other profiles ▸" following the folders, then
+  the profile actions. The tree of folders and subfolders (any depth) holds the profiles; a folder's menu: New subfolder…, New
   profile here…, Rename…, Move to ▸, Delete folder… (its contents move up; no profile is deleted with a folder); a
   profile's menu adds Move to folder ▸ and Add to app ▸; drag and drop moves too. Picking a profile for an app follows
-  the folders in sideways menus. The file gains `folders` (`{id, name, parent}`) and each profile an optional `folder`
-  id, both additive (an older file reads as all at the top level); the engine ignores folders.
+  the folders in sideways menus. The file gains `folders` (`{id, name, parent}`), and each profile and each app entry an optional
+  `folder` id, both additive (an older file reads as all at the top level); the engine ignores folders.
 - **Profiles mode:**
   - In the toolbar, beside Edit layout and Mapping; a `ModeGate` mode, shown when the setting is on, so profiles can be
     edited while the controller is off.
@@ -489,7 +494,7 @@ Mapping; hidden, not greyed; the way out at the top.
 
 ## Questions for the owner
 
-- K's mockup `docs/mockups/keyboard-mouse.html` v4 (v1–v3 reviewed 2026-12-01: submenus, the on-screen keyboard, submenus sideways; v4: the Developer menu, the chip's profile actions, folders; v5: the turn-off timer in the Controller menu, developer things hidden; v6: symbols on the labels, words in tooltips; v7: G1–G5 symbol only): OK, or what to change.
+- K's mockup `docs/mockups/keyboard-mouse.html` v4 (v1–v3 reviewed 2026-12-01: submenus, the on-screen keyboard, submenus sideways; v4: the Developer menu, the chip's profile actions, folders; v5: the turn-off timer in the Controller menu, developer things hidden; v6: symbols on the labels, words in tooltips; v7: G1–G5 symbol only, mouse drawings; v8: the left folder panel): OK, or what to change.
 - After row 25, if GeForce NOW or Shadow do not see the keys: the driver's own keyboard and mouse (a driver update)?
 
 ## Answers
