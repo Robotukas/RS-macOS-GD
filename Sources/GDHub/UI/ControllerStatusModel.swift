@@ -56,8 +56,14 @@ final class ControllerStatusModel: ObservableObject {
     /// engine post them (`keysAllowed`, Accessibility). false in in-app mode and before the engine says. Developer mode's row 24 reads `keysAllowed`.
     @Published private(set) var keysNeeded = false
     @Published private(set) var keysAllowed = false
-    /// Some control sends keys or the mouse and macOS has not been told GDHub may: the status strip says so, with a button for the right page.
-    var needsKeysPermission: Bool { keysNeeded && !keysAllowed }
+    /// How the engine sends keys and mouse (`KeysPath`), and the state of the driver's keyboard and mouse (the Developer-only Driver menu shows
+    /// them). nil / off in in-app mode and before the engine says; nil also for an older engine's file.
+    @Published private(set) var keysPath: KeysPath?
+    @Published private(set) var keyboardDevice = KeyDeviceState.off
+    @Published private(set) var mouseDevice = KeyDeviceState.off
+    /// Some control sends keys or the mouse, macOS has not been told GDHub may, and the keys go through that permission: the status strip says so,
+    /// with a button for the right page. Never on the driver path (`driver`, `waitingForDriver`): the driver's devices need no permission.
+    var needsKeysPermission: Bool { keysNeeded && !keysAllowed && (keysPath?.needsPermission ?? true) }
     /// The Controller menu shows "Let GDHub run the controller": only where the engine holds the controller and this copy may change it
     /// (hidden in in-app and display-only modes).
     var holdSettingAvailable: Bool { remote != nil && control == nil && canChange }
@@ -141,9 +147,12 @@ final class ControllerStatusModel: ObservableObject {
     }
 
     /// What the engine says of keys and mouse: needed by the mapping in force, and allowed by macOS.
-    func receive(keysNeeded needed: Bool, allowed: Bool) {
+    func receive(keysNeeded needed: Bool, allowed: Bool, path: KeysPath? = nil, keyboard: KeyDeviceState = .off, mouse: KeyDeviceState = .off) {
         if keysNeeded != needed { keysNeeded = needed }
         if keysAllowed != allowed { keysAllowed = allowed }
+        if keysPath != path { keysPath = path }
+        if keyboardDevice != keyboard { keyboardDevice = keyboard }
+        if mouseDevice != mouse { mouseDevice = mouse }
     }
 
     func setSleepControlHidden(_ hidden: Bool) {
@@ -227,7 +236,7 @@ final class EngineControllerFeed {
         guard now() - r.updatedAt <= Self.staleAfter else { return clear() }
         showing = true
         model.receive(r.controller)
-        model.receive(keysNeeded: r.keysNeeded, allowed: r.keysAllowed)
+        model.receive(keysNeeded: r.keysNeeded, allowed: r.keysAllowed, path: r.keysPath, keyboard: r.keyboardDevice, mouse: r.mouseDevice)
     }
 
     /// Re-judges the last report against the clock (nothing arrives when the engine is gone).

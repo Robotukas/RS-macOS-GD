@@ -20,6 +20,11 @@ final class EngineService: @unchecked Sendable {
 
     private let dext: DextClient
     private let sink: VirtualPadSink
+    /// D8: the driver's keyboard and mouse (docs/plans/driver-keyboard-mouse-plan.md): the sink the poster sends through, the two devices, and what the
+    /// status file says of them (a copy under a lock: the status is built off `vhidQueue`).
+    private let driverSink: DriverHIDSink
+    private let keyDevices: KeyDevices
+    private let keySnapshot = Locked(KeyDevicesSnapshot())
     private let core: EngineCore
     private let presence: ControllerPresence
     /// K: keys and mouse from the controls (docs/plans/app-profiles-plan.md): the poster (its own queue) and the router the frame path calls.
@@ -81,10 +86,15 @@ final class EngineService: @unchecked Sendable {
         self.profiles = profiles
         let switcher = ProfileSwitcher(profiles: profiles, queue: switchQueue)
         self.switcher = switcher
+        let keySink = DriverHIDSink(queue: vhidQueue, transport: client)
+        driverSink = keySink
+        let keys = KeyDevices(queue: vhidQueue, transport: client, sink: keySink, scheduler: DispatchSinkScheduler(queue: vhidQueue),
+                              capabilities: { client.capabilities })
+        keyDevices = keys
         core = EngineCore(queue: vhidQueue, dext: client, sink: padSink, scheduler: DispatchSinkScheduler(queue: vhidQueue),
-                          mapping: profiles.composed(holdEngaged: false), options: options)
+                          mapping: profiles.composed(holdEngaged: false), options: options, keyDevices: keys)
         presence = ControllerPresence(queue: vhidQueue)
-        let outputPoster = OutputPoster(sink: CGEventSink(), journal: HeldJournalFile())
+        let outputPoster = OutputPoster(sink: CGEventSink(), driverSink: keySink, journal: HeldJournalFile())
         poster = outputPoster
         router = OutputRouter(poster: outputPoster)
         reader = GamepadHIDReader(queue: vhidQueue, presence: presence, core: core, stat: stat)
@@ -110,14 +120,21 @@ final class EngineService: @unchecked Sendable {
         self.controllerHost = controllerHost
         let up = linkUp
         let connections = Locked(0)
+        let snapshot = keySnapshot
         let statusNow: () -> EngineControllerStatus = {
             var r = EngineControllerStatus()
             r.pid = instance.pid
             r.instanceID = instance.description
             r.linkUp = up.get()
             r.connections = connections.get()
-            r.keysNeeded = outputPoster.status.needed
-            r.keysAllowed = outputPoster.status.allowed
+            let posting = outputPoster.status
+            let devices = snapshot.get()
+            r.keysNeeded = posting.needed
+            r.keysAllowed = posting.canSend                       // "keys can be sent now": true on the driver path
+            r.keysPath = KeysPath.decide(driverConnected: devices.connected, deviceBits: devices.bits, devicesUp: posting.driver,
+                                         permission: posting.allowed)
+            r.keyboardDevice = devices.keyboard
+            r.mouseDevice = devices.mouse
             r.interfaceFour = if4.snapshot()
             controllerHost?.statusFill(&r)                      // C3: the control channel's part (holds it, on, console user, battery ...)
             return r
@@ -137,6 +154,13 @@ final class EngineService: @unchecked Sendable {
                                                                                       editing: switcher.editing, input: outputPoster,
                                                                                       testProfiles: profiles, selecting: switcher))
         outputPoster.onStatusChange = { ctlPublisher.changed() }
+        // The devices came up or went (on `vhidQueue`): the poster is told which way keys go out, and the status says it.
+        keys.onChange = { [weak keys, weak outputPoster] in
+            guard let keys else { return }
+            snapshot.update { $0 = KeyDevicesSnapshot(connected: keys.driverConnected, bits: keys.hasBits, keyboard: keys.keyboard, mouse: keys.mouse) }
+            outputPoster?.setDriverPath(keys.driverUp)
+            ctlPublisher.changed()
+        }
         // A change the screens show goes to the app as an event at once; the file is written by the same flush.
         ctlPublisher.onSignificantChange = { [weak host] report in host?.broadcast(.controllerStatus(report)) }
         // C3b: each slot reading goes to the app with its time, for Developer mode (the status above carries only the latest value).
@@ -279,6 +303,7 @@ final class EngineService: @unchecked Sendable {
         let p = PowerObserver(vhidQueue: vhidQueue,
                               willSleep: { [weak self] in
                                   self?.router.reset(); self?.poster.releaseAll(.sleep, wait: true)       // K: key-ups before the Mac sleeps
+                                  self?.driverSink.drainPending()      // D8: the poster handed them over with async; this is vhidQueue, so they go now
                                   self?.core.neutral()
                               },
                               didWake: { [weak self] in
@@ -379,4 +404,12 @@ final class EngineService: @unchecked Sendable {
                 }
             })
     }
+}
+
+/// What the status file says of the driver's keyboard and mouse, copied under a lock when they change.
+struct KeyDevicesSnapshot: Equatable, Sendable {
+    var connected = false
+    var bits = false
+    var keyboard = KeyDeviceState.off
+    var mouse = KeyDeviceState.off
 }

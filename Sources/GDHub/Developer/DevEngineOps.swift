@@ -11,6 +11,13 @@ protocol DevEngineOps: AnyObject, Sendable {
     /// After 5 s the engine types `gdhub`, moves the pointer in a square and right-clicks. `completion` is called once, when it has run (or at once
     /// with the reason when the engine will not).
     func postTestInput(completion: @escaping @Sendable (Bool, String?) -> Void)
+    /// Developer ▸ "Hold a test key for 10 s": the engine holds F18 for `seconds`, then lets go. `completion` is called once, when the key is down
+    /// (or at once with the reason).
+    func holdTestKey(seconds: Double, completion: @escaping @Sendable (Bool, String?) -> Void)
+}
+
+extension DevEngineOps {
+    func holdTestKey(seconds: Double, completion: @escaping @Sendable (Bool, String?) -> Void) { completion(false, "not supported") }
 }
 
 extension EngineControllerRemote: DevEngineOps {}

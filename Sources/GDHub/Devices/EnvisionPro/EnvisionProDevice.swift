@@ -203,6 +203,12 @@ final class EnvisionProDevice: ObservableObject, DeviceModule {
     /// (`ControllerStatusModel.keysAllowed`; the app wires it to `noteKeysAllowed`). false in in-app mode and before the engine says. Developer mode
     /// reads it: a template with `requires.keys` (row 24) is refused in the picker until it is true.
     @Published private(set) var keysAllowed = false
+    /// How the engine sends keys and mouse (`ControllerStatusModel.keysPath`; the app wires it to `noteKeysPath`); nil before the engine says and in
+    /// in-app mode.
+    @Published private(set) var keysPath: KeysPath?
+    /// The screens that pick or show a key output need not warn about macOS's permission: keys can be sent now, or they go through the driver's
+    /// keyboard and mouse (also while those come up), which need none. Picking a key output then never asks macOS (`PostEventPermission.request()`).
+    var keysNeedNoPermission: Bool { keysAllowed || !(keysPath?.needsPermission ?? true) }
     /// Engine mode: what a Developer run asks of the engine besides the controller's channel (the test profiles, the keys test); the app sets it.
     var developerEngine: DevEngineOps?
     /// Developer mode needs the driver manager (input path, engine pid, tap status); the app sets it at launch.
@@ -802,6 +808,11 @@ final class EnvisionProDevice: ObservableObject, DeviceModule {
     /// A new reading of whether the engine may post keys and mouse events (from the status mirror), on the main actor.
     func noteKeysAllowed(_ allowed: Bool) {
         if keysAllowed != allowed { keysAllowed = allowed }
+    }
+
+    /// A new reading of how the engine sends keys and mouse (from the status mirror), on the main actor.
+    func noteKeysPath(_ path: KeysPath?) {
+        if keysPath != path { keysPath = path }
     }
 
     /// Engine mode: the status the engine reports keeps `lastProfileSlot` true; a Developer run is told each reading, with the engine's

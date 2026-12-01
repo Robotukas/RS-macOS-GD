@@ -87,6 +87,15 @@ final class EngineControllerRemote: ControllerRemote, @unchecked Sendable {
         }
     }
 
+    /// Developer's "Hold a test key for 10 s": the engine holds F18 for `seconds` through the way keys go out now, then lets go (the stuck-key
+    /// measurement). `completion(ok, detail)` is called once from the link's queue, when the engine has the key down (or refused, with the reason).
+    func holdTestKey(seconds: Double, completion: @escaping @Sendable (Bool, String?) -> Void) {
+        link.send(.holdTestKey(seconds: seconds)) { reply in
+            if !reply.ok { Self.log.notice("link: test key refused: \(reply.error ?? "?", privacy: .public)") }
+            completion(reply.ok, reply.ok ? nil : (reply.error ?? "no answer"))
+        }
+    }
+
     private let testInputs = Locked<[String: @Sendable (Bool, String?) -> Void]>([:])
 
     private func finishTestInput(opID: String, ok: Bool, detail: String?) {

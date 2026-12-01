@@ -37,6 +37,7 @@ final class AppModel: ObservableObject {
     private var profileSlotSub: AnyCancellable?
     private var holdSub: AnyCancellable?
     private var keysSub: AnyCancellable?
+    private var keysPathSub: AnyCancellable?
     private var profileSub: AnyCancellable?
     private var editingSub: AnyCancellable?
     /// The volume-key writer of in-app mode (also after a fall-back to in-app). nil while the engine, or another copy, is the owner.
@@ -107,6 +108,7 @@ final class AppModel: ObservableObject {
         holdSub = status.$hold.sink { [weak envision] hold in envision?.noteHold(hold) }
         // Whether macOS lets the engine type and click (row 24's requirement).
         keysSub = status.$keysAllowed.sink { [weak envision] allowed in envision?.noteKeysAllowed(allowed) }
+        keysPathSub = status.$keysPath.sink { [weak envision] path in envision?.noteKeysPath(path) }
         // The engine's active profile: the screens show its outputs (nothing is saved for a switch).
         profileSub = status.$profile.sink { [weak envision] profile in envision?.adoptActiveProfile(id: profile?.id) }
         hostAudio.start()
@@ -344,7 +346,7 @@ struct GDHubApp: App {
             CommandMenu("Controller") { ControllerCommands(control: model.controllerStatus) }
             if developer {
                 CommandMenu("Developer") { DeveloperCommands(device: model.envision) }
-                CommandMenu("Driver") { DriverCommands(driver: model.driver, device: model.envision) }
+                CommandMenu("Driver") { DriverCommands(driver: model.driver, device: model.envision, keys: model.controllerStatus) }
                 CommandMenu("Layout") { LayoutCommands(device: model.envision, editor: model.envision.editor) }
             }
         }
@@ -583,5 +585,15 @@ struct DeveloperCommands: View {
             }))
             .disabled(!device.isRelearning && !gate.canBeginRelearn)
             .accessibilityIdentifier("developer.relearn")
+        Divider()
+        // D8c's stuck-key measurement: the engine holds F18 for 10 s through the way keys go out (the driver's keyboard), then lets go; with
+        // `kill -STOP` on the engine meanwhile, the driver's watchdog must let it go within about 2.25 s.
+        Button("Hold a test key for 10 s") {
+            device.developerEngine?.holdTestKey(seconds: 10) { ok, why in
+                if !ok { NSLog("GDHub: the test key was not held: %@", why ?? "no answer") }
+            }
+        }
+        .disabled(device.developerEngine == nil)
+        .accessibilityIdentifier("developer.holdTestKey")
     }
 }

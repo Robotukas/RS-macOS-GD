@@ -30,6 +30,8 @@ enum PostedOutput: Hashable, Sendable {
 /// Why everything held was let go (for the log; the poster does the same for each, except `permissionLost`, which cannot post a key-up).
 enum ReleaseReason: String, Sendable {
     case controllerGone, sleep, mappingChanged, holdEnded, engineStopped, guiInFront, editing, permissionLost, crashReplay
+    /// The way keys go out changed (the driver's keyboard and mouse came up or went): what was held on the old way is let go there.
+    case pathChanged
 }
 
 /// The pointer's stick vectors, written by the router on every frame that moves a stick and read by the poster's pointer timer. Two slots, one
@@ -69,17 +71,25 @@ protocol OutputPosting: AnyObject {
     func setNeeded(_ needed: Bool)
 }
 
-/// What the screens show of posting: it is wanted (some control sends a key or mouse output), and macOS allows it.
+/// What the screens show of posting: it is wanted (some control sends a key or mouse output), macOS allows it, and the driver's keyboard and
+/// mouse are up (`driver`: keys can be sent without the permission).
 struct OutputPostingStatus: Equatable, Sendable {
     var needed = false
     var allowed = false
+    var driver = false
+
+    /// Keys can be sent now: through the driver's devices, or as events with macOS's permission.
+    var canSend: Bool { driver || allowed }
 }
 
 /// Puts the keyboard and mouse events of the controls into the system, on its own serial queue (user-interactive; never the pad's).
 ///
 /// The rules (docs/plans/app-profiles-plan.md, "K"):
-/// - **Nothing is posted without `CGPreflightPostEventAccess()`** (an untrusted post makes macOS show its Accessibility dialog). It is read at
-///   `start()` and every 5 s while a key or mouse output is mapped; a loss lets everything go without posting.
+/// - **Nothing is posted as an event without `CGPreflightPostEventAccess()`** (an untrusted post makes macOS show its Accessibility dialog). It
+///   is read at `start()` and every 5 s while a key or mouse output is mapped; a loss lets everything go without posting. **The driver's
+///   keyboard and mouse need no permission** (docs/plans/driver-keyboard-mouse-plan.md): while they are up, everything goes out through them
+///   (`DriverHIDSink`), and a missing or lost permission changes nothing. Each held output remembers the way it went down on, and its release
+///   goes the same way; when the way changes, what was held on the old one is let go there first.
 /// - **Nothing is posted while GDHub is in front, or while the app's editing level is set**; either coming on lets go of everything held.
 /// - **Everything held is let go** (a key-up or button-up each) on `releaseAll`: the controller going away, sleep, a new mapping, the hold
 ///   ending, the engine stopping. The journal (`HeldJournalStoring`) is written before a key goes down, and replayed at the next `start()`.
@@ -95,6 +105,8 @@ final class OutputPoster: OutputPosting, @unchecked Sendable {
     let queue: DispatchQueue
     let pointerInput = PointerInput()
     private let sink: OutputEventSink
+    /// The driver's keyboard and mouse (`DriverHIDSink`); nil where there is none (the tests' default).
+    private let driverSink: OutputEventSink?
     private let access: PostEventAccessChecking
     private let scheduler: SinkScheduler
     private let clock: () -> UInt64
@@ -105,11 +117,13 @@ final class OutputPoster: OutputPosting, @unchecked Sendable {
     var onStatusChange: (() -> Void)?
 
     /// - Parameter queue: serial. Production: user-interactive. Every timer of `scheduler` must run its block on this queue.
-    init(sink: OutputEventSink, access: PostEventAccessChecking = SystemPostEventAccess(), scheduler: SinkScheduler? = nil,
+    init(sink: OutputEventSink, driverSink: OutputEventSink? = nil, access: PostEventAccessChecking = SystemPostEventAccess(),
+         scheduler: SinkScheduler? = nil,
          queue: DispatchQueue = DispatchQueue(label: "com.interlinked.gdhub.poster", qos: .userInteractive),
          clock: @escaping () -> UInt64 = LatencyMeter.nowNs, journal: HeldJournalStoring? = nil) {
         self.queue = queue
         self.sink = sink
+        self.driverSink = driverSink
         self.access = access
         self.scheduler = scheduler ?? DispatchSinkScheduler(queue: queue)
         self.clock = clock
@@ -122,6 +136,12 @@ final class OutputPoster: OutputPosting, @unchecked Sendable {
     // MARK: State (queue-confined)
 
     private var allowed = false
+    /// The driver's keyboard and mouse are up (`setDriverPath`).
+    private var driverUp = false
+    /// The way keys went out when `syncRoute` last looked; what is held went down on it.
+    private var lastRoute: OutputRoute?
+    private var routes: [PostedOutput: OutputRoute] = [:]       // the way each held key or button went down on
+    private var testKeyGeneration = 0
     private var needed = false
     private var guiFront = false
     private var editing = false
@@ -137,10 +157,22 @@ final class OutputPoster: OutputPosting, @unchecked Sendable {
     private var displaysAt: UInt64 = 0
     private var testGeneration = 0
 
-    private var canPost: Bool { allowed && !guiFront && !editing && !stopped }
+    /// The way keys go out now: the driver's devices while they are up, else events if macOS allows them, else none.
+    private var currentRoute: OutputRoute? {
+        if driverUp, driverSink != nil { return .driver }
+        return allowed ? .events : nil
+    }
+
+    private func sink(for route: OutputRoute) -> OutputEventSink { route == .driver ? (driverSink ?? sink) : sink }
+    private var routeSink: OutputEventSink { currentRoute.map { sink(for: $0) } ?? sink }
+
+    /// A key-up can go out on `route`: always through the driver, as an event only with the permission.
+    private func canSend(on route: OutputRoute) -> Bool { route == .driver || allowed }
+
+    private var canPost: Bool { currentRoute != nil && !guiFront && !editing && !stopped }
 
     private func publish() {
-        let new = OutputPostingStatus(needed: needed, allowed: allowed)
+        let new = OutputPostingStatus(needed: needed, allowed: allowed, driver: driverUp && driverSink != nil)
         if statusBox.update({ let changed = $0 != new; $0 = new; return changed }) { onStatusChange?() }
     }
 
@@ -152,6 +184,7 @@ final class OutputPoster: OutputPosting, @unchecked Sendable {
         queue.async { [self] in
             stopped = false
             allowed = access.isAllowed()
+            lastRoute = currentRoute
             publish()
             replayJournal()
             if needed { startPermissionTimer() }
@@ -173,17 +206,46 @@ final class OutputPoster: OutputPosting, @unchecked Sendable {
         permissionTimer = scheduler.every(Self.permissionPollNs) { [weak self] in self?.refreshPermission() }
     }
 
-    private func refreshPermission() {
-        let now = access.isAllowed()
+    private func refreshPermission() { applyPermission(access.isAllowed()) }
+
+    /// The permission as just read. On the driver path it changes nothing (the driver's devices need none); on events a loss lets everything go
+    /// without posting.
+    private func applyPermission(_ now: Bool) {
         guard now != allowed else { return }
         allowed = now
         if !now {
-            Self.log.notice("keys and mouse: permission lost; everything held is let go")
-            performRelease(.permissionLost)
+            if lastRoute == .events {
+                Self.log.notice("keys and mouse: permission lost; everything held is let go")
+                performRelease(.permissionLost)
+            } else {
+                Self.log.notice("keys and mouse: permission lost (the driver's devices need none)")
+            }
         } else {
             Self.log.notice("keys and mouse: permission granted")
         }
+        syncRoute()
         publish()
+    }
+
+    // MARK: The way keys go out
+
+    /// The driver's keyboard and mouse came up (both) or went. Any thread.
+    func setDriverPath(_ up: Bool) {
+        queue.async { [self] in
+            guard driverSink != nil, driverUp != up else { return }
+            driverUp = up
+            Self.log.notice("keys and mouse: the driver's keyboard and mouse are \(up ? "up" : "not up", privacy: .public)")
+            syncRoute()
+            publish()
+        }
+    }
+
+    /// On every change of what the way depends on: when the way is another one now, everything held on the old way is let go there first.
+    private func syncRoute() {
+        let now = currentRoute
+        guard now != lastRoute else { return }
+        lastRoute = now
+        if !refs.isEmpty || !sources.isEmpty || !wheelTimers.isEmpty { performRelease(.pathChanged) }
     }
 
     // MARK: Gates
@@ -221,10 +283,20 @@ final class OutputPoster: OutputPosting, @unchecked Sendable {
             wheelTimers[source] = scheduler.after(Self.wheelRepeatDelayNs) { [weak self] in self?.repeatWheel(source, step) }
         case .key(let chord):
             refs[output, default: 0] += 1
-            if refs[output] == 1 { writeJournal(); sink.key(chord, down: true) }
+            if refs[output] == 1 {
+                let route = currentRoute ?? .events
+                routes[output] = route
+                writeJournal()
+                sink(for: route).key(chord, down: true)
+            }
         case .mouse(let button):
             refs[output, default: 0] += 1
-            if refs[output] == 1 { writeJournal(); sink.mouseButton(button, down: true) }
+            if refs[output] == 1 {
+                let route = currentRoute ?? .events
+                routes[output] = route
+                writeJournal()
+                sink(for: route).mouseButton(button, down: true)
+            }
         }
     }
 
@@ -237,20 +309,21 @@ final class OutputPoster: OutputPosting, @unchecked Sendable {
             let left = (refs[output] ?? 1) - 1
             if left > 0 { refs[output] = left; return }
             refs[output] = nil
-            if allowed { send(up: output) }
+            let route = routes.removeValue(forKey: output) ?? .events
+            if canSend(on: route) { send(up: output, on: route) }
             writeJournal()
         }
     }
 
-    private func send(up output: PostedOutput) {
+    private func send(up output: PostedOutput, on route: OutputRoute) {
         switch output {
-        case .key(let chord): sink.key(chord, down: false)
-        case .mouse(let button): sink.mouseButton(button, down: false)
+        case .key(let chord): sink(for: route).key(chord, down: false)
+        case .mouse(let button): sink(for: route).mouseButton(button, down: false)
         case .wheel: break
         }
     }
 
-    private func scrollOnce(_ step: WheelStep) { sink.scroll(lines: step == .up ? 1 : -1) }
+    private func scrollOnce(_ step: WheelStep) { routeSink.scroll(lines: step == .up ? 1 : -1) }
 
     private func repeatWheel(_ source: String, _ step: WheelStep) {
         guard sources[source] == .wheel(step) else { return }
@@ -284,6 +357,7 @@ final class OutputPoster: OutputPosting, @unchecked Sendable {
         // that goes away does not touch it (it does not use the controller).
         if reason == .sleep || reason == .engineStopped || reason == .permissionLost { testGeneration += 1 }
         let held = Array(refs.keys)
+        let heldRoutes = routes
         let heldWheels = !wheelTimers.isEmpty
         if !held.isEmpty || !sources.isEmpty || heldWheels {
             Self.log.notice("keys and mouse: letting go of \(held.count) held (\(reason.rawValue, privacy: .public))")
@@ -292,8 +366,11 @@ final class OutputPoster: OutputPosting, @unchecked Sendable {
         wheelTimers.removeAll()
         sources.removeAll()
         refs.removeAll()
-        if reason != .permissionLost, allowed {                          // without the permission a key-up cannot be posted
-            for output in Self.releaseOrder(held) { send(up: output) }
+        routes.removeAll()
+        for output in Self.releaseOrder(held) {
+            let route = heldRoutes[output] ?? .events
+            // Without the permission an event's key-up cannot be posted; the driver's devices need none.
+            if route == .driver || (reason != .permissionLost && allowed) { send(up: output, on: route) }
         }
         if !held.isEmpty { writeJournal() }
         carries = (PointerMath.Carry(), PointerMath.Carry())             // the pointer timer stops itself once both sticks are at rest
@@ -311,21 +388,23 @@ final class OutputPoster: OutputPosting, @unchecked Sendable {
 
     private func writeJournal() {
         guard let journal else { return }
-        journal.write(refs.keys.map { $0.controlOutput.string }.sorted())
+        journal.write(refs.keys.map { $0.controlOutput.string }.sorted(), route: routes.values.first ?? currentRoute ?? .events)
     }
 
+    /// At start: what the last run left held on the `events` way is let go with posted key-ups, as today; what it left on the `driver` way is only
+    /// cleared (the driver let go when that run's connection went).
     private func replayJournal() {
         guard let journal else { return }
-        let left = journal.read()
+        let (route, left) = journal.read()
         guard !left.isEmpty else { return }
-        Self.log.notice("keys and mouse: the last run left \(left.count) held; letting go")
-        if allowed {
+        Self.log.notice("keys and mouse: the last run left \(left.count) held on the \(route.rawValue, privacy: .public) way; letting go")
+        if route == .events, allowed {
             for text in left {
                 guard let o = ControlOutput(string: text), let p = PostedOutput(o) else { continue }
-                send(up: p)
+                send(up: p, on: .events)
             }
         }
-        journal.write([])
+        journal.write([], route: .events)
     }
 
     // MARK: Pointer
@@ -378,7 +457,7 @@ final class OutputPoster: OutputPosting, @unchecked Sendable {
     private func movePointer(dx: Int, dy: Int) {
         let from = sink.pointerLocation()
         let target = DisplayUnion.clamp(CGPoint(x: from.x + CGFloat(dx), y: from.y + CGFloat(dy)), to: displays)
-        sink.movePointer(to: target, dx: dx, dy: dy, dragging: draggedButton)
+        routeSink.movePointer(to: target, dx: dx, dy: dy, dragging: draggedButton)
     }
 
     /// The mouse button a move drags: the lowest-numbered one held.
@@ -400,11 +479,11 @@ final class OutputPoster: OutputPosting, @unchecked Sendable {
     /// in front at the 5 s mark does (the keys would go into GDHub). Any thread.
     func runTestInput(completion: @escaping (Bool, String?) -> Void) -> String? {
         let fresh = access.isAllowed()
-        let wasAllowed = queue.sync { () -> Bool in
-            if fresh != allowed { allowed = fresh; publish() }
-            return allowed && !stopped
+        let mayPost = queue.sync { () -> Bool in
+            applyPermission(fresh)
+            return currentRoute != nil && !stopped                       // the driver's devices need no permission
         }
-        guard fresh, wasAllowed else {
+        guard mayPost else {
             return "GDHub is not allowed to type and click yet: turn it on in \(PostEventPermission.settingsPath)"
         }
         queue.async { [self] in
@@ -414,7 +493,7 @@ final class OutputPoster: OutputPosting, @unchecked Sendable {
             for usage in Self.testKeys {
                 steps.append((60_000_000, { [self] in
                     guard let chord = KeyChord.key(usage) else { return }
-                    sink.key(chord, down: true); sink.key(chord, down: false)
+                    routeSink.key(chord, down: true); routeSink.key(chord, down: false)
                 }))
             }
             let per = Self.testSide / Self.testStepsPerSide
@@ -423,7 +502,7 @@ final class OutputPoster: OutputPosting, @unchecked Sendable {
                     steps.append((20_000_000, { [self] in movePointer(dx: dx, dy: dy) }))
                 }
             }
-            steps.append((100_000_000, { [self] in sink.mouseButton(.right, down: true); sink.mouseButton(.right, down: false) }))
+            steps.append((100_000_000, { [self] in routeSink.mouseButton(.right, down: true); routeSink.mouseButton(.right, down: false) }))
             scheduler.after(Self.testDelayNs) { [weak self] in
                 guard let self, self.testGeneration == generation else { return completion(false, "stopped before it started") }
                 guard self.canPostForTest else {
@@ -437,7 +516,32 @@ final class OutputPoster: OutputPosting, @unchecked Sendable {
         return nil
     }
 
-    private var canPostForTest: Bool { allowed && !guiFront && !stopped }
+    private var canPostForTest: Bool { currentRoute != nil && !guiFront && !stopped }
+
+    /// Developer mode's stuck-key measurement: holds F18 (HID 0x6D) for `seconds` through the way keys go out now, then lets go. Another call while
+    /// it is held starts the count again. nil: taken; else the refusal in words. Any thread but the poster's.
+    func holdTestKey(seconds: Double) -> String? {
+        let heldFor = min(max(seconds, 1), 120)
+        guard let chord = KeyChord.key(Self.testHeldUsage) else { return "the test key is not in the key table" }
+        let refusal: String? = queue.sync {
+            guard canPost else {
+                return guiFront ? "GDHub is in front, so nothing is sent"
+                                : "GDHub may not send keys now: turn it on in \(PostEventPermission.settingsPath), or wait for the driver's keyboard"
+            }
+            hold(Self.testHeldSource, .key(chord))
+            testKeyGeneration += 1
+            let generation = testKeyGeneration
+            scheduler.after(UInt64(heldFor * 1e9)) { [weak self] in
+                guard let self, self.testKeyGeneration == generation else { return }
+                self.release(Self.testHeldSource)
+            }
+            return nil
+        }
+        return refusal
+    }
+
+    static let testHeldUsage: UInt16 = 0x6D               // F18
+    private static let testHeldSource = "developer.holdTestKey"
 
     private func runTestSteps(_ steps: ArraySlice<(delay: UInt64, action: () -> Void)>, generation: Int,
                               completion: @escaping (Bool, String?) -> Void) {

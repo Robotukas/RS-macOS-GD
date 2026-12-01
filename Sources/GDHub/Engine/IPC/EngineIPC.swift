@@ -101,6 +101,12 @@ enum EngineCommand: Codable, Equatable, Sendable {
     /// editing level (the owner asked for it). Refused for an id that names no profile. Answered at once like a read; only from the installed app.
     /// Additive: an older engine answers "unsupported command" and the protocol version stays 1.
     case selectProfile(id: String)
+    /// Developer's "Hold a test key for 10 s" (docs/plans/driver-keyboard-mouse-plan.md, D8): the engine holds F18 (HID 0x6D) for `seconds`
+    /// through the way keys go out now (the driver's keyboard, or events) and then lets go. It is how the stuck-key release is measured with
+    /// `kill -STOP` on the engine, without anyone's hands. Answered at once (the key is down when it answers); refused with the reason in
+    /// words when nothing can be sent. Only from the installed app. Additive: an older engine answers "unsupported command" and the protocol
+    /// version stays 1.
+    case holdTestKey(seconds: Double)
 
     // Developer mode's controller lease (C3b). The lease lives in the engine, on `ControlActor`, bound to the connection that began it;
     // every command below changes (or may change) the controller, so only the installed app is let through (`EnginePeerPolicy`).
@@ -123,7 +129,7 @@ enum EngineCommand: Codable, Equatable, Sendable {
     var kind: Kind {
         switch self {
         case .hello: return .hello
-        case .readStatus, .refreshProfile, .setEditing, .setTestProfiles, .selectProfile: return .read
+        case .readStatus, .refreshProfile, .setEditing, .setTestProfiles, .selectProfile, .holdTestKey: return .read
         case .controllerOp, .applySleep, .giveBack, .holdSetting, .leaseOp, .leaseRestore, .postTestInput: return .operation
         case .leaseBegin, .leaseConsent, .leasePowerStepSuspend, .leaseEnd: return .lease
         }

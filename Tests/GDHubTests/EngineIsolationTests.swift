@@ -68,7 +68,9 @@ final class EngineIsolationTests: XCTestCase {
                   "TestProfileSet.swift",
                   // K: keys and mouse from the controls (Engine/Keys/, scanned with the rest of Engine/) and the chord model they share
                   "KeyChord.swift", "KeyCodes.swift", "OutputEventSink.swift", "CGEventSink.swift", "StickMath.swift", "HeldJournal.swift",
-                  "OutputPoster.swift", "OutputRouter.swift"] {
+                  "OutputPoster.swift", "OutputRouter.swift",
+                  // D8: the driver's keyboard and mouse (identities and reports, the sink, the devices; Engine/Keys/)
+                  "DriverHIDIdentities.swift", "DriverHIDSink.swift", "KeyDevices.swift"] {
             XCTAssertTrue(names.contains(n), "\(n) is not in the scanned set")
         }
     }

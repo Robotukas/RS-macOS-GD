@@ -484,30 +484,59 @@ final class VirtualPadSink: @unchecked Sendable {
 
     // MARK: Heartbeat
 
+    /// True when the engine core owns the heartbeat (one timer for every slot that exists: the pad, the keyboard, the mouse). The sink then
+    /// starts no timer of its own: it says through `onHeartbeatWanted` when a pad exists and answers the core's `heartbeatStalled` and
+    /// `heartbeatFailed`. Off, as in the app's in-app mode and in the sink's own tests, the sink runs its own timer, as before.
+    var externalHeartbeat = false {
+        didSet {
+            guard externalHeartbeat != oldValue else { return }
+            heartbeatTimer?.cancel(); heartbeatTimer = nil
+            if externalHeartbeat, created { onHeartbeatWanted?(true) }
+        }
+    }
+    /// Called (on the queue) when a pad's heartbeat starts or stops being wanted, while `externalHeartbeat` is set.
+    var onHeartbeatWanted: ((Bool) -> Void)?
+    /// The pad's heartbeat period: the core runs its timer at it.
+    var heartbeatPeriodNs: UInt64 { UInt64(config.heartbeatMs) * 1_000_000 }
+
     private func startHeartbeat() {
         stopHeartbeat()
+        if externalHeartbeat { onHeartbeatWanted?(true); return }
         lastHeartbeatTickAt = clock()
-        let interval = UInt64(config.heartbeatMs) * 1_000_000
+        let interval = heartbeatPeriodNs
         heartbeatTimer = scheduler.every(interval) { [weak self] in self?.heartbeatTick(interval: interval) }
     }
 
     private func stopHeartbeat() {
         heartbeatTimer?.cancel(); heartbeatTimer = nil
+        if externalHeartbeat { onHeartbeatWanted?(false) }
     }
 
     private func heartbeatTick(interval: UInt64) {
         guard created else { return }
         let now = clock()
         if lastHeartbeatTickAt != 0, now &- lastHeartbeatTickAt > interval * 3 {
-            // The process was stalled (SIGSTOP, debugger, heavy load): the dext watchdog may have neutralised the pad
-            // while the sink still believes the last state is on it. Send the next state in full.
-            Self.log.info("heartbeat gap \((now &- self.lastHeartbeatTickAt) / 1_000_000) ms: re-sending state")
-            lastSentState = nil
-            lastSentBytes = [:]
-            mailbox.withLock { $0.last = nil }          // identical controller frames must reach the sink again
+            heartbeatStalled(gapMs: (now &- lastHeartbeatTickAt) / 1_000_000)
         }
         lastHeartbeatTickAt = now
-        let kr = transport.heartbeat()
+        heartbeatFailed(kr: transport.heartbeat())
+    }
+
+    /// One heartbeat to the driver (the core's timer calls it). Queue-confined.
+    func sendHeartbeat() -> kern_return_t { transport.heartbeat() }
+
+    /// The process was stalled (SIGSTOP, debugger, heavy load): the dext watchdog may have neutralised the pad while the sink still believes the
+    /// last state is on it. The next state is sent in full.
+    func heartbeatStalled(gapMs: UInt64) {
+        guard created else { return }
+        Self.log.info("heartbeat gap \(gapMs) ms: re-sending state")
+        lastSentState = nil
+        lastSentBytes = [:]
+        mailbox.withLock { $0.last = nil }          // identical controller frames must reach the sink again
+    }
+
+    /// What a heartbeat answered: not ready or not permitted means the device is gone.
+    func heartbeatFailed(kr: kern_return_t) {
         if kr == DextProtocol.krNotReady || kr == DextProtocol.krNotPermitted { deviceLost(kr: kr) }
     }
 

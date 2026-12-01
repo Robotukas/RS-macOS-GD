@@ -34,3 +34,9 @@ final class SystemPostEventAccess: PostEventAccessChecking {
 enum OutputEventTag {
     static let userData: Int64 = 0x4744_4855
 }
+
+/// The way a key or mouse output goes out: as an event macOS posts (`CGEventSink`; needs its permission), or through the driver's own keyboard
+/// and mouse (`DriverHIDSink`; needs none). The journal and every held output carry the way they went down on.
+enum OutputRoute: String, Codable, Sendable {
+    case events, driver
+}

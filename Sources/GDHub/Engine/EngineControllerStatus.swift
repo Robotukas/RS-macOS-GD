@@ -41,6 +41,35 @@ struct InterfaceFourState: Codable, Equatable, Sendable {
     var totalReports: UInt64 { replies &+ softwareEvents &+ consumer &+ other }
 }
 
+/// How the engine sends keys and mouse right now (docs/plans/driver-keyboard-mouse-plan.md, D8).
+enum KeysPath: String, Codable, Equatable, Sendable {
+    /// The driver's keyboard and mouse are up: every key and mouse output goes out through them, and needs no macOS permission.
+    case driver
+    /// The driver has them (hello said so) but they are not up yet (the engine just started or reconnected).
+    case waitingForDriver
+    /// No driver keyboard and mouse (an older driver, or none connected but macOS lets GDHub post): events, which need the permission.
+    case events
+    /// Nothing can be sent: no driver connection and no permission.
+    case none
+
+    /// The path from what the engine knows: the driver connection, whether its hello had both device bits, whether both devices are up, and
+    /// the macOS permission to post events.
+    static func decide(driverConnected: Bool, deviceBits: Bool, devicesUp: Bool, permission: Bool) -> KeysPath {
+        if driverConnected, deviceBits { return devicesUp ? .driver : .waitingForDriver }
+        return (driverConnected || permission) ? .events : .none
+    }
+
+    /// The status strip's permission line is for the paths that go through macOS's permission (and for none, where that is all there is).
+    var needsPermission: Bool { self == .events || self == .none }
+}
+
+/// One of the driver's two devices, as the status says it.
+enum KeyDeviceState: String, Codable, Equatable, Sendable {
+    case on, waiting, off
+
+    var menuWord: String { self == .on ? "on" : (self == .waiting ? "waiting" : "off") }
+}
+
 /// What the screens show of the controller, as the engine's control channel and takeover know it (controller-in-engine-plan, C3):
 /// battery, sleep setting, the profile slot with a reading counter, busy, the last error, and what the takeover says about who
 /// has changed the controller. It is the union of `ControlStatus` and `TakeoverStatus`, in one Codable value, so the app's
@@ -133,6 +162,11 @@ struct EngineControllerStatus: Codable, Equatable, Sendable {
     /// `CGPreflightPostEventAccess()` as the engine last read it (at its start, then every 5 s while `keysNeeded`). While false the engine posts
     /// nothing, and the screens say so with a button that opens that list in Privacy & Security (`PostEventPermission.listName`). An engine without keys never sets it.
     var keysAllowed = false
+    /// How keys and mouse go out (`KeysPath`); `keysAllowed` is "keys can be sent now" (true on the driver path). nil in a file of an older engine.
+    var keysPath: KeysPath?
+    /// The driver's keyboard (slot 1) and mouse (slot 2): the Developer-only Driver menu shows them. Off in a file of an older engine.
+    var keyboardDevice = KeyDeviceState.off
+    var mouseDevice = KeyDeviceState.off
     /// What the app shows of the controller (battery, slot, sleep setting, who changed it).
     var controller = EngineControllerReadout()
     /// Seconds since 1970 at the write; the publisher sets it. Not part of "did it change".
@@ -155,6 +189,9 @@ struct EngineControllerStatus: Codable, Equatable, Sendable {
         interfaceFour = try c.decodeIfPresent(InterfaceFourState.self, forKey: .interfaceFour) ?? InterfaceFourState()
         keysNeeded = try c.decodeIfPresent(Bool.self, forKey: .keysNeeded) ?? false
         keysAllowed = try c.decodeIfPresent(Bool.self, forKey: .keysAllowed) ?? false
+        keysPath = try? c.decodeIfPresent(KeysPath.self, forKey: .keysPath)
+        keyboardDevice = (try? c.decodeIfPresent(KeyDeviceState.self, forKey: .keyboardDevice)) ?? .off
+        mouseDevice = (try? c.decodeIfPresent(KeyDeviceState.self, forKey: .mouseDevice)) ?? .off
         updatedAt = try c.decodeIfPresent(Double.self, forKey: .updatedAt) ?? 0
     }
 
