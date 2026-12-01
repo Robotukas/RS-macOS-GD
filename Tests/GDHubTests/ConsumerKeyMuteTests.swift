@@ -182,6 +182,64 @@ final class ConsumerKeyMuteTests: XCTestCase {
         XCTAssertEqual(fake.property(of: 7)?.count, 0)
     }
 
+    // MARK: The temporary silence lingers
+
+    private func pause(_ seconds: TimeInterval) { Thread.sleep(forTimeInterval: seconds) }
+
+    func testTheEndOfTheTemporarySilenceWaitsForTheLinger() {
+        let fake = FakeAccess()
+        let mute = ConsumerKeyMute(access: fake, watcher: nil, linger: 0.3)
+        mute.start(mapping: ControlMapping()); mute.waitUntilIdle()
+        mute.setTemporary(ConsumerKeyMute.holdSilenced); mute.waitUntilIdle()
+        XCTAssertEqual(fake.property(of: 7)?.count, 3, "on at once")
+        mute.setTemporary([]); mute.waitUntilIdle()
+        XCTAssertEqual(fake.property(of: 7)?.count, 3, "still silenced right after the off")
+        pause(0.6); mute.waitUntilIdle()
+        XCTAssertEqual(fake.property(of: 7)?.count, 0, "cleared after the linger")
+        mute.stop()
+    }
+
+    func testOnOffOnWithinTheLingerNeverClears() {
+        let fake = FakeAccess()
+        let mute = ConsumerKeyMute(access: fake, watcher: nil, linger: 0.3)
+        mute.start(mapping: ControlMapping()); mute.waitUntilIdle()
+        mute.setTemporary(ConsumerKeyMute.holdSilenced); mute.waitUntilIdle()
+        let written = fake.sets.count
+        mute.setTemporary([]); mute.waitUntilIdle()
+        pause(0.1)
+        mute.setTemporary(ConsumerKeyMute.holdSilenced); mute.waitUntilIdle()
+        pause(0.6); mute.waitUntilIdle()
+        XCTAssertEqual(fake.property(of: 7)?.count, 3, "still silenced")
+        XCTAssertEqual(fake.sets.count, written, "no clear and no second write in between")
+        mute.setTemporary([]); mute.waitUntilIdle()
+        pause(0.6); mute.waitUntilIdle()
+        XCTAssertEqual(fake.property(of: 7)?.count, 0, "the later end still clears")
+        mute.stop()
+    }
+
+    func testAPendingClearAfterStopDoesNothing() {
+        let fake = FakeAccess()
+        let mute = ConsumerKeyMute(access: fake, watcher: nil, linger: 0.2)
+        mute.start(mapping: ControlMapping()); mute.waitUntilIdle()
+        mute.setTemporary(ConsumerKeyMute.holdSilenced); mute.waitUntilIdle()
+        mute.setTemporary([]); mute.waitUntilIdle()
+        mute.stop()
+        let afterStop = fake.sets.count
+        XCTAssertEqual(fake.property(of: 7)?.count, 0, "stop cleared at once")
+        pause(0.5); mute.waitUntilIdle()
+        XCTAssertEqual(fake.sets.count, afterStop, "the pending clear wrote nothing")
+    }
+
+    func testAZeroLingerEndsTheSilenceAtOnce() {
+        let fake = FakeAccess()
+        let mute = ConsumerKeyMute(access: fake, watcher: nil, linger: 0)
+        mute.start(mapping: ControlMapping()); mute.waitUntilIdle()
+        mute.setTemporary(ConsumerKeyMute.holdSilenced); mute.waitUntilIdle()
+        mute.setTemporary([]); mute.waitUntilIdle()
+        XCTAssertEqual(fake.property(of: 7)?.count, 0)
+        mute.stop()
+    }
+
     func testStopWithNothingSetMakesNoCall() {
         let fake = FakeAccess()
         let mute = make(fake)

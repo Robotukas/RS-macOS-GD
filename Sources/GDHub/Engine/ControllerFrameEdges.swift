@@ -12,10 +12,16 @@ import Foundation
 ///   profile). A Profile press that this reader saw start in software mode is "held" until its release:
 ///   - release with no G key pressed during it: `profileNext` (a short press steps to the next profile);
 ///   - a G key pressed during it: `profileJump`, `jumpPosition` 1...5; the release then says nothing;
+///   - **either order**: people who press "both at once" often press the G key a few milliseconds before Profile (measured 2026-12-01: G2 first
+///     24 times in 144, 1...61 ms ahead). A G key that went down at most `comboWindowNs` (100 ms) before the Profile press, in software mode with
+///     Profile up, counts exactly as if it had been pressed during the hold: the jump (to the lowest such key's place) is said at the Profile
+///     press and the release then says nothing. A G key down longer than that is just a key that was already down. Pressed in the same frame
+///     as Profile counts too. Only a key change looks at the time (`nowNs`); a frame with no change returns before it;
 ///   - while it is held the pad gets nothing from G1...G5 (`padMask`): the keys down at the press and every one pressed during it stay hidden
-///     until their own release;
-///   - `muteWanted`: G2-G4's media (volume) keys are to be silenced. On at the press only when no G2-G4 was down; off when Profile and every G key
-///     pressed during it are up. A G key that was down before the press does not hold it on.
+///     until their own release (so a G key that came first is hidden from the Profile press on; the pad saw it for those few milliseconds);
+///   - `muteWanted`: G2-G4's media (volume) keys are to be silenced. On at the press unless a G2-G4 was down from before the window (one that
+///     counts as part of the combo does not stop it); off when Profile and every G key of the combo are up. A G key that was down before the
+///     press, outside the window, does not hold it on.
 ///
 /// What the Profile button's release does for the slot read is `ProfileReleaseEdge`, which follows the owner's mapping; this does not.
 struct ControllerFrameEdges {
@@ -45,6 +51,37 @@ struct ControllerFrameEdges {
     static let g2to4Mask: UInt32 = 0b111 << 12
     /// Bit 11 is G1, so the lowest set bit's index minus this is its position.
     private static let firstGBit = 11
+    /// How long before the Profile press a G key may have gone down and still be part of the combo (100 ms; see the type's comment).
+    static let comboWindowNs: UInt64 = 100_000_000
+
+    /// When each of G1...G5 went down (the frame time in ns), 0 for a key that is up or whose press was not seen in software mode with Profile
+    /// up. Five plain fields: no array, nothing allocated.
+    private struct DownTimes {
+        var t0: UInt64 = 0, t1: UInt64 = 0, t2: UInt64 = 0, t3: UInt64 = 0, t4: UInt64 = 0
+
+        /// Keeps the time of each key still down, forgets the others, and stamps `fresh` (bit 0 = G1) with `now`.
+        mutating func update(down: UInt8, fresh: UInt8, now: UInt64) {
+            if down & 1 == 0 { t0 = 0 } else if fresh & 1 != 0 { t0 = now }
+            if down & 2 == 0 { t1 = 0 } else if fresh & 2 != 0 { t1 = now }
+            if down & 4 == 0 { t2 = 0 } else if fresh & 4 != 0 { t2 = now }
+            if down & 8 == 0 { t3 = 0 } else if fresh & 8 != 0 { t3 = now }
+            if down & 16 == 0 { t4 = 0 } else if fresh & 16 != 0 { t4 = now }
+        }
+
+        /// The keys (bit 0 = G1) whose recorded time is at most `window` before `now`.
+        func recent(now: UInt64, window: UInt64) -> UInt8 {
+            @inline(__always) func within(_ t: UInt64) -> Bool { t != 0 && now >= t && now - t <= window }
+            var out: UInt8 = 0
+            if within(t0) { out |= 1 }
+            if within(t1) { out |= 2 }
+            if within(t2) { out |= 4 }
+            if within(t3) { out |= 8 }
+            if within(t4) { out |= 16 }
+            return out
+        }
+
+        mutating func clear() { self = DownTimes() }
+    }
 
     /// The state as of the last frame.
     private(set) var softwareMode = false
@@ -59,13 +96,16 @@ struct ControllerFrameEdges {
     /// G keys pressed during the hold (a subset of `latched`): the mute waits for them.
     private var during: UInt32 = 0
     private var muteArmed = false
+    /// When each G key went down, while no Profile hold was going (see `DownTimes`).
+    private var downAt = DownTimes()
 
     /// A new reader has seen nothing: the controller is taken to be in its own mode with no key down.
     init() {}
 
-    /// One valid frame. The result is empty for almost every frame.
+    /// One valid frame, `nowNs` its time in nanoseconds (any steady clock; only differences matter, and 0 is taken to mean "no time"). The result
+    /// is empty for almost every frame; `nowNs` is looked at only when a key or the mode changed.
     @inline(__always)
-    mutating func step(_ frame: GamepadFrame) -> Change {
+    mutating func step(_ frame: GamepadFrame, nowNs: UInt64) -> Change {
         var change: Change = []
         let mode = frame.extra & GamepadFrame.softwareModeExtraMask != 0
         let modeMoved = mode != softwareMode
@@ -77,7 +117,7 @@ struct ControllerFrameEdges {
         if down == keys && !modeMoved { return change }
         let before = muteWanted
         if down != keys { change.insert(.keys) }
-        advance(down: down, mode: mode, modeJustOn: modeMoved, change: &change)
+        advance(down: down, mode: mode, modeJustOn: modeMoved, nowNs: nowNs, change: &change)
         keys = down
         if muteWanted != before { change.insert(.mute) }
         return change
@@ -107,13 +147,19 @@ struct ControllerFrameEdges {
     }
 
     /// The work of a frame in which a key or the mode changed. Only here is any combo state touched.
-    private mutating func advance(down: UInt32, mode: Bool, modeJustOn: Bool, change: inout Change) {
+    private mutating func advance(down: UInt32, mode: Bool, modeJustOn: Bool, nowNs: UInt64, change: inout Change) {
         guard mode else {                                    // the controller's own mode: no combo, nothing hidden, nothing silenced
             profileHeld = false; latched = 0; during = 0; muteArmed = false
+            downAt.clear()
             return
         }
         let profileNow = down & Self.profileMask != 0
         let gDown = down & Self.gKeysMask
+        // The G keys' down times, kept only while the next Profile press could still be one of ours: software mode already on before this frame,
+        // Profile up and not held. A key down when the mode came on has no known time (it stays 0: never recent).
+        let canBeFirst = !modeJustOn && !profileHeld && keys & Self.profileMask == 0
+        downAt.update(down: UInt8(truncatingIfNeeded: gDown >> Self.firstGBit),
+                      fresh: canBeFirst ? UInt8(truncatingIfNeeded: (gDown & ~keys) >> Self.firstGBit) : 0, now: nowNs)
         if profileNow {
             if !profileHeld {
                 // A press seen in software mode (one already down when the mode came on, or that came with it, is none of ours).
@@ -122,7 +168,15 @@ struct ControllerFrameEdges {
                     usedG = false
                     latched = gDown
                     during = 0
-                    muteArmed = gDown & Self.g2to4Mask == 0
+                    // G keys that went down just before Profile are part of the combo, as if pressed during the hold.
+                    let recent = UInt32(downAt.recent(now: nowNs, window: Self.comboWindowNs)) << Self.firstGBit & gDown
+                    if recent != 0 {
+                        during = recent
+                        usedG = true
+                        jumpPosition = recent.trailingZeroBitCount - Self.firstGBit + 1
+                        change.insert(.profileJump)
+                    }
+                    muteArmed = gDown & Self.g2to4Mask & ~recent == 0
                 }
             } else {
                 let fresh = gDown & ~latched
