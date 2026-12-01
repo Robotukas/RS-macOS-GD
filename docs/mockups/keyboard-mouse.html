@@ -10,7 +10,9 @@
      toolbar and the label check; the profile chip and the status strip from mockup docs/mockups/app-profiles.html; the new
      menus ("Keyboard key…", "Mouse ▸", the stick choice), the key window, the Accessibility permission line, the note on
      GDHub's own window and "Where keys and mouse reach" from docs/plans/app-profiles-plan.md, section "K: keyboard and
-     mouse on controls" (plan v5). Nothing here is built yet. -->
+     mouse on controls" (plan v5). Version 2: the submenus (Controller, Media, Keyboard, Mouse) and the on-screen keyboard
+     you click come from the owner's review of version 1 (1 December 2026); the keyboard is drawn as this Mac's British ISO
+     layout. Nothing here is built yet. -->
 <style>
 :root{--bg:#141416;--panel:#1c1c1f;--line:#34343a;--text:#ececf0;--muted:#9a9aa6;--accent:#ff8a1f;--accent-soft:#3a2a17;
 --chip:#2a2a2f;--warn:#e8b339;--new:#4c9dff;--new-soft:#16283f;--off:#8a8a94;--menu:#2b2b30;
@@ -58,6 +60,7 @@ p{margin:8px 0}
 .lab.none .to{color:var(--off)}
 .lab.two{border-radius:9px;line-height:1.15;padding:1px 8px 2px}
 .lab.two.trailing{text-align:right}
+.lab.two.center{text-align:center}
 .lab.sel,.hot.sel{outline:2px solid var(--new);outline-offset:1px}
 .hot{position:absolute;border-radius:50%;cursor:pointer;border:1px solid transparent}
 .hot:hover{border-color:rgba(255,255,255,.45);background:rgba(255,255,255,.08)}
@@ -83,6 +86,7 @@ p{margin:8px 0}
 .menu .it.sub{padding-left:42px}
 .menu .it.sub.on::before{left:25px}
 .menu .it.par{padding-right:30px}
+.menu .sub+.sep.in{margin-left:30px}
 .menu .it .arr{position:absolute;right:10px;color:var(--muted)}
 .menu .sep{height:1px;background:#4a4a52;margin:5px 4px}
 .menu .ft{color:var(--muted);font-size:.72rem;padding:4px 9px 2px;line-height:1.35;white-space:normal}
@@ -117,33 +121,62 @@ li{margin:4px 0}
 .try div{font-size:.86rem}
 /* the key window */
 .kov{position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.55);display:none;align-items:center;justify-content:center;padding:16px}
-.kwin{width:100%;max-width:380px;max-height:calc(100vh - 32px);overflow-y:auto;background:var(--menu);border:1px solid #55555e;border-radius:12px;box-shadow:0 18px 50px rgba(0,0,0,.7);padding:14px 14px 12px}
+.kwin{width:100%;max-width:600px;max-height:calc(100vh - 32px);overflow-y:auto;background:var(--menu);border:1px solid #55555e;border-radius:12px;box-shadow:0 18px 50px rgba(0,0,0,.7);padding:14px 14px 12px}
 .kwin .kt{font-weight:700;font-size:1rem}
 .kwin .kp{font-size:.84rem;color:#d6d6de;margin:6px 0}
 .kwin .kp.warn{color:var(--warn);font-weight:600}
-.kcap{font-size:2.1rem;font-weight:800;text-align:center;padding:14px 8px;margin:10px 0;border:1px solid #4a4a52;border-radius:10px;background:#101012;letter-spacing:.04em;min-height:76px;display:flex;align-items:center;justify-content:center}
+.kcap{min-width:0;overflow-wrap:anywhere;font-size:2.1rem;font-weight:800;text-align:center;padding:10px 8px;margin:8px 0;border:1px solid #4a4a52;border-radius:10px;background:#101012;letter-spacing:.04em;min-height:76px;display:flex;align-items:center;justify-content:center}
 .kcap .kwait{font-size:.95rem;font-weight:600;color:var(--muted);letter-spacing:0}
 .kbtns{display:flex;justify-content:flex-end;gap:8px;margin-top:10px}
 .kbtns .btn{padding:5px 16px;font-size:.86rem}
-.kwin .demo .btn{padding:4px 9px;min-width:2.2em;text-align:center}
+.kwin .kt .tag{margin-left:4px}
+.kwin .kp.sm{font-size:.76rem;color:var(--muted);margin:3px 0}
+.kwin .kmsg{font-size:.78rem;color:#ffd98a;min-height:1.2em;margin:4px 0 0}
+/* the on-screen Mac keyboard (British ISO): 15 key widths in 60 quarter columns */
+.kb{display:grid;grid-template-columns:repeat(60,minmax(0,1fr));grid-template-rows:clamp(15px,4.4vw,24px) repeat(5,clamp(21px,6.2vw,34px));background:#0e0e10;border:1px solid #3a3a42;border-radius:9px;padding:3px;user-select:none;-webkit-user-select:none}
+.ky{margin:1px;display:flex;align-items:center;justify-content:center;background:#34343b;border:1px solid #4a4a53;border-bottom-color:#26262b;border-radius:4px;color:#e6e6ec;font-size:clamp(8px,2.45vw,12px);font-weight:600;line-height:1;cursor:pointer;min-width:0;overflow:hidden;white-space:nowrap}
+.ky:hover{background:#42424a}
+.ky.fn{font-size:clamp(7px,2.1vw,11px);color:#c9c9d2}
+.ky.md{background:#2c2c33}
+.ky.on{background:var(--new);border-color:#a9cdff;color:#06142a}
+.ky.ch{background:var(--accent);border-color:#ffd2a6;color:#1d1206}
+.ky.inert{color:#80808a;cursor:default}
+.ky.inert:hover{background:#34343b}
+.ky.half{flex:1}
+.kstack{margin:0;display:flex;flex-direction:column;min-width:0}
+.kstack .ky{margin:1px}
+.kmore{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin:6px 0 0}
+.kmore .lbl{font-size:.74rem;color:var(--muted);margin-right:2px}
+.kmore .ky{margin:0;padding:5px 7px;height:auto;flex:none}
+.menu .it .pk{color:var(--muted);font-size:.78rem;margin-left:10px}
+.menu .it.on.par{color:#fff}
 @media (max-width:520px){.try{grid-template-columns:1fr}.menu .it{white-space:normal}.strip .div{display:none}.reach li{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
 <main>
-<p class="small">GDHub · mockup · version 1 · 1 December 2026 · for "Keyboard and mouse on controls" (plan v5, phase K) · nothing here is built yet</p>
+<p class="small">GDHub · mockup · version 2 · 1 December 2026 · version 1 was reviewed the same day · for "Keyboard and mouse on controls" (plan v5, phase K) · nothing here is built yet</p>
 <h1>GDHub Keys and Mouse Mockup</h1>
-<p class="lead">In Mapping mode, any button can now press a key on the keyboard or a mouse button, and a stick can move the mouse pointer or press W A S D or the arrow keys. What you pick is saved in the profile on the chip, so each app's profile can have its own keys. The screen is drawn from your own saved layout and it works: tap a label or a button for its menu.</p>
+<p class="lead">In Mapping mode, any button can now press a key on the keyboard, a media key or a mouse button, and a stick can move the mouse pointer or press W A S D or the arrow keys. What you pick is saved in the profile on the chip, so each app's profile can have its own keys. The screen is drawn from your own saved layout and it works: tap a label or a button for its menu.</p>
+
+<div class="chg"><b>What version 2 changed <span class="tag new">v2</span></b>
+<p class="small">From your review of version 1. Each is marked "v2" on the screen.</p>
+<ol type="A">
+<li><b>The menu is grouped into submenus</b>: Controller ▸ (the game pad buttons), Media ▸, Keyboard ▸ and Mouse ▸, with Nothing, Reset to default and Re-learn below them. A paddle's or SAX key's "Controller's profile" and G2–G4's built-in volume stay at the top. The submenu that holds the current pick is ticked and shows the pick in grey on its row, for example "Keyboard ▸ ⇧ W".</li>
+<li><b>Media ▸ is new</b>: Volume up, Volume down, Mute, Play/Pause, Next track, Previous track.</li>
+<li><b>Keyboard ▸</b> has the current key (ticked), up to five keys you used lately, and "Choose on the keyboard…".</li>
+<li><b>Keys are chosen by clicking a Mac keyboard on the screen</b> (British layout, as on this Mac), so keys macOS keeps for itself, like ⌘ Tab or ⌘ Space, can be chosen. ⇧ ⌃ ⌥ ⌘ stay lit when clicked; any other key is the key. Typing a key still works where macOS lets it through. Clear, Cancel, Use. The "Mockup only" box of tappable keys is gone: the keyboard replaces it.</li>
+</ol></div>
 
 <div class="chg"><b>What is new <span class="tag new">new</span></b>
 <p class="small">Everything in blue on the screen is new. The numbers are here so you can name the ones you want different.</p>
 <ol>
 <li><b>Mapping changes the profile on the chip</b> (<b>● Default · Any other app ▾</b>), and says so next to the chip.</li>
-<li><b>Every button's menu has a new group, Keyboard and mouse</b>: "Keyboard key…" and "Mouse ▸" (Left click, Right click, Middle click, Back, Forward, Wheel up, Wheel down). A button that already sends one shows it ticked, for example "Key: ⇧ W".</li>
-<li><b>The key window</b>: "A sends a key". Press the key you want, with ⇧ ⌃ ⌥ ⌘ if you want them, then Use or Cancel.</li>
-<li><b>Labels show what is sent</b>, in the orange of a remapped button: "A → ⇧ W", "RT → Left click", "Paddle outer left → Space".</li>
+<li><b>Every button can send a key, a media key or the mouse</b>, from the Keyboard ▸, Media ▸ and Mouse ▸ submenus (Mouse: Left click, Right click, Middle click, Back, Forward, Wheel up, Wheel down). <span class="tag new">v2</span></li>
+<li><b>The keyboard window</b>: "G1 sends a key". Click the keys on the Mac keyboard (or type one), then Use. <span class="tag new">v2</span></li>
+<li><b>Labels show what is sent</b>, in the orange of a remapped button: "A → ⇧ W", "RT → Left click", "Paddle outer left → Space", "G1 → ⌘ Tab", "G5 → Play/Pause".</li>
 <li><b>The sticks have a menu</b>: the stick itself (as today), Mouse pointer (slow, medium or fast), W A S D keys, or Arrow keys. The label then reads, for example, "Right stick → Mouse pointer (medium)".</li>
-<li><b>LT and RT</b> send their key or mouse button when pulled past half.</li>
+<li><b>LT and RT</b> send their key, media key or mouse button when pulled past half.</li>
 <li><b>The permission</b>: until GDHub is on in System Settings → Privacy &amp; Security → Accessibility, a line in the status strip says so, with "Open Settings", and the menu shows a short warning.</li>
 <li><b>GDHub's own window</b>: while it is in front, keys and mouse are not sent.</li>
 </ol></div>
@@ -160,13 +193,14 @@ li{margin:4px 0}
   </div>
   <div class="menu" id="menu" style="display:none"></div>
 </div>
-<p class="small">Mapping is switched on here. Tap any label or any button on the pictures to open its menu; tap the chip for the profiles. On a Mac the "▸" lines open to the side; here they open underneath. Tap "Mapping ✓ Done" to see the normal screen. "All" is laid out as on your Mac, so on a phone it scrolls sideways; Front, Back and Sides fit the phone.</p>
+<p class="small">Mapping is switched on here. Tap any label or any button on the pictures to open its menu; tap the chip for the profiles. The "▸" lines open underneath (on the Mac too). Tap "Mapping ✓ Done" to see the normal screen. "All" is laid out as on your Mac, so on a phone it scrolls sideways; Front, Back and Sides fit the phone.</p>
 <div class="q"><b>Notes</b>
 <ul class="small" style="color:var(--text);margin:0">
 <li>While GDHub's own window is in front, keys and mouse are not sent, so pressing buttons in Mapping mode never types into GDHub.</li>
-<li>A button that sends a key or the mouse sends nothing to the game pad.</li>
+<li>A button that sends a key, a media key or the mouse sends nothing to the game pad.</li>
 <li>A key or mouse button stays down while you hold the button, so a drag works. Everything held is let go when the controller switches off or sleeps, the profile changes, or you change the mapping.</li>
 <li>Wheel up and Wheel down turn one notch on the press, then keep turning while you hold.</li>
+<li>A long pick puts its label on two lines (sticks, and G1 to G5, View and Menu). G1 to G5 sit close together on your layout, so long picks on neighbouring G keys still run into each other; the label check under the picture says so, and Edit layout moves a label. <span class="tag new">v2</span></li>
 </ul></div>
 
 <h3>What this profile sends to the Mac</h3>
@@ -206,7 +240,9 @@ li{margin:4px 0}
   var BIP="Controller's profile (built in)";
   var SIX=['paddle_outer_right','paddle_inner_right','paddle_inner_left','paddle_outer_left','sax_left','sax_right'];
   var STICKS=['left_stick','right_stick'];
-  var TARGETS=[['A','B','X','Y'],['LB','RB','LT','RT'],['View','Menu','L3','R3'],['D-pad up','D-pad down','D-pad left','D-pad right'],['Guide (Xbox button)'],['Nothing']];
+  var CTRL=[['A','B','X','Y'],['LB','RB','LT','RT'],['View','Menu','Guide (Xbox button)'],['L3','R3'],['D-pad up','D-pad down','D-pad left','D-pad right']];
+  var ITEMS={}; CTRL.forEach(function(g){g.forEach(function(x){ITEMS[x]=1;});});
+  var MEDIA=['Volume up','Volume down','Mute','Play/Pause','Next track','Previous track'];
   var DEF={a:'A',b:'B',x:'X',y:'Y',lb:'LB',rb:'RB',lt:'LT',rt:'RT',view:'View',menu:'Menu',l3:'L3',r3:'R3',dpad_up:'D-pad up',dpad_down:'D-pad down',dpad_left:'D-pad left',dpad_right:'D-pad right',
     start:'Guide (Xbox button)',profile:'Nothing',g1:'Nothing',g2:'Volume down (built in)',g3:'Volume up (built in)',g4:'Mute (built in)',g5:'Nothing'};
   SIX.forEach(function(k){DEF[k]=BIP;});
@@ -219,10 +255,8 @@ li{margin:4px 0}
   var MOUSE=['Left click','Right click','Middle click','Back','Forward','Wheel up','Wheel down'];
   var SPEEDS=['Slow','Medium','Fast'];
   var MODS=[['ctrl','⌃'],['alt','⌥'],['shift','⇧'],['meta','⌘']];          // the Mac's order in a shortcut
-  var MODBTN=[['shift','⇧'],['ctrl','⌃'],['alt','⌥'],['meta','⌘']];        // the order the window's text names them
-  var SYM={shift:'⇧',ctrl:'⌃',alt:'⌥',meta:'⌘'};
-  var EXK=['W','A','S','D','Space','E','F','R','Q','Tab','Esc','1','2','⇧','⌃'];
-  var VAL={}, KC={}, STK={}, perm=true, tab='all', cur=null, curEl='lab', menuKind=null, exp=null, mapping=true, flash=null, flashCls='hint flash', kw=null;
+  var VAL={}, KC={}, STK={}, perm=true, tab='all', cur=null, curEl='lab', menuKind=null, exp=null, mapping=true, flash=null, flashCls='hint flash', kw=null, kmsg='';
+  var RECENT=[{k:'E',m:{}},{k:'R',m:{}},{k:'Tab',m:{}},{k:'Esc',m:{}},{k:'1',m:{}}];   // keys used lately (an example list)
 
   function $(id){return document.getElementById(id);}
   function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
@@ -234,11 +268,18 @@ li{margin:4px 0}
   function sh(v){return v.replace(' (Xbox button)','');}
   function isKey(v){return typeof v==='string'&&v.indexOf('key:')===0;}
   function isMouse(v){return typeof v==='string'&&v.indexOf('mouse:')===0;}
-  function isKM(v){return isKey(v)||isMouse(v);}
-  function outName(v){return isKey(v)?v.slice(4):isMouse(v)?v.slice(6):sh(v);}
+  function isMedia(v){return typeof v==='string'&&v.indexOf('media:')===0;}
+  function isKM(v){return isKey(v)||isMouse(v)||isMedia(v);}
+  function outName(v){return isKey(v)?v.slice(4):(isMouse(v)||isMedia(v))?v.slice(6):sh(v);}
+  function catOf(v){return isKey(v)?'kbd':isMouse(v)?'mouse':isMedia(v)?'media':ITEMS[v]?'ctl':'';}
   function stickName(s){ if(s.indexOf('ptr:')===0) return 'Mouse pointer ('+s.slice(4).toLowerCase()+')'; return s==='wasd'?'W A S D keys':s==='arrows'?'Arrow keys':''; }
   function chordText(k){ var p=[]; MODS.forEach(function(m){ if(k.m[m[0]]&&m[1]!==k.k) p.push(m[1]); }); p.push(k.k); return p.join(' '); }
-  function setKey(id,k){ KC[id]={k:k.k,m:copy(k.m)}; VAL[id]='key:'+chordText(k); }
+  function norm(k){ var m=copy(k.m||{}), key=k.k;            // modifiers alone: the last one is the key (⇧ to run, say)
+    if(!key) for(var i=MODS.length-1;i>=0;i--) if(m[MODS[i][0]]){ key=MODS[i][1]; delete m[MODS[i][0]]; break; }
+    return {k:key,m:m}; }
+  function setKey(id,k){ k=norm(k); KC[id]={k:k.k,m:copy(k.m)}; VAL[id]='key:'+chordText(k); }
+  function useRecent(k){ k=norm(k); var tx=chordText(k); RECENT=RECENT.filter(function(r){return chordText(r)!==tx;}); RECENT.unshift({k:k.k,m:copy(k.m)}); RECENT=RECENT.slice(0,6); }
+  function recentFor(v){ var curT=isKey(v)?outName(v):null; return RECENT.filter(function(r){return chordText(r)!==curT;}).slice(0,5); }
   function anyKM(){ return Object.keys(VAL).some(function(k){return isKM(VAL[k]);})||STICKS.some(function(s){return STK[s]!=='def';}); }
   function anyRemap(){ return Object.keys(DEF).some(function(k){return VAL[k]!==DEF[k];})||STICKS.some(function(s){return STK[s]!=='def';}); }
   function resetAll(){ Object.keys(DEF).forEach(function(k){VAL[k]=DEF[k];}); KC={}; STICKS.forEach(function(s){STK[s]='def';}); }
@@ -266,8 +307,10 @@ li{margin:4px 0}
       var ch, txt, none=false;
       if(isStick(c.id)){ ch=STK[c.id]!=='def'; txt=stickName(STK[c.id]); }
       else { var v=VAL[c.id]; ch=(v!==undefined&&v!==DEF[c.id]); txt=ch?outName(v):''; none=(v==='Nothing'); }
-      var two=ch&&isStick(c.id);                                     // a stick's long pick goes on a second line
-      if(two) tr=tr.replace('-50%)','-60%)');                          // and leans up, clear of L3 or R3 below
+      // A long pick goes on a second line: a stick's (leaning up, clear of L3 or R3 below), and a centred label's, such as
+      // G1 to G5, View and Menu (leaning away from the controller), so it stays clear of its neighbours.
+      var cen=c.labelAnchor==='center', two=ch&&(isStick(c.id)||(cen&&txt.length>2));
+      if(two) tr=cen?tr.replace('-50%)',c.labelY>0.6?'-30%)':(c.labelY<0.1?'-70%)':'-50%)')):tr.replace('-50%)','-60%)');
       var cls='lab'+(ch?(none?' remapped none':' remapped'):'')+(two?' two '+c.labelAnchor:'')+(c.id===cur?' sel':'');
       labs+='<span class="hot'+(c.id===cur?' sel':'')+'" data-c="'+c.id+'" title="'+esc(c.label)+'" style="left:'+(hx-r).toFixed(1)+'px;top:'+(hy-r).toFixed(1)+'px;width:'+(2*r).toFixed(1)+'px;height:'+(2*r).toFixed(1)+'px"></span>';
       labs+='<span class="'+cls+'" data-c="'+c.id+'" style="left:'+lx.toFixed(1)+'px;top:'+ly.toFixed(1)+'px;transform:'+tr+';font-size:'+fs.toFixed(1)+'px">'+esc(c.label)+(ch?(two?'<br>':' ')+'<span class="to">→ '+esc(txt)+'</span>':'')+'</span>';
@@ -332,10 +375,11 @@ li{margin:4px 0}
         if(c.kind==='trigger') when='Pulled past half; let go when you ease off below half';
         else if(v==='mouse:Wheel up'||v==='mouse:Wheel down') when='One notch on the press, then more while you hold';
         else if(isMouse(v)) when='Held while you hold '+name(id)+', so a drag works';
+        else if(isMedia(v)) when='Once on each press';
         else when='Held while you hold '+name(id); }
       rows+='<tr><td><b>'+esc(name(id))+'</b></td><td class="k">'+esc(what)+'</td><td'+(perm?'':' class="wn"')+'>'+(perm?'':'Not yet: needs your OK in Accessibility. ')+esc(when)+'</td></tr>';
     });
-    $('sends').innerHTML=rows||'<tr><td colspan="3" class="small">Nothing in this profile sends a key or the mouse. Pick "Keyboard key…" or "Mouse" in a button\'s menu, or tap a stick.</td></tr>';
+    $('sends').innerHTML=rows||'<tr><td colspan="3" class="small">Nothing in this profile sends a key, a media key or the mouse. Pick Keyboard, Media or Mouse in a button\'s menu, or tap a stick.</td></tr>';
   }
   function paintPerm(){
     $('permSeg').innerHTML='<span class="tab'+(perm?' on':'')+'" data-p="1">Permission given</span><span class="tab'+(perm?'':' on')+'" data-p="0">Not yet</span>';
@@ -360,20 +404,29 @@ li{margin:4px 0}
       h+='<div class="sep"></div>'+it(false,'data-a="learn"','Re-learn stick…');
       return h;
     }
-    var v=VAL[id], note=isSix(id)?(v===BIP?NOTE_BI:NOTE_RM):NOTE[id];
+    var v=VAL[id], note=isSix(id)?(v===BIP?NOTE_BI:NOTE_RM):NOTE[id], cat=catOf(v);
     if(note) h+='<div class="nt">'+esc(note)+'</div>';
-    function item(t){return it(v===t,'data-v="'+esc(t)+'"',esc(t)+(DEF[id]===t?'<span class="d">default</span>':''));}
+    function item(x,val,extra){ val=val||x; return it(v===val,'data-v="'+esc(val)+'"',esc(x)+(DEF[id]===val?'<span class="d">default</span>':''),extra); }
+    // The submenu that holds the pick is ticked and shows the pick in grey on its own row.
+    function subRow(key,title){ var on=(cat===key);
+      return it(on,'data-a="'+key+'"',title+(on?'<span class="pk">'+esc(outName(v))+'</span>':'')+'<span class="arr">'+(exp===key?'▾':'▸')+'</span>',' nw par'); }
     if(VOL[id]||isSix(id)) h+=item(DEF[id])+'<div class="sep"></div>';
-    TARGETS.forEach(function(g,gi){ if(gi) h+='<div class="sep"></div>'; g.forEach(function(t){h+=item(t);}); });
-    h+='<div class="sep"></div><div class="hd nwh">Keyboard and mouse <span class="tag new">new</span></div>';
-    if(isKey(v)) h+=it(true,'data-a="key"','Key: '+esc(outName(v)),' nw');
-    if(isMouse(v)) h+=it(true,'data-a="mouse"','Mouse: '+esc(outName(v)),' nw');
-    h+=it(false,'data-a="key"','Keyboard key…',' nw');
-    h+=it(false,'data-a="mouse"','Mouse<span class="arr">'+(exp==='mouse'?'▾':'▸')+'</span>',' nw par');
-    if(exp==='mouse') MOUSE.forEach(function(mm){h+=it(v==='mouse:'+mm,'data-v="mouse:'+mm+'"',mm,' nw sub');});
-    if(c&&c.kind==='trigger') h+='<div class="ft">Sent when pulled past half.</div>';
+    h+=subRow('ctl','Controller');
+    if(exp==='ctl') CTRL.forEach(function(g,gi){ if(gi) h+='<div class="sep in"></div>'; g.forEach(function(x){h+=item(x,x,' sub');}); });
+    h+=subRow('media','Media <span class="tag new">v2</span>');
+    if(exp==='media') MEDIA.forEach(function(x){h+=item(x,'media:'+x,' nw sub');});
+    h+=subRow('kbd','Keyboard');
+    if(exp==='kbd'){
+      if(isKey(v)) h+=it(true,'data-a="kcur"',esc(outName(v)),' nw sub');
+      recentFor(v).forEach(function(r,i){ h+=it(false,'data-kr="'+i+'"',esc(chordText(r)),' nw sub'); });
+      h+='<div class="sep in"></div>'+it(false,'data-a="choose"','Choose on the keyboard… <span class="tag new">v2</span>',' nw sub');
+    }
+    h+=subRow('mouse','Mouse');
+    if(exp==='mouse') MOUSE.forEach(function(x){h+=item(x,'mouse:'+x,' nw sub');});
+    if(c&&c.kind==='trigger') h+='<div class="ft">Keyboard, Media and Mouse: sent when pulled past half.</div>';
     if(!perm) h+=permWarn();
-    if(v!==DEF[id]) h+='<div class="sep"></div>'+it(false,'data-a="reset"','Reset to default');
+    h+='<div class="sep"></div>'+item('Nothing');
+    if(v!==DEF[id]) h+=it(false,'data-a="reset"','Reset to default');
     h+='<div class="sep"></div>'+it(false,'data-a="learn"','Re-learn button…');
     return h;
   }
@@ -411,8 +464,11 @@ li{margin:4px 0}
     if(c1){ if(c1==='edit'){ flash='Edit profiles… opens Profiles mode, as in the profiles mockup.'; flashCls='hint flash'; } closeMenu(); return; }
     var id=cur, v=t.getAttribute('data-v'), st=t.getAttribute('data-st'), a=t.getAttribute('data-a');
     flash=null;
-    if(a==='mouse'||a==='ptr'){ exp=(exp===a)?null:a; openMenu(id,curEl); return; }
-    if(a==='key'){ hideMenu(); paint(); openKey(id); return; }
+    if(a==='ctl'||a==='media'||a==='kbd'||a==='mouse'||a==='ptr'){ exp=(exp===a)?null:a; openMenu(id,curEl); return; }
+    if(a==='choose'){ hideMenu(); paint(); openKey(id); return; }
+    if(a==='kcur'){ closeMenu(); return; }
+    var kr=t.getAttribute('data-kr');
+    if(kr!==null){ var rk=recentFor(VAL[id])[+kr]; setKey(id,rk); useRecent(rk); if(!perm) noPermFlash(id); closeMenu(); return; }
     if(v){ VAL[id]=v; if(!isKey(v)) delete KC[id]; if(isKM(v)&&!perm) noPermFlash(id); }
     else if(st){ STK[id]=st; if(st!=='def'&&!perm) noPermFlash(id); }
     else if(a==='reset'){ if(isStick(id)) STK[id]='def'; else { VAL[id]=DEF[id]; delete KC[id]; } }
@@ -432,33 +488,67 @@ li{margin:4px 0}
     perm=(p==='1'); flash=null; if($('menu').style.display==='block'&&menuKind==='ctl') openMenu(cur,curEl); else paint(); });
   window.addEventListener('resize',function(){ if(menuKind==='ctl') openMenu(cur,curEl); else { hideMenu(); paint(); } });
 
-  // ---- the key window ----
-  function openKey(id){ var k=KC[id]; kw={id:id,k:k?k.k:null,m:k?copy(k.m):{}}; paintKey(); $('kov').style.display='flex'; }
+  // ---- the keyboard window: this Mac's keyboard (British ISO), clicked with the mouse ----
+  // Each key: [cap, name, width in quarter keys, row]. 15 keys wide = 60 quarters. Return is placed on its own (rows 3 and 4).
+  var KB=[]; function K(cap,nm,q,r,cls){KB.push({cap:cap,nm:nm,q:q,r:r,cls:cls||''});}
+  K('esc','Esc',6,1,'fn'); for(var f=1;f<=12;f++) K('F'+f,'F'+f,4,1,'fn');
+  ['§','1','2','3','4','5','6','7','8','9','0','-','='].forEach(function(x){K(x,x,4,2);}); K('⌫','⌫',8,2,'md');
+  K('tab','Tab',7,3,'md'); 'QWERTYUIOP'.split('').concat(['[',']']).forEach(function(x){K(x,x,4,3);});
+  K('caps','Caps lock',7,4,'md'); 'ASDFGHJKL'.split('').concat([';',"'",'\\']).forEach(function(x){K(x,x,4,4);});
+  K('⇧','mod:shift',5,5,'md'); ['`','Z','X','C','V','B','N','M',',','.','/'].forEach(function(x){K(x,x,4,5);}); K('⇧','mod:shift',11,5,'md');
+  K('fn','fn',4,6,'md inert'); K('⌃','mod:ctrl',4,6,'md'); K('⌥','mod:alt',4,6,'md'); K('⌘','mod:meta',5,6,'md'); K('','Space',22,6);
+  K('⌘','mod:meta',5,6,'md'); K('⌥','mod:alt',4,6,'md'); K('←','←',4,6,'arrow'); K('↑↓','',4,6,'stack'); K('→','→',4,6,'arrow');
+  var MORE=['F13','F14','F15','F16','F17','F18','F19','Home','End','Page Up','Page Down','⌦','Insert'];
+  function keyHTML(k,style){
+    var mod=k.nm.indexOf('mod:')===0?k.nm.slice(4):null, cls='ky '+k.cls+(mod&&kw.m[mod]?' on':'')+(!mod&&kw.k===k.nm?' ch':'');
+    var attr=mod?'data-km="'+mod+'"':(k.nm==='fn'?'data-kfn="1"':'data-kk="'+esc(k.nm)+'"');
+    return '<span class="'+cls+'" '+attr+(style?' style="'+style+'"':'')+' title="'+esc(k.nm.indexOf('mod:')===0?k.cap:k.nm)+'">'+esc(k.cap)+'</span>';
+  }
+  function keyboardHTML(){
+    var h='<div class="kb" aria-label="Mac keyboard">';
+    KB.forEach(function(k){
+      var pos='grid-row:'+k.r+';grid-column:span '+k.q;
+      if(k.cls==='stack') h+='<span class="kstack" style="'+pos+'">'+keyHTML({cap:'↑',nm:'↑',cls:'half'})+keyHTML({cap:'↓',nm:'↓',cls:'half'})+'</span>';
+      else if(k.cls==='arrow') h+='<span class="kstack" style="'+pos+'"><span style="flex:1"></span>'+keyHTML({cap:k.cap,nm:k.nm,cls:'half'})+'</span>';
+      else h+=keyHTML(k,pos);
+    });
+    h+=keyHTML({cap:'↩',nm:'↩',cls:'md'},'grid-row:3 / span 2;grid-column:56 / span 5');
+    h+='</div><div class="kmore"><span class="lbl">More keys</span>';
+    MORE.forEach(function(x){ h+=keyHTML({cap:x,nm:x,cls:'md'}); });
+    return h+'</div>';
+  }
+  function anyMod(){ return MODS.some(function(m){return kw.m[m[0]];}); }
+  function openKey(id){ var k=KC[id]; kw={id:id,k:k?k.k:null,m:k?copy(k.m):{}}; kmsg=''; paintKey(); $('kov').style.display='flex'; $('kwin').scrollTop=0; }
   function closeKey(){ kw=null; $('kov').style.display='none'; }
   function paintKey(){
-    var id=kw.id, cap=kw.k?esc(chordText({k:kw.k,m:kw.m})):'<span class="kwait">Waiting for a key…</span>';
-    var h='<div class="kt">'+esc(name(id))+' sends a key</div>';
-    h+='<p class="kp">Press the key you want. Hold ⇧ ⌃ ⌥ ⌘ with it if you want them.</p>';
+    var id=kw.id, some=!!kw.k||anyMod(), cap;
+    if(kw.k) cap=esc(chordText({k:kw.k,m:kw.m}));
+    else if(anyMod()){ var ms=[]; MODS.forEach(function(m){ if(kw.m[m[0]]) ms.push(m[1]); }); cap=ms.join(' ')+'&nbsp;<span class="kwait">+ a key, or Use for '+esc(ms[ms.length-1])+' alone</span>'; }
+    else cap='<span class="kwait">Click a key</span>';
+    var h='<div class="kt">'+esc(name(id))+' sends a key <span class="tag new">v2</span></div>';
+    h+='<p class="kp">Click ⇧ ⌃ ⌥ ⌘ if you want them (they stay lit), then click the key. Or press the key, if macOS lets it through.</p>';
     h+='<div class="kcap" aria-live="polite">'+cap+'</div>';
-    h+='<div class="demo"><div class="t">Mockup only: a phone has no keys, so tap one</div><div class="row"><span class="lbl">With</span>';
-    MODBTN.forEach(function(m){ h+='<span class="btn'+(kw.m[m[0]]?' on':'')+'" data-km="'+m[0]+'">'+m[1]+'</span>'; });
-    h+='</div><div class="row"><span class="lbl">Key</span>';
-    EXK.forEach(function(k){ h+='<span class="btn'+(kw.k===k?' on':'')+'" data-kk="'+esc(k)+'">'+esc(k)+'</span>'; });
-    h+='</div></div>';
+    h+=keyboardHTML();
+    h+='<p class="kp sm">Keys macOS keeps for itself, like ⌘ Tab or ⌘ Space, can be clicked here.</p>';
+    h+='<p class="kp sm">When GDHub sends one, macOS acts on it as if you pressed it.</p>';
+    h+='<div class="kmsg">'+esc(kmsg)+'</div>';
     if(!perm) h+='<p class="kp warn">Until GDHub is on in Accessibility, this key is not sent.</p>';
-    h+='<div class="kbtns"><span class="btn" data-kb="cancel">Cancel</span>'+(kw.k?'<span class="btn go" data-kb="use">Use</span>':'')+'</div>';
+    h+='<div class="kbtns">'+(some?'<span class="btn" data-kb="clear">Clear</span>':'')+'<span class="btn" data-kb="cancel">Cancel</span>'+(some?'<span class="btn go" data-kb="use">Use</span>':'')+'</div>';
     $('kwin').innerHTML=h;
   }
-  $('kov').addEventListener('click',function(e){ e.stopPropagation(); if(!kw) return; var t=e.target; if(!t.getAttribute) return;
+  $('kov').addEventListener('click',function(e){ e.stopPropagation(); if(!kw) return; var t=closest(e.target,this,function(n){return n.getAttribute&&(n.getAttribute('data-km')||n.getAttribute('data-kk')||n.getAttribute('data-kb')||n.getAttribute('data-kfn'));}); if(!t) return;
     var km=t.getAttribute('data-km'), kk=t.getAttribute('data-kk'), kb=t.getAttribute('data-kb');
+    kmsg='';
     if(km){ if(kw.m[km]) delete kw.m[km]; else kw.m[km]=1; paintKey(); }
     else if(kk){ kw.k=kk; paintKey(); }
+    else if(t.getAttribute('data-kfn')){ kmsg='fn is not sent: on the Mac it only changes what the other keys do.'; paintKey(); }
+    else if(kb==='clear'){ kw.k=null; kw.m={}; paintKey(); }
     else if(kb==='cancel'){ closeKey(); }
-    else if(kb==='use'){ var id=kw.id; setKey(id,{k:kw.k,m:kw.m}); flash=null; if(!perm) noPermFlash(id); closeKey(); paint(); } });
+    else if(kb==='use'){ var id=kw.id, k={k:kw.k,m:kw.m}; setKey(id,k); useRecent(k); flash=null; if(!perm) noPermFlash(id); closeKey(); paint(); } });
   function keyName(e){
     var c=e.code||'', r;
-    var NAMED={Space:'Space',Tab:'Tab',Escape:'Esc',Enter:'Return',NumpadEnter:'Enter',Backspace:'Delete',Delete:'Forward delete',
-      ArrowUp:'↑',ArrowDown:'↓',ArrowLeft:'←',ArrowRight:'→',CapsLock:'Caps lock',Home:'Home',End:'End',PageUp:'Page up',PageDown:'Page down'};
+    var NAMED={Space:'Space',Tab:'Tab',Escape:'Esc',Enter:'↩',NumpadEnter:'Enter',Backspace:'⌫',Delete:'⌦',Insert:'Insert',
+      ArrowUp:'↑',ArrowDown:'↓',ArrowLeft:'←',ArrowRight:'→',CapsLock:'Caps lock',Home:'Home',End:'End',PageUp:'Page Up',PageDown:'Page Down'};
     if(NAMED[c]) return NAMED[c];
     if(e.key&&e.key.length===1&&!e.altKey&&!e.shiftKey&&!e.ctrlKey&&!e.metaKey) return e.key.toUpperCase();   // the key's name in this layout
     if((r=/^Key([A-Z])$/.exec(c))) return r[1];
@@ -469,35 +559,37 @@ li{margin:4px 0}
     if(P[c]) return P[c];
     return e.key||c||'?';
   }
-  // On a computer the window takes a real key press. Esc is a key like any other, so the way out is the Cancel button.
-  document.addEventListener('keydown',function(e){ if(!kw) return; e.preventDefault(); e.stopPropagation();
-    var MODK={Shift:'shift',Control:'ctrl',Alt:'alt',Meta:'meta'}, m={};
-    if(e.shiftKey) m.shift=1; if(e.ctrlKey) m.ctrl=1; if(e.altKey) m.alt=1; if(e.metaKey) m.meta=1;
-    var mk=MODK[e.key];
-    if(mk){ delete m[mk]; kw.k=SYM[mk]; kw.m=m; }      // a modifier pressed alone is a key too (⇧ to run, say)
-    else { kw.k=keyName(e); kw.m=m; }
-    paintKey(); }, true);
+  // A typed key still works, for keys macOS does not take for itself. Esc is a key like any other: the way out is Cancel.
+  document.addEventListener('keydown',function(e){ if(!kw) return; e.preventDefault(); e.stopPropagation(); kmsg='';
+    var MODK={Shift:'shift',Control:'ctrl',Alt:'alt',Meta:'meta'}, mk=MODK[e.key];
+    if(mk){ kw.m[mk]=1; paintKey(); return; }                    // a held modifier lights, as if clicked
+    var m={}; if(e.shiftKey) m.shift=1; if(e.ctrlKey) m.ctrl=1; if(e.altKey) m.alt=1; if(e.metaKey) m.meta=1;
+    if(Object.keys(m).length) kw.m=m;
+    kw.k=keyName(e); paintKey(); }, true);
 
   // ---- part 2: try these ----
   function showLabel(id){   // on All the stage scrolls sideways: bring the label to the middle of the box
     var sc=document.querySelector('#win .scroll'), a=document.querySelector('#stage .lab[data-c="'+id+'"]'); if(!a) return;
     var r=a.getBoundingClientRect(), b=sc.getBoundingClientRect(); sc.scrollLeft+=(r.left+r.right)/2-(b.left+b.right)/2; }
   var TRY=[
-    ['A sends ⇧ W','A\'s menu: "Key: ⇧ W" is ticked in the new group, and the label reads "A → ⇧ W".',function(){setup('none'); setKey('a',{k:'W',m:{shift:1}}); tab='front';},'a'],
-    ['RT sends Left click','RT\'s menu: "Mouse: Left click" ticked, "Mouse ▸" open, and the line "Sent when pulled past half".',function(){setup('none'); VAL.rt='mouse:Left click'; tab='sides'; exp='mouse';},'rt'],
+    ['A sends ⇧ W','A\'s menu: Keyboard ▸ is ticked with "⇧ W" in grey, and open: "⇧ W" ticked, the keys used lately, "Choose on the keyboard…". The label reads "A → ⇧ W".',function(){setup('none'); setKey('a',{k:'W',m:{shift:1}}); tab='front'; exp='kbd';},'a'],
+    ['G1 sends ⌘ Tab','The keyboard window for G1: ⌘ is clicked, then Tab, and the top shows "⌘ Tab". Tap Use: G1\'s label reads "G1 → ⌘ Tab".',function(){setup('none'); tab='all';},null,'g1',[[600,function(){kw.m.meta=1;}],[1300,function(){kw.k='Tab';}]]],
+    ['Choose a key for B','The keyboard window, empty. Click keys on it (on a computer you can also press one), then Use.',function(){setup('start'); tab='front';},null,'b'],
+    ['G5 sends Play/Pause','G5\'s menu with Media ▸ open and Play/Pause ticked; the label reads "G5 → Play/Pause".',function(){setup('none'); VAL.g5='media:Play/Pause'; tab='all'; exp='media';},'g5'],
+    ['RT sends Left click','RT\'s menu: Mouse ▸ ticked and open, and the line "sent when pulled past half".',function(){setup('none'); VAL.rt='mouse:Left click'; tab='sides'; exp='mouse';},'rt'],
     ['Right stick moves the mouse','The right stick\'s menu with Mouse pointer open at Medium; the label reads "Right stick → Mouse pointer (medium)".',function(){setup('none'); STK.right_stick='ptr:Medium'; tab='all'; exp='ptr';},'right_stick'],
-    ['Pick a key for B','The key window. On a computer, press a key (with ⇧ ⌃ ⌥ ⌘ if you like); on the phone, tap one. Then Use.',function(){setup('start'); tab='front';},null,'b'],
     ['No permission yet','The line in the status strip with "Open Settings", and the warning in A\'s menu.',function(){setup('start'); perm=false; tab='front';},'a'],
     ['The first example','A → ⇧ W, RT → Left click, Paddle outer left → Space, Right stick → Mouse pointer (medium), on All.',function(){setup('start'); perm=true; tab='all';}],
-    ['Reset all','Nothing sends a key or the mouse, and the permission is given.',function(){setup('none'); perm=true; tab='all';}]
+    ['Reset all','Nothing sends a key, a media key or the mouse, and the permission is given.',function(){setup('none'); perm=true; tab='all';}]
   ];
   (function(){var h=''; TRY.forEach(function(x,i){h+='<span class="btn" data-try="'+i+'">'+esc(x[0])+'</span><div>'+esc(x[1])+'</div>';}); var el=$('try'); el.innerHTML=h;
     el.addEventListener('click',function(e){var i=e.target.getAttribute&&e.target.getAttribute('data-try'); if(i===null||i===undefined) return; e.stopPropagation();
       var x=TRY[+i]; mapping=true; flash=null; flashCls='hint flash'; hideMenu(); closeKey(); x[2](); paint();
       $('win').scrollIntoView({behavior:'smooth',block:'start'});
       if(x[3]){ var keepExp=exp; setTimeout(function(){ exp=keepExp; showLabel(x[3]); openMenu(x[3],'lab');
-        var m=$('menu'), g=m.querySelector('.hd.nwh'); if(g) m.scrollTop=Math.max(0,g.offsetTop-40); },450); }   // the new group in view
-      if(x[4]) setTimeout(function(){ openKey(x[4]); },450); });})();
+        var m=$('menu'), g=m.querySelector('.it.par[data-a="'+keepExp+'"]'); if(g) m.scrollTop=Math.max(0,g.offsetTop-40); },450); }   // the open submenu in view
+      if(x[4]) setTimeout(function(){ openKey(x[4]);
+        (x[5]||[]).forEach(function(s){ setTimeout(function(){ if(kw&&kw.id===x[4]){ s[1](); paintKey(); } },s[0]); }); },450); });})();
 
   setup('start'); paint();
 })();
