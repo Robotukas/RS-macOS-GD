@@ -283,7 +283,9 @@ turbo, layers and long or double presses stay out.
   the stick choice above. Labels show what is sent as short symbols on one line, the full words in a tooltip (the owner,
   2026-12-01, on v5's "Right stick → Mouse pointer (medium)": "Use symbols if you, because is too cluncky and also user
   can show detailed information in tooltip"): keys as the Mac's key symbols ("A → ⇧W", "G1 → ⌘⇥"), the mouse and wheel
-  as a mouse symbol with L, R, M, 4, 5, ↑ or ↓, the pointer as a pointer symbol with ●○○ to ●●● for its speed, media keys
+  as a small mouse drawing with the pressed part filled (left half, right half, the wheel; the wheel with ↑ or ↓; ◀ or ▶
+  on its side for Back and Forward; the owner: "where plenty symbols to show mouse which button is left, right, or
+  middle"), drawn as template images, the pointer as a pointer symbol with ●○○ to ●●● for its speed, media keys
   as speaker and play symbols; the tooltip says it in words ("Right stick sends: Mouse pointer, medium speed"). A remapped G1–G5 shows only the symbol
   ("⌘⇥" at G1's place), since their labels sit too close for "G1 → …" (the owner: "Symbol only").
 - **Engine side, built 2026-12-01 (no UI yet):**
