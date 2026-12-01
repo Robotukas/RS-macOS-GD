@@ -173,8 +173,8 @@ changes before the owner says so (safety rule 5 of docs/plans/app-profiles-plan.
 |---|---|---|---|
 | 1 | D8a Driver: the input class, slots 1 and 2 in the registry, root and user client, per-slot watchdog, capabilities (branch) | Dext and core tests green; build check passes for driver 25 (not installed) | ✅ done 2026-12-01: tests 2356 + 200, build check passed (branch) |
 | 2 | D8b Engine: `DriverHIDSink`, the queue hand-off, `keysPath`, the gate, path changes and the journal, the heartbeat, the test-key op; the strip line and Driver menu lines (branch) | Tests green | ✅ done 2026-12-01: tests 2426 + 200, build check passed (branch) |
-| 3 | D8c Merge, install driver 25 (U1–U7, compare, crash watch) and measure 1–5; set the country code | Devices up; TextEdit typed; stuck-key release, sleep, keys by position, wheel and repeat measured | ▶ current |
-| 4 | D8d Pointer speeds and wheel tuned in the engine (no driver change), row 24 v3 built | Tests green; installed app-only | planned |
+| 3 | D8c Merge, install driver 25 (U1–U7, compare, crash watch) and measure 1–5; set the country code | Devices up; TextEdit typed; stuck-key release, sleep, keys by position, wheel and repeat measured | ✅ done 2026-12-01 19:41–19:49: driver 25 in, devices up, the owner: "Works in both" (Notes and a GeForce NOW game) |
+| 4 | D8d Pointer speeds and wheel tuned in the engine (no driver change), row 24 v3 built | Tests green; installed app-only | ▶ current |
 | 5 | D8e The owner: row 24 v3; Dune Awakening in GeForce NOW during play | The owner's answers recorded | planned |
 | 6 | D8f Results, docs (driverkit-dext-design §4.7 and §9, T11 pointing here), HANDOFF | Committed and pushed | planned |
 
@@ -224,6 +224,10 @@ None.
   3. Stuck key: the test key held, the engine stopped with `kill -STOP` for 4 s, then resumed: the keyboard got one more report
      than the plain run (1 at creation, down, **the driver's all-up during the stop**, the engine's re-send on resume, up). The
      exact release time is not measured: the Release driver writes no log lines.
+  4. **The owner, 19:49**, Dune Awakening on (SAX left sends 1), SAX left in Notes and in a GeForce NOW game: **"Works in
+     both"**. The reason for D8 is met: a GeForce NOW stream reads GDHub's keys from its keyboard device.
+  Still to measure (they need the owner's screen; moved to D8d): keys by position (§ and `), the wheel's direction, a key held
+  across Mac sleep, a held key's repeat in a text field, other mouse software and the trackpad.
 
 ## Answers
 
