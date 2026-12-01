@@ -509,7 +509,8 @@ final class DevRunCoreTests: XCTestCase {
     }
 
     func testHeldPadStateComesFromTheSeed() {
-        // The first step starts from what the reader held; without one the judge says the pad state is unknown.
+        // The first step starts from what the reader held. Without one, the pad is taken to be at rest only because the receiver's frame shows a
+        // resting controller (see the tests below); a step whose frame is not at rest stays "pad state unknown".
         let r = Rig()
         r.prepare()
         var s = r.setup(steps: [Rig.restStep])
@@ -517,8 +518,66 @@ final class DevRunCoreTests: XCTestCase {
         r.send(.start(s))
         r.untilGo()
         r.advance(2100)
-        guard case .inconclusive(let why)? = r.verdict(0) else { return XCTFail("\(String(describing: r.verdict(0)))") }
-        XCTAssertEqual(why, "pad state unknown")
+        XCTAssertEqual(r.verdict(0), .pass, "a resting receiver frame stands in for the missing pad state")
+    }
+
+    /// Row 24 (2026-12-01): the Developer pad reader starts afresh with each run and the virtual pad reports only on a change, so a step whose
+    /// right answer is "the pad gets nothing" never hears from the pad. A controller at rest gives a neutral pad under any mapping.
+    func testAStepWhoseRightAnswerIsNothingOnThePadIsJudgedFromARestingReceiver() {
+        let r = Rig()
+        r.prepare()
+        let g1 = DevStep(id: "g1", kind: .digital, controls: ["g1"], title: "Press G1", seconds: 3, readySeconds: 1)
+        var s = r.setup(steps: [g1])
+        s.padSeed = nil                                                       // the reader has seen no report from the pad
+        r.send(.start(s))
+        r.untilGo()
+        var down = GamepadFrame.idle; down.buttons = 1 << 11                 // G1: Nothing by default, so the pad shows nothing
+        for _ in 0..<2 {
+            r.frame = down; r.advance(150)                                    // the receiver sees it; the pad says nothing
+            r.frame = .idle; r.advance(150)
+        }
+        r.advance(2500)
+        guard let v = r.verdict(0) else { return XCTFail("no verdict") }
+        if case .inconclusive(let why) = v { XCTFail("inconclusive: \(why)") }
+        XCTAssertEqual(v, .pass)
+    }
+
+    /// The frame just before the window opened decides, not the frame that opens it: the first key to go down maps to a pad button here
+    /// (G2 → RB), so the opening frame is not at rest, yet the controller was at rest a moment earlier.
+    func testAStepIsJudgedWhenTheFirstPressedKeyMapsToAPadButtonButTheFrameBeforeWasAtRest() {
+        let r = Rig()
+        var m = ControlMapping.default
+        m.setOutput(.pad(.rb), for: "g2")
+        r.mapping = m
+        r.prepare()
+        let g2 = DevStep(id: "g2", kind: .digital, controls: ["g2"], title: "Press G2", seconds: 3, readySeconds: 1)
+        var s = r.setup(steps: [g2])
+        s.padSeed = nil
+        r.send(.start(s))
+        r.untilGo()
+        var down = GamepadFrame.idle; down.buttons = 1 << 12
+        r.frame = down; r.advance(150)                                        // no pad report ever
+        r.frame = .idle; r.advance(150)
+        r.advance(3000)
+        guard let v = r.verdict(0) else { return XCTFail("no verdict") }
+        if case .inconclusive(let why) = v { XCTAssertNotEqual(why, "pad state unknown") }
+    }
+
+    /// A frame that is not at rest before the press never leaves a window judged from nothing: the Go is withdrawn by that frame (a gated step
+    /// has `restBeforeWindow` true whenever its window opens), so the window waits for stillness again and the press opens it later.
+    func testAFrameThatIsNotAtRestWithdrawsGoSoNoWindowOpensOnAPressRightAfterIt() {
+        let r = Rig()
+        r.prepare()
+        var s = r.setup(steps: [Rig.aStep])
+        s.padSeed = nil
+        r.send(.start(s))
+        r.untilGo()
+        var other = GamepadFrame.idle; other.buttons = 1 << 1                 // B: not this step's key, so the frame is not at rest
+        var both = other; both.buttons |= 1                                   // then A, in the very next frame (no tick between)
+        r.now += 1_000_000; r.send(.frame(other, tNs: r.now))
+        r.now += 1_000_000; r.send(.frame(both, tNs: r.now))
+        XCTAssertFalse(r.core.isGo, "the frame that was not at rest withdrew Go")
+        XCTAssertEqual(r.core.state, .step(index: 0, phase: .ready), "no window opened on the press")
     }
 
     // MARK: Pause and resume

@@ -4,6 +4,9 @@ import XCTest
 /// P5: what the edge reader makes of Profile and G1...G5 (`ControllerFrameEdges`), and the held Profile's silence of G2-G4's media keys in
 /// time, with the real `ConsumerKeyMute` over a fake HID service. No controller, no queue of the engine.
 final class ProfileCombosTests: XCTestCase {
+    /// The tests' own clock: every `step(_:)` without a time advances it by 1 ms; `TestClock.jump(ms:)` moves it ahead.
+    override func setUp() { TestClock.now = 1_000_000_000 }
+
     private let g1: UInt32 = 1 << 11, g2: UInt32 = 1 << 12, g3: UInt32 = 1 << 13, g4: UInt32 = 1 << 14, g5: UInt32 = 1 << 15
     private let profile: UInt32 = 1 << 16
 
@@ -13,6 +16,8 @@ final class ProfileCombosTests: XCTestCase {
         f.extra = software ? GamepadFrame.softwareModeExtraMask : 0
         return f
     }
+
+    private func ms(_ n: UInt64) -> UInt64 { n * 1_000_000 }
 
     /// Steps the reader through `frames`, returning what each said.
     private func run(_ edges: inout ControllerFrameEdges, _ frames: [GamepadFrame]) -> [ControllerFrameEdges.Change] {
@@ -77,9 +82,111 @@ final class ProfileCombosTests: XCTestCase {
 
     func testAGKeyHeldBeforeTheProfilePressIsNotAJumpAndDoesNotCancelTheShortPress() {
         var e = ControllerFrameEdges()
-        _ = e.step(frame(g1))                                                     // G1 down in software mode, then Profile
+        _ = e.step(frame()); _ = e.step(frame(g1))                                // G1 down in software mode ...
+        TestClock.jump(ms: 300)                                                   // ... a good while before Profile
         XCTAssertFalse(e.step(frame(profile | g1)).contains(.profileJump))
         XCTAssertTrue(e.step(frame(g1)).contains(.profileNext), "no G key was pressed during the hold")
+    }
+
+    // MARK: Either order (a G key a few milliseconds before Profile)
+
+    func testAGKeyJustBeforeProfileJumpsAtTheProfilePress() {
+        var e = ControllerFrameEdges()
+        let t = TestClock.now
+        _ = e.step(frame(), nowNs: t)
+        XCTAssertEqual(e.step(frame(g2), nowNs: t + ms(100)), .keys, "G2 alone: a plain press")
+        let press = e.step(frame(profile | g2), nowNs: t + ms(120))
+        XCTAssertTrue(press.contains(.profileJump))
+        XCTAssertEqual(e.jumpPosition, 2)
+        XCTAssertTrue(press.contains(.mute)); XCTAssertTrue(e.muteWanted)
+        XCTAssertEqual(e.padFrame(frame(profile | g2)).buttons, profile, "G2 is hidden from the Profile press until its release")
+        let profileUp = e.step(frame(g2), nowNs: t + ms(200))
+        XCTAssertFalse(profileUp.contains(.profileNext), "Profile's release after the combo is no step")
+        XCTAssertFalse(profileUp.contains(.profileJump))
+        XCTAssertEqual(e.padFrame(frame(g2)).buttons, 0, "G2 is still hidden")
+        XCTAssertTrue(e.muteWanted, "G2 is still down")
+        let end = e.step(frame(), nowNs: t + ms(250))
+        XCTAssertTrue(end.contains(.mute)); XCTAssertFalse(e.muteWanted)
+        XCTAssertEqual(e.padMask, 0)
+    }
+
+    func testAGKeyLongBeforeProfileIsNoComboAndProfileStillSteps() {
+        var e = ControllerFrameEdges()
+        let t = TestClock.now
+        _ = e.step(frame(), nowNs: t)
+        _ = e.step(frame(g2), nowNs: t + ms(100))
+        let press = e.step(frame(profile | g2), nowNs: t + ms(250))               // 150 ms later: outside the window
+        XCTAssertFalse(press.contains(.profileJump))
+        XCTAssertFalse(e.muteWanted, "a G2 that was down before is no part of the hold")
+        XCTAssertTrue(e.step(frame(g2), nowNs: t + ms(300)).contains(.profileNext), "Profile's release steps, as before")
+    }
+
+    func testJustInsideAndJustOutsideTheWindow() {
+        let t = TestClock.now
+        var inside = ControllerFrameEdges()
+        _ = inside.step(frame(), nowNs: t); _ = inside.step(frame(g3), nowNs: t + ms(10))
+        XCTAssertTrue(inside.step(frame(profile | g3), nowNs: t + ms(10) + ControllerFrameEdges.comboWindowNs).contains(.profileJump))
+        var outside = ControllerFrameEdges()
+        _ = outside.step(frame(), nowNs: t); _ = outside.step(frame(g3), nowNs: t + ms(10))
+        XCTAssertFalse(outside.step(frame(profile | g3), nowNs: t + ms(10) + ControllerFrameEdges.comboWindowNs + 1).contains(.profileJump))
+    }
+
+    func testAnEarlierG2StillDownKeepsTheSilenceOffWhenAnotherKeyJoins() {
+        var e = ControllerFrameEdges()
+        let t = TestClock.now
+        _ = e.step(frame(), nowNs: t)
+        _ = e.step(frame(g2), nowNs: t + ms(10))                                  // G2 held 300 ms ...
+        _ = e.step(frame(profile | g2), nowNs: t + ms(310))                       // ... then Profile
+        XCTAssertFalse(e.muteWanted)
+        let press = e.step(frame(profile | g2 | g3), nowNs: t + ms(330))
+        XCTAssertTrue(press.contains(.profileJump)); XCTAssertEqual(e.jumpPosition, 3)
+        XCTAssertFalse(e.muteWanted, "the earlier G2 means the silence is not armed")
+        XCTAssertFalse(press.contains(.mute))
+        XCTAssertEqual(e.padFrame(frame(profile | g2 | g3)).buttons, profile)
+    }
+
+    func testTwoGKeysJustBeforeProfileTakeTheLowest() {
+        var e = ControllerFrameEdges()
+        let t = TestClock.now
+        _ = e.step(frame(), nowNs: t)
+        _ = e.step(frame(g3), nowNs: t + ms(10))
+        _ = e.step(frame(g3 | g1), nowNs: t + ms(30))
+        XCTAssertTrue(e.step(frame(profile | g3 | g1), nowNs: t + ms(50)).contains(.profileJump))
+        XCTAssertEqual(e.jumpPosition, 1)
+        XCTAssertTrue(e.muteWanted, "G3 is part of the combo too")
+        XCTAssertEqual(e.padMask, g1 | g3)
+    }
+
+    func testAGKeyAndProfileInOneFrameIsACombo() {
+        var e = ControllerFrameEdges()
+        _ = e.step(frame())
+        XCTAssertTrue(e.step(frame(profile | g4)).contains(.profileJump))
+        XCTAssertEqual(e.jumpPosition, 4)
+    }
+
+    func testAGKeyJustBeforeProfileInTheControllersOwnModeDoesNothing() {
+        var e = ControllerFrameEdges()
+        let seen = run(&e, [frame(software: false), frame(g2, software: false), frame(profile | g2, software: false),
+                            frame(g2, software: false), frame(software: false)])
+        let all = seen.reduce(ControllerFrameEdges.Change()) { $0.union($1) }
+        XCTAssertFalse(all.contains(.profileJump)); XCTAssertFalse(all.contains(.profileNext)); XCTAssertFalse(all.contains(.mute))
+        XCTAssertEqual(e.padMask, 0)
+    }
+
+    func testAGKeyDownWhenTheModeCameOnIsNeverRecent() {
+        var e = ControllerFrameEdges()
+        let t = TestClock.now
+        _ = e.step(frame(g2), nowNs: t)                                           // the mode comes on with G2 already down
+        XCTAssertFalse(e.step(frame(profile | g2), nowNs: t + ms(5)).contains(.profileJump))
+    }
+
+    func testAResetForgetsTheDownTimes() {
+        var e = ControllerFrameEdges()
+        let t = TestClock.now
+        _ = e.step(frame(), nowNs: t); _ = e.step(frame(g2), nowNs: t + ms(5))
+        e.reset()
+        _ = e.step(frame(g2), nowNs: t + ms(10))                                  // the mode comes on with G2 down again
+        XCTAssertFalse(e.step(frame(profile | g2), nowNs: t + ms(15)).contains(.profileJump))
     }
 
     // MARK: Only in software mode
@@ -209,7 +316,7 @@ final class ProfileCombosTests: XCTestCase {
 
     func testTheSilenceInTimeCombinesWithTheMappingsSetAndUsesTheFastPath() {
         let access = FakeMuteAccess()
-        let mute = ConsumerKeyMute(access: access, watcher: nil)
+        let mute = ConsumerKeyMute(access: access, watcher: nil, linger: 0)
         var mapped = ControlMapping()
         mapped.setOutput(.pad(.rb), for: "g3")                                    // G3's volume is off by the mapping already
         mute.start(mapping: mapped)
@@ -240,10 +347,11 @@ final class ProfileCombosTests: XCTestCase {
 
     func testAG2KeyDownBeforeTheProfilePressIsNeverSilencedInTime() {
         let access = FakeMuteAccess()
-        let mute = ConsumerKeyMute(access: access, watcher: nil)
+        let mute = ConsumerKeyMute(access: access, watcher: nil, linger: 0)
         mute.start(mapping: ControlMapping()); mute.waitUntilIdle()
         var e = ControllerFrameEdges()
-        for f in [frame(), frame(g2), frame(profile | g2), frame(profile), frame()] {
+        for (i, f) in [frame(), frame(g2), frame(profile | g2), frame(profile), frame()].enumerated() {
+            if i == 2 { TestClock.jump(ms: 300) }                                 // G2 was down well before Profile
             if e.step(f).contains(.mute) { mute.setTemporary(e.muteWanted ? ConsumerKeyMute.holdSilenced : []) }
             mute.waitUntilIdle()
             XCTAssertEqual(access.current(7), [], "volume stays as the controller sends it")
@@ -254,7 +362,7 @@ final class ProfileCombosTests: XCTestCase {
 
     func testTheFastPathFallsBackToTheFullApplyWhenTheServiceIsNotKnown() {
         let access = FakeMuteAccess()
-        let mute = ConsumerKeyMute(access: access, watcher: nil)
+        let mute = ConsumerKeyMute(access: access, watcher: nil, linger: 0)
         mute.start(mapping: ControlMapping()); mute.waitUntilIdle()
         access.knownServices = []                                                 // the fast path cannot find it
         let before = access.fullSets
@@ -267,7 +375,7 @@ final class ProfileCombosTests: XCTestCase {
     func testAnEngineThatCameBackCleansWhatTheDeadOneLeft() {
         let access = FakeMuteAccess()
         access.preset(ConsumerKeyMute.holdSilenced, on: 7)                        // the old engine died with the silence on
-        let mute = ConsumerKeyMute(access: access, watcher: nil)                  // a new object: nothing applied
+        let mute = ConsumerKeyMute(access: access, watcher: nil, linger: 0)                  // a new object: nothing applied
         mute.start(mapping: ControlMapping()); mute.waitUntilIdle()
         XCTAssertEqual(access.current(7), [], "the first apply clears it")
         mute.stop()
@@ -282,7 +390,7 @@ final class ProfileCombosTests: XCTestCase {
 
     func testTheSilenceEndsWithTheStopAndIsIgnoredBeforeTheStart() {
         let access = FakeMuteAccess()
-        let mute = ConsumerKeyMute(access: access, watcher: nil)
+        let mute = ConsumerKeyMute(access: access, watcher: nil, linger: 0)
         mute.setTemporary(ConsumerKeyMute.holdSilenced); mute.waitUntilIdle()
         XCTAssertEqual(access.current(7), [], "not started: nothing written")
         mute.start(mapping: ControlMapping()); mute.waitUntilIdle()
@@ -294,7 +402,7 @@ final class ProfileCombosTests: XCTestCase {
 
     func testAMappingChangeDuringTheHoldKeepsTheSilence() {
         let access = FakeMuteAccess()
-        let mute = ConsumerKeyMute(access: access, watcher: nil)
+        let mute = ConsumerKeyMute(access: access, watcher: nil, linger: 0)
         mute.start(mapping: ControlMapping()); mute.waitUntilIdle()
         mute.setTemporary(ConsumerKeyMute.holdSilenced); mute.waitUntilIdle()
         var m = ControlMapping(); m.setOutput(.pad(.rb), for: "g3")               // a jump to a profile that remaps G3
@@ -339,4 +447,17 @@ private final class FakeMuteAccess: ConsumerServiceAccess, @unchecked Sendable {
             return true
         }
     }
+}
+
+
+/// A clock for tests that do not care about time: each `step(_:)` advances it by 1 ms. `jump(ms:)` moves it ahead.
+enum TestClock {
+    nonisolated(unsafe) static var now: UInt64 = 1_000_000_000
+    static func tick() -> UInt64 { now += 1_000_000; return now }
+    static func jump(ms: UInt64) { now += ms * 1_000_000 }
+}
+
+extension ControllerFrameEdges {
+    /// `step` at the next tick of `TestClock`.
+    mutating func step(_ frame: GamepadFrame) -> Change { step(frame, nowNs: TestClock.tick()) }
 }

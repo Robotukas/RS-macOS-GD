@@ -472,6 +472,8 @@ struct DevRunCore {
     private var matched = 0
     private var lastFrameNs: UInt64?
     private var stillSince: UInt64?
+    /// Whether the frame before the one being handled was at rest (`stillSince` as it stood before this frame updated it); false before any frame.
+    private var neutralBeforeFrame = false
     private var lastSeen: PadDecodedState?
     private var lastRaw: [UInt8: [UInt8]] = [:]
     private var refLast: PadState?
@@ -600,6 +602,8 @@ struct DevRunCore {
         var padReportsInWindow = 0
         var padChanged = 0
         var refChanges: [UInt64] = []
+        /// The receiver frame just before the window opened was at rest (false when none was seen before it).
+        var restBeforeWindow = false
         var frameTimes: [UInt64] = []
         /// The receiver-derived pad state of each of those frames (same order), for the per-event latency.
         var frameStates: [PadState] = []
@@ -889,6 +893,7 @@ struct DevRunCore {
         lastSeen = s.padSeed
         lastRaw = [:]
         stillSince = nil
+        neutralBeforeFrame = false
         framesTotal = 0; framesAtLastLive = 0; lastLiveNs = clock
         state = .snapshot
         phaseStartNs = clock
@@ -1226,7 +1231,7 @@ struct DevRunCore {
                 cur!.pathAtReady = observedPathName()
                 cur!.profileAtGo = profileNow
             }
-            if r.step.devKind == .rest { startWindow(at: now, a: &a) }
+            if r.step.devKind == .rest { startWindow(at: now, restBefore: stillSince != nil, a: &a) }
         } else if cur!.goNs != nil {
             // Something the Go depended on broke before the hands moved (frames stopped, the path changed).
             cur!.goNs = nil
@@ -1235,9 +1240,12 @@ struct DevRunCore {
 
     // MARK: Window
 
-    private mutating func startWindow(at t: UInt64, a: inout [Action]) {
+    /// `restBefore`: the last receiver frame before the window opened was at rest. A window opened by a timer or an event, not by a frame, passes
+    /// the state of the last frame seen (`stillSince`); one opened by a frame passes what the frame before it was (`neutralBeforeFrame`).
+    private mutating func startWindow(at t: UInt64, restBefore: Bool, a: inout [Action]) {
         guard let r = rs else { return }
         cur!.windowStartNs = t
+        cur!.restBeforeWindow = restBefore
         // A held step with actions runs until its last action is done and 1.5 s have passed; any other step for
         // `seconds`.
         cur!.windowEndNs = t + UInt64(r.step.windowSeconds * 1e9)
@@ -1387,7 +1395,13 @@ struct DevRunCore {
 
     private func judgeInput(_ c: Cur, _ r: DevResolvedStep, ws: UInt64, we: UInt64, end: UInt64) -> DevJudge.Input {
         // A pad that said nothing before the step but spoke during the ready phase is known by then.
-        let entry = c.entry ?? (c.reports.contains { $0.tNs < ws } ? PadDecodedState.neutral : nil)
+        var entry = c.entry ?? (c.reports.contains { $0.tNs < ws } ? PadDecodedState.neutral : nil)
+        // Still nothing: the Developer pad reader starts afresh with each run, the virtual pad answers no GetReport and reports only on a change,
+        // so a step whose right answer is "the pad gets nothing" never hears from the pad at all (row 24, 2026-12-01). The receiver frame just
+        // before the window opened was at rest (`summary(for:).neutral`, which also needs none of the step's digital controls active), and a
+        // controller at rest gives a neutral pad under any mapping: so the pad was at rest. No frame before the window, or one that was not at
+        // rest: still unknown.
+        if entry == nil && c.restBeforeWindow { entry = PadDecodedState.neutral }
         // From Go, not from the first movement: the key's report may reach the app a moment before its receiver frame.
         let volume = r.step.expect?.volume == nil ? nil
             : DevVolumeObservation.make(timeline: volumeTimeline, events: c.volumeEvents, reports: c.consumerReports,
@@ -1588,6 +1602,7 @@ struct DevRunCore {
         let f = EchoFilter.apply(word, to: raw)
         noteEcho(word: word, raw: raw, pre: pre, tNs: t)
         let sum = summary(for: f)
+        neutralBeforeFrame = stillSince != nil
         if sum.neutral { if stillSince == nil { stillSince = t } } else { stillSince = nil }
 
         var changed = false
@@ -1608,7 +1623,7 @@ struct DevRunCore {
             let wanted = r.step.devKind != .rest && wantedActive(r, seen, sum.pad)
             // The window starts on the frame that first moves a wanted control.
             if cur!.goNs != nil, wanted {
-                startWindow(at: t, a: &a)
+                startWindow(at: t, restBefore: neutralBeforeFrame, a: &a)
             } else if wanted, r.step.devKind == .record, cur!.recordRestSeen, readyGate(now: t, ignoringStillness: true).ok {
                 // A press step's own control pressed before Go (the owner read "Pull LT fully once" and pulled; owner,
                 // 2026-11-30): it was seen at rest in this step first, so the press is this step's own. It counts: Go is now.
@@ -1616,7 +1631,7 @@ struct DevRunCore {
                 cur!.pathAtReady = observedPathName()
                 cur!.profileAtGo = profileNow
                 cur!.earlyPressCounted = true
-                startWindow(at: t, a: &a)
+                startWindow(at: t, restBefore: neutralBeforeFrame, a: &a)
             } else {
                 if r.step.devKind == .record, !wanted { cur!.recordRestSeen = true }
                 evaluateReady(now: t, a: &a)
@@ -1793,7 +1808,7 @@ struct DevRunCore {
             guard !up.isEmpty else { return }
             // The window starts on the event exactly as it would on a frame that first moves a wanted control.
             cur!.openedBySoftwareEvent = true
-            startWindow(at: t, a: &a)
+            startWindow(at: t, restBefore: stillSince != nil, a: &a)
         }
         guard case .step(_, .window) = state else { return }
         for cid in r.step.controls {

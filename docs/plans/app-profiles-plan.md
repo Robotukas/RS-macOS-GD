@@ -472,8 +472,11 @@ leaves the trigger values out.
   - **Known limit, accepted with the choice:** with G first, the controller's own volume report sometimes comes before
     Profile (10 of the 24 in the run), so such a press can still move the volume one step.
   - **The judge:** when the pad reader has no state at a step's window, the run takes the pad as at rest if the
-    receiver-derived pad state of the last frame before the window is at rest (a controller at rest gives a neutral pad
-    under any mapping); otherwise it stays "pad state unknown".
+    receiver frame just before the window opened was at rest (a controller at rest gives a neutral pad under any mapping);
+    otherwise it stays "pad state unknown". (Built: a judged step's window opens only while Go is set, and any frame not at
+    rest withdraws Go, so for those steps that frame is always at rest.)
+  - **Built and installed 2026-12-01 17:23** (engine steady, layout, mapping and profiles unchanged); tests 2329 + 200.
+    To check: row 24 again, both at once in any order.
 - **Row 25 `keys-mouse-reach` v1 (15:56, stopped 16:03 at the "Direct mouse input OFF" step):** TextEdit on the Mac: "All
   of it" (gdhub typed, the pointer moved in a square, a right-click menu). **A GeForce NOW game: "All of it"** too, so the
   engine's posted keys and mouse reach a GFN stream; no driver keyboard is needed for GFN. Shadow PC: not run yet (row 25

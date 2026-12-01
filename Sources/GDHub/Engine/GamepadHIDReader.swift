@@ -116,7 +116,7 @@ final class GamepadHIDReader: @unchecked Sendable {
         }
         var padFrame = frame
         if frameEdgesArmed {
-            let change = frameEdges.step(frame)
+            let change = frameEdges.step(frame, nowNs: tC)
             if !change.isEmpty { onFrameEdges?(change, frameEdges) }
             padFrame = frameEdges.padFrame(frame)
         }

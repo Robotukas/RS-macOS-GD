@@ -39,6 +39,12 @@ extension ConsumerServiceAccess {
 /// Anything the fast path cannot do (no service known, a refusal) is done by the full apply. A new object starts with nothing applied, so an
 /// engine that came back after a crash writes its first full set over whatever the dead one left.
 ///
+/// **The silence lingers**: the end of the temporary silence is written `linger` seconds (150 ms) after it was asked for, on the same queue. The
+/// controller's own volume report lags its buttons by up to about 105 ms (measured 2026-12-01 on the recorded combos), so a quick combo's press
+/// or release would otherwise land after the silence had ended and move the volume. Asking for the silence again inside that time cancels the
+/// pending end (a generation counter), so a second combo in quick succession never sees a gap. Switching it on is never delayed. `stop()`
+/// clears at once and a pending end that comes after it does nothing.
+///
 /// One writer: the engine process in engine mode; the GUI only in in-app mode. A process that is not the writer must not
 /// create or start one of these: a stopped or never-started object neither sets nor clears.
 final class ConsumerKeyMute: @unchecked Sendable {
@@ -94,11 +100,16 @@ final class ConsumerKeyMute: @unchecked Sendable {
     private var effective: Set<UInt64> { desired.union(temporary) }
     private var applied: [UInt64: Set<UInt64>] = [:]       // per service: the set last written (or found already right)
     private var failed = false                             // the last apply had a refused set: any trigger retries it
+    private var clearGeneration = 0                        // bumped by every `setTemporary` and by `stop`: a pending delayed clear acts only if it still matches
+    private let linger: TimeInterval
 
-    /// `watcher` nil: no IOKit notification (tests).
-    init(access: ConsumerServiceAccess = HIDConsumerServiceAccess(), watcher: ConsumerServiceWatcher? = ConsumerServiceWatcher()) {
+    /// `watcher` nil: no IOKit notification (tests). `linger`: how long the end of the temporary silence is held back (see the type's comment);
+    /// 0 or less ends it at once.
+    init(access: ConsumerServiceAccess = HIDConsumerServiceAccess(), watcher: ConsumerServiceWatcher? = ConsumerServiceWatcher(),
+         linger: TimeInterval = 0.15) {
         self.access = access
         self.watcher = watcher
+        self.linger = linger
         queue.setSpecific(key: Self.onQueue, value: ())
     }
 
@@ -125,10 +136,22 @@ final class ConsumerKeyMute: @unchecked Sendable {
     }
 
     /// The held Profile's silence: `usages` (normally `holdSilenced`, or empty to end it) are switched off in addition to the mapping's set. Returns
-    /// at once; the work runs on the fast path (see the type's comment). Ignored before `start` and after `stop`.
+    /// at once; the work runs on the fast path (see the type's comment). Ignored before `start` and after `stop`. A non-empty set is applied at
+    /// once; an empty one (the end) is applied `linger` seconds later unless a non-empty set is asked for first.
     func setTemporary(_ usages: Set<UInt64>) {
         queue.async(qos: .userInteractive, flags: .enforceQoS) { [self] in
-            guard running, usages != temporary else { return }
+            guard running else { return }
+            clearGeneration &+= 1                                    // any clear still waiting is out of date
+            guard usages != temporary else { return }
+            if usages.isEmpty && linger > 0 {
+                let generation = clearGeneration
+                queue.asyncAfter(deadline: .now() + linger) { [weak self] in
+                    guard let self, self.running, self.clearGeneration == generation, !self.temporary.isEmpty else { return }
+                    self.temporary = []
+                    self.applyKnown()
+                }
+                return
+            }
             temporary = usages
             applyKnown()
         }
@@ -159,6 +182,7 @@ final class ConsumerKeyMute: @unchecked Sendable {
         let work = { [self] in
             guard running else { return }
             running = false
+            clearGeneration &+= 1                                    // a clear that is still waiting must not run after this
             watcher?.stop()
             for id in access.matchingServiceIDs() where !(applied[id] ?? []).isEmpty {
                 let ok = access.setUserKeyMapping([], on: id)
