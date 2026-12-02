@@ -650,6 +650,7 @@ still active after the engine's restart. A power-cycle after the install is the 
 2026-12-02 23:55, asked whether to move the keys set at 15:31 (meant for WoW, saved in Default): **"Yes, move them"**. SAX left
 M, SAX right C and G1 B moved from Default to WoW (backup kept; nothing else in the file changed); the engine and the app
 both show them.
+The owner's check with the controller on again (the profile stays WoW, the bar blue, M, C and B in WoW), 23:56: **"all good"**.
 
 ## Not in this plan
 
