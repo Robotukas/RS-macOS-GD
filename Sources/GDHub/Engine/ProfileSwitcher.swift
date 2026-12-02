@@ -127,7 +127,8 @@ final class ProfileSwitcher: @unchecked Sendable {
             let list = currentList()
             hasEntered = true
             enteredKey = list.appKey                                 // the list stays the one entered, so leaving the editing level does not undo the pick
-            profiles.select(id: id, appKey: list.profiles.contains(id) ? list.appKey : nil)
+            let listed = list.profiles.contains(id)
+            profiles.select(id: id, appKey: listed ? list.appKey : nil, other: listed && list.appKey == nil)
         }
     }
 
@@ -143,7 +144,7 @@ final class ProfileSwitcher: @unchecked Sendable {
     private func switchTo(_ id: String, in list: ProfileSwitching.Bucket) {
         hasEntered = true
         enteredKey = list.appKey
-        profiles.select(id: id, appKey: list.appKey)
+        profiles.select(id: id, appKey: list.appKey, other: list.appKey == nil)
     }
 
     /// The front app is in another list than the one last entered: start on the profile that list gives (the one last used there, else its
@@ -154,15 +155,15 @@ final class ProfileSwitcher: @unchecked Sendable {
         if hasEntered, enteredKey == list.appKey { return }
         hasEntered = true
         enteredKey = list.appKey
-        guard let id = ProfileSwitching.entering(list, lastUsed: profiles.lastUsed) else { return }
-        profiles.select(id: id, appKey: list.appKey)
+        guard let id = ProfileSwitching.entering(list, lastUsed: profiles.lastUsed, lastOther: profiles.lastOther) else { return }
+        profiles.select(id: id, appKey: list.appKey, other: list.appKey == nil)
     }
 }
 
 extension ProfileSwitcher: ProfileSelecting {
     /// Refuses an id the engine does not know (a stale menu); the switch itself runs on the switcher's queue.
     func selectProfile(id: String) -> String? {
-        guard profiles.profilesFile.profile(id: id) != nil else { return "no such profile" }
+        guard profiles.knows(id: id) else { return "no such profile" }
         select(profileID: id)
         return nil
     }

@@ -189,7 +189,7 @@ final class TestProfileSetTests: XCTestCase {
         _ = profiles.beginTestSet(app: nil)
         _ = profiles.beginTestSet(app: "com.apple.finder")
         XCTAssertEqual(profiles.profilesFile, TestProfileSet.file(app: "com.apple.finder"))
-        XCTAssertEqual(TestSetMarkerStore(url: markerURL).load()?.state, ProfilesState(active: "B"), "the copy is of the owner's, not of the first set")
+        XCTAssertEqual(TestSetMarkerStore(url: markerURL).load()?.state, ProfilesState(active: "B", lastOther: "B"), "the copy is of the owner's, not of the first set")
         profiles.endTestSet()
         XCTAssertEqual(profiles.profilesFile, owner)
         XCTAssertEqual(active, "B")
@@ -217,7 +217,7 @@ final class TestProfileSetTests: XCTestCase {
         try FileManager.default.createDirectory(at: markerURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data("not json".utf8).write(to: markerURL)
         make(file: ownerFile(), state: ProfilesState(active: "A"))
-        XCTAssertEqual(state(), ProfilesState(active: "A"))
+        XCTAssertEqual(state(), ProfilesState(active: "A", lastOther: "A"))
         XCTAssertEqual(active, "A")
     }
 
