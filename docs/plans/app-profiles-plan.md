@@ -647,6 +647,9 @@ the log. Built:
 - **A profile just made is found**: the engine reads the profiles file once more before it says "no such profile".
 Installed 2026-12-02 19:04 (app-only, driver 25; engine steady, data unchanged). Checked live: WoW active before the install and
 still active after the engine's restart. A power-cycle after the install is the owner's to check.
+2026-12-02 23:55, asked whether to move the keys set at 15:31 (meant for WoW, saved in Default): **"Yes, move them"**. SAX left
+M, SAX right C and G1 B moved from Default to WoW (backup kept; nothing else in the file changed); the engine and the app
+both show them.
 
 ## Not in this plan
 
