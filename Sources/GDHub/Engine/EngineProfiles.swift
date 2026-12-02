@@ -88,11 +88,26 @@ final class EngineProfiles: @unchecked Sendable {
     /// The profile last used in each app with a list of its own, by `ProfileApp.key`.
     var lastUsed: [String: String] { savedState.get().lastUsed }
 
+    /// The profile last used in the apps with no list of their own.
+    var lastOther: String? { savedState.get().lastOther }
+
+    /// Whether profile `id` is known. One that is not is looked for in the file once more first: the app writes a new profile and asks for it at
+    /// once, before the file watcher has told the engine (2026-12-02 15:30: "profile not switched: no such profile" for a profile just made, while
+    /// the app said it was in use). Not while a test set is held: the owner's file is not what is composed from then. Any queue but the pad's.
+    func knows(id: String) -> Bool {
+        if box.get().profiles.profile(id: id) != nil { return true }
+        guard !testSetHeld, let file = profilesStore.load(), file.profile(id: id) != nil else { return false }
+        hasFile.update { $0 = true }
+        box.update { $0.profiles = file }
+        announce()
+        return true
+    }
+
     /// Switches to profile `id` (`ProfileSwitcher`'s one call): the composer's active id, and `state/profiles-state.json` with `id` as the one last
-    /// used in the app `appKey` names (nil for any other app: nothing is kept for them). Writes no other file. Does nothing while there is no
-    /// profiles file (the in-memory Default is the only profile) or when `id` names none. Says "changed" through `onChange` as any change does.
-    /// Any queue but the pad's.
-    func select(id: String, appKey: String?) {
+    /// used in the app `appKey` names, or, with `other`, in the apps with no list of their own (neither: nothing is remembered). Writes no other
+    /// file. Does nothing while there is no profiles file (the in-memory Default is the only profile) or when `id` names none. Says "changed"
+    /// through `onChange` as any change does. Any queue but the pad's.
+    func select(id: String, appKey: String?, other: Bool = false) {
         guard hasFile.get() else { return }
         var known = false
         box.update { c in
@@ -103,7 +118,7 @@ final class EngineProfiles: @unchecked Sendable {
         guard known else { return }
         persist { s in
             s.active = id
-            if let appKey { s.lastUsed[appKey] = id }
+            if let appKey { s.lastUsed[appKey] = id } else if other { s.lastOther = id }
         }
         announce()
     }

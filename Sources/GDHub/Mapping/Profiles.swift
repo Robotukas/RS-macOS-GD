@@ -437,13 +437,16 @@ struct ProfilesState: Equatable, Sendable, Codable {
     var schema = 1
     /// The active profile's id; nil until the engine has chosen one.
     var active: String?
-    /// App key (`ProfileApp.key`: its bundle id, else its path) -> the profile last used there. Only apps with a list of their own are kept: any
-    /// other app always starts on the first of `otherApps`.
+    /// App key (`ProfileApp.key`: its bundle id, else its path) -> the profile last used there. Only apps with a list of their own are kept here.
     var lastUsed: [String: String] = [:]
+    /// The profile last used in the apps with no list of their own, all of them together (the owner, 2026-12-02: "It suppsoe to remember last state
+    /// if app is not assigned"). nil until one was used there.
+    var lastOther: String?
 
-    init(active: String? = nil, lastUsed: [String: String] = [:]) {
+    init(active: String? = nil, lastUsed: [String: String] = [:], lastOther: String? = nil) {
         self.active = active
         self.lastUsed = lastUsed
+        self.lastOther = lastOther
     }
 
     init(from decoder: Decoder) throws {
@@ -451,6 +454,9 @@ struct ProfilesState: Equatable, Sendable, Codable {
         schema = try c.decodeIfPresent(Int.self, forKey: .schema) ?? 1
         active = try c.decodeIfPresent(String.self, forKey: .active)
         lastUsed = try c.decodeIfPresent([String: String].self, forKey: .lastUsed) ?? [:]
+        lastOther = try c.decodeIfPresent(String.self, forKey: .lastOther)
+        // A file from before `lastOther`: when no app with a list of its own was ever used, the active profile is the one last used in the others.
+        if lastOther == nil, lastUsed.isEmpty { lastOther = active }
     }
 }
 

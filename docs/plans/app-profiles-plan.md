@@ -635,6 +635,19 @@ enters "any other app" on its first profile. Asked whether a pick should outlast
 (18:01). So a restart keeps starting on the first profile of the front app's list (answer 3 stands); a profile for a game
 comes on by itself only when the game's app is added to it.
 
+2026-12-02 18:56: **"When I turn the controller off and back on, it always resets to default profile. Why? It suppsoe to
+remember last state if app is not assigned"**. What the log shows: the engine ran on through the power-cycle (same process
+since 2026-12-01 21:57) and no profile switch was made at 18:53 (off) or 18:53:48 (on); Default had been active since at
+least 15:31. The cause found: at 15:30:12 the app made "WoW", said it was in use, and the engine refused it ("profile not
+switched: no such profile"), because its file watcher had not read the new file yet. Earlier power-cycles are no longer in
+the log. Built:
+- **Unassigned apps remember** the profile last used in any of them (`ProfilesState.lastOther`), also after a game with its
+  own list and after the engine restarts. This takes the place of answer 3 ("Default") and of "No, start on Default"
+  (2026-12-01 18:01), which the new words go against; the owner is told so and can have Default after restarts back.
+- **A profile just made is found**: the engine reads the profiles file once more before it says "no such profile".
+Installed 2026-12-02 19:04 (app-only, driver 25; engine steady, data unchanged). Checked live: WoW active before the install and
+still active after the engine's restart. A power-cycle after the install is the owner's to check.
+
 ## Not in this plan
 
 - Per-game detection inside GeForce NOW, Shadow or Wine.

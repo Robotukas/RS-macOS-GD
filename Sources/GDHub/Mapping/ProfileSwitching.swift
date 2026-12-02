@@ -19,10 +19,12 @@ enum ProfileSwitching {
         return Bucket(appKey: nil, profiles: file.otherApps)
     }
 
-    /// The profile to start on when the front app moves into `bucket`: the one last used there (owner's answer 4), else its first. Any other
-    /// app starts on the first of `otherApps`, "Default" (answer 3); nothing is remembered for them.
-    static func entering(_ bucket: Bucket, lastUsed: [String: String]) -> String? {
-        if let key = bucket.appKey, let id = lastUsed[key], bucket.profiles.contains(id) { return id }
+    /// The profile to start on when the front app moves into `bucket`: the one last used there (owner's answer 4), else its first. The apps with no
+    /// list of their own share one memory, `lastOther` (the owner, 2026-12-02, in place of answer 3's "Default"). A remembered profile that left
+    /// the list is not used.
+    static func entering(_ bucket: Bucket, lastUsed: [String: String], lastOther: String?) -> String? {
+        let remembered = bucket.appKey.map { lastUsed[$0] } ?? lastOther
+        if let id = remembered, bucket.profiles.contains(id) { return id }
         return bucket.profiles.first
     }
 

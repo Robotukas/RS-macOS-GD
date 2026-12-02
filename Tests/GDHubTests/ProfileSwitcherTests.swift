@@ -49,9 +49,9 @@ final class ProfileSwitcherTests: XCTestCase {
         return file
     }
 
-    private func make(active: String? = nil, lastUsed: [String: String] = [:]) {
+    private func make(active: String? = nil, lastUsed: [String: String] = [:], lastOther: String? = nil) {
         let stateStore = ProfilesStateStore(url: stateURL)
-        if active != nil || !lastUsed.isEmpty { stateStore.save(ProfilesState(active: active, lastUsed: lastUsed)) }
+        if active != nil || !lastUsed.isEmpty { stateStore.save(ProfilesState(active: active, lastUsed: lastUsed, lastOther: lastOther)) }
         profiles = EngineProfiles(shared: .default, mapping: mappingStore, profiles: profilesStore, state: stateStore, queue: queue, debounce: 0.03)
         profiles.onChange = { [self] _, p in lock.lock(); announced.append(p); lock.unlock() }
         switcher = ProfileSwitcher(profiles: profiles, queue: switchQueue)
@@ -115,7 +115,7 @@ final class ProfileSwitcherTests: XCTestCase {
         XCTAssertEqual(active, "C", "first visit: its first")
         switcher.profileJump(position: 3); settle()                 // B in the game
         front(browser)
-        XCTAssertEqual(active, "A", "any other app: Default")
+        XCTAssertEqual(active, "A", "any other app, nothing used there yet: its first")
         front(game)
         XCTAssertEqual(active, "B", "back in the game: the one last used there")
         XCTAssertEqual(state().lastUsed, ["com.example.game": "B"])
@@ -143,16 +143,67 @@ final class ProfileSwitcherTests: XCTestCase {
         XCTAssertEqual(active, "C")
     }
 
-    func testOtherAppsAlwaysStartOnTheFirstOfTheirListAndRememberNothing() {
+    /// The owner, 2026-12-02: "It suppsoe to remember last state if app is not assigned".
+    func testOtherAppsRememberTheProfileLastUsedInAnyOfThem() {
         _ = setUpProfiles(); make()
         front(browser)
         switcher.profileStep(); settle(); XCTAssertEqual(active, "B")
-        XCTAssertEqual(state().lastUsed, [:], "nothing is kept for an app with no list of its own")
+        XCTAssertEqual(state().lastUsed, [:], "no app with a list of its own was used")
+        XCTAssertEqual(state().lastOther, "B")
         front(terminal)                                             // another app with no list: the same list, nothing entered
         XCTAssertEqual(active, "B", "a profile chosen by hand stays while the owner moves between such apps")
         front(game)
+        XCTAssertEqual(active, "C")
         front(terminal)
-        XCTAssertEqual(active, "A", "back from a game: Default")
+        XCTAssertEqual(active, "B", "back from a game: the one last used, not Default")
+    }
+
+    func testOtherAppsKeepTheirProfileAfterTheEngineRestarts() {
+        _ = setUpProfiles(); make()
+        front(browser); switcher.profileStep(); settle()
+        XCTAssertEqual(active, "B")
+        profiles.stop()
+        make()                                                      // a new engine: the state file is all it has
+        XCTAssertEqual(active, "B", "before any app was seen")
+        front(terminal)
+        XCTAssertEqual(active, "B")
+    }
+
+    func testAnUnassignedAppsPickByTheChipIsRememberedButOneOutsideTheListIsNot() {
+        _ = setUpProfiles(); make()
+        front(browser)
+        XCTAssertNil(switcher.selectProfile(id: "B")); settle()
+        XCTAssertEqual(state().lastOther, "B")
+        XCTAssertNil(switcher.selectProfile(id: "D")); settle()     // Yellow is not in the other apps' list
+        XCTAssertEqual(active, "D")
+        XCTAssertEqual(state().lastOther, "B")
+    }
+
+    func testARememberedProfileThatLeftTheOtherAppsListIsNotUsed() {
+        _ = setUpProfiles(); make(active: "C", lastUsed: ["com.example.game": "C"], lastOther: "D")
+        front(browser)
+        XCTAssertEqual(active, "A")
+    }
+
+    func testAnOlderStateFileKeepsItsActiveProfileForTheOtherApps() throws {
+        let old = try JSONDecoder().decode(ProfilesState.self, from: Data(#"{"schema":1,"active":"B","lastUsed":{}}"#.utf8))
+        XCTAssertEqual(old.lastOther, "B")
+        let used = try JSONDecoder().decode(ProfilesState.self, from: Data(#"{"schema":1,"active":"C","lastUsed":{"com.example.game":"C"}}"#.utf8))
+        XCTAssertNil(used.lastOther, "the active profile may be the game's")
+    }
+
+    /// 2026-12-02 15:30: the app made a profile, said "in use now", and the engine, whose file watcher had not fired yet, refused it.
+    func testAProfileMadeAMomentAgoIsFoundInTheFileAndSwitchedTo() {
+        var file = setUpProfiles(); make()
+        profiles.start()
+        front(browser)
+        file.profiles.append(Profile(id: "E", name: "WoW", colour: "#0000FF"))
+        file.otherApps.append("E")
+        profilesStore.save(file)
+        XCTAssertNil(switcher.selectProfile(id: "E"), "asked for before the watcher could say the file changed"); settle()
+        XCTAssertEqual(active, "E")
+        XCTAssertEqual(state().lastOther, "E")
+        XCTAssertEqual(switcher.selectProfile(id: "NOPE"), "no such profile")
     }
 
     func testTheFirstAppSeenSetsTheProfileEvenWhenTheSavedOneIsAnother() {
