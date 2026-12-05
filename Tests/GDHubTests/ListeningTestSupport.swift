@@ -91,9 +91,9 @@ enum ListenFixtures {
     }
 
     static func template(_ steps: [DevStep], id: String = "listen-test", device: String? = nil, productIds: [Int] = [productId, otherProductId],
-                         usagePages: [Int]? = [0x0001, 0xff42]) -> DevTemplate {
+                         usagePages: [Int]? = [0x0001, 0xff42], usbInterfaces: [DevUSBInterfaceMatch]? = nil) -> DevTemplate {
         DevTemplate(id: id, title: "Listen test", device: device ?? DeviceRegistry.listed[0].id,
-                    match: DevMatch(vendorId: vendorId, productIds: productIds, usagePages: usagePages), steps: steps)
+                    match: DevMatch(vendorId: vendorId, productIds: productIds, usagePages: usagePages, usbInterfaces: usbInterfaces), steps: steps)
     }
 }
 
@@ -220,4 +220,103 @@ final class RecordingPathControl: DevInputPathControlling {
     func writeMarker(_ marker: DevInflightMarker) throws { calls.append("writeMarker") }
     func readMarker() -> DevInflightMarker? { calls.append("readMarker"); return nil }
     func removeMarker() { calls.append("removeMarker") }
+}
+
+// MARK: - Fakes for the USB-interface listener
+
+@MainActor
+final class FakeUSBInterfaceTap: DevUSBInterfaceTapping {
+    var onInterface: ((DevInterfaceChange, UInt64) -> Void)?
+    var onReport: ((Int, Int, [UInt8], UInt64) -> Void)?
+    var onNote: ((String, UInt64) -> Void)?
+    private(set) var starts = 0
+    private(set) var stops = 0
+    let match: DevMatch
+    let firstSource: Int
+
+    init(match: DevMatch, firstSource: Int) { self.match = match; self.firstSource = firstSource }
+
+    func start() { starts += 1 }
+    func stop() { stops += 1 }
+
+    func attach(_ info: DevDeviceInterface) { onInterface?(.attached(info), LatencyMeter.nowNs()) }
+    func report(src: Int, _ bytes: [UInt8]) { onReport?(src, 0, bytes, LatencyMeter.nowNs()) }
+    func note(_ text: String) { onNote?(text, LatencyMeter.nowNs()) }
+}
+
+/// An opened interface that records what it is asked to do.
+final class FakeOpenedInterface: DevUSBOpenedInterface, @unchecked Sendable {
+    let endpoints: [DevUSBEndpoint]
+    private(set) var readAddresses: [Int] = []
+    private(set) var closes = 0
+    var readError: Error?
+    var onPacket: (@Sendable ([UInt8], UInt64) -> Void)?
+    var onFailure: (@Sendable (String) -> Void)?
+
+    init(endpoints: [DevUSBEndpoint]) { self.endpoints = endpoints }
+
+    func read(_ endpoint: DevUSBReadableEndpoint, onPacket: @escaping @Sendable ([UInt8], UInt64) -> Void,
+              onFailure: @escaping @Sendable (String) -> Void) throws {
+        if let readError { throw readError }
+        readAddresses.append(endpoint.address)
+        self.onPacket = onPacket
+        self.onFailure = onFailure
+    }
+
+    func close() { closes += 1 }
+}
+
+@MainActor
+final class FakeUSBInterfaceBackend: DevUSBInterfaceBackend {
+    var onDevice: ((DevUSBDeviceArrival) -> Void)?
+    var onDeviceLeft: ((UInt64) -> Void)?
+    private(set) var started: [Int] = []
+    private(set) var stops = 0
+    private(set) var opened: [UInt64] = []
+    var interfaces: [UInt64: FakeOpenedInterface] = [:]
+    var openError: [UInt64: Error] = [:]
+
+    func start(vendorId: Int) { started.append(vendorId) }
+    func stop() { stops += 1 }
+
+    func open(interface id: UInt64) throws -> DevUSBOpenedInterface {
+        opened.append(id)
+        if let e = openError[id] { throw e }
+        guard let i = interfaces[id] else { throw NSError(domain: "fake", code: 1) }
+        return i
+    }
+
+    func arrive(_ d: DevUSBDeviceArrival) { onDevice?(d) }
+    func leave(_ id: UInt64) { onDeviceLeft?(id) }
+}
+
+extension ListenFixtures {
+    /// The Xbox-protocol game pad interface's endpoints: interrupt IN 0x84 (32 bytes) and interrupt OUT 0x03.
+    static let xinputEndpoints = [DevUSBEndpoint(address: 0x84, attributes: 0x03, maxPacketSize: 32),
+                                  DevUSBEndpoint(address: 0x03, attributes: 0x03, maxPacketSize: 32)]
+    static let xinputClass = DevUSBInterfaceClass(number: 5, interfaceClass: 255, subClass: 93, interfaceProtocol: 1)
+    static let xinputMatch = DevUSBInterfaceMatch(interfaceClass: 255, subClass: 93, interfaceProtocol: 1)
+
+    /// An Xbox-protocol interface as the USB listener describes it (no descriptor; the run supplies the layout).
+    static func xinputInterface(src: Int = 1000, product: Int = productId, packet: Int = 32) -> DevDeviceInterface {
+        DevDeviceInterface(src: src, vendorId: vendorId, productId: product, productString: productName, bcdDevice: 0x0402,
+                           maxInputReportSize: packet,
+                           usbRead: DevUSBInterfaceRead(number: 5, interfaceClass: 255, subClass: 93, interfaceProtocol: 1,
+                                                        endpointAddress: 0x84, maxPacketSize: packet))
+    }
+
+    /// An Xbox-protocol packet of `size` bytes: message type 0, length 20, the buttons, the triggers, the sticks; the rest zero.
+    static func xinputPacket(size: Int = 20, buttons: UInt16 = 0, lt: UInt8 = 0, rt: UInt8 = 0, lx: Int16 = 0, ly: Int16 = 0,
+                             rx: Int16 = 0, ry: Int16 = 0, _ edit: (inout [UInt8]) -> Void = { _ in }) -> [UInt8] {
+        var b = [UInt8](repeating: 0, count: size)
+        b[1] = 20
+        b[2] = UInt8(buttons & 0xff); b[3] = UInt8(buttons >> 8)
+        b[4] = lt; b[5] = rt
+        for (k, v) in [lx, ly, rx, ry].enumerated() {
+            let u = UInt16(bitPattern: v)
+            b[6 + 2 * k] = UInt8(u & 0xff); b[7 + 2 * k] = UInt8(u >> 8)
+        }
+        edit(&b)
+        return b
+    }
 }

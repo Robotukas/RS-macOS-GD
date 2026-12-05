@@ -381,6 +381,9 @@ struct DevRunCore {
         case deviceInterface(DevInterfaceChange, tNs: UInt64)
         /// A listening run: the registry says a USB device of the template's vendor arrived or left.
         case usbObservation(DevUSBObservation, tNs: UInt64)
+        /// A listening run: something the USB-interface listener says in words (an interface a driver holds and was left alone, an open that
+        /// failed). It goes into the run's notes.
+        case deviceNote(String, tNs: UInt64)
         /// A listening run with `watchAudio`: sound devices began to be watched (with the values they had then).
         case audioDevices([DevAudioDeviceBlock], tNs: UInt64)
         /// A listening run with `watchAudio`: a real change of a sound device's volume, mute, data source or of the default device.
@@ -830,6 +833,7 @@ struct DevRunCore {
         case .deviceReport(let src, let id, let bytes, let t): onDeviceReport(src: src, id: id, bytes: bytes, tNs: t, a: &a)
         case .deviceInterface(let change, let t): onDeviceInterface(change, tNs: t, a: &a)
         case .usbObservation(let o, let t): onUSBObservation(o, tNs: t)
+        case .deviceNote(let text, let t): onDeviceNote(text, tNs: t)
         case .audioDevices(let blocks, let t): onAudioDevices(blocks, tNs: t)
         case .audioChange(let e, let t): onAudioChange(e, tNs: t)
         case .profileSlot(let slot, let t): onProfileSlot(slot, tNs: t)
@@ -2001,6 +2005,11 @@ struct DevRunCore {
                 notes.append("Interface detached while no step was open: \(Self.idText(i.vendorId, i.productId)) (\(runTime(tNs))).")
             }
         }
+    }
+
+    private mutating func onDeviceNote(_ text: String, tNs: UInt64) {
+        guard isListening, setup != nil else { return }
+        notes.append("\(text) (\(runTime(tNs))).")
     }
 
     private mutating func onUSBObservation(_ o: DevUSBObservation, tNs: UInt64) {

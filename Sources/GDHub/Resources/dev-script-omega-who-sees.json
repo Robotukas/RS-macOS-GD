@@ -7,6 +7,13 @@
       "0x3a2a",
       "0x3a28"
     ],
+    "usbInterfaces" : [
+      {
+        "class" : "0xff",
+        "protocol" : "0x01",
+        "subclass" : "0x5d"
+      }
+    ],
     "vendorId" : "0x1b1c"
   },
   "notes" : "This row only listens. GDHub sends nothing to the controller. You press ✕ while you look at five places and say which ones react: System Settings, Steam, a web page that tests game pads, Shadow and GeForce NOW. It opens by saying that Steam may change the controller's light by itself. It is for finding out whether input arrives twice, and whether other software writes to the controller.",

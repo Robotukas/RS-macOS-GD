@@ -8,6 +8,13 @@
       "0x3a28",
       "0x3a27"
     ],
+    "usbInterfaces" : [
+      {
+        "class" : "0xff",
+        "protocol" : "0x01",
+        "subclass" : "0x5d"
+      }
+    ],
     "vendorId" : "0x1b1c"
   },
   "notes" : "This row only listens. GDHub sends nothing to the controller. It asks you to move the connection switch to wired, plug the controller into the Mac, press a few controls, and check the Game Controllers list, then to put it back to wireless. It opens by asking whether you agree, and Stop ends it with nothing lost. It is for finding out what the controller looks like to the Mac on the cable.",

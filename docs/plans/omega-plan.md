@@ -639,6 +639,7 @@ After every install that changes the engine or the window (O3, O5, O7, O8), the 
    - No output or feature report on interface 0 (0x02, 0x03, 0xE0, 0xF0–0xF2), not even a read of a feature report.
    - Nothing on interface 1.
    - Every open is non-exclusive; no seize without the owner's word.
+   - **The one exception, on the owner's word (2026-12-05 19:43, "yes, build it"):** a listening row may open a USB interface that no driver and no program holds — the controller's XInput interface (class 255/93/1) — and read its interrupt IN endpoint only. No OUT endpoint, no control request, no configuration change; source scans pin it (`DevUSBInterfaceTap.swift`).
    - **Source scans** pin this for every file on the Omega's path (`DevRawTap`, the USB watcher, the reader, the decoder) and for `scuf-envision/tools/` and `scripts/tools/`. Forbidden there: `IOHIDDeviceSetReport`, `IOHIDDeviceGetReport`, `IOHIDDeviceSetValue`, `IOHIDDeviceGetValue`, `IOHIDDeviceCopyValueMultiple`, `IOHIDTransaction`, `IOHIDDeviceSetProperty` (a ReportInterval change alters USB polling for every program), `kIOHIDOptionsTypeSeizeDevice`, `DeviceRequest`, and the serial-number keys. A repo test lists every allowed set-report and get-report call site.
    - Other software may write to the Omega by itself (Steam, SteelSeries Engine). GDHub does not, and the protocol doc says so.
 2. **The driver:**

@@ -34,18 +34,42 @@ struct DevDeviceInterface: Equatable {
     var descriptor: HIDReportDescriptor?
     /// The descriptor's own bytes as lowercase hex without spaces ("" when the interface gave none); the run header carries it.
     var descriptorHex: String
+    /// Set when the interface is a USB interface the run opened and reads by its interrupt IN endpoint (no HID descriptor, no usage
+    /// pairs); nil for a HID interface.
+    var usbRead: DevUSBInterfaceRead?
 
     init(src: Int, vendorId: Int, productId: Int, productString: String = "", bcdDevice: Int = 0, primaryUsagePage: Int = 0,
          primaryUsage: Int = 0, usagePairs: [DevUsagePair] = [], maxInputReportSize: Int = 0, maxOutputReportSize: Int = 0,
          maxFeatureReportSize: Int = 0, descriptorSha256: String = "", otherPrograms: [String] = [],
-         descriptor: HIDReportDescriptor? = nil, descriptorHex: String = "") {
+         descriptor: HIDReportDescriptor? = nil, descriptorHex: String = "", usbRead: DevUSBInterfaceRead? = nil) {
         self.src = src; self.vendorId = vendorId; self.productId = productId; self.productString = productString
         self.bcdDevice = bcdDevice; self.primaryUsagePage = primaryUsagePage; self.primaryUsage = primaryUsage
         self.usagePairs = usagePairs; self.maxInputReportSize = maxInputReportSize
         self.maxOutputReportSize = maxOutputReportSize; self.maxFeatureReportSize = maxFeatureReportSize
         self.descriptorSha256 = descriptorSha256; self.otherPrograms = otherPrograms; self.descriptor = descriptor
         self.descriptorHex = descriptorHex
+        self.usbRead = usbRead
     }
+}
+
+/// A USB interface the run reads through its interrupt IN endpoint (a template's `match.usbInterfaces`): which interface it is and the
+/// one endpoint read. The run header carries it as `usbInterface`.
+struct DevUSBInterfaceRead: Codable, Equatable {
+    var number: Int
+    var interfaceClass: Int
+    var subClass: Int
+    var interfaceProtocol: Int
+    /// bEndpointAddress of the interrupt IN endpoint that is read, and its wMaxPacketSize.
+    var endpointAddress: Int
+    var maxPacketSize: Int
+
+    init(number: Int, interfaceClass: Int, subClass: Int, interfaceProtocol: Int, endpointAddress: Int, maxPacketSize: Int) {
+        self.number = number; self.interfaceClass = interfaceClass; self.subClass = subClass
+        self.interfaceProtocol = interfaceProtocol; self.endpointAddress = endpointAddress; self.maxPacketSize = maxPacketSize
+    }
+
+    /// The Xbox-protocol game pad interface (class 255, subclass 93, protocol 1): its packets have the layout `HIDReportDescriptor.xinput` knows.
+    var isXInput: Bool { interfaceClass == 255 && subClass == 93 && interfaceProtocol == 1 }
 }
 
 /// An interface appeared or went away.
@@ -137,9 +161,11 @@ struct DevInterfaceEvent: Codable, Equatable {
     var productId: String
     var usagePage: String
     var usage: String
+    /// The USB interface number, for an interface read through its interrupt IN endpoint (it has no usage page). Left out otherwise.
+    var interfaceNumber: Int?
 }
 
-/// One HID interface of the run header's USB device block.
+/// One interface of the run header's USB device block: a HID interface, or a USB interface read through its interrupt IN endpoint.
 struct DevUSBInterfaceBlock: Codable, Equatable {
     var usagePage: String
     var usage: String
@@ -152,6 +178,8 @@ struct DevUSBInterfaceBlock: Codable, Equatable {
     var maxOutputReportSize: Int
     var maxFeatureReportSize: Int
     var otherPrograms: [String]
+    /// For an interface read through its interrupt IN endpoint: its number, class triple and the endpoint read. Left out for a HID interface.
+    var usbInterface: DevUSBInterfaceRead?
 
     init(_ i: DevDeviceInterface) {
         usagePage = DevMatch.hex(i.primaryUsagePage)
@@ -163,6 +191,7 @@ struct DevUSBInterfaceBlock: Codable, Equatable {
         maxOutputReportSize = i.maxOutputReportSize
         maxFeatureReportSize = i.maxFeatureReportSize
         otherPrograms = i.otherPrograms
+        usbInterface = i.usbRead
     }
 }
 
@@ -268,17 +297,23 @@ struct DevListenRun {
 
     mutating func apply(_ change: DevInterfaceChange, tNs: UInt64) {
         switch change {
-        case .attached(let info):
+        case .attached(var info):
+            // An Xbox-protocol interface has no HID descriptor: its packets are classified from the published layout instead.
+            if info.descriptor == nil, let usb = info.usbRead, usb.isXInput {
+                info.descriptor = HIDReportDescriptor.xinput(packetSize: max(usb.maxPacketSize, info.maxInputReportSize))
+            }
             interfaces[info.src] = info
             if !attached.contains(info.src) { attached.append(info.src) }
             step?.interfaceEvents.append((tNs, DevInterfaceEvent(t: 0, event: "attached", src: info.src, productId: DevMatch.hex(info.productId),
-                                                                 usagePage: DevMatch.hex(info.primaryUsagePage), usage: DevMatch.hex(info.primaryUsage))))
+                                                                 usagePage: DevMatch.hex(info.primaryUsagePage), usage: DevMatch.hex(info.primaryUsage),
+                                                                 interfaceNumber: info.usbRead?.number)))
         case .detached(let src):
             attached.removeAll { $0 == src }
             for k in last.keys where k.src == src { last[k] = nil }
             if let info = interfaces[src] {
                 step?.interfaceEvents.append((tNs, DevInterfaceEvent(t: 0, event: "detached", src: src, productId: DevMatch.hex(info.productId),
-                                                                     usagePage: DevMatch.hex(info.primaryUsagePage), usage: DevMatch.hex(info.primaryUsage))))
+                                                                     usagePage: DevMatch.hex(info.primaryUsagePage), usage: DevMatch.hex(info.primaryUsage),
+                                                                     interfaceNumber: info.usbRead?.number)))
             }
         }
     }

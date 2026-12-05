@@ -7,6 +7,13 @@
       "0x3a2a",
       "0x3a28"
     ],
+    "usbInterfaces" : [
+      {
+        "class" : "0xff",
+        "protocol" : "0x01",
+        "subclass" : "0x5d"
+      }
+    ],
     "vendorId" : "0x1b1c"
   },
   "notes" : "This row only listens. GDHub sends nothing to the controller. It asks you to switch the controller off and on, let it sleep for up to 12 minutes, plug in the charging cable, unplug the receiver and plug it back in, and put the Mac to sleep. It opens by asking whether you agree, and Stop ends it with nothing lost. It is for finding out how GDHub can tell that the controller is there, whether a held button stays in the reports when it goes off, whether charging shows, and what makes the receiver reappear. About 20 minutes.",

@@ -38,7 +38,7 @@ compare tool (exit 2).
 | `underHold` | bool? | absent | `true` = the run keeps the engine's controller-hold ("Let GDHub run the controller"): it does not have the hold give the controller back first, so it may ask the controller for nothing (a template with controller ops and `underHold` is refused). Absent = a run that takes a controller lease makes the hold give the controller back first, waits for the restore, and the hold sets up again when the run ends. For the app-profiles rows 21 to 24. Left out of the file when absent. |
 | `requires` | object? | absent | What the whole template needs before Start is worth pressing (a step's own `requires` is a different thing, below). `{ "hold": true }`: the engine's controller-hold ("Let GDHub run the controller") must be on and holding, which the picker reads from the app's mirror of the engine status (`EnvisionProDevice.hold`, fed by `ControllerStatusModel.hold`); until it is, Start is disabled with a plain reason in the bar (`DevRequirementCheck.holdBlock`): in-app and display-only copies "only the installed app with its background engine does", the setting off "Turn on Controller → Let GDHub run the controller first", the hold still setting up, paused, stopped or waiting for the controller, each its own sentence. A template with controller ops and `requires.hold` is refused, as with `underHold`. A newer build's unknown keys are ignored. Left out of the file when absent. For row 21. |
 | `device` | string? | absent | The controller the row is for: a `DeviceRegistry` id (`omega`) or `any` ("Every controller"). Absent = the Envision Pro, and left out of the file, so the Envision's rows keep their bytes. A listening template (one with `match`) must name one controller, not `any`. See "Listening templates". |
-| `match` | object? | absent | What a **listening** template reads: `{ vendorId, productIds, usagePages? }`. Absent = an ordinary row. See "Listening templates". Left out of the file when absent. |
+| `match` | object? | absent | What a **listening** template reads: `{ vendorId, productIds, usagePages?, usbInterfaces? }`. Absent = an ordinary row. See "Listening templates". Left out of the file when absent. |
 | `steps` | [step] | [] | At least one. |
 
 ### Step
@@ -530,6 +530,7 @@ words), and have no `controller` ops and no `paths`. The model is in `Sources/GD
 | `match.vendorId` | The USB vendor id to read, a hex string (`"0x1b1c"`) or an integer. |
 | `match.productIds` | The products of that vendor to read, hex strings or integers; at least one. A receiver that comes back as another product (a boot or update identity) is only read if that product is listed. |
 | `match.usagePages` | Optional: only HID interfaces with one of these usage pages are read. Absent = every interface of the listed products; an empty list is refused. |
+| `match.usbInterfaces` | Optional: USB interfaces of the listed products that the run may open and read, each `{ "class", "subclass", "protocol" }` (integers or hex strings, written as hex: `"0xff"`, `"0x5d"`, `"0x01"`). See "USB interfaces" below. Absent = HID interfaces only, as before; an empty list opens nothing. Left out of the file when absent. |
 | `watchAudio` | Optional, listening templates only (any other template with it is refused). `true` = the run also watches, read only, the Mac's sound devices and records every change (see "The sound watch" below). Left out of the file when absent, so every other template keeps its bytes. |
 
 Ids are written as hex strings of at least four digits (`0x3a29`) and must lie between 0 and 0xffff. No id is in the code: a listening
@@ -555,6 +556,44 @@ Excerpt of the fixture's template (the run in "Listening runs" came from steps l
     { "id": "light", "kind": "ask", "title": "What did the light do?",
       "expect": { "choices": ["Nothing changed", "It blinked", "Something else", "Not sure"] } } ] }
 ```
+
+**USB interfaces (`match.usbInterfaces`).** The HID tap only sees HID interfaces. A game pad that speaks the Xbox protocol ("XInput": interface
+class 255, subclass 93, protocol 1, two endpoints) has no HID descriptor and, on a Mac, no driver, so the tap cannot hear it. A template that
+lists such an interface in `match.usbInterfaces` makes the run also open that interface and read it. This is the one place where a listening run
+takes an interface instead of sharing it, so it is as narrow as it can be (`Sources/GDHub/Developer/DevUSBInterfaceTap.swift`; the source scans
+in `ListeningSafetyTests` pin every point):
+
+- the devices are found as the USB watcher finds them (a vendor match on the USB host devices, the products filtered by `match.productIds`),
+  arrivals and departures included; each interface below such a device whose class, subclass and protocol equal an entry of the list is a candidate;
+- a candidate with anything below it in the registry (a driver, or another program's connection) is **not opened**: the run's `notes` say
+  `USB interface 5 (class 255/93/1) of 1B1C:3A2A is held by another driver or program (…); it was not opened.`;
+- it is opened with `IOUSBHostInterface` and no options (no capture of the device, no takeover), on a queue of its own. If that fails (somebody holds
+  it, the system refuses) the error text goes into the run's `notes` (`… could not be opened: …`) and the run goes on;
+- only the interface's **interrupt IN endpoint** is read: the first endpoint whose address has bit 7 set and whose transfer type is interrupt. An
+  interface without one is closed again at once (a note says so). A pipe is asked for that address only, never for an OUT endpoint, and the read
+  buffer is the interface's own (`ioData(withCapacity:)`). Reads are queued with a completion timeout of 0 and re-queued on each completion;
+- nothing is sent: no write to any endpoint, no control request, no configuration change, no restart of the device;
+- everything is closed when the run ends, at Stop, at termination and when Developer mode is switched off (destroying the interface also ends
+  its pending read). A device that goes away closes its interface (`interfaceEvents` has the `detached`); one that comes back is opened again.
+
+Each packet is delivered like a HID report: `src` is the run's number for the interface (these numbers start at 1000, apart from the HID tap's),
+`id` is 0, `hex` is the packet as it came, and the time is the kernel clock at the completion. The first packet comes after the interface's
+`attached` event. The header describes the interface with `usbInterface` (below) and no `descriptor`.
+
+**The Xbox-protocol packet.** An interface of class triple 255/93/1 is classified from the published packet layout, as a table (the run supplies it
+where a HID interface would have a report descriptor; `HIDReportDescriptor.xinput` and `scripts/tools/hid_descriptor.py` hold the same table):
+
+| Bytes | Content | Class |
+|---|---|---|
+| 0, 1 | message type (0 = input), length | neither (a change counts as motion) |
+| 2, bits 0–7 | `D-pad up`, `D-pad down`, `D-pad left`, `D-pad right`, `Start`, `Back`, `LS`, `RS` | press |
+| 3, bits 0–7 | `LB`, `RB`, `Guide`, `unused bit 3 of byte 3`, `A`, `B`, `X`, `Y` | press |
+| 4, 5 | `LT`, `RT` (0 to 255) | motion |
+| 6–13 | `LX`, `LY`, `RX`, `RY`, each a little-endian signed 16-bit value | motion |
+| 14 and after | unknown extra bytes: every bit is a press, named `extra byte N bit M` (N the byte number in the packet) | press |
+
+The extra bytes are where a vendor's own keys would show. The noise mask of a `learnNoise` step still removes any of those bits that move by
+themselves. The bit names appear in the live line, in `deviceSummary` (byte numbers) and in `raw-survey.py`.
 
 **The sound watch (`watchAudio`).** Some keys of a controller (a headset's volume and mute keys, say) never show in its HID reports and may
 act on the Mac's sound instead. A listening run of a template with `"watchAudio": true` therefore also listens, with CoreAudio property
@@ -885,6 +924,7 @@ interface (a replugged one is not listed twice):
 | `descriptor` | The report descriptor itself, lowercase hex without spaces, so a reader can name fields without guessing. Left out when the interface gave none. A descriptor belongs to the product, not to the unit. |
 | `maxInputReportSize`, `maxOutputReportSize`, `maxFeatureReportSize` | The sizes the registry reports, in bytes. |
 | `otherPrograms` | Names (no pid) of other programs that held the interface open, this app left out. |
+| `usbInterface` | Only for an interface read through `match.usbInterfaces`: `{ number, interfaceClass, subClass, interfaceProtocol, endpointAddress, maxPacketSize }`, the USB interface number, its class triple (decimal), and the interrupt IN endpoint read with its packet size. Such an interface has no usage, no descriptor and no `otherPrograms` (`usagePage` and `usage` are `0x0000`, `maxInputReportSize` is the packet size). Left out for a HID interface. |
 
 **Sound devices (`audioDevices`).** The header of a run of a template with `watchAudio` also has `audioDevices`, one entry for each sound device
 the watch began on, in the order met (absent when none was found or the template has no `watchAudio`). An entry has no identifier of the
@@ -906,10 +946,14 @@ unit; `index` is only the order the run met it.
 | `deviceReportsDropped` | How many did not fit under the 4000 reports of a step (motion stops at three quarters of that, so presses always have room). Absent when none. |
 | `deviceSummary` | `[{src, id, reports, bytes, firstReports, lastReports}]`, one per stream (an interface and a report id). `bytes` is `[{byte, changes, min, max, first, last}]` for every data byte of the report; `firstReports` and `lastReports` are the first and last 50 reports whole (hex), so the format of motion and timestamp bytes can be read and a battery byte is not missed. |
 | `usbEvents` | `[{t, event, vendorId, productId, product?, bcdDevice?, interfaces, listed}]`: arrivals and departures of USB devices of the template's vendor. `event` is `arrived`, `left` or `present` (already plugged in when the watch began); `interfaces` is `[{number, interfaceClass, subClass, interfaceProtocol}]` from the registry; `listed` says the product is one of the template's `match`. Registry reads only. |
-| `interfaceEvents` | `[{t, event, src, productId, usagePage, usage}]`: HID interfaces of the listed products attaching (`attached`) and going away (`detached`). |
+| `interfaceEvents` | `[{t, event, src, productId, usagePage, usage, interfaceNumber?}]`: HID interfaces of the listed products attaching (`attached`) and going away (`detached`); a USB interface read through `match.usbInterfaces` has `interfaceNumber` (its USB interface number) and `0x0000` for the usage. |
 | `learnedNoise` | Only on a `learnNoise` step: `[{src, id, mask}]`, the run's noise mask for each stream as it stood when the step ended, as hex (a bit set = that bit moved by itself). |
 | `audioEvents` | Only in a run of a template with `watchAudio`, and only when something changed in the step: `[{t, device, scope, property, channel, value, from?}]`. `t` is milliseconds from the step's window start, like `deviceReports`. `device` is the sound device's name. `scope` is `output` or `input`. `property` is `volume` (a scalar 0 to 1), `mute` (0 or 1), `dataSource` (the device's number for its current source) or `default` (the system's default device for that `scope` is now `device`; `value` is 1). `channel` is 0 for the main element, otherwise the channel (1 and up). `value` is the new value and `from` the one before it (absent when it was not known). |
 | `audioEventsDropped` | How many changes did not fit under the 400 a step keeps. Absent when none. |
+
+What the USB-interface listener says that is not an interface event goes into the report's `notes` (found under "Header"), each ending with the time
+into the run: an interface held by a driver or program and left alone, an open that failed (with the system's error text and code), an interface
+with no interrupt IN endpoint, a read that stopped.
 
 An `ask` adds `answer`, `answeredMs`, `typed` (the owner's own words) and `timedOut` as it does in any run.
 
@@ -1065,9 +1109,10 @@ python3 -I scripts/tools/raw-survey.py RUN.json [--step N] [--json]
 
 Python 3, standard library only (it loads `scripts/tools/hid_descriptor.py`, a small descriptor parser that classifies bits as the app does). It reads
 the run file of a listening template and prints the header's device block (product, ids, bcdDevice, each interface's usage pairs, descriptor SHA-256,
-the programs that held it open), then per step: its number (from 1), id, kind and verdict; for a listen step which byte and bit went on and off and
+the programs that held it open; for an interface read through its interrupt IN endpoint, its number, class triple and endpoint), the run's notes about USB interfaces, then per step: its number (from 1), id, kind and verdict; for a listen step which byte and bit went on and off and
 when, named from the descriptor in the header (`byte 8 bit 5 Button 2 on at 1.204 s, off at 1.391 s`, `Hat 0 (N)`, `vendor 0xff00:0x21 bit 3`);
 per stream the report rate and the longest gap between kept reports; each byte that changed with its range and number of changes (and whether it
 moved while the controller was held still); reports of other interfaces; interface and USB arrivals and departures; and an ask's answer. The run file keeps a step's
-`stepId` but not its title, so the tool prints the id. `--step N` prints one step, `--json` the same data as JSON. A file that is not a listening run (no
+`stepId` but not its title, so the tool prints the id. Bits of an Xbox-protocol interface are named from the packet layout above (`byte 3 bit 4 A on at 1.204 s`;
+`byte 17 bit 5 extra byte 17 bit 5 on at …` for a vendor's extra key), and the bytes of its streams are named too (`byte 4 (LT): 0–200`). `--step N` prints one step, `--json` the same data as JSON. A file that is not a listening run (no
 `usbDevice` in the header and no `listen` step) is refused with exit 2 and one line; an Envision run is read by `scripts/tools/controller-tests.py`.

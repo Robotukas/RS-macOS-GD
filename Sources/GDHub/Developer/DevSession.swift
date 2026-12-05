@@ -210,10 +210,14 @@ final class DevSession: ObservableObject {
     /// factories are the real ones; the unit tests pass fakes. `nextRawSource` keeps interface numbers unique over the session's re-runs.
     private let rawTapFactory: @MainActor (DevMatch, Int) -> DevRawTapping
     private let usbWatcherFactory: @MainActor (Int) -> DevUSBWatching
+    /// The listener of USB interfaces that have no HID side (a template's `match.usbInterfaces`): made with the tap, closed with it.
+    private let usbInterfaceTapFactory: @MainActor (DevMatch, Int) -> DevUSBInterfaceTapping
     /// The sound-device watch of a run whose template has `watchAudio`: made and closed with the tap, nowhere else.
     private let audioWatcherFactory: @MainActor () -> DevAudioWatching
     private var rawTap: DevRawTapping?
     private var usbWatcher: DevUSBWatching?
+    private var usbInterfaceTap: DevUSBInterfaceTapping?
+    private var nextUSBSource = DevUSBInterfaceTap.firstSource
     private var audioWatcher: DevAudioWatching?
     private var nextRawSource = 0
 
@@ -232,6 +236,7 @@ final class DevSession: ObservableObject {
         self.reportDirectory = reportDirectory
         self.rawTapFactory = { DevRawTap(match: $0, firstSource: $1) }
         self.usbWatcherFactory = { DevUSBWatcher(vendorId: $0) }
+        self.usbInterfaceTapFactory = { DevUSBInterfaceTap(match: $0, backend: DevUSBHostBackend(), firstSource: $1) }
         self.audioWatcherFactory = { DevAudioWatcher(backend: CoreAudioReadOnlyBackend()) }
         reader.open()
         reloadTemplates()
@@ -245,6 +250,7 @@ final class DevSession: ObservableObject {
          reportDirectory: URL? = nil, pathControl: DevInputPathControlling = DevInputPathControl(),
          rawTapFactory: (@MainActor (DevMatch, Int) -> DevRawTapping)? = nil,
          usbWatcherFactory: (@MainActor (Int) -> DevUSBWatching)? = nil,
+         usbInterfaceTapFactory: (@MainActor (DevMatch, Int) -> DevUSBInterfaceTapping)? = nil,
          audioWatcherFactory: (@MainActor () -> DevAudioWatching)? = nil) {
         self.listedHost = listed
         self.deviceID = listed.id
@@ -258,6 +264,7 @@ final class DevSession: ObservableObject {
         self.reportDirectory = reportDirectory
         self.rawTapFactory = rawTapFactory ?? { DevRawTap(match: $0, firstSource: $1) }
         self.usbWatcherFactory = usbWatcherFactory ?? { DevUSBWatcher(vendorId: $0) }
+        self.usbInterfaceTapFactory = usbInterfaceTapFactory ?? { DevUSBInterfaceTap(match: $0, backend: DevUSBHostBackend(), firstSource: $1) }
         self.audioWatcherFactory = audioWatcherFactory ?? { DevAudioWatcher(backend: CoreAudioReadOnlyBackend()) }
         reloadTemplates()
     }
@@ -602,6 +609,18 @@ final class DevSession: ObservableObject {
         }
         watcher.start()
         tap.start()
+        // The USB interfaces a template lists (the ones with no HID side) are read by their own listener, with interface numbers of their own.
+        if match.usbInterfaces?.isEmpty == false {
+            let usbTap = usbInterfaceTapFactory(match, nextUSBSource)
+            usbTap.onInterface = { [weak self] change, t in
+                if case .attached(let info) = change { self?.nextUSBSource = max(self?.nextUSBSource ?? 0, info.src + 1) }
+                self?.send(.deviceInterface(change, tNs: t))
+            }
+            usbTap.onReport = { [weak self] src, id, bytes, t in self?.send(.deviceReport(src: src, id: id, bytes: bytes, tNs: t)) }
+            usbTap.onNote = { [weak self] text, t in self?.send(.deviceNote(text, tNs: t)) }
+            usbInterfaceTap = usbTap
+            usbTap.start()
+        }
     }
 
     /// Closes the tap and the watcher (the end of the run, Stop, termination). Safe to call when they are closed.
@@ -612,6 +631,13 @@ final class DevSession: ObservableObject {
             tap.onReport = nil
         }
         rawTap = nil
+        if let usbTap = usbInterfaceTap {
+            usbTap.stop()
+            usbTap.onInterface = nil
+            usbTap.onReport = nil
+            usbTap.onNote = nil
+        }
+        usbInterfaceTap = nil
         usbWatcher?.stop()
         usbWatcher?.onObservation = nil
         usbWatcher = nil
@@ -623,6 +649,8 @@ final class DevSession: ObservableObject {
 
     /// Whether the listening tap is open now (the unit tests ask).
     var isListeningTapOpen: Bool { rawTap != nil }
+    /// Whether the USB-interface listener is open now (the unit tests ask).
+    var isUSBInterfaceTapOpen: Bool { usbInterfaceTap != nil }
     /// Whether the sound-device watch is open now (the unit tests ask).
     var isAudioWatchOpen: Bool { audioWatcher != nil }
 

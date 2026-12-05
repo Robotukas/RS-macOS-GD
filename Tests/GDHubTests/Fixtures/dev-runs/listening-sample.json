@@ -100,6 +100,28 @@
           "usagePairs" : [
             "0x0001:0x0005"
           ]
+        },
+        {
+          "descriptorSha256" : "",
+          "maxFeatureReportSize" : 0,
+          "maxInputReportSize" : 32,
+          "maxOutputReportSize" : 0,
+          "otherPrograms" : [
+
+          ],
+          "usage" : "0x0000",
+          "usagePage" : "0x0000",
+          "usagePairs" : [
+
+          ],
+          "usbInterface" : {
+            "endpointAddress" : 132,
+            "interfaceClass" : 255,
+            "interfaceProtocol" : 1,
+            "maxPacketSize" : 32,
+            "number" : 5,
+            "subClass" : 93
+          }
         }
       ],
       "product" : "TEST RECEIVER",
@@ -110,6 +132,7 @@
     "xlateCore" : ""
   },
   "notes" : [
+    "USB interface 6 (class 255/93/1) of 1B1C:3A29 is held by another driver or program (TestDriver); it was not opened. (0.0 s into the run).",
     "Step still (hands still): bytes 16–29 move by themselves; later steps treat them as noise."
   ],
   "pathEvents" : [
@@ -1287,6 +1310,15 @@
               "t" : -2000,
               "usage" : "0x0005",
               "usagePage" : "0x0001"
+            },
+            {
+              "event" : "attached",
+              "interfaceNumber" : 5,
+              "productId" : "0x3a29",
+              "src" : 1000,
+              "t" : -2000,
+              "usage" : "0x0000",
+              "usagePage" : "0x0000"
             }
           ],
           "learnedNoise" : [

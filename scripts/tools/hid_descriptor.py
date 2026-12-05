@@ -15,7 +15,7 @@ HAT_NAMES = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
 
 
 class Field:
-    def __init__(self, report_id, bit_offset, bit_size, count, usage_page, usages, logical_min, logical_max, flags):
+    def __init__(self, report_id, bit_offset, bit_size, count, usage_page, usages, logical_min, logical_max, flags, label=None):
         self.report_id = report_id
         self.bit_offset = bit_offset
         self.bit_size = bit_size
@@ -25,6 +25,7 @@ class Field:
         self.logical_min = logical_min
         self.logical_max = logical_max
         self.flags = flags
+        self.label = label          # a fixed word for layouts that do not come from a descriptor (the Xbox-protocol packet)
 
     @property
     def is_constant(self):
@@ -57,6 +58,8 @@ class Field:
 
     def name_of(self, i, hat_index=None):
         """The word for element i: "Button 2", "X", "Hat 0", "vendor 0xff00:0x21 bit 5"."""
+        if self.label is not None:
+            return self.label
         u = self.usage_of(i)
         if u is None:
             return "padding"
@@ -193,6 +196,40 @@ class Descriptor:
         for i in range(lay.byte_count):
             out[i] = "press" if lay.press_mask[i] else "analog" if lay.analog_mask[i] else ""
         return out
+
+
+# The Xbox-protocol input packet (class 255, subclass 93, protocol 1), mirroring HIDReportDescriptor.xinput in the app: byte 0 the message
+# type, byte 1 the length, bytes 2 and 3 sixteen buttons, bytes 4 and 5 the triggers, bytes 6 to 13 the sticks (four 16-bit values), and
+# every bit of byte 14 on a press bit named "extra byte N bit M".
+XINPUT_BUTTONS = ["D-pad up", "D-pad down", "D-pad left", "D-pad right", "Start", "Back", "LS", "RS",
+                  "LB", "RB", "Guide", "unused bit 3 of byte 3", "A", "B", "X", "Y"]
+XINPUT_FIXED_BYTES = 14
+XINPUT_BYTE_NAMES = ["message type", "length", "buttons (D-pad, Start, Back, LS, RS)", "buttons (LB, RB, Guide, A, B, X, Y)", "LT", "RT",
+                     "LX low", "LX high", "LY low", "LY high", "RX low", "RX high", "RY low", "RY high"]
+
+
+def is_xinput(class_, subclass, protocol):
+    return (class_, subclass, protocol) == (255, 93, 1)
+
+
+def xinput_byte_name(i):
+    return XINPUT_BYTE_NAMES[i] if i < len(XINPUT_BYTE_NAMES) else "extra byte %d" % i
+
+
+def xinput(packet_size):
+    """The descriptor of an Xbox-protocol interface of packets up to `packet_size` bytes (never fewer than 14)."""
+    def field(offset, size, label, count=1, flags=0x02):
+        return Field(0, offset, size, count, 0, [], 0, (1 << min(size, 30)) - 1, flags, label)
+    fields = [field(0, 8, "message type and length", count=2, flags=0x01)]
+    fields += [field(16 + i, 1, name) for i, name in enumerate(XINPUT_BUTTONS)]
+    fields += [field(32, 8, "LT"), field(40, 8, "RT")]
+    fields += [field(48 + 16 * i, 16, name) for i, name in enumerate(["LX", "LY", "RX", "RY"])]
+    size = max(packet_size or 0, XINPUT_FIXED_BYTES)
+    for byte in range(XINPUT_FIXED_BYTES, size):
+        fields += [field(byte * 8 + bit, 1, "extra byte %d bit %d" % (byte, bit)) for bit in range(8)]
+    d = Descriptor()
+    d.inputs[0] = Layout(0, fields, size * 8)
+    return d
 
 
 def parse(data):

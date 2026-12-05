@@ -16,6 +16,11 @@ changes, which bytes moved while the controller was held still (`learnedNoise`),
 departures with product id, product string and bcdDevice, the changes of the Mac's sound devices (`audioEvents`: "sound: DEVICE output volume 0.40 → 0.46
 at 1.204 s", also mute, data source and a change of the default device), and for an ask the answer. Times are seconds from the step's window start.
 
+A run of a template whose `match` lists `usbInterfaces` may also have read a USB interface that has no HID side (the Xbox protocol,
+class 255 / subclass 93 / protocol 1) through its interrupt IN endpoint: the header says which interface and endpoint, its bits are named from
+the published packet layout ("A", "LB", "Guide", "D-pad up", and "extra byte 17 bit 5" for a bit after byte 13, where a vendor's own keys
+would be), and the run's notes about such an interface (held by a driver and left alone, could not be opened) are printed under the header.
+
 Presses are read from the reports the run kept whole (every press change is kept; motion only every Nth report), so the times are
 exact for presses and the gap is the longest between kept reports. A report that is not a listening run is refused (exit 2); an Envision
 run is read by scripts/tools/controller-tests.py. Python 3, standard library only.
@@ -64,6 +69,11 @@ def is_listening(report):
     return any(isinstance(s, dict) and s.get("kind") == "listen" for s in report.get("steps", []))
 
 
+def is_xinput(u):
+    """Whether a header interface's `usbInterface` is the Xbox-protocol one (class 255, subclass 93, protocol 1)."""
+    return bool(u) and hid.is_xinput(u.get("interfaceClass"), u.get("subClass"), u.get("interfaceProtocol"))
+
+
 def hexbytes(text):
     return [int(x, 16) for x in (text or "").split()]
 
@@ -108,6 +118,7 @@ def header_data(report):
     out = {"template": h.get("templateId"), "device": h.get("device"), "requestedPath": report.get("requestedPath"),
            "startedAt": report.get("startedAt"), "endedAt": report.get("endedAt"), "complete": report.get("complete"),
            "usbDevices": []}
+    out["usbInterfaceNotes"] = [n for n in (report.get("notes") or []) if isinstance(n, str) and n.startswith("USB interface")]
     out["audioDevices"] = [audio_device(d) for d in (h.get("audioDevices") or []) if isinstance(d, dict)]
     for d, n in zip(out["audioDevices"], audio_device_names(out["audioDevices"])):
         d["name"] = n
@@ -115,7 +126,8 @@ def header_data(report):
         ifaces = []
         for f in b.get("interfaces") or []:
             desc = f.get("descriptor")
-            ifaces.append({"usagePage": f.get("usagePage"), "usage": f.get("usage"), "usagePairs": f.get("usagePairs") or [],
+            ifaces.append({"usbInterface": f.get("usbInterface"),
+                           "usagePage": f.get("usagePage"), "usage": f.get("usage"), "usagePairs": f.get("usagePairs") or [],
                            "descriptorSha256": f.get("descriptorSha256"), "descriptorBytes": len(desc) // 2 if desc else None,
                            "maxInputReportSize": f.get("maxInputReportSize"), "maxOutputReportSize": f.get("maxOutputReportSize"),
                            "maxFeatureReportSize": f.get("maxFeatureReportSize"), "otherPrograms": f.get("otherPrograms") or []})
@@ -193,7 +205,9 @@ class Interfaces:
                     if e.get("event") == "attached" and e.get("src") not in self.by_src:
                         attached.append(e)
                         self.by_src[e["src"]] = self._find(e)
-                        self.label[e["src"]] = "%s:%s product %s" % (e.get("usagePage"), e.get("usage"), e.get("productId"))
+                        self.label[e["src"]] = ("USB interface %s, product %s" % (e["interfaceNumber"], e.get("productId"))
+                                                if e.get("interfaceNumber") is not None
+                                                else "%s:%s product %s" % (e.get("usagePage"), e.get("usage"), e.get("productId")))
         self.descriptors = {}
         flat = [(b, f) for b in self.blocks for f in (b.get("interfaces") or [])]
         for src, found in self.by_src.items():
@@ -202,18 +216,27 @@ class Interfaces:
         for src, f in self.by_src.items():
             if f and f.get("descriptor"):
                 self.descriptors[src] = hid.parse_hex(f["descriptor"])
+            elif f and is_xinput(f.get("usbInterface")):
+                self.descriptors[src] = hid.xinput(f["usbInterface"].get("maxPacketSize") or f.get("maxInputReportSize"))
 
     def _find(self, event):
         for b in self.blocks:
             if b.get("productId") != event.get("productId"):
                 continue
             for f in b.get("interfaces") or []:
+                if event.get("interfaceNumber") is not None:
+                    if (f.get("usbInterface") or {}).get("number") == event["interfaceNumber"]:
+                        return f
+                    continue
                 if f.get("usagePage") == event.get("usagePage") and f.get("usage") == event.get("usage"):
                     return f
         return None
 
     def descriptor(self, src):
         return self.descriptors.get(src)
+
+    def is_xinput(self, src):
+        return is_xinput((self.by_src.get(src) or {}).get("usbInterface"))
 
     def name(self, src):
         return "src %s (%s)" % (src, self.label[src]) if src in self.label else "src %s" % src
@@ -300,7 +323,9 @@ def stream_data(attempt, ifaces, primary, noise):
             if b - a > gap:
                 gap, gap_at = b - a, a
         mask = noise.get(key, [])
+        xinput = ifaces.is_xinput(s.get("src"))
         moving = [{"byte": b["byte"], "changes": b["changes"], "min": b["min"], "max": b["max"], "class": classes.get(b["byte"], ""),
+                   "name": hid.xinput_byte_name(b["byte"]) if xinput else None,
                    "movesWhileStill": b["byte"] < len(mask) and mask[b["byte"]] != 0}
                   for b in s.get("bytes") or [] if b.get("changes", 0) > 0]
         out.append({"src": s.get("src"), "id": s.get("id"), "interface": ifaces.name(s.get("src")), "otherInterface": s.get("src") != primary,
@@ -369,6 +394,14 @@ def render(data, path=None):
         lines.append("%s %s:%s  %s  bcdDevice %s" % ("USB device" if dev["first"] else "Also seen as", (dev.get("vendorId") or "-")[2:],
                                                     (dev.get("productId") or "-")[2:], dev.get("product") or "-", dev.get("bcdDevice") or "-"))
         for f in dev["interfaces"]:
+            u = f.get("usbInterface")
+            if u:
+                lines.append("  USB interface %s  class %s/%s/%s%s, read through its interrupt IN endpoint 0x%02x, packets of up to %s bytes" % (
+                    u.get("number"), u.get("interfaceClass"), u.get("subClass"), u.get("interfaceProtocol"),
+                    " (Xbox protocol)" if is_xinput(u) else "", u.get("endpointAddress") or 0, u.get("maxPacketSize")))
+                lines.append("    no HID descriptor: %s" % ("bits are named from the published Xbox packet layout; bytes 14 on are named \"extra byte N bit M\""
+                                                            if is_xinput(u) else "bits are not named"))
+                continue
             pairs = ", ".join(f["usagePairs"]) or "%s:%s" % (f["usagePage"], f["usage"])
             lines.append("  interface %s  report sizes in/out/feature %s/%s/%s" % (
                 pairs, f["maxInputReportSize"], f["maxOutputReportSize"], f["maxFeatureReportSize"]))
@@ -376,6 +409,9 @@ def render(data, path=None):
                                                          ", %d bytes in the header" % f["descriptorBytes"] if f["descriptorBytes"] else ", not in the header"))
             if f["otherPrograms"]:
                 lines.append("    also held open by: %s" % ", ".join(f["otherPrograms"]))
+    for note in h.get("usbInterfaceNotes") or []:
+        lines.append("")
+        lines.append("Note: %s" % note)
     if h.get("audioDevices"):
         lines.append("")
         lines.append("Sound devices watched (read only):")
@@ -418,8 +454,9 @@ def render_step(s):
         lines.append("  %sstream %s (report id %s): %s reports, %s%s" % ("other interface, " if st["otherInterface"] else "", st["interface"], st["id"],
                                                                      st["reports"], rate, gap))
         for m in st["movingBytes"]:
-            lines.append("    byte %d: %d%s%d, %d change%s%s" % (m["byte"], m["min"], DASH, m["max"], m["changes"], "" if m["changes"] == 1 else "s",
-                                                             (" (has press bits)" if m["class"] == "press" else "") + (" (moves by itself)" if m["movesWhileStill"] else "")))
+            lines.append("    byte %d%s: %d%s%d, %d change%s%s" % (m["byte"], " (%s)" % m["name"] if m.get("name") else "", m["min"], DASH, m["max"],
+                                                               m["changes"], "" if m["changes"] == 1 else "s",
+                                                               (" (has press bits)" if m["class"] == "press" else "") + (" (moves by itself)" if m["movesWhileStill"] else "")))
         if st["otherInterface"] and st.get("lastReport"):
             lines.append("    last report: %s" % st["lastReport"])
     if s.get("fps"):
@@ -429,6 +466,10 @@ def render_step(s):
                                                                e.get("product") or "-", e.get("bcdDevice") or "-", seconds(e["t"]),
                                                                "" if e.get("listed", True) else " (not a listed product)"))
     for e in s.get("interfaceEvents", []):
+        if e.get("interfaceNumber") is not None:
+            lines.append("  interface %s src %s (USB interface %s, product %s) at %s" % (e.get("event"), e.get("src"), e["interfaceNumber"],
+                                                                                          e.get("productId"), seconds(e["t"])))
+            continue
         lines.append("  interface %s src %s (%s:%s, product %s) at %s" % (e.get("event"), e.get("src"), e.get("usagePage"), e.get("usage"),
                                                                         e.get("productId"), seconds(e["t"])))
     for e in s.get("audioEvents", []):

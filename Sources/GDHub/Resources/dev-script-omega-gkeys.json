@@ -7,6 +7,13 @@
       "0x3a2a",
       "0x3a28"
     ],
+    "usbInterfaces" : [
+      {
+        "class" : "0xff",
+        "protocol" : "0x01",
+        "subclass" : "0x5d"
+      }
+    ],
     "vendorId" : "0x1b1c"
   },
   "notes" : "This row only listens. GDHub sends nothing to the controller. It also watches, read only, the volume and mute of the Mac's sound devices (the receiver's, and the current output and input) and writes down every change, so GDHub can tell whether G2, G3 and G4 show up there. GDHub changes nothing on the controller and nothing in the Mac's sound. You press G4, G2, G3 (once, once more, then held for 2 seconds three times), G1 and G5, and the Profile button last, because each Profile press steps the controller's own profile: at the end you press it until the light is the colour it was at the start. A headset plugged into the controller's 3.5 mm jack is what G2 to G4 act on.",

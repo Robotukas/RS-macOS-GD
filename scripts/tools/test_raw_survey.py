@@ -318,6 +318,111 @@ class SyntheticTests(unittest.TestCase):
         self.assertEqual(tool.ranges_text([0, 0]), "")
 
 
+class XInputTests(unittest.TestCase):
+    """A USB interface read through its interrupt IN endpoint (the Xbox protocol, class 255/93/1): no HID descriptor, bits named from the
+    published packet layout. The fixture has the interface in its header and an interface event; the reports are added here."""
+
+    def packet(self, size=20, buttons=0, lt=0, edit=None):
+        b = [0] * size
+        b[1] = 20
+        b[2], b[3] = buttons & 0xFF, buttons >> 8
+        b[4] = lt
+        if edit:
+            edit(b)
+        return " ".join("%02x" % x for x in b)
+
+    def report_with(self, packets):
+        """The fixture with `packets` ([(t, hex)]) as reports of the Xbox-protocol interface (src 1000) in step 2."""
+        report = fixture()
+        attempt = report["steps"][1]["attempts"][-1]
+        attempt["deviceReports"] += [{"n": 9000 + i, "t": t, "src": 1000, "id": 0, "hex": h} for i, (t, h) in enumerate(packets)]
+        attempt["deviceSummary"].append({"src": 1000, "id": 0, "reports": len(packets), "firstReports": [], "lastReports": [packets[-1][1]],
+                                         "bytes": [{"byte": 4, "changes": 2, "min": 0, "max": 200, "first": 0, "last": 0},
+                                                   {"byte": 3, "changes": 2, "min": 0, "max": 16, "first": 0, "last": 0},
+                                                   {"byte": 17, "changes": 2, "min": 0, "max": 32, "first": 0, "last": 0}]})
+        return report
+
+    def survey(self, report, *args):
+        path = write_tmp(report)
+        try:
+            code, out, err = run(*args, path)
+        finally:
+            os.unlink(path)
+        self.assertEqual((code, err), (0, ""))
+        return out
+
+    def test_the_layout_names_every_button_bit_and_the_extra_bits(self):
+        d = hid.xinput(20)
+        names = []
+        for bit in range(16):
+            new = [0] * 20
+            new[2 + bit // 8] = 1 << (bit % 8)
+            (c,) = d.press_changes(0, [0] * 20, new)
+            names.append(c["name"])
+            self.assertEqual((c["byte"], c["bit"]), (2 + bit // 8, bit % 8))
+        self.assertEqual(names, ["D-pad up", "D-pad down", "D-pad left", "D-pad right", "Start", "Back", "LS", "RS",
+                                 "LB", "RB", "Guide", "unused bit 3 of byte 3", "A", "B", "X", "Y"])
+        new = [0] * 20
+        new[17] = 0x20
+        (c,) = d.press_changes(0, [0] * 20, new)
+        self.assertEqual((c["name"], c["byte"], c["bit"]), ("extra byte 17 bit 5", 17, 5))
+
+    def test_triggers_and_sticks_are_not_presses_and_the_classes_per_byte(self):
+        d = hid.xinput(20)
+        new = [0] * 20
+        new[4], new[6], new[7], new[11] = 200, 0x10, 0x80, 0x7F
+        self.assertEqual(d.press_changes(0, [0] * 20, new), [])
+        classes = d.byte_classes(0)
+        self.assertEqual([classes[i] for i in (0, 1)], ["", ""])
+        self.assertEqual([classes[i] for i in (2, 3)], ["press", "press"])
+        self.assertEqual({classes[i] for i in range(4, 14)}, {"analog"})
+        self.assertEqual({classes[i] for i in range(14, 20)}, {"press"})
+        self.assertEqual(len(d.layout(0).fields), 1 + 16 + 2 + 4 + 6 * 8)
+
+    def test_the_noise_mask_hides_an_extra_bit(self):
+        d = hid.xinput(20)
+        new, noise = [0] * 20, [0] * 20
+        new[15] = 0x04
+        noise[15] = 0x04
+        self.assertEqual(d.press_changes(0, [0] * 20, new, noise), [])
+
+    def test_the_header_and_notes_are_printed(self):
+        out = run(FIXTURE)[1]
+        self.assertIn("USB interface 5  class 255/93/1 (Xbox protocol), read through its interrupt IN endpoint 0x84, packets of up to 32 bytes", out)
+        self.assertIn("no HID descriptor: bits are named from the published Xbox packet layout", out)
+        self.assertIn("Note: USB interface 6 (class 255/93/1) of 1B1C:3A29 is held by another driver or program (TestDriver); it was not opened.", out)
+        self.assertIn("interface attached src 1000 (USB interface 5, product 0x3a29)", out)
+        data = json.loads(run("--json", FIXTURE)[1])
+        usb = [i for i in data["header"]["usbDevices"][0]["interfaces"] if i["usbInterface"]]
+        self.assertEqual(len(usb), 1)
+        self.assertEqual(usb[0]["usbInterface"]["endpointAddress"], 0x84)
+        self.assertTrue(data["header"]["usbInterfaceNotes"][0].startswith("USB interface 6 (class 255/93/1)"))
+
+    def test_presses_of_the_xbox_interface_are_named_with_their_times(self):
+        packets = [(1000, self.packet()), (1100, self.packet(lt=200)), (1200, self.packet(buttons=0x1000, lt=200)),
+                   (1300, self.packet(buttons=0x1000, edit=lambda b: b.__setitem__(17, 0x20))), (1400, self.packet())]
+        out = self.survey(self.report_with(packets), "--step", "2")
+        self.assertIn("byte 3 bit 4 A on at 1.200 s, off at 1.400 s", out)
+        self.assertIn("byte 17 bit 5 extra byte 17 bit 5 on at 1.300 s, off at 1.400 s", out)
+        self.assertNotIn("LT on", out)
+        self.assertIn("byte 4 (LT): 0–200, 2 changes", out)
+        self.assertIn("byte 17 (extra byte 17): 0–32, 2 changes (has press bits)", out)
+        self.assertIn("stream src 1000 (USB interface 5, product 0x3a29) (report id 0)", out)
+        data = json.loads(self.survey(self.report_with(packets), "--json", "--step", "2"))
+        names = [(p["name"], p["src"]) for p in data["steps"][0]["presses"]]
+        self.assertIn(("A", 1000), names)
+        self.assertIn(("Button 2", 0), names)
+
+    def test_a_vendors_extra_bit_that_moved_while_still_is_marked_as_moving_by_itself(self):
+        report = self.report_with([(1000, self.packet()), (1100, self.packet(edit=lambda b: b.__setitem__(17, 0x20)))])
+        mask = [0] * 20
+        mask[17] = 0x20
+        report["steps"][0]["attempts"][-1]["learnedNoise"] = report["steps"][0]["attempts"][-1].get("learnedNoise", []) + [
+            {"src": 1000, "id": 0, "mask": " ".join("%02x" % x for x in mask)}]
+        out = self.survey(report, "--step", "2")
+        self.assertNotIn("extra byte 17 bit 5 on", out, "the learned noise hides it")
+
+
 class DocumentationTests(unittest.TestCase):
     """The doc cannot fall behind the format: every key the fixture's header and attempts carry is named in it."""
 
