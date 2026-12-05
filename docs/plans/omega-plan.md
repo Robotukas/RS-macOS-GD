@@ -787,6 +787,7 @@ Short answers are fine, and you can always just type your own. They are asked a 
 - **2026-12-05 15:11:** "it should re-use layout, I mean something can be re-used". The Omega's page reuses the Envision page's layout (fix ecbd80d, after the window lost its top during "Omega 2").
 - **2026-12-05 15:13:** "These are pictures you can get. Just need to clean up" (SCUF's quick-start-guide page). Answers question 13's source: SCUF's pictures, cleaned (commit 113fb9f, docs/layout/omega/).
 - **2026-12-05 15:48:** "So you why we need picture with labels, at least I would know what button I need press". The Omega's drawing comes forward from O7 into O2: its page shows the cleaned pictures with labels copied from the Envision layout, and a listening step lights the button it asks for (mockup B v1, docs/mockups/omega-drawing.html, for the owner's OK).
+- **2026-12-05 16:01, on mockup B v1:** "You missed the touchpad zone. It have couple physical clicks". The touchpad gets one zone and one label per physical click (left half and right half until the listening rows show otherwise), and "Omega 2" gets one listening step per click. Mockup B v2.
 - **2026-12-05 12:56, on mockup A v2's picker section:** "If the current window is active, why do I see both in Developer? it will confuse". Developer mode gets no controller switch: the picker follows the controller selected on the left and lists only its rows. Mockup A v2 draws the picker inside the window, chosen from the left side (its "Selected" switch was a mockup-only control and is gone).
 
 ## Results
