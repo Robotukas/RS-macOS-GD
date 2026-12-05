@@ -2018,7 +2018,7 @@ struct DevRunCore {
 
     private mutating func onAudioDevices(_ blocks: [DevAudioDeviceBlock], tNs: UInt64) {
         guard watchesAudio, let s = setup else { return }
-        for var b in blocks where !audioDevices.contains(where: { $0.name == b.name }) {
+        for var b in blocks where !audioDevices.contains(where: { b.objectId != nil && $0.objectId != nil ? $0.objectId == b.objectId : $0.name == b.name }) {
             b.index = audioDevices.count
             b.addedMs = tNs >= s.t0Ns ? (Double(tNs - s.t0Ns) / 1e6).rounded() : 0
             audioDevices.append(b)

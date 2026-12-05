@@ -78,6 +78,22 @@ final class ListeningSafetyTests: XCTestCase {
         XCTAssertFalse(text.contains("IOUSBHostDeviceOpen"))
     }
 
+    func testTheUSBWatcherMatchesTheVendorThroughIOPropertyMatchNotATopLevelKey() throws {
+        let d = DevUSBWatcher.matchingDictionary(vendorId: 0x1B1C) as NSDictionary
+        XCTAssertEqual(d["IOProviderClass"] as? String, "IOUSBHostDevice")
+        XCTAssertNil(d["idVendor"], "the USB family matches nothing on idVendor alone at the top level")
+        let property = try XCTUnwrap(d["IOPropertyMatch"] as? NSDictionary)
+        XCTAssertEqual(property.count, 1)
+        XCTAssertEqual((property["idVendor"] as? NSNumber)?.intValue, 0x1B1C)
+        XCTAssertEqual(d.count, 2, "the provider class and the property match, nothing else")
+        let text = try code("Sources/GDHub/Developer/DevUSBWatcher.swift")
+        XCTAssertEqual(text.components(separatedBy: "IOServiceAddMatchingNotification(").count - 1, 1)
+        XCTAssertTrue(text.contains("Self.matchingDictionary(vendorId: vendorId)"), "both notifications use the one dictionary")
+        // The sidebar's watch matches idVendor and idProduct together, which is valid; it stays as it is.
+        let presence = try code("Sources/GDHub/HID/USBPresenceWatcher.swift")
+        XCTAssertTrue(presence.contains("idVendor") && presence.contains("idProduct"))
+    }
+
     func testTheTapReadsOnlyPropertiesAndTheUserClientCreatorOfTheRegistry() throws {
         let text = try code("Sources/GDHub/Developer/DevRawTap.swift")
         XCTAssertTrue(text.contains("IOHIDDeviceGetProperty"))

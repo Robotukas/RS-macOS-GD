@@ -109,6 +109,8 @@ def header_data(report):
            "startedAt": report.get("startedAt"), "endedAt": report.get("endedAt"), "complete": report.get("complete"),
            "usbDevices": []}
     out["audioDevices"] = [audio_device(d) for d in (h.get("audioDevices") or []) if isinstance(d, dict)]
+    for d, n in zip(out["audioDevices"], audio_device_names(out["audioDevices"])):
+        d["name"] = n
     for i, b in enumerate(usb_blocks(h)):
         ifaces = []
         for f in b.get("interfaces") or []:
@@ -150,6 +152,20 @@ def audio_device(d):
              for r in d.get("atStart") or [] if isinstance(r, dict)]
     return {"index": d.get("index"), "name": d.get("name"), "roles": d.get("roles") or [], "inputChannels": d.get("inputChannels"),
             "outputChannels": d.get("outputChannels"), "addedMs": d.get("addedMs"), "atStart": start}
+
+
+def audio_device_names(devices):
+    """Names for the header's sound devices. A name that two devices share (a receiver's output and its microphone, in a file written
+    before GDHub told them apart) gets "(output)" or "(input)" from the channel counts; a name already unique stays as written."""
+    names = [d.get("name") for d in devices]
+    out = []
+    for d in devices:
+        name = d.get("name")
+        if name is not None and names.count(name) > 1:
+            i, o = d.get("inputChannels") or 0, d.get("outputChannels") or 0
+            name = "%s (%s)" % (name, "output" if o and not i else "input" if i and not o else "input and output" if i else "no channels")
+        out.append(name)
+    return out
 
 
 def audio_events(attempt):

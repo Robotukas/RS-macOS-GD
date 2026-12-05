@@ -169,6 +169,32 @@ final class DevAudioWatcherTests: XCTestCase {
         XCTAssertEqual(backend.listeners(on: 4), 0, "a device that is neither default nor matched is not watched")
     }
 
+    func testTwoDevicesWithOneNameAreBothWatchedAndToldApartByDirection() {
+        var out = B.Device(name: "SAME RECEIVER", inputChannels: 0, outputChannels: 2)
+        out.set(B.outVolume, 0.4)
+        var mic = B.Device(name: "SAME RECEIVER", inputChannels: 1, outputChannels: 0)
+        mic.set(B.inVolume, 0.8)
+        backend.add(20, out)
+        backend.add(21, mic)
+        watcher.addProductName("SAME RECEIVER")
+        watcher.start()
+        let same = blocks.filter { $0.name.hasPrefix("SAME RECEIVER") }
+        XCTAssertEqual(same.map(\.name), ["SAME RECEIVER (output)", "SAME RECEIVER (input)"])
+        XCTAssertEqual(same.map(\.objectId), [20, 21])
+        XCTAssertEqual(same.map(\.roles), [["matched"], ["matched"]], "the match still uses the real name")
+        XCTAssertEqual(backend.listeners(on: 20), 1)
+        XCTAssertEqual(backend.listeners(on: 21), 1)
+        backend.change(20, B.outVolume, to: 0.5)
+        backend.change(21, B.inVolume, to: 0.3)
+        XCTAssertEqual(events.map(\.device), ["SAME RECEIVER (output)", "SAME RECEIVER (input)"])
+        XCTAssertEqual(DevAudioText.line(events[1]), "sound: SAME RECEIVER (input) input volume 0.80 → 0.30")
+    }
+
+    func testAUniqueNameIsLeftAsItIs() {
+        watcher.start()
+        XCTAssertEqual(blocks.map(\.name), ["Speakers", "Built-in Microphone"])
+    }
+
     func testAProductNameAddsTheDevicesNamedLikeItWithPerChannelPropertiesAndTheStartingValues() {
         watcher.addProductName("TEST RECEIVER")          // before start: remembered
         watcher.start()
@@ -388,6 +414,30 @@ final class DevAudioRunCoreTests: XCTestCase {
         finish(r)
         XCTAssertEqual(r.reports.last?.header.audioDevices?.map(\.name), ["TEST RECEIVER", "Speakers"])
         XCTAssertEqual(r.reports.last?.header.audioDevices?.map(\.index), [0, 1])
+    }
+
+    func testTwoDevicesWithOneNameKeepBothBlocksAndTheirEventsApartAndNoObjectIdIsWritten() throws {
+        func dev(_ name: String, _ id: UInt32, input: Int, output: Int) -> DevAudioDeviceBlock {
+            DevAudioDeviceBlock(name: name, roles: ["matched"], inputChannels: input, outputChannels: output, atStart: [], objectId: id)
+        }
+        let r = rig(watch: true, [F.listen("l", seconds: 2), F.ask("q")])
+        r.send(.audioDevices([dev("RX (output)", 20, input: 0, output: 2), dev("RX (input)", 21, input: 1, output: 0)], tNs: r.now))
+        r.send(.audioDevices([dev("RX (input)", 21, input: 1, output: 0)], tNs: r.now))
+        // Blocks that come with equal names (an older watcher) are told apart by their object ids.
+        r.send(.audioDevices([dev("RX", 30, input: 0, output: 2), dev("RX", 31, input: 1, output: 0), dev("RX", 31, input: 1, output: 0)], tNs: r.now))
+        for _ in 0..<400 where r.phase != .window { r.advance(4) }
+        r.advance(100)
+        r.send(.audioChange(DevAudioEvent(device: "RX (output)", scope: .output, property: .volume, value: 0.5, from: 0.4), tNs: r.now))
+        r.advance(100)
+        r.send(.audioChange(DevAudioEvent(device: "RX (input)", scope: .input, property: .mute, value: 1, from: 0), tNs: r.now))
+        finish(r)
+        let header = try XCTUnwrap(r.reports.last?.header.audioDevices)
+        XCTAssertEqual(header.map(\.name), ["RX (output)", "RX (input)", "RX", "RX"])
+        XCTAssertEqual(header.map(\.index), [0, 1, 2, 3])
+        XCTAssertEqual(header.map(\.inputChannels), [0, 1, 0, 1])
+        XCTAssertEqual(try XCTUnwrap(r.attempt(0)?.audioEvents).map(\.device), ["RX (output)", "RX (input)"])
+        let json = String(decoding: try JSONEncoder().encode(header), as: UTF8.self)
+        XCTAssertFalse(json.lowercased().contains("objectid"))
     }
 
     func testTheLiveLineAndSeenListShowAChangeAndAreBounded() throws {

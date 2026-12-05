@@ -199,6 +199,22 @@ final class DevListeningCoreTests: XCTestCase {
 
     // MARK: Events
 
+    func testADevicePresentAtTheStartLandsInTheFirstStepAsPresentAndIsNotANote() throws {
+        let rig = ListenRig()
+        rig.start(F.template([F.ask("q1"), F.ask("q2")]), attach: false)
+        // The first step opens as the run starts, and the watcher reports what is plugged in right then.
+        rig.send(.usbObservation(DevUSBObservation(arrived: true, present: true, vendorId: F.vendorId, productId: F.productId,
+                                                   productString: F.productName), tNs: rig.now))
+        rig.send(.answer("Not sure"))
+        rig.send(.answer("Not sure"))
+        let first = try XCTUnwrap(rig.attempt(0)?.usbEvents)
+        XCTAssertEqual(first.map(\.event), ["present"])
+        XCTAssertEqual(first.first?.productId, DevMatch.hex(F.productId))
+        XCTAssertTrue(first.first?.listed == true)
+        XCTAssertNil(rig.attempt(1)?.usbEvents, "only the first step gets it")
+        XCTAssertFalse(rig.core.notes.contains { $0.contains("USB") })
+    }
+
     func testUSBAndInterfaceEventsAreRecordedInTheOpenStep() throws {
         let rig = ListenRig()
         rig.start(F.template([F.listen("l", seconds: 2)]))

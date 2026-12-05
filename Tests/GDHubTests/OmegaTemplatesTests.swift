@@ -60,7 +60,9 @@ final class OmegaTemplatesTests: XCTestCase {
         XCTAssertEqual(omega.count, 8)
         for t in omega {
             XCTAssertEqual(t.device, "omega", t.id)
-            XCTAssertEqual(t.match, DevMatch(vendorId: 0x1b1c, productIds: [0x3a29, 0x3a2a, 0x3a28]), t.id)
+            // Row 7 (the cable) also reads 3A27, the identity reported for PlayStation mode, probably by cable.
+            let ids = t.id == "omega-cable" ? [0x3a29, 0x3a2a, 0x3a28, 0x3a27] : [0x3a29, 0x3a2a, 0x3a28]
+            XCTAssertEqual(t.match, DevMatch(vendorId: 0x1b1c, productIds: ids), t.id)
             XCTAssertNil(t.match?.usagePages, "every HID interface")
             XCTAssertTrue(t.isListening)
             XCTAssertNil(t.paths); XCTAssertNil(t.underHold); XCTAssertNil(t.requires)
