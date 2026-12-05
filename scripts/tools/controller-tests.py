@@ -82,6 +82,15 @@ class ReportError(Exception):
     pass
 
 
+def refuse_other_device(path, data, error):
+    """A report whose header names a `device` other than "envision-pro" is not read: this tool assumes the Envision Pro's
+    16-byte report 0x06. A missing `device` means "envision-pro"."""
+    header = data.get("header")
+    if isinstance(header, dict) and "device" in header and header["device"] != "envision-pro":
+        name = header["device"] if isinstance(header["device"], str) else "(not a name)"
+        raise error("%s: report is for device %r; this tool reads envision-pro reports only" % (path, name))
+
+
 def load(path):
     try:
         with open(path, "rb") as f:
@@ -97,6 +106,7 @@ def load(path):
         raise ReportError("%s: schema %d is newer than this tool understands (%d)" % (path, schema, SUPPORTED_SCHEMA))
     if "steps" not in data and "header" not in data:
         raise ReportError("%s: not a run report (no steps, no header)" % path)
+    refuse_other_device(path, data, ReportError)
     return data
 
 

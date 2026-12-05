@@ -7,7 +7,10 @@ identifiers, the owner's name). Usage:
 
     session2md.py SESSION.jsonl OUT.md --title "…" [--since 2026-11-08T21:18] [--name "First Last"]
 """
-import argparse, datetime, json, re, sys
+import argparse, datetime, json, os, re, sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import redact_ids  # noqa: E402
 
 REMINDER = re.compile(r"<system-reminder>.*?</system-reminder>", re.S)
 TAGGED = re.compile(r"<(local-command-caveat|command-name|command-message|command-args|local-command-stdout|task-notification|pasted_content[^>]*)>.*?</\1>", re.S)
@@ -17,7 +20,18 @@ HOME = re.compile(r"/Users/[A-Za-z0-9._-]+")
 KEEP_EMAILS = {"noreply@anthropic.com"}
 
 
-def redact(text, names):
+_SECRETS = None
+
+
+def redact(text, names, secrets=None):
+    """Also redacts USB serial values (`\"USB Serial Number\" = ...` and the like) and every live Corsair serial / literal of
+    `.commit-scan-secrets` (see redact_ids.py); `secrets` is injectable for tests."""
+    global _SECRETS
+    if secrets is None:
+        if _SECRETS is None:
+            _SECRETS = redact_ids.all_secrets()
+        secrets = _SECRETS
+    text = redact_ids.redact_all(text, secrets)
     text = EMAIL.sub(lambda m: m.group(0) if m.group(0) in KEEP_EMAILS else "[email redacted]", text)
     text = HOME.sub("~", text)
     text = UDID.sub("[device id redacted]", text)
