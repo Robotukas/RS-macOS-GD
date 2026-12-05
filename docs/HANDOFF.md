@@ -38,7 +38,10 @@ the old chat. Read in this order:
   250 per second, owned by macOS's own HID driver; GDHub, its engine and driver 25 ignore it today. Plan
   `docs/plans/omega-plan.md` (v2, four independent reviews folded in) and mockup A `docs/mockups/omega-discovery.html` wait
   for the owner's OK and four short answers. Facts: `docs/protocol/omega-receiver.md`, raw files in `scuf-omega/captures/`.
-  Nothing is built; nothing was sent to the Omega or its receiver.
+  O0 approved ("apprall", 12:57). **O1 installed 2026-12-05 14:38** (app-only, driver 25): the Omega has its own row and page; with
+  GDHub ▸ Developer on, its page's Developer mode lists its seven listening rows ("Omega 1. Is the controller linked? (rest, hands,
+  PS)" …). Next: O2, the owner's two sittings. Rollback copy: `~/GDHub-rollback/pre-omega-O1-1205-1431/`. Read a run with
+  `python3 -I scripts/tools/raw-survey.py <run.json>`. Nothing has been sent to the Omega or its receiver.
 - **Controller tests (K0–K6, `docs/plans/controller-tests-plan.md`)**: can the app drive the controller's own lights and take
   keys from it (the owner's "hardware has defaults and limits, the app has no limits"; research in
   `docs/research/controller-hardware-vs-app.md`). K1–K3 built and installed app-only on 2026-11-29 (driver 24): the takeover
