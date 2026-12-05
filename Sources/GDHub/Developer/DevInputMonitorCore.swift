@@ -226,10 +226,20 @@ struct DevInputMonitorCore {
         let ingested = run.report(src: src, id: id, bytes: bytes, tNs: tNs)
         previous[key] = bytes
         count(src: src, tNs: tNs)
+        // The raw line follows a report whose change is outside the noise learnt (bits that move by themselves): a stream whose only
+        // changes are noise (a counter ~900 times a second) must not take the line over from the packet of a button just pressed.
         if before == nil || ingested.changed {
+            let noise = run.noiseMask(src: src, id: id) ?? []
             var moved = [Bool](repeating: false, count: bytes.count)
-            if let before { for i in bytes.indices where i >= before.count || before[i] != bytes[i] { moved[i] = true } }
-            rawSource = RawSource(src: src, id: id, bytes: bytes, changedBytes: moved)
+            if let before {
+                for i in bytes.indices {
+                    let diff = i >= before.count ? 0xFF : before[i] ^ bytes[i]
+                    if diff & ~(i < noise.count ? noise[i] : 0) != 0 { moved[i] = true }
+                }
+            }
+            if before == nil ? rawSource == nil : moved.contains(true) {
+                rawSource = RawSource(src: src, id: id, bytes: bytes, changedBytes: moved)
+            }
         }
         for change in ingested.presses { handle(change, src: src, id: id, info: info, bytes: bytes, tNs: tNs) }
         refreshPercents(src: src, id: id, bytes: bytes)
