@@ -325,6 +325,10 @@ struct DevStep: Codable, Equatable {
     /// Named operations on the controller's own channel, done in order at the step's start (before its ready phase). The bytes
     /// come from the device's hardware description, never from the template. Left out of the file when nil.
     var controller: [DevControllerOpSpec]?
+    /// A listening step only: the ids of the controls (of the device's bundled layout) the step asks the owner to use, so the page's
+    /// drawing can light them. It is for the eyes only: it changes nothing about what the step listens to or records. Left out of the
+    /// file when nil, so every existing template keeps its bytes.
+    var shows: [String]?
 
     init(id: String, kind: DevKind, controls: [String] = [], title: String, detail: String = "",
          seconds: Double? = nil, readySeconds: Double? = nil, releaseSeconds: Double? = nil) {
@@ -353,6 +357,7 @@ struct DevStep: Codable, Equatable {
         actions = try c.decodeIfPresent([DevAction].self, forKey: .actions)
         consent = try c.decodeIfPresent(Bool.self, forKey: .consent)
         controller = try c.decodeIfPresent([DevControllerOpSpec].self, forKey: .controller)
+        shows = try c.decodeIfPresent([String].self, forKey: .shows)
     }
 
     var devKind: DevKind? { DevKind(rawValue: kind) }
@@ -672,6 +677,7 @@ struct DevTemplate: Codable, Equatable {
                     v.errors.append("\(at): a listening template asks the controller and the engine for nothing")
                 }
             }
+            validateShows(step, at: at, into: &v)
             for cid in step.controls {
                 guard let layout else {
                     if !isListening { v.errors.append("\(at): no controller layout to check control \(cid) against") }
@@ -826,6 +832,23 @@ struct DevTemplate: Codable, Equatable {
             v.errors.append("\(file): a listening template switches no input path (leave paths out)")
         }
         return v
+    }
+
+    /// `shows` of a step: only a listening template's steps may have it, each id once, and each must be a control of the device's
+    /// bundled layout when the device has one (a device with no drawing has nothing to check against, and nothing to light).
+    private func validateShows(_ step: DevStep, at: String, into v: inout Validation) {
+        guard let shows = step.shows else { return }
+        guard isListening else {
+            v.errors.append("\(at): shows belongs to a listening template")
+            return
+        }
+        if shows.isEmpty { v.errors.append("\(at): shows is empty (leave it out)") }
+        var seen = Set<String>()
+        let drawing = ControlLayout.loadBundled(forDevice: deviceID)
+        for cid in shows {
+            if !seen.insert(cid).inserted { v.errors.append("\(at): shows lists \(cid) twice") }
+            if let drawing, drawing.control(id: cid) == nil { v.errors.append("\(at): shows names unknown control \(cid)") }
+        }
     }
 
     /// The names of `listeningKinds` for a message ("ask").

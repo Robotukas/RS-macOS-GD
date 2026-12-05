@@ -60,52 +60,64 @@
       "controls" : [
 
       ],
-      "detail" : "If nothing reaches the Mac in this position, the step says so by itself. If nothing happens, wait: this step moves on by itself after 10 s.",
+      "detail" : "If nothing reaches the Mac in this position, the step says so by itself.",
       "expect" : {
         "noPressSeconds" : 10
       },
       "id" : "cross",
       "kind" : "listen",
       "seconds" : 3,
+      "shows" : [
+        "a"
+      ],
       "title" : "Press ✕ once"
     },
     {
       "controls" : [
 
       ],
-      "detail" : "If nothing reaches the Mac in this position, the step says so by itself. If nothing happens, wait: this step moves on by itself after 10 s.",
+      "detail" : "If nothing reaches the Mac in this position, the step says so by itself.",
       "expect" : {
         "noPressSeconds" : 10
       },
       "id" : "l2",
       "kind" : "listen",
       "seconds" : 3,
+      "shows" : [
+        "lt"
+      ],
       "title" : "Pull L2 all the way, then let go"
     },
     {
       "controls" : [
 
       ],
-      "detail" : "If nothing reaches the Mac in this position, the step says so by itself. The paddles are named as seen from the back. If nothing happens, wait: this step moves on by itself after 10 s.",
+      "detail" : "If nothing reaches the Mac in this position, the step says so by itself. The paddles are named as seen from the back.",
       "expect" : {
         "noPressSeconds" : 10
       },
       "id" : "paddle",
       "kind" : "listen",
       "seconds" : 3,
+      "shows" : [
+        "paddle_outer_left"
+      ],
       "title" : "Press the outer left paddle once"
     },
     {
       "controls" : [
 
       ],
-      "detail" : "If nothing reaches the Mac in this position, the step says so by itself. If nothing happens, wait: this step moves on by itself after 10 s.",
+      "detail" : "If nothing reaches the Mac in this position, the step says so by itself.",
       "expect" : {
         "noPressSeconds" : 10
       },
       "id" : "g1",
       "kind" : "listen",
       "seconds" : 3,
+      "shows" : [
+        "g1"
+      ],
       "title" : "Press G1 once"
     },
     {

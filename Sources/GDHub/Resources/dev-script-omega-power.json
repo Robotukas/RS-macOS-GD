@@ -57,13 +57,16 @@
       "controls" : [
 
       ],
-      "detail" : "If nothing happens, wait: this step moves on by itself after 10 s.",
+      "detail" : "",
       "expect" : {
         "noPressSeconds" : 10
       },
       "id" : "hold-l1",
       "kind" : "listen",
       "seconds" : 4,
+      "shows" : [
+        "lb"
+      ],
       "title" : "Press and hold L1. Keep holding it."
     },
     {

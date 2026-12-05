@@ -55,22 +55,21 @@ extension DevBuiltins {
     }
 
     /// A listening window of `seconds` from its Go.
-    private static func omegaWindow(_ id: String, _ title: String, _ detail: String = "", seconds: Double) -> DevStep {
-        DevStep(id: id, kind: .listen, title: title, detail: detail, seconds: seconds)
-    }
-
-    /// What a press step tells the owner about its own timeout, built from the step's `noPressSeconds` so the two cannot differ.
-    private static func waitText(_ seconds: Double) -> String {
-        "If nothing happens, wait: this step moves on by itself after \(Int(seconds)) s."
+    /// `shows` names the controls of the drawing the step asks for (their ids in `omega-layout.json`), so the page lights them.
+    private static func omegaWindow(_ id: String, _ title: String, _ detail: String = "", seconds: Double, shows: [String]? = nil) -> DevStep {
+        var s = DevStep(id: id, kind: .listen, title: title, detail: detail, seconds: seconds)
+        s.shows = shows
+        return s
     }
 
     /// A press step: it waits for the first press (the window opens on it and lasts 3 s). If nothing shows, it moves on by itself and
-    /// that is a finding.
-    private static func omegaPress(_ id: String, _ title: String, _ detail: String = "", waitSeconds: Double = 10) -> DevStep {
-        var s = DevStep(id: id, kind: .listen, title: title, detail: detail.isEmpty ? waitText(waitSeconds) : "\(detail) \(waitText(waitSeconds))", seconds: 3)
+    /// that is a finding. The run core adds the sentence that says so, with the time, to the step's detail, so the detail here does not.
+    private static func omegaPress(_ id: String, _ title: String, _ detail: String = "", waitSeconds: Double = 10, shows: [String]? = nil) -> DevStep {
+        var s = DevStep(id: id, kind: .listen, title: title, detail: detail, seconds: 3)
         var e = DevExpect()
         e.noPressSeconds = waitSeconds
         s.expect = e
+        s.shows = shows
         return s
     }
 
@@ -93,9 +92,11 @@ extension DevBuiltins {
     private static let leftSide = "the left side button"
     private static let rightSide = "the right side button"
     /// The paddles and the side buttons: id piece, words.
-    private static let extras: [(id: String, name: String)] = [
-        ("outer-left", outerLeft), ("inner-left", innerLeft), ("inner-right", innerRight), ("outer-right", outerRight),
-        ("side-left", leftSide), ("side-right", rightSide)]
+    /// Each with the id of its control in the drawing.
+    private static let extras: [(id: String, name: String, control: String)] = [
+        ("outer-left", outerLeft, "paddle_outer_left"), ("inner-left", innerLeft, "paddle_inner_left"),
+        ("inner-right", innerRight, "paddle_inner_right"), ("outer-right", outerRight, "paddle_outer_right"),
+        ("side-left", leftSide, "sax_left"), ("side-right", rightSide, "sax_right")]
     private static let backNote = "The paddles are named as seen from the back."
     private static let skipRemoved = "Skip if it is removed."
 
@@ -138,12 +139,12 @@ extension DevBuiltins {
         steps.append(omegaWindow("lying-still", "Leave the controller lying still on the desk",
                                  "Do not touch it. GDHub sees whether reports keep coming and whether anything moves.", seconds: 10))
         steps.append(omegaStill("hands-still"))
-        steps.append(omegaPress("ps-once", "Press PS once", "Press it once and let go.", waitSeconds: 15))
+        steps.append(omegaPress("ps-once", "Press PS once", "Press it once and let go.", waitSeconds: 15, shows: ["start"]))
         steps.append(omegaWindow("tilt", "Tilt the controller slowly forward and back, then side to side", seconds: 10))
-        steps.append(omegaWindow("left-circle", "Move the left stick slowly round in a full circle, twice", seconds: 10))
-        steps.append(omegaWindow("right-circle", "Move the right stick slowly round in a full circle, twice", seconds: 10))
-        steps.append(omegaWindow("l2-pull", "Pull L2 slowly all the way in, then let it out slowly", seconds: 8))
-        steps.append(omegaWindow("r2-pull", "Pull R2 slowly all the way in, then let it out slowly", seconds: 8))
+        steps.append(omegaWindow("left-circle", "Move the left stick slowly round in a full circle, twice", seconds: 10, shows: ["left_stick"]))
+        steps.append(omegaWindow("right-circle", "Move the right stick slowly round in a full circle, twice", seconds: 10, shows: ["right_stick"]))
+        steps.append(omegaWindow("l2-pull", "Pull L2 slowly all the way in, then let it out slowly", seconds: 8, shows: ["lt"]))
+        steps.append(omegaWindow("r2-pull", "Pull R2 slowly all the way in, then let it out slowly", seconds: 8, shows: ["rt"]))
         return omegaRow("omega-linked", "Is the controller linked? (rest, hands, PS)",
                         notes: "\(listenOnly) It checks that GDHub hears the controller through its receiver: first lying still, then in your hands, "
                             + "with PS, a tilt, both sticks and both triggers. It is for finding out whether the first capture had a linked "
@@ -162,44 +163,49 @@ extension DevBuiltins {
                               ["Yes, on both triggers", "On one trigger", "No"]))
         steps.append(omegaStill())
 
-        func press(_ id: String, _ what: String, _ detail: String = "") -> DevStep { omegaPress(id, "Press \(what) once, then let go", detail) }
-        for d in ["up", "right", "down", "left"] { steps.append(press("dpad-\(d)", "D-pad \(d)")) }
-        for (id, name) in [("cross", "✕ (Cross)"), ("circle", "○ (Circle)"), ("square", "□ (Square)"), ("triangle", "△ (Triangle)")] {
-            steps.append(press(id, name))
+        func press(_ id: String, _ what: String, shows: String, _ detail: String = "") -> DevStep {
+            omegaPress(id, "Press \(what) once, then let go", detail, shows: [shows])
         }
-        steps.append(press("l1", "L1"))
-        steps.append(press("r1", "R1"))
-        steps.append(omegaPress("l2", "Pull L2 all the way, then let go"))
-        steps.append(omegaPress("r2", "Pull R2 all the way, then let go"))
+        for d in ["up", "right", "down", "left"] { steps.append(press("dpad-\(d)", "D-pad \(d)", shows: "dpad_\(d)")) }
+        for (id, name, control) in [("cross", "✕ (Cross)", "a"), ("circle", "○ (Circle)", "b"), ("square", "□ (Square)", "x"),
+                                    ("triangle", "△ (Triangle)", "y")] {
+            steps.append(press(id, name, shows: control))
+        }
+        steps.append(press("l1", "L1", shows: "lb"))
+        steps.append(press("r1", "R1", shows: "rb"))
+        steps.append(omegaPress("l2", "Pull L2 all the way, then let go", shows: ["lt"]))
+        steps.append(omegaPress("r2", "Pull R2 all the way, then let go", shows: ["rt"]))
         let stopDetail = "Skip if your controller has no trigger stops or you answered No."
-        steps.append(omegaPress("l2-stop", "With the trigger stop switched on, pull L2 all the way, then let go", stopDetail))
-        steps.append(omegaPress("r2-stop", "With the trigger stop switched on, pull R2 all the way, then let go", stopDetail))
-        steps.append(omegaPress("l3", "Press the left stick in, then let go"))
-        steps.append(omegaPress("r3", "Press the right stick in, then let go"))
-        steps.append(press("create", "Create"))
-        steps.append(press("options", "Options"))
-        steps.append(omegaPress("ps", "Press PS once, briefly"))
-        steps.append(omegaPress("touchpad-click", "Press the touchpad down once"))
+        steps.append(omegaPress("l2-stop", "With the trigger stop switched on, pull L2 all the way, then let go", stopDetail, shows: ["lt"]))
+        steps.append(omegaPress("r2-stop", "With the trigger stop switched on, pull R2 all the way, then let go", stopDetail, shows: ["rt"]))
+        steps.append(omegaPress("l3", "Press the left stick in, then let go", shows: ["l3"]))
+        steps.append(omegaPress("r3", "Press the right stick in, then let go", shows: ["r3"]))
+        steps.append(press("create", "Create", shows: "view"))
+        steps.append(press("options", "Options", shows: "menu"))
+        steps.append(omegaPress("ps", "Press PS once, briefly", shows: ["start"]))
+        // The touchpad has more than one physical click: one step for each half (the owner, 2026-12-05).
+        steps.append(omegaPress("touchpad-left", "Press the left side of the touchpad down once", shows: ["touchpad_left"]))
+        steps.append(omegaPress("touchpad-right", "Press the right side of the touchpad down once", shows: ["touchpad_right"]))
         steps.append(omegaWindow("touch-one", "Slide one finger across the touchpad", seconds: 6))
         steps.append(omegaWindow("touch-two", "Slide two fingers across the touchpad", seconds: 6))
 
-        for (id, name) in extras {
+        for (id, name, control) in extras {
             steps.append(omegaAsk("fitted-\(id)", "Is \(name) fitted?",
                                   id.hasPrefix("side") ? "It is on the edge of the controller." : backNote, fitted))
             steps.append(omegaPress("press-\(id)", "Press \(name) once", "\(skipRemoved) \(id.hasPrefix("side") ? "" : backNote)"
-                .trimmingCharacters(in: .whitespaces)))
+                .trimmingCharacters(in: .whitespaces), shows: [control]))
         }
         for n in 1...5 {
-            steps.append(omegaPress("g\(n)", "Press G\(n) once"))
+            steps.append(omegaPress("g\(n)", "Press G\(n) once", shows: ["g\(n)"]))
             steps.append(omegaAsk("after-g\(n)", "After G\(n): \(afterKeyTitle)", "Choose what you saw or heard. Choose Nothing if there was nothing.", afterKey))
         }
         steps.append(omegaAsk("other-button", "Any other button?", "Any button on the controller that this row did not ask for.",
                               ["No other button", "Yes, there is one (the next step listens to it)"]))
         steps.append(omegaPress("other-press", "Press that other button once", "Skip if there is no other button."))
-        steps.append(omegaPress("profile", "Press the Profile button once"))
+        steps.append(omegaPress("profile", "Press the Profile button once", shows: ["profile"]))
         steps.append(omegaAsk("after-profile", "After the Profile button: \(afterKeyTitle)", "Choose what you saw or heard.", afterKey))
         steps.append(omegaPress("profile-back", "Press the Profile button until the light is the colour it was at the start",
-                                "Press it as many times as it takes.", waitSeconds: 30))
+                                "Press it as many times as it takes.", waitSeconds: 30, shows: ["profile"]))
         steps.append(omegaAsk("light-end", "The light at the end", "Look at the light now.", lightAtEnd))
         return omegaRow("omega-every-control", "Every control, one by one (listen only)",
                         notes: "\(listenOnly) You press each control once, one after the other, and GDHub writes down which part of the controller's "
@@ -217,18 +223,18 @@ extension DevBuiltins {
         steps.append(omegaAsk("light-start", "What colour is the light now?", startLightDetail, lightColour))
         steps.append(omegaStill())
         for round in 1...3 {
-            for (id, name) in extras {
-                steps.append(omegaPress("r\(round)-\(id)", "Round \(round) of 3: press \(name) once", "\(skipRemoved) \(backNote)"))
+            for (id, name, control) in extras {
+                steps.append(omegaPress("r\(round)-\(id)", "Round \(round) of 3: press \(name) once", "\(skipRemoved) \(backNote)", shows: [control]))
                 steps.append(omegaWindow("r\(round)-\(id)-held", "Round \(round) of 3: hold ✕ (Cross) down, press \(name) once, then let go of both",
-                                         "\(skipRemoved) \(backNote)", seconds: 6))
+                                         "\(skipRemoved) \(backNote)", seconds: 6, shows: ["a", control]))
             }
             if round < 3 {
-                steps.append(omegaPress("r\(round)-profile", "Press the Profile button once", "This moves the controller to its next own profile."))
+                steps.append(omegaPress("r\(round)-profile", "Press the Profile button once", "This moves the controller to its next own profile.", shows: ["profile"]))
                 steps.append(omegaAsk("r\(round)-light", "What colour is the light now?", "Look at the light on the controller.", lightColour))
             }
         }
         steps.append(omegaPress("profile-back", "Press the Profile button until the light is the colour it was at the start",
-                                "Press it as many times as it takes.", waitSeconds: 30))
+                                "Press it as many times as it takes.", waitSeconds: 30, shows: ["profile"]))
         steps.append(omegaAsk("light-end", "The light at the end", "Look at the light now.", lightAtEnd))
         return omegaRow("omega-paddles-profiles", "Paddles and side buttons in each of the controller's own profiles",
                         notes: "\(listenOnly) Nothing is programmed on the controller. You press each paddle and side button alone, then with ✕ held, "
@@ -249,7 +255,7 @@ extension DevBuiltins {
         steps.append(omegaAsk("how-off", "How do you switch it off?", "Choose the way you usually do it.",
                               ["Hold PS", "A power switch or button", "It only turns off by itself"]))
         steps.append(omegaStill())
-        steps.append(omegaPress("hold-l1", "Press and hold L1. Keep holding it.", "", waitSeconds: 10).withSeconds(4))
+        steps.append(omegaPress("hold-l1", "Press and hold L1. Keep holding it.", "", waitSeconds: 10, shows: ["lb"]).withSeconds(4))
         steps.append(omegaAsk("off", "Keep holding L1 and switch the controller off now. Let go of L1 when it is off.",
                               "Press the answer when it happens. If nothing changes, the question moves on by itself after 20 s.",
                               ["Nothing changed", "The light went off", "The light blinked, then went off", "The light changed colour",
@@ -298,10 +304,10 @@ extension DevBuiltins {
                                "It came back with a different light", "Nothing seems to have changed"], seconds: 120))
         steps.append(omegaStill())
         let ifNothing = "If nothing reaches the Mac in this position, the step says so by itself."
-        steps.append(omegaPress("cross", "Press ✕ once", ifNothing))
-        steps.append(omegaPress("l2", "Pull L2 all the way, then let go", ifNothing))
-        steps.append(omegaPress("paddle", "Press \(outerLeft) once", "\(ifNothing) \(backNote)"))
-        steps.append(omegaPress("g1", "Press G1 once", ifNothing))
+        steps.append(omegaPress("cross", "Press ✕ once", ifNothing, shows: ["a"]))
+        steps.append(omegaPress("l2", "Pull L2 all the way, then let go", ifNothing, shows: ["lt"]))
+        steps.append(omegaPress("paddle", "Press \(outerLeft) once", "\(ifNothing) \(backNote)", shows: ["paddle_outer_left"]))
+        steps.append(omegaPress("g1", "Press G1 once", ifNothing, shows: ["g1"]))
         steps.append(omegaAsk("to-ps", "Move the platform switch back to PlayStation, switch the controller off and on, and put the faceplate back.",
                               "Press the answer when it is done. The question moves on by itself after 2 minutes.",
                               ["Done, it is on PlayStation", "I could not find the switch", "The controller did not come back on",

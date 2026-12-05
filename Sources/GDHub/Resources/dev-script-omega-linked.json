@@ -150,13 +150,16 @@
       "controls" : [
 
       ],
-      "detail" : "Press it once and let go. If nothing happens, wait: this step moves on by itself after 15 s.",
+      "detail" : "Press it once and let go.",
       "expect" : {
         "noPressSeconds" : 15
       },
       "id" : "ps-once",
       "kind" : "listen",
       "seconds" : 3,
+      "shows" : [
+        "start"
+      ],
       "title" : "Press PS once"
     },
     {
@@ -177,6 +180,9 @@
       "id" : "left-circle",
       "kind" : "listen",
       "seconds" : 10,
+      "shows" : [
+        "left_stick"
+      ],
       "title" : "Move the left stick slowly round in a full circle, twice"
     },
     {
@@ -187,6 +193,9 @@
       "id" : "right-circle",
       "kind" : "listen",
       "seconds" : 10,
+      "shows" : [
+        "right_stick"
+      ],
       "title" : "Move the right stick slowly round in a full circle, twice"
     },
     {
@@ -197,6 +206,9 @@
       "id" : "l2-pull",
       "kind" : "listen",
       "seconds" : 8,
+      "shows" : [
+        "lt"
+      ],
       "title" : "Pull L2 slowly all the way in, then let it out slowly"
     },
     {
@@ -207,6 +219,9 @@
       "id" : "r2-pull",
       "kind" : "listen",
       "seconds" : 8,
+      "shows" : [
+        "rt"
+      ],
       "title" : "Pull R2 slowly all the way in, then let it out slowly"
     }
   ],

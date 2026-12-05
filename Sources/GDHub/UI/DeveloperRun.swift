@@ -451,6 +451,32 @@ struct DevListenWords: View {
     }
 }
 
+/// "Seen this step" in one line, for a listening run on a page that has a drawing (the instruction box above says what to do): the newest
+/// line of what GDHub saw, how many more there are, and all of them in the tooltip. Nothing when no listening run is on.
+struct DevSeenLine: View {
+    @ObservedObject var session: DevSession
+
+    /// The one line: the newest of the seen lines, and how many others there are.
+    static func text(_ lines: [String]) -> String {
+        guard let last = lines.last else { return "Nothing moved yet." }
+        return lines.count > 1 ? "\(last) (+\(lines.count - 1) more)" : last
+    }
+
+    var body: some View {
+        if session.isRunning, session.isListeningRun, let lines = DevListenWords.seenLines(session.live?.listen, running: true) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text("Seen this step").font(.caption).foregroundStyle(.secondary)
+                Text(Self.text(lines)).lineLimit(1).truncationMode(.tail)
+                Spacer(minLength: 0)
+            }
+            .help(lines.joined(separator: "\n"))
+            .padding(.horizontal, 20)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("listen.seen")
+        }
+    }
+}
+
 // MARK: - Chips
 
 /// Wraps its children onto as many lines as the width needs.
