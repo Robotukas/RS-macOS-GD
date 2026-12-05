@@ -180,6 +180,20 @@ SteelSeries GG/Engine).
 So in the PC position G2 and G4 are separate, readable keys (like the Envision's G-keys on its interface 4), while the
 game pad itself is the XInput interface 5 (not readable as HID).
 
+## The XInput interface is readable (probe, 2026-12-05 19:5x)
+
+With the owner's consent (plan "Answers" 19:43), a read-only probe opened the receiver's interface 5 in the PC
+position (1B1C:3A2A, class 255/93/1, no driver) with the IOUSBHost framework and read its interrupt IN endpoint for 3 s:
+
+- macOS lets an ordinary (non-sandboxed) program open it; no entitlement was needed.
+- Endpoints: **0x84 interrupt IN, 32 bytes**; 0x03 interrupt OUT (never used).
+- **No start message is needed**: the controller streamed about **490 reports a second**, 20 bytes each, the Xbox 360
+  input report `00 14 <buttons, 2 bytes> <LT> <RT> <LX> <LY> <RX> <RY> (int16 each) …`, all zero at rest.
+- Recipe: the read buffer must come from `IOUSBHostInterface.ioData(withCapacity:)`, and the interrupt pipe takes
+  `completionTimeout: 0`; `destroy()` closes the interface.
+
+So the PC position's game pad can be read without a driver and without sending anything.
+
 ## By USB-C cable, PC position (read-only, 2026-12-05 18:45)
 
 The owner left the controller on the cable and moved the platform switch to PC. The controller appears as
