@@ -1,0 +1,10 @@
+{
+  "id": "omega",
+  "displayName": "SCUF Omega",
+  "identities": [
+    { "vendorId": "0x1b1c", "productId": "0x3a29", "role": "linked" },
+    { "vendorId": "0x1b1c", "productId": "0x3a2a", "role": "pcMode" },
+    { "vendorId": "0x1b1c", "productId": "0x3a28", "role": "cable" }
+  ],
+  "note": "3a29 was measured on one Mac. 3a2a (the receiver's PC position) and 3a28 (the controller on a cable) come from other people's work; see docs/protocol/omega-receiver.md."
+}
