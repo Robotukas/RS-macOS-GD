@@ -73,6 +73,10 @@ final class DevSession: ObservableObject {
 
     private static let log = Logger(subsystem: "com.interlinked.gdhub", category: "devmode")
     static let lastTemplateKey = "devLastTemplate"
+    /// What Start says for a listening row until the listening tool exists (the next sub-step); it replaces this block.
+    static let listeningBlock = "Listening runs come with the listening tool (next step)"
+    /// What Start says on a listed controller for a row that has to decode its input.
+    static let cannotDecodeBlock = "GDHub cannot decode this controller yet; only its listening rows can run"
     static let lastTargetKey = "devLastTarget"
 
     // MARK: Published surface
@@ -125,7 +129,7 @@ final class DevSession: ObservableObject {
     }
     @Published private(set) var templates: [DevTemplateEntry] = []
     @Published var selectedTemplateID: String? {
-        didSet { if let id = selectedTemplateID, id != oldValue { defaults.set(id, forKey: Self.lastTemplateKey) }; updateStartBlock() }
+        didSet { if let id = selectedTemplateID, id != oldValue { defaults.set(id, forKey: lastTemplateDefaultsKey) }; updateStartBlock() }
     }
     /// Why Start is disabled; nil = it can start.
     @Published private(set) var startBlockReason: String?
@@ -139,8 +143,12 @@ final class DevSession: ObservableObject {
     /// The selected template's notes, whole (empty when it has none).
     var templateNotes: String { selectedEntry?.template?.notes ?? "" }
     var backLabel: String { canGoToPreviousStep ? "Back" : "Restart step" }
+    /// The words of "Driven by" for a listening row (purple, like `pathsNote`).
+    static let listeningOnlyNote = "Listening only"
     /// "Runs on: Engine → Driver LIVE" for a `paths` template (the target picker is read-only then); nil otherwise.
     var pathsNote: String? {
+        // A listening row (and a listed controller's whole mode) switches no input path: nothing to pick, nothing put back.
+        if listedHost != nil || selectedEntry?.template?.isListening == true { return Self.listeningOnlyNote }
         guard let paths = selectedEntry?.template?.paths, !paths.isEmpty else { return nil }
         return "Runs on: " + paths.compactMap { DevTarget(templatePath: $0)?.displayName }.joined(separator: " → ")
     }
@@ -150,7 +158,15 @@ final class DevSession: ObservableObject {
 
     // MARK: Plumbing
 
+    /// The Envision's device. nil for a listed controller's session: every use of it below is optional, so a listed host reads
+    /// "nothing" (no layout, no mapping, no frames, no taps) without a second code path.
     private weak var device: EnvisionProDevice?
+    /// The listed controller a session belongs to (the page of a device GDHub cannot decode yet); nil for the Envision's session.
+    private weak var listedHost: ListedDevice?
+    /// The controller the session is for (a `DeviceRegistry` id) and its display name (the picker's first section).
+    let deviceID: String
+    let deviceName: String
+    var isListed: Bool { listedHost != nil }
     private let driver: DriverManager
     private let reader: VirtualPadReader
     private let pathControl: DevInputPathControlling
@@ -193,6 +209,8 @@ final class DevSession: ObservableObject {
          pathControl: DevInputPathControlling = DevInputPathControl(), defaults: UserDefaults = .standard,
          volumeObserver: VolumeObserving = CoreAudioVolumeObserver(), templateFolder: URL? = nil, reportDirectory: URL? = nil) {
         self.device = device
+        self.deviceID = DeviceRegistry.envisionID
+        self.deviceName = DeviceRegistry.envision.displayName
         self.driver = driver
         self.reader = reader
         self.pathControl = pathControl
@@ -204,6 +222,23 @@ final class DevSession: ObservableObject {
         reloadTemplates()
         refreshTargets()
         subscribe()
+    }
+
+    /// The session of a listed controller's page. It has no layout, mapping, frames or taps; it never opens the pad reader and never
+    /// touches the input path, and it reads the driver only to know the build for a report. Its picker is that controller's rows only.
+    init(listed: ListedDevice, driver: DriverManager, defaults: UserDefaults = .standard, templateFolder: URL? = nil,
+         reportDirectory: URL? = nil) {
+        self.listedHost = listed
+        self.deviceID = listed.id
+        self.deviceName = listed.displayName
+        self.driver = driver
+        self.reader = VirtualPadReader()            // never opened: this session reads no pad
+        self.pathControl = DevInputPathControl()    // never used: a listening row switches no path
+        self.volumeObserver = CoreAudioVolumeObserver()
+        self.defaults = defaults
+        self.templateFolder = templateFolder
+        self.reportDirectory = reportDirectory
+        reloadTemplates()
     }
 
     private func subscribe() {
@@ -258,20 +293,29 @@ final class DevSession: ObservableObject {
         device?.frameTap = nil
         device?.profileSlotTap = nil
         stopVolumeWatch()
-        reader.close()
+        if listedHost == nil { reader.close() }
     }
 
     // MARK: Choices
 
+    /// Where the last chosen row is remembered: the Envision's key as it always was, one per listed controller.
+    private var lastTemplateDefaultsKey: String {
+        deviceID == DeviceRegistry.envisionID ? Self.lastTemplateKey : Self.lastTemplateKey + "." + deviceID
+    }
+
     func reloadTemplates() {
-        guard let layout = device?.layout else {
+        if listedHost != nil {
+            // The listed controller's rows; "Every controller" rows are checked against the Envision's layout, the one GDHub can decode.
+            templates = DevTemplates.load(device: deviceID, folder: templateFolder, layout: ControlLayout.loadFromBundle())
+        } else if let layout = device?.layout {
+            templates = DevTemplates.load(device: deviceID, folder: templateFolder, layout: layout,
+                                          hardware: device?.takeoverForDeveloper?.hardware ?? .bundled, lights: device?.lights ?? .bundled)
+        } else {
             templates = []
             selectedTemplateID = nil
             return
         }
-        templates = DevTemplates.load(folder: templateFolder, layout: layout,
-                                      hardware: device?.takeoverForDeveloper?.hardware ?? .bundled, lights: device?.lights ?? .bundled)
-        let wanted = selectedTemplateID ?? defaults.string(forKey: Self.lastTemplateKey)
+        let wanted = selectedTemplateID ?? defaults.string(forKey: lastTemplateDefaultsKey)
         if let wanted, templates.contains(where: { $0.id == wanted }) {
             if selectedTemplateID != wanted { selectedTemplateID = wanted }
         } else {
@@ -322,6 +366,7 @@ final class DevSession: ObservableObject {
     private var engineLeases: DevLeaseSource? { driver.mode == .engine ? device?.developerLeaseSource : nil }
 
     private func computeStartBlock() -> String? {
+        if listedHost != nil { return computeListedStartBlock() }
         switch driver.mode {
         case .displayOnly: return "This is a display-only copy of GDHub: the engine belongs to another copy."
         case .engine: if driver.runningEnginePid == nil { return "Engine not running" }
@@ -331,6 +376,7 @@ final class DevSession: ObservableObject {
         guard let entry = selectedEntry else { return "No template selected" }
         guard let template = entry.template else { return entry.errors.first ?? "The template cannot be read" }
         if !entry.errors.isEmpty { return entry.errors[0] }
+        if template.isListening { return Self.listeningBlock }
         if template.paths != nil, driver.mode == .inApp {
             return "This template switches who drives the controller, which needs the background engine; in-app mode has none."
         }
@@ -346,6 +392,16 @@ final class DevSession: ObservableObject {
         }
         // Every step would be skipped for the mapping: nothing to record, so say what to set first.
         return DevRequirementCheck.startBlock(template: template, mapping: device.mapping, layout: layout)
+    }
+
+    /// A listed controller's session reads nothing of the engine, the path or the pad, so only the row decides. Until the listening tool
+    /// exists no row runs: a listening row is blocked with its reason, any other row cannot be decoded.
+    private func computeListedStartBlock() -> String? {
+        guard let entry = selectedEntry else { return "No template selected" }
+        guard let template = entry.template else { return entry.errors.first ?? "The template cannot be read" }
+        if !entry.errors.isEmpty { return entry.errors[0] }
+        if template.isListening { return Self.listeningBlock }
+        return Self.cannotDecodeBlock
     }
 
     func restartEngine() { driver.restartEngine() }
@@ -972,7 +1028,7 @@ final class DevSession: ObservableObject {
 
     // MARK: Header
 
-    private func makeHeader(template: DevTemplate, mapping: ControlMapping) -> DevRunHeader {
+    func makeHeader(template: DevTemplate, mapping: ControlMapping) -> DevRunHeader {
         var h = DevRunHeader()
         let info = Bundle.main.infoDictionary
         let short = info?["CFBundleShortVersionString"] as? String
@@ -994,6 +1050,7 @@ final class DevSession: ObservableObject {
         h.templateVersion = template.version
         h.templateSha256 = DevRunReportStore.templateSha256(template)
         h.decodeTable = .current
+        if deviceID != DeviceRegistry.envisionID { h.device = deviceID }       // the Envision's reports keep their bytes
         return h
     }
 }

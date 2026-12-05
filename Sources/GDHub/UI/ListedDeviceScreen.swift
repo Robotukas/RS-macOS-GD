@@ -19,18 +19,33 @@ struct ListedDeviceRow: View {
 /// registered device gets it.
 struct ListedDeviceScreen: View {
     @ObservedObject var device: ListedDevice
+    /// GDHub ▸ Developer: while it is off nothing of Developer mode shows (hidden, not greyed).
+    @AppStorage(DeveloperSetting.key) private var developer = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
-                Circle().fill(device.status.dotColor).frame(width: 9, height: 9)
-                Text(device.status.label)
+            // The same bar as the Envision's, above the page's content, with this controller's rows only.
+            if developer, let dev = device.dev {
+                DevPanel(session: dev, onDone: { device.endDeveloper() })
+                    .layoutPriority(2)
             }
-            Text("GDHub does not read this controller's buttons yet.")
-                .foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 8) {
+                    Circle().fill(device.status.dotColor).frame(width: 9, height: 9)
+                    Text(device.status.label)
+                }
+                Text("GDHub does not read this controller's buttons yet.")
+                    .foregroundStyle(.secondary)
+                if developer, device.dev == nil {
+                    Button("Developer") { device.beginDeveloper() }
+                        .help("Developer mode for this controller: the template picker and the run panel")
+                        .accessibilityIdentifier("listed.developer")
+                }
+            }
+            .padding(.horizontal, 20)
             Spacer()
         }
-        .padding(20)
+        .padding(.vertical, 20)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .navigationTitle(device.displayName)
     }
