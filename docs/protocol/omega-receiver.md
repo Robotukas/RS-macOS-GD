@@ -165,6 +165,21 @@ So the cable in the PlayStation position gives the same 14-button report as the 
 Apple's model with every extra as its own button belongs to **1B1C:3A28**, whose product name is the controller's own
 (as 3A27's) and which others saw on Windows: most likely **the cable in the PC position**. Not yet tested.
 
+## G-keys in the PC position (Omega 8 run in PC, 2026-12-05 19:17)
+
+The owner noticed that in the PC position G2/G4 change the Mac's volume, and ran "Omega 8. G-keys and Profile" with
+the receiver in the PC position (1B1C:3A2A; its HID interface 1 is a keyboard with digitizer and Consumer
+collections, descriptor SHA-256 025aa60f…, 356 bytes, input reports up to 17 bytes; held open also by WindowServer and
+SteelSeries GG/Engine).
+
+- **G4 → Consumer Volume Up (0xE9)**, byte 1 bit 0 of that interface's consumer report, one press per press; the Mac's
+  default output volume rose each time.
+- **G2 → Consumer Volume Down (0xEA)**, byte 1 bit 1; the volume fell each time.
+- G3, G1, G5 and Profile: those steps were skipped in this run (not measured in the PC position).
+
+So in the PC position G2 and G4 are separate, readable keys (like the Envision's G-keys on its interface 4), while the
+game pad itself is the XInput interface 5 (not readable as HID).
+
 ## By USB-C cable, PC position (read-only, 2026-12-05 18:45)
 
 The owner left the controller on the cable and moved the platform switch to PC. The controller appears as
