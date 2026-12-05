@@ -1,0 +1,24 @@
+manager open: ok; capturing for 5s
+  0.003 matched if page=0x0001 usage=5 open=ok
+        usage pairs: (
+        {
+        DeviceUsage = 5;
+        DeviceUsagePage = 1;
+    },
+        {
+        DeviceUsage = 64;
+        DeviceUsagePage = 65520;
+    }
+)
+  0.005 matched if page=0xFF42 usage=1 open=ok
+        usage pairs: (
+        {
+        DeviceUsage = 1;
+        DeviceUsagePage = 65346;
+    }
+)
+  0.005 [if page=0x0001] id=0x01 len=64: 01 80 80 80 80 00 00 00 08 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 80 00 00 00 80 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+[if page=0x0001] total reports received: 1250
+[if page=0x0001] id=0x01 ended with 1249 further identical reports
+[if page=0xFF42] total reports received: 0
+done
