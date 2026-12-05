@@ -67,9 +67,19 @@
         "LT": {"control": "lt"},
         "RT": {"control": "rt"},
         "consumer 0xea": {"control": "g2"},
-        "consumer 0xe9": {"control": "g4"}
+        "consumer 0xe9": {"control": "g4"},
+        "key 1": {"control": "g1"},
+        "key 2": {"control": "g2"},
+        "key 3": {"control": "g3"},
+        "key 4": {"control": "g4"},
+        "key 5": {"control": "g5"},
+        "keypad 1": {"control": "g1"},
+        "keypad 2": {"control": "g2"},
+        "keypad 3": {"control": "g3"},
+        "keypad 4": {"control": "g4"},
+        "keypad 5": {"control": "g5"}
       }
     }
   ],
-  "note": "All four were measured on one Mac on 5 December 2026: 3a29 the receiver in the PlayStation position, 3a2a the receiver in the PC position, 3a28 the controller on a cable in the PC position, 3a27 on a cable in the PlayStation position. See docs/protocol/omega-receiver.md. `listen` is what the Developer input monitor reads besides the HID interfaces; `signals` names what each decoded signal is in each position: its control (the drawing's id) and the controls that send the same signal."
+  "note": "All four were measured on one Mac on 5 December 2026: 3a29 the receiver in the PlayStation position, 3a2a the receiver in the PC position, 3a28 the controller on a cable in the PC position, 3a27 on a cable in the PlayStation position. See docs/protocol/omega-receiver.md. `listen` is what the Developer input monitor reads besides the HID interfaces; `signals` names what each decoded signal is in each position: its control (the drawing's id) and the controls that send the same signal. G1 to G5 sending the keys 1 to 5 is the owner's own setting in SCUF's app (5 December 2026), not the controller's default; until a run shows whether the receiver sends the top-row digits or the keypad digits, both are listed."
 }

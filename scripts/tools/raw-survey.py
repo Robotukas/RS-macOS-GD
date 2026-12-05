@@ -273,7 +273,8 @@ def press_events(attempt, ifaces, noise):
         if prev is None or desc is None:
             continue
         for c in desc.press_changes(r.get("id"), prev, data, noise.get(key)):
-            base = {"t": r.get("t"), "src": r.get("src"), "id": r.get("id"), "byte": c["byte"], "bit": c["bit"], "width": c["width"]}
+            base = {"t": r.get("t"), "src": r.get("src"), "id": r.get("id"), "byte": c["byte"], "bit": c["bit"], "width": c["width"],
+                    "slots": c.get("slots")}
             if c["hat"]:
                 if c["from"] != "none":
                     events.append(dict(base, name="%s (%s)" % (c["name"], c["from"]), state="off"))
@@ -285,6 +286,8 @@ def press_events(attempt, ifaces, noise):
 
 
 def place_text(e):
+    if e.get("slots"):                       # a list of usages (the key slots): "bytes 2–16"
+        return e["slots"]
     if e["width"] == 1:
         return "byte %d bit %d" % (e["byte"], e["bit"])
     if e["width"] == 8:

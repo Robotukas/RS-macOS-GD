@@ -282,6 +282,24 @@ class SyntheticTests(unittest.TestCase):
         r = self.report(self.GAMEPAD, [(0, self.zeros()), (5, self.zeros(b10=0x20))])
         self.assertIn("vendor 0xff00:0x21 bit 3", tool.render(tool.survey(r)))
 
+    def test_a_key_in_a_key_list_is_printed_like_a_press(self):
+        def keys(*slots):
+            b = [0] * 17
+            b[0] = 1
+            for i, v in enumerate(slots):
+                b[2 + i] = v
+            return " ".join("%02x" % x for x in b)
+        r = self.report(capture("desc_pc_if1_keyboard.hex"),
+                        [(0, keys()), (412, keys(0x1E)), (500, keys(0x1F, 0x1E)), (590, keys(0x1F)), (700, keys())])
+        data = tool.survey(r)
+        by_name = {p["name"]: p for p in data["steps"][0]["presses"]}
+        self.assertEqual([(e["state"], e["t"]) for e in by_name["key 1"]["events"]], [("on", 412), ("off", 590)])
+        self.assertEqual([(e["state"], e["t"]) for e in by_name["key 2"]["events"]], [("on", 500), ("off", 700)])
+        self.assertEqual(by_name["key 1"]["place"], "bytes 2\u201316")
+        text = tool.render(data)
+        self.assertIn("bytes 2\u201316 key 1 on at 0.412 s, off at 0.590 s", text)
+        self.assertNotIn("no press seen", text)
+
     def test_no_descriptor_means_no_press_names_but_the_rest_still_prints(self):
         r = self.report("", [(0, self.zeros()), (5, self.zeros(b8=0x20))])
         data = tool.survey(r)

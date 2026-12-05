@@ -1,7 +1,8 @@
 """A small HID report-descriptor parser and classifier for the listening-run reader (raw-survey.py).
 
 It mirrors Sources/GDHub/Developer/HIDReportDescriptor.swift, so the reader and the app name a bit the same way:
-  press    a one-bit data field of any usage page (buttons, a vendor page's bits) and the hat switch (page 1, usage 0x39);
+  press    a one-bit data field of any usage page (buttons, a vendor page's bits), the hat switch (page 1, usage 0x39) and a list of
+           usages (an array item: the key slots of a keyboard report, each holding the usage of a key that is down);
   analog   every other data field (sticks, triggers, vendor bytes);
   none     constant fields (padding) and bits the descriptor does not cover.
 Byte and bit numbers count in the report as delivered: when the descriptor has report ids, byte 0 is the id.
@@ -12,6 +13,45 @@ NONE, PRESS, ANALOG = 0, 1, 2
 
 DESKTOP = {0x30: "X", 0x31: "Y", 0x32: "Z", 0x33: "Rx", 0x34: "Ry", 0x35: "Rz", 0x36: "Slider", 0x37: "Dial", 0x38: "Wheel", 0x39: "Hat"}
 HAT_NAMES = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
+KEYBOARD_MODIFIERS = ["Left Control", "Left Shift", "Left Option", "Left Command", "Right Control", "Right Shift", "Right Option", "Right Command"]
+
+
+def keyboard_name(u):
+    """The word for a usage of the keyboard page (0x07): "key A", "key 1", "key Return", "key F5", "keypad 3", "key Left Shift"."""
+    if 0x04 <= u <= 0x1D:
+        return "key " + chr(0x41 + u - 0x04)
+    if 0x1E <= u <= 0x26:
+        return "key %d" % (u - 0x1E + 1)
+    if u == 0x27:
+        return "key 0"
+    named = {0x28: "key Return", 0x29: "key Escape", 0x2A: "key Delete", 0x2B: "key Tab", 0x2C: "key Space", 0x62: "keypad 0"}
+    if u in named:
+        return named[u]
+    if 0x3A <= u <= 0x45:
+        return "key F%d" % (u - 0x3A + 1)
+    if 0x68 <= u <= 0x73:
+        return "key F%d" % (u - 0x68 + 13)
+    if 0x59 <= u <= 0x61:
+        return "keypad %d" % (u - 0x59 + 1)
+    if 0xE0 <= u <= 0xE7:
+        return "key " + KEYBOARD_MODIFIERS[u - 0xE0]
+    return "keyboard 0x%x" % u
+
+
+def usage_name(page, u, bit_index=None):
+    """The word for usage u on a usage page ("key 1", "Button 2", "consumer 0xea"); bit_index names a bit of a one-bit vendor field."""
+    if page == 0x01:
+        return DESKTOP.get(u, "usage 0x%x" % u)
+    if page == 0x07:
+        return keyboard_name(u)
+    if page == 0x09:
+        return "Button %d" % u
+    if page == 0x0C:
+        return "consumer 0x%x" % u
+    if page >= 0xFF00:
+        name = "vendor 0x%04x:0x%x" % (page, u)
+        return "%s bit %d" % (name, bit_index) if bit_index is not None else name
+    return "usage 0x%x:0x%x" % (page, u)
 
 
 class Field:
@@ -44,12 +84,51 @@ class Field:
         return self.bit_size * self.count
 
     @property
+    def is_list(self):
+        """A list of usages: an array item (data, not constant, not variable) of slots wider than one bit."""
+        return not self.is_constant and not self.is_variable and self.bit_size > 1
+
+    @property
     def bit_class(self):
         if self.is_constant:
             return NONE
-        if self.bit_size == 1 or (self.is_hat and self.is_variable):
+        if self.bit_size == 1 or (self.is_hat and self.is_variable) or self.is_list:
             return PRESS
         return ANALOG
+
+    def list_usage(self, v):
+        """The usage a slot of a list holds when it reads v: usages[v - logical_min] inside the logical range, None for 0 (empty), a
+        value outside the range or one the usages do not reach."""
+        if v == 0 or v < self.logical_min or v > self.logical_max or v - self.logical_min >= len(self.usages):
+            return None
+        return self.usages[v - self.logical_min]
+
+    def list_state(self, data, noise=None):
+        """(usages down in a list in data, in slot order, an error code seen). A slot whose set bits all lie in noise is left out."""
+        down, error = [], False
+        for e in range(self.count):
+            off = self.bit_offset + e * self.bit_size
+            v = value_of(data, off, self.bit_size)
+            if noise is not None and v & ~value_of(noise, off, self.bit_size) == 0:
+                continue
+            u = self.list_usage(v)
+            if u is None:
+                continue
+            if self.usage_page == 0x07 and 1 <= u <= 3:      # ErrorRollOver, POSTFail, ErrorUndefined
+                error = True
+            elif u not in down:
+                down.append(u)
+        return down, error
+
+    @property
+    def list_bytes_text(self):
+        first = self.bit_offset // 8
+        last = max(first, (self.bit_offset + self.bit_length - 1) // 8)
+        return "byte %d" % first if first == last else "bytes %d\u2013%d" % (first, last)
+
+    @property
+    def list_word(self):
+        return {0x07: "key list", 0x0C: "consumer list"}.get(self.usage_page, "list")
 
     def usage_of(self, i):
         if not self.usages:
@@ -63,18 +142,9 @@ class Field:
         u = self.usage_of(i)
         if u is None:
             return "padding"
-        if self.usage_page == 0x01:
-            if u == 0x39:
-                return "Hat %d" % (hat_index if hat_index is not None else i)
-            return DESKTOP.get(u, "usage 0x%x" % u)
-        if self.usage_page == 0x09:
-            return "Button %d" % u
-        if self.usage_page == 0x0C:
-            return "consumer 0x%x" % u
-        if self.usage_page >= 0xFF00:
-            name = "vendor 0x%04x:0x%x" % (self.usage_page, u)
-            return "%s bit %d" % (name, i) if self.bit_size == 1 else name
-        return "usage 0x%x:0x%x" % (self.usage_page, u)
+        if self.usage_page == 0x01 and u == 0x39:
+            return "Hat %d" % (hat_index if hat_index is not None else i)
+        return usage_name(self.usage_page, u, i if self.bit_size == 1 else None)
 
     def hat_name(self, v):
         n = v - self.logical_min
@@ -161,6 +231,9 @@ class Descriptor:
         out = []
         hat_index = 0
         for f in lay.fields:
+            if f.is_list:
+                out += self._list_changes(f, old, new, noise)
+                continue
             is_hat = f.is_hat and f.is_variable
             for e in range(f.count):
                 off = f.bit_offset + e * f.bit_size
@@ -186,6 +259,21 @@ class Descriptor:
                 out.append({"byte": off // 8, "bit": off % 8, "width": f.bit_size, "name": f.name_of(e, this_hat),
                             "from": frm, "to": to, "down": down, "hat": is_hat})
         return out
+
+    @staticmethod
+    def _list_changes(f, old, new, noise):
+        """The changes of one list of usages: the set down before against the set after (a key that moves to another slot is no change),
+        each usage that went up first, then each that came down. A report with an error code (rollover) in the list says nothing about it."""
+        before, err_before = f.list_state(old, noise)
+        after, err_after = f.list_state(new, noise)
+        if err_before or err_after:
+            return []
+
+        def change(u, down):
+            return {"byte": f.bit_offset // 8, "bit": f.bit_offset % 8, "width": f.bit_size, "name": usage_name(f.usage_page, u),
+                    "from": "off" if down else "on", "to": "on" if down else "off", "down": down, "hat": False,
+                    "list": f.list_word, "slots": f.list_bytes_text}
+        return [change(u, False) for u in before if u not in after] + [change(u, True) for u in after if u not in before]
 
     def byte_classes(self, report_id):
         """Per byte: "press" (any press bit), "analog" (analog bits only) or "" (constant or not covered)."""

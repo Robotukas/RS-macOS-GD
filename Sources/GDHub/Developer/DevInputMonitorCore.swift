@@ -484,8 +484,9 @@ struct DevInputMonitorCore {
 }
 
 extension HIDChange {
-    /// Where the change is in the report, in words: "byte 8 bit 5", "byte 8 low nibble", "byte 5".
+    /// Where the change is in the report, in words: "byte 8 bit 5", "byte 8 low nibble", "byte 5", "bytes 2–16" (a list).
     var placeText: String {
+        if let listBytes { return listBytes }
         if width == 1 { return "byte \(byte) bit \(bit)" }
         if width == 4, bit == 0 { return "byte \(byte) low nibble" }
         if width == 4, bit == 4 { return "byte \(byte) high nibble" }
