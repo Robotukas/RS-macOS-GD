@@ -16,7 +16,7 @@ enum ListedDeviceStatus: Equatable, Sendable {
     var label: String {
         switch self {
         case .disconnected: return ControllerStatus.disconnected.label
-        case .pluggedIn(let role): return role == "cable" ? "Plugged in by cable" : "Receiver plugged in"
+        case .pluggedIn(let role): return role.hasPrefix("cable") ? "Plugged in by cable" : "Receiver plugged in"
         }
     }
 
@@ -40,7 +40,10 @@ final class ListedDevice: ObservableObject, Identifiable {
 
     /// Developer mode on this device's page (GDHub ▸ Developer must be on): the picker of its own rows, "Driven by Listening only",
     /// Start / Stop. nil while the mode is off. The Envision's mode lives on `EnvisionProDevice.dev` and is not touched by this one.
-    @Published private(set) var dev: DevSession?
+    @Published private(set) var dev: DevSession? {
+        // The input monitor steps aside the moment Developer mode begins: a run must find the Xbox-protocol interface free.
+        didSet { inputMonitor?.setDeveloperMode(dev != nil) }
+    }
     /// What a session runs against (the app's driver manager; set once by `AppModel`). Without it the mode cannot begin.
     var driverForDeveloper: DriverManager?
     /// Where this device's session reads templates and writes reports; nil = the support folder (tests pass their own).
@@ -55,6 +58,10 @@ final class ListedDevice: ObservableObject, Identifiable {
     let layout: ControlLayout?
     let zoneGeometry: [String: ZoneGeometry]
 
+    /// The Developer input monitor (page panel and own window), when the description says what to read (`listen`); nil for a device
+    /// whose page has none of its own to build. Nothing is opened until somebody shows it.
+    let inputMonitor: DevInputMonitor?
+
     nonisolated var id: String { description.id }
     var displayName: String { description.displayName }
 
@@ -64,11 +71,15 @@ final class ListedDevice: ObservableObject, Identifiable {
     }
 
     /// A listed device with the given drawing (nil: none; the page says so in words). Tests use this one.
-    init(description: DeviceDescription, layout: ControlLayout?) {
+    init(description: DeviceDescription, layout: ControlLayout?, monitorFactories: DevInputMonitor.Factories = .real) {
         self.description = description
         self.layout = layout
         self.zoneGeometry = ZoneGeometry.cache(for: layout)
+        self.inputMonitor = DevInputMonitor(description: description, layout: layout, factories: monitorFactories)
     }
+
+    /// What the drawing lights from the input monitor (nothing for a device without one).
+    var inputLights: DevInputMonitorLights { inputMonitor?.lights ?? .none }
 
     /// Switches Developer mode on for this device. Refused (false) while it is on or when there is no driver manager.
     @discardableResult
@@ -92,6 +103,7 @@ final class ListedDevice: ObservableObject, Identifiable {
     func update(present: Set<USBID>) {
         let s = ListedDeviceStatus.from(present: present, description: description)
         if s != status { status = s }
+        inputMonitor?.setReceiverPresent(s.isPluggedIn)
     }
 }
 

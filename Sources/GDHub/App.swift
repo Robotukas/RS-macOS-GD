@@ -137,6 +137,8 @@ final class AppModel: ObservableObject {
                 self?.envision.dev?.finishForTermination()
                 // A listening run on a listed controller's page: the report is written and the tap is closed too.
                 self?.listed.forEach { $0.dev?.finishForTermination() }
+                // The input monitors: every tap closed, the Xbox-protocol interface given back.
+                self?.listed.forEach { $0.inputMonitor?.shutDown() }
             }
         }
         lifecycleObservers.append(devTerminate)
@@ -384,8 +386,24 @@ struct GDHubApp: App {
                 if envisionSelected {
                     CommandMenu("Layout") { LayoutCommands(device: model.envision, editor: model.envision.editor) }
                 }
+                // A listed controller that has an input monitor: its Developer menu holds the monitor's two items.
+                if let listedDevice = selectedListed, listedDevice.inputMonitor != nil {
+                    CommandMenu("Developer") { ListedDeveloperCommands(device: listedDevice) }
+                }
             }
         }
+        // The input monitor in a window of its own (opened from the page's panel or the Developer menu; closing it puts the monitor back on
+        // the page). It has no menu entry of its own: the Developer menu is the way to it, and only while GDHub ▸ Developer is ticked.
+        Window("Input monitor", id: DevInputMonitorWindow.id) {
+            DevInputMonitorWindowRoot(listed: model.listed)
+        }
+        .defaultSize(width: 760, height: 520)
+        .commandsRemoved()
+    }
+
+    /// The listed controller selected in the sidebar (nil while the Envision is).
+    private var selectedListed: ListedDevice? {
+        model.listed.first { $0.id == DeviceSelection.resolved(selectedDevice, listed: model.listed.map(\.id)) }
     }
 }
 
@@ -614,6 +632,7 @@ struct ControllerCommands: View {
 /// What was in the toolbar and in each control's menu moved here. An item that cannot start now is greyed (a menu-bar item keeps its place).
 struct DeveloperCommands: View {
     @ObservedObject var device: EnvisionProDevice
+    @AppStorage(DevInputMonitorWindow.showKey) private var showMonitor = true
 
     var body: some View {
         let gate = device.modeGate
@@ -656,5 +675,10 @@ struct DeveloperCommands: View {
         }
         .disabled(device.developerEngine == nil)
         .accessibilityIdentifier("developer.holdTestKey")
+        Divider()
+        // The Envision's own input monitor (the panel under its drawing): the same switch as its button, and the same setting.
+        Toggle("Input monitor", isOn: $showMonitor)
+            .keyboardShortcut("i", modifiers: [.command, .option])
+            .accessibilityIdentifier("developer.inputMonitor")
     }
 }
