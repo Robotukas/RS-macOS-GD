@@ -486,3 +486,22 @@ final class DevListeningCoreTests: XCTestCase {
         XCTAssertEqual(rig.log.compactMap { if case .setLiveStrip(let s) = $0 { return s.target } else { return nil } }.last, "none")
     }
 }
+
+// MARK: - The descriptor in the header
+
+extension DevListeningCoreTests {
+    func testTheHeaderCarriesTheDescriptorAsLowercaseHexAndLeavesItOutWhenEmpty() throws {
+        let hex = ListenFixtures.descriptorHex("scuf-omega/captures/desc_if0_gamepad.hex")
+        XCTAssertTrue(hex.hasPrefix("05010905a101"))
+        XCTAssertFalse(hex.contains(" "))
+        let with = DevUSBInterfaceBlock(ListenFixtures.interface(descriptorHex: hex))
+        XCTAssertEqual(with.descriptor, hex)
+        XCTAssertTrue(String(decoding: try JSONEncoder().encode(with), as: UTF8.self).contains("\"descriptor\":\"\(hex)\""))
+        let without = DevUSBInterfaceBlock(ListenFixtures.interface())
+        XCTAssertNil(without.descriptor)
+        XCTAssertFalse(String(decoding: try JSONEncoder().encode(without), as: UTF8.self).contains("\"descriptor\""))
+        // A header written before the field existed still decodes.
+        let old = Data(#"{"usagePage":"0x0001","usage":"0x0005","usagePairs":[],"descriptorSha256":"","maxInputReportSize":64,"maxOutputReportSize":64,"maxFeatureReportSize":0,"otherPrograms":[]}"#.utf8)
+        XCTAssertNil(try JSONDecoder().decode(DevUSBInterfaceBlock.self, from: old).descriptor)
+    }
+}

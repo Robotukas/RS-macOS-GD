@@ -23,7 +23,7 @@ compare tool (exit 2).
 ## Template format
 
 ```
-{ schema, id, version, title, notes, paths?, recordReceiver?, underHold?, requires?, steps: [ step ] }
+{ schema, id, version, title, notes, paths?, recordReceiver?, underHold?, requires?, device?, match?, steps: [ step ] }
 ```
 
 | Field | Type | Default | Meaning |
@@ -37,6 +37,8 @@ compare tool (exit 2).
 | `recordReceiver` | bool? | absent | `true` = every step stores the receiver's reports under `receiver` (see "Recording the receiver" below). Absent = only `record` steps do. Left out of the file when absent, so a template without it keeps its bytes. |
 | `underHold` | bool? | absent | `true` = the run keeps the engine's controller-hold ("Let GDHub run the controller"): it does not have the hold give the controller back first, so it may ask the controller for nothing (a template with controller ops and `underHold` is refused). Absent = a run that takes a controller lease makes the hold give the controller back first, waits for the restore, and the hold sets up again when the run ends. For the app-profiles rows 21 to 24. Left out of the file when absent. |
 | `requires` | object? | absent | What the whole template needs before Start is worth pressing (a step's own `requires` is a different thing, below). `{ "hold": true }`: the engine's controller-hold ("Let GDHub run the controller") must be on and holding, which the picker reads from the app's mirror of the engine status (`EnvisionProDevice.hold`, fed by `ControllerStatusModel.hold`); until it is, Start is disabled with a plain reason in the bar (`DevRequirementCheck.holdBlock`): in-app and display-only copies "only the installed app with its background engine does", the setting off "Turn on Controller → Let GDHub run the controller first", the hold still setting up, paused, stopped or waiting for the controller, each its own sentence. A template with controller ops and `requires.hold` is refused, as with `underHold`. A newer build's unknown keys are ignored. Left out of the file when absent. For row 21. |
+| `device` | string? | absent | The controller the row is for: a `DeviceRegistry` id (`omega`) or `any` ("Every controller"). Absent = the Envision Pro, and left out of the file, so the Envision's rows keep their bytes. A listening template (one with `match`) must name one controller, not `any`. See "Listening templates". |
+| `match` | object? | absent | What a **listening** template reads: `{ vendorId, productIds, usagePages? }`. Absent = an ordinary row. See "Listening templates". Left out of the file when absent. |
 | `steps` | [step] | [] | At least one. |
 
 ### Step
@@ -44,7 +46,7 @@ compare tool (exit 2).
 | Field | Type | Default | Meaning |
 |---|---|---|---|
 | `id` | string | required | Unique in the template. Reports pair steps by this id, so keep it stable. |
-| `kind` | string | required | `rest`, `stick`, `trigger`, `digital`, `held` (an item that must stay held for the whole window; see "held steps" below), `record` (no verdict; see "Recording the receiver" below), `ask` (a question for the owner) or `power` ("switch the controller off, then on"); the last two are described under "Controller ops, questions and the power step". A build that does not know a kind refuses the template visibly ("unknown kind"). |
+| `kind` | string | required | `rest`, `stick`, `trigger`, `digital`, `held` (an item that must stay held for the whole window; see "held steps" below), `record` (no verdict; see "Recording the receiver" below), `ask` (a question for the owner), `power` ("switch the controller off, then on") or `listen` (a listening template only; see "Listening templates"); `ask` and `power` are described under "Controller ops, questions and the power step". A build that does not know a kind refuses the template visibly ("unknown kind"). |
 | `controls` | [string] | [] | Ids from the control layout (`layout.controlsByOrder`). At least one, except for `rest`, which takes none. The control's layout kind must fit: `stick` needs a stick, `trigger` a trigger, `digital` a button (D-pad, paddles, SAX, G keys, Profile and Start count as buttons), `held` and `record` a button or a trigger. |
 | `title` | string | "" | The instruction headline. |
 | `detail` | string | "" | The line under it. |
@@ -515,6 +517,44 @@ run with the time it arrived.
 - **Which button.** The id of the Profile button comes from the lights description (`profile.button`), not from code:
   the Full check puts that button last and gives it this step; a description without a profile has no such step.
 
+### Listening templates (`device`, `match`, kind `listen`, `expect.learnNoise`)
+
+A **listening template** is for a controller GDHub cannot decode yet. It carries a `match` block and a `device`, and it only listens:
+GDHub opens the listed HID interfaces read-only, sends nothing to the controller, takes no engine lease, switches no input path (a run
+records `requestedPath: "none"`) and decodes nothing. Its steps are `ask` and `listen` only, take no `controls` (they name controls in
+words), and have no `controller` ops and no `paths`. The model is in `Sources/GDHub/Developer/DevModel.swift` and `DevListening.swift`.
+
+| Field | Meaning |
+|---|---|
+| `device` | A `DeviceRegistry` id of one concrete controller (`omega`). `any` and an absent `device` are refused for a listening template. |
+| `match.vendorId` | The USB vendor id to read, a hex string (`"0x1b1c"`) or an integer. |
+| `match.productIds` | The products of that vendor to read, hex strings or integers; at least one. A receiver that comes back as another product (a boot or update identity) is only read if that product is listed. |
+| `match.usagePages` | Optional: only HID interfaces with one of these usage pages are read. Absent = every interface of the listed products; an empty list is refused. |
+
+Ids are written as hex strings of at least four digits (`0x3a29`) and must lie between 0 and 0xffff. No id is in the code: a listening
+row for a third controller is new data.
+
+A **`listen` step** records the raw reports of every read interface for `seconds` (range 1...120, default 10) and judges nothing: its
+verdict is always `recorded`, with a line such as `1 press, 14 bytes changed besides presses, 250 reports/s`. The window opens when
+reports flow. A press is a change of a press-class bit, classified from the interface's own report descriptor: a one-bit data field of any
+usage page (buttons, a vendor page's bits) and the hat switch; everything else is motion or noise, and constants are ignored.
+`expect.noPressSeconds` ends the step by itself when no press showed in that long (a finding, not a failure). **`expect.learnNoise`**
+(`true`, listen steps only) makes the step a "hands still" step: every bit that changes while it runs is added to the run's noise mask
+(one per interface and report id), and later steps do not count those bits as presses. `ask` steps of a listening run record the stream
+too, so what the controller did while the owner thought is kept.
+
+Excerpt of the fixture's template (the run in "Listening runs" came from steps like these):
+
+```json
+{ "id": "listen-sample", "device": "omega",
+  "match": { "vendorId": "0x1b1c", "productIds": ["0x3a29", "0x3a2a"], "usagePages": ["0x0001", "0xff42"] },
+  "steps": [
+    { "id": "still", "kind": "listen", "title": "Hands off, hold still", "seconds": 1, "expect": { "learnNoise": true } },
+    { "id": "press-cross", "kind": "listen", "title": "Press \u2715 once", "seconds": 2 },
+    { "id": "light", "kind": "ask", "title": "What did the light do?",
+      "expect": { "choices": ["Nothing changed", "It blinked", "Something else", "Not sure"] } } ] }
+```
+
 ### Built-in templates
 
 `full` (version 2: its Profile step is the `profileBack` step above, 10 s), `sticks`, `gkeys` (generated from the layout), `paddles-sax-echo`, `remap-g1-as-y`, `remap-swap-a-b`,
@@ -723,7 +763,8 @@ report stays interpretable after the tables change), and, only when the app had 
 controller's onboard profile slot, 0, 1, 2 …, as the app last knew it before the run began) and `profileName` (that slot's
 name from the lights description, `Green`). Both are absent in a report from before they existed. A run with controller ops adds
 `controllerChanged` and `restore` (see "Controller ops, questions and the power step"); readers ignore keys they
-do not know, and the schema stays 1.
+do not know, and the schema stays 1. A run of any controller but the Envision Pro adds `device` (its `DeviceRegistry` id; absent for the
+Envision, so its reports keep their bytes), and a listening run adds `usbDevice` and `otherUsbDevices` (see "Listening runs").
 
 ### Steps, attempts, metrics
 
@@ -807,6 +848,72 @@ when some were).
 `raw[]` = `{tMs, id, bytes, phase}`; `bytes` is space-separated hex with the report ID first (`01 00 80 ...`),
 `phase` is `ready`, `window` or `release`. The judge sees the full stream, but a file keeps the **first 4000 and the last
 2000** reports of each attempt; `metrics.rawDropped` counts the ones cut from the middle.
+
+### Listening runs
+
+A run of a listening template has `requestedPath` and `effectivePath` both `"none"` and `pathEvents` empty: nothing was switched, and nothing
+was decoded (`padIdentity` and `readerMatched` are empty). What was read is in the header and in the attempts.
+
+**Header.** `device` is the controller's registry id. `usbDevice` is the USB identity the run read, and `otherUsbDevices` the other
+identities it saw when the receiver came back as another product, in the order seen (absent when there was none). Each is
+`{ vendorId, productId?, product?, bcdDevice?, interfaces }`; `productId` and the rest are absent when no interface of the listed products
+appeared (the block then has only the template's vendor). No identifier of the unit is in it, never a serial. `interfaces` has one entry per distinct HID
+interface (a replugged one is not listed twice):
+
+| Key | Meaning |
+|---|---|
+| `usagePage`, `usage` | The interface's primary usage, hex strings. |
+| `usagePairs` | Every `page:usage` pair it declares (`"0x0001:0x0005"`). |
+| `descriptorSha256` | SHA-256 of the report descriptor bytes. |
+| `descriptor` | The report descriptor itself, lowercase hex without spaces, so a reader can name fields without guessing. Left out when the interface gave none. A descriptor belongs to the product, not to the unit. |
+| `maxInputReportSize`, `maxOutputReportSize`, `maxFeatureReportSize` | The sizes the registry reports, in bytes. |
+| `otherPrograms` | Names (no pid) of other programs that held the interface open, this app left out. |
+
+**Attempts.** Every step of a listening run (asks too) records, under these keys; they are absent from every other run:
+
+| Key | Meaning |
+|---|---|
+| `deviceReports` | `[{n, t, src, id, hex}]`: reports kept whole. `n` counts every report of the run, `t` is milliseconds from the step's window start (negative before it), `src` is the run's own number for the interface (a replugged interface gets a new one), `id` the report id (0 when the descriptor has none), `hex` the report as delivered (the id byte first when the descriptor has ids). A report in which a press-class bit changed is always kept; one where only motion or noise bits changed is kept every Nth report (about 25 a second), so 250 reports a second do not fill the cap. |
+| `deviceReportsDropped` | How many did not fit under the 4000 reports of a step (motion stops at three quarters of that, so presses always have room). Absent when none. |
+| `deviceSummary` | `[{src, id, reports, bytes, firstReports, lastReports}]`, one per stream (an interface and a report id). `bytes` is `[{byte, changes, min, max, first, last}]` for every data byte of the report; `firstReports` and `lastReports` are the first and last 50 reports whole (hex), so the format of motion and timestamp bytes can be read and a battery byte is not missed. |
+| `usbEvents` | `[{t, event, vendorId, productId, product?, bcdDevice?, interfaces, listed}]`: arrivals and departures of USB devices of the template's vendor. `event` is `arrived`, `left` or `present` (already plugged in when the watch began); `interfaces` is `[{number, interfaceClass, subClass, interfaceProtocol}]` from the registry; `listed` says the product is one of the template's `match`. Registry reads only. |
+| `interfaceEvents` | `[{t, event, src, productId, usagePage, usage}]`: HID interfaces of the listed products attaching (`attached`) and going away (`detached`). |
+| `learnedNoise` | Only on a `learnNoise` step: `[{src, id, mask}]`, the run's noise mask for each stream as it stood when the step ended, as hex (a bit set = that bit moved by itself). |
+
+An `ask` adds `answer`, `answeredMs`, `typed` (the owner's own words) and `timedOut` as it does in any run.
+
+**Worked example** (from `Tests/GDHubTests/Fixtures/dev-runs/listening-sample.json`, trimmed). The header names the device and carries the descriptor:
+
+```json
+"header": { "device": "omega", "templateId": "listen-sample",
+  "usbDevice": { "vendorId": "0x1b1c", "productId": "0x3a29", "product": "TEST RECEIVER", "bcdDevice": "0x0402",
+    "interfaces": [ { "usagePage": "0x0001", "usage": "0x0005", "usagePairs": ["0x0001:0x0005"],
+      "descriptor": "05010905a101850109300931...", "descriptorSha256": "abab...",
+      "maxInputReportSize": 64, "maxOutputReportSize": 64, "maxFeatureReportSize": 63, "otherPrograms": ["Some Program"] } ] },
+  "otherUsbDevices": [ { "vendorId": "0x1b1c", "productId": "0x3a2a", "product": "TEST RECEIVER (BOOT)", "bcdDevice": "0x0101", "interfaces": [ "..." ] } ] }
+```
+
+Step `still` (hands off) ends with the bytes that moved by themselves, and step `press-cross` ("Press ✕ once") keeps the press whole. Byte 8 goes
+from `08` (hat idle) to `28` (bit 5, `Button 2` in the descriptor) and back:
+
+```json
+"learnedNoise": [ { "src": 0, "id": 1, "mask": "00 00 ... fe ff f8 ff ... 03 00 ..." } ]
+"deviceReports": [ { "n": 1550, "t": 1200, "src": 0, "id": 1, "hex": "01 80 80 80 80 00 00 00 28 00 ..." } ]
+"deviceSummary": [ { "src": 0, "id": 1, "reports": 1000,
+  "bytes": [ { "byte": 8, "changes": 2, "min": 8, "max": 40, "first": 8, "last": 8 }, "..." ] } ]
+```
+
+The last step has the receiver leave and come back as another product:
+
+```json
+"usbEvents": [ { "t": 600, "event": "arrived", "vendorId": "0x1b1c", "productId": "0x3a2a", "product": "TEST RECEIVER (BOOT)",
+                 "bcdDevice": "0x0101", "interfaces": [ { "number": 0, "interfaceClass": 3, "subClass": 0, "interfaceProtocol": 0 } ], "listed": true } ],
+"interfaceEvents": [ { "t": 600, "event": "attached", "src": 1, "productId": "0x3a2a", "usagePage": "0xff42", "usage": "0x0001" } ]
+```
+
+The fixture is written by the real encoder from synthetic data (the Omega's descriptors from `scuf-omega/captures`, a scripted clock), and a test fails
+when it drifts from the encoder (`GDHUB_WRITE_DEV_FIXTURES=1 swift test --filter DevListeningFixtureTests` rewrites it). A Python test fails when a key of
+that fixture's header or attempts is not named in this file.
 
 ### Time bases
 
@@ -904,3 +1011,18 @@ App by more than 0.1 ms is a *marked* difference, so comparing App with Driver o
 
 Tests: `python3 -m unittest discover -s scripts/tools`. The fixtures are generated by the Swift encoder
 (`GDHUB_WRITE_DEV_FIXTURES=1 swift test --filter DevRunReportFixtureTests`), so the tool and the app share one schema.
+
+## Reading a listening run
+
+```
+python3 -I scripts/tools/raw-survey.py RUN.json [--step N] [--json]
+```
+
+Python 3, standard library only (it loads `scripts/tools/hid_descriptor.py`, a small descriptor parser that classifies bits as the app does). It reads
+the run file of a listening template and prints the header's device block (product, ids, bcdDevice, each interface's usage pairs, descriptor SHA-256,
+the programs that held it open), then per step: its number (from 1), id, kind and verdict; for a listen step which byte and bit went on and off and
+when, named from the descriptor in the header (`byte 8 bit 5 Button 2 on at 1.204 s, off at 1.391 s`, `Hat 0 (N)`, `vendor 0xff00:0x21 bit 3`);
+per stream the report rate and the longest gap between kept reports; each byte that changed with its range and number of changes (and whether it
+moved while the controller was held still); reports of other interfaces; interface and USB arrivals and departures; and an ask's answer. The run file keeps a step's
+`stepId` but not its title, so the tool prints the id. `--step N` prints one step, `--json` the same data as JSON. A file that is not a listening run (no
+`usbDevice` in the header and no `listen` step) is refused with exit 2 and one line; an Envision run is read by `scripts/tools/controller-tests.py`.
