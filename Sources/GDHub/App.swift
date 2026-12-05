@@ -8,6 +8,10 @@ import os
 @MainActor
 final class AppModel: ObservableObject {
     let envision: EnvisionProDevice
+    /// The other registered devices: listed in the sidebar, watched in the I/O Registry only (nothing is opened). The Envision
+    /// is not here, it has its own object above.
+    let listed: [ListedDevice]
+    private var usbWatcher: USBPresenceWatcher?
     let modules: [DeviceModule]
     let monitor: HIDMonitor
     /// Driver install state, dext connection and the virtual pad sink (design §5.6). In engine and display-only mode it
@@ -55,6 +59,7 @@ final class AppModel: ObservableObject {
         envision = EnvisionProDevice(layout: layout)
         envision.displayOnly = mode == .displayOnly       // another copy owns the engine: no Mapping, no learn here
         envision.startMappingWatch()
+        listed = DeviceRegistry.listed.map { ListedDevice(description: $0) }
         modules = [envision]
         monitor = HIDMonitor(matchList: modules.flatMap { $0.matchList })
         // In-app mode builds the local control below; in engine mode the model asks the engine over the link, in display-only mode
@@ -116,6 +121,7 @@ final class AppModel: ObservableObject {
         // gate and the Mac's sleep and wake observers belong to it; in engine mode the engine has them.
         if mode == .inApp { startLocalController() }
         monitor.start()
+        startUSBWatch()
         envision.recoverInterruptedEditIfNeeded()
         envision.driverForDeveloper = driver
         // A Developer run that never finished (crash, kill) left the input path switched: put it back.
@@ -178,6 +184,21 @@ final class AppModel: ObservableObject {
             }
             link.start()
         }
+    }
+
+    // MARK: Listed devices
+
+    /// Which listed devices are plugged in: one registry-only watch of every identity of every listed device. Only this process
+    /// has it: the engine never builds an `AppModel`.
+    private func startUSBWatch() {
+        let ids = listed.flatMap { $0.description.identities.map(\.usbID) }
+        guard !ids.isEmpty else { return }
+        let watcher = USBPresenceWatcher(ids: ids)
+        watcher.onChange = { [weak self] present in
+            self?.listed.forEach { $0.update(present: present) }
+        }
+        usbWatcher = watcher
+        watcher.start()
     }
 
     // MARK: The controller
@@ -317,6 +338,8 @@ struct GDHubApp: App {
     @StateObject private var model = AppModel()
     /// GDHub ▸ Developer (off at first): while off, the Developer, Driver and Layout menus and everything else made for developers are hidden.
     @AppStorage(DeveloperSetting.key) private var developer = false
+    /// The device selected in the sidebar (its id). While a listed device is selected the menus that act on the Envision are hidden.
+    @AppStorage(DeviceSelection.key) private var selectedDevice = DeviceRegistry.envisionID
 
     init() {
         NSApplication.shared.setActivationPolicy(.regular)
@@ -342,12 +365,20 @@ struct GDHubApp: App {
                     .accessibilityIdentifier("app.developer")
                 Divider()
             }
-            // Controller, then (only while Developer is ticked) Developer, Driver and Layout.
-            CommandMenu("Controller") { ControllerCommands(control: model.controllerStatus) }
+            // Controller, then (only while Developer is ticked) Developer, Driver and Layout. While a listed device is selected, the
+            // menus that act on the Envision (Controller, Developer, Layout) are hidden, not greyed; the Envision keeps its state.
+            let envisionSelected = DeviceSelection.resolved(selectedDevice, listed: model.listed.map(\.id)) == DeviceRegistry.envisionID
+            if envisionSelected {
+                CommandMenu("Controller") { ControllerCommands(control: model.controllerStatus) }
+            }
             if developer {
-                CommandMenu("Developer") { DeveloperCommands(device: model.envision) }
+                if envisionSelected {
+                    CommandMenu("Developer") { DeveloperCommands(device: model.envision) }
+                }
                 CommandMenu("Driver") { DriverCommands(driver: model.driver, device: model.envision, keys: model.controllerStatus) }
-                CommandMenu("Layout") { LayoutCommands(device: model.envision, editor: model.envision.editor) }
+                if envisionSelected {
+                    CommandMenu("Layout") { LayoutCommands(device: model.envision, editor: model.envision.editor) }
+                }
             }
         }
     }
@@ -356,6 +387,7 @@ struct GDHubApp: App {
 struct RootView: View {
     @ObservedObject var model: AppModel
     @AppStorage(DeveloperSetting.key) private var developer = false
+    @AppStorage(DeviceSelection.key) private var selectedDevice = DeviceRegistry.envisionID
     var body: some View {
         content
             // Unticking GDHub ▸ Developer also ends Developer mode, Edit layout and Re-learn, if one is on.
@@ -366,16 +398,33 @@ struct RootView: View {
 
     private var content: some View {
         NavigationSplitView {
-            // One device for now; becomes a selectable list when more modules exist.
-            List {
+            // Every registered controller: the Envision, then the listed devices. The selection is saved; an id that names
+            // nothing falls back to the Envision.
+            List(selection: selection) {
                 Section("Devices") {
-                    DeviceRow(device: model.envision)
+                    DeviceRow(device: model.envision).tag(DeviceRegistry.envisionID)
+                    ForEach(model.listed) { device in
+                        ListedDeviceRow(device: device).tag(device.id)
+                    }
                 }
             }
             .navigationSplitViewColumnWidth(min: 180, ideal: 220)
         } detail: {
-            EnvisionProScreen(device: model.envision, control: model.controllerStatus, hostAudio: model.hostAudio)
+            if let device = model.listed.first(where: { $0.id == resolvedSelection }) {
+                ListedDeviceScreen(device: device)
+            } else {
+                EnvisionProScreen(device: model.envision, control: model.controllerStatus, hostAudio: model.hostAudio)
+            }
         }
+    }
+
+    private var resolvedSelection: String {
+        DeviceSelection.resolved(selectedDevice, listed: model.listed.map(\.id))
+    }
+
+    /// The list's selection: what is stored, resolved; clearing the selection (a click on empty space) keeps the last one.
+    private var selection: SwiftUI.Binding<String?> {
+        SwiftUI.Binding(get: { resolvedSelection }, set: { if let id = $0 { selectedDevice = id } })
     }
 }
 
