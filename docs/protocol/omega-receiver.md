@@ -165,6 +165,19 @@ So the cable in the PlayStation position gives the same 14-button report as the 
 Apple's model with every extra as its own button belongs to **1B1C:3A28**, whose product name is the controller's own
 (as 3A27's) and which others saw on Windows: most likely **the cable in the PC position**. Not yet tested.
 
+## By USB-C cable, PC position (read-only, 2026-12-05 18:45)
+
+The owner left the controller on the cable and moved the platform switch to PC. The controller appears as
+**1B1C:3A28 "SCUF OMEGA WIRELESS CONTROLLER"** (bcdDevice 0x0402) — the identity in Apple's game-controller database —
+but with the PC-position interfaces seen through the receiver (3A2A): interface 0 vendor 0xFF42; interface 1 HID keyboard
+(page 1 usage 6) with digitizer and Consumer collections; interfaces 2–4 audio; **interface 5 class 255 / subclass 93 /
+protocol 1 (Xbox 360 "XInput"), no driver**. GameController lists no controller. So the game pad in the PC position is
+unreadable as HID by cable too.
+
+Apple's model of 3A28 (every extra its own HID button) therefore fits neither the cable nor the receiver. SCUF says the
+Omega's Bluetooth mode is for phones (iOS 26.4 and later), and over Bluetooth a controller reports its own product id:
+**Bluetooth** is the most likely connection Apple's model was made for. Not yet tested on the Mac.
+
 ## The PC position, measured (2026-12-05 14:56)
 
 During the owner's first run of "Omega 1. Is the controller linked? (rest, hands, PS)" the receiver showed as
