@@ -287,6 +287,21 @@ final class DevListenTriggerTests: XCTestCase {
         XCTAssertEqual(rig.attempt(0)?.verdict, .recorded("No press seen in 2 s"))
     }
 
+    /// A DualSense-style pad's right stick is Z/Rz, usages that can be triggers. Swept to the top, to the bottom and back to the middle it
+    /// must stay a stick: before this, the sweep to the bottom made it a "trigger" and its rest at half then counted as "pulled past half".
+    func testAStickSweptToBothEndsAndBackStaysAStick() throws {
+        let rig = xinputRig([F.listen("s", seconds: 1, noPress: 2, ready: 0.5), F.ask("after")])
+        rig.current = xinput(lt: 128)
+        rig.advance(300)
+        for v: UInt8 in [255, 0, 128, 200, 60, 128] {
+            rig.current = xinput(lt: v)
+            rig.advance(200)
+        }
+        rig.advance(2500)
+        XCTAssertEqual(rig.core.state, .step(index: 1, phase: .ask))
+        XCTAssertEqual(rig.attempt(0)?.verdict, .recorded("No press seen in 2 s"))
+    }
+
     // HID descriptors: report id 1, Rx (0x33) as an 8-bit trigger, one Button, and a stick pair that rests at half.
 
     private static let hidTrigger: HIDReportDescriptor = {
