@@ -127,22 +127,21 @@ struct DevInputMonitorView: View {
         .controlSize(.small)
     }
 
+    /// The source chips wrap onto a second line in a narrow window (the own window's 760 pt cut the last chip off).
     private func chips(_ s: DevInputMonitorSnapshot) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                ForEach(s.sources) { src in
-                    HStack(spacing: 4) {
-                        Text(src.title).fontWeight(.semibold)
-                        Text("· \(src.detail) · \(src.rate)").foregroundStyle(.secondary)
-                    }
-                    .font(.caption)
-                    .lineLimit(1)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 1)
-                    .background(Capsule().fill(Color.secondary.opacity(0.15)))
-                    .overlay(Capsule().stroke(src.flashing ? Color.orange : Color.secondary.opacity(0.35), lineWidth: 1))
-                    .help(src.detail)
+        DevFlowLayout(spacing: 6) {
+            ForEach(s.sources) { src in
+                HStack(spacing: 4) {
+                    Text(src.title).fontWeight(.semibold)
+                    Text("· \(src.detail) · \(src.rate)").foregroundStyle(.secondary)
                 }
+                .font(.caption)
+                .lineLimit(1)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 1)
+                .background(Capsule().fill(Color.secondary.opacity(0.15)))
+                .overlay(Capsule().stroke(src.flashing ? Color.orange : Color.secondary.opacity(0.35), lineWidth: 1))
+                .help(src.detail)
             }
         }
     }

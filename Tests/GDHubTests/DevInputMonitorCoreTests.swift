@@ -307,6 +307,31 @@ final class DevInputMonitorCoreTests: XCTestCase {
         XCTAssertEqual(raw.more, 43)
     }
 
+    /// Seen on the owner's Mac (23:04): the PC-position receiver's report 2 changes bytes 11–12 by itself ~900 times a second, and it kept
+    /// taking the raw line over, with byte 11 marked as a change. A stream whose only changes are learnt noise never takes the line, and a
+    /// noise byte is never marked changed.
+    func testAStreamThatOnlyMovesByItselfNeverTakesTheRawLineOver() throws {
+        var c = DevInputMonitorCore(profile: try profile())
+        c.interface(.attached(pad()), tNs: t0)
+        c.interface(.attached(xinput()), tNs: t0)
+        c.report(src: 0, id: 1, bytes: F.idle, tNs: at(10))
+        c.report(src: 0, id: 1, bytes: F.report { $0[12] = 0xFF }, tNs: at(100))     // byte 12 moves by itself: every bit learnt
+        c.report(src: 0, id: 1, bytes: F.idle, tNs: at(200))
+        c.report(src: 1000, id: 0, bytes: F.xinputPacket(), tNs: at(1500))
+        c.report(src: 1000, id: 0, bytes: F.xinputPacket(buttons: 0x1000), tNs: at(1502))
+        c.report(src: 0, id: 1, bytes: F.report { $0[12] = 9 }, tNs: at(1503))        // only noise
+        c.report(src: 0, id: 1, bytes: F.report { $0[12] = 2 }, tNs: at(1504))
+        var raw = try XCTUnwrap(c.snapshot(nowNs: at(1510)).raw)
+        XCTAssertEqual(raw.label, "XInput packet", "the pressed button's packet stays on the line")
+        XCTAssertTrue(raw.changed[3])
+        // A real change on the noisy stream does take the line, and its noise byte is dim, not marked.
+        c.report(src: 0, id: 1, bytes: F.report { $0[8] |= 0x20; $0[12] = 7 }, tNs: at(1506))
+        raw = try XCTUnwrap(c.snapshot(nowNs: at(1510)).raw)
+        XCTAssertEqual(raw.label, "report 01")
+        XCTAssertEqual(raw.changed.enumerated().filter { $0.element }.map(\.offset), [8])
+        XCTAssertTrue(raw.still[12])
+    }
+
     func testTheRawLineOfAnXInputPacketIsLabelledAPacket() throws {
         var c = try ready(xinput())
         c.report(src: 1000, id: 0, bytes: F.xinputPacket(buttons: 0x1000), tNs: at(1502))
