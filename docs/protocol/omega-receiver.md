@@ -82,6 +82,24 @@ receiver keeps sending a neutral report while **no controller is linked**. Other
 second: the receiver repeats its last report while the controller is off, and the motion bytes move while it is live. A
 button press during a capture settles it ("25. Omega: is the controller linked?" in the plan).
 
+## The PC position, measured (2026-12-05 14:56)
+
+During the owner's first run of "Omega 1. Is the controller linked? (rest, hands, PS)" the receiver showed as
+**1B1C:3A2A** (same product string, same location): the controller's platform switch is on PC. Read-only `ioreg` /
+`hidutil`:
+
+| Interface | Class | What it is |
+|---|---|---|
+| 0 (`vendor@0`) | HID | page 0xFF42 usage 1, 64-byte in and out, no report IDs (the same descriptor as in the PlayStation position) |
+| 1 (`HID0@1`) | HID | a **keyboard** (page 1 usage 6) with a **digitizer** (page 0x0D: touch pad, fingers) and **Consumer** volume keys (0xE9/0xEA); 356-byte descriptor; Apple's HID event driver owns it |
+| 2–4 | Audio | as before |
+| 5 | **255 / 93 / 1** | the **Xbox 360 controller protocol ("XInput")**: vendor-specific, not HID; macOS attaches no driver to it |
+
+So in the PC position the sticks and buttons travel on interface 5, which no HID reader (GDHub, SDL's HID path, the
+browser) can see; the HID interfaces carry only the touchpad, keyboard-style keys and volume keys. GDHub's listening tool
+showed "reports in 0/s" for that reason. The Omega's rows need the **PlayStation position** (receiver 3A29, a standard HID
+game pad). Reading the PC position would need a USB-level driver for interface 5 (its own plan; not in O1–O8).
+
 ## From other people's work (not yet checked on this unit)
 
 Found while planning on 2026-12-05. Confidence in brackets.
