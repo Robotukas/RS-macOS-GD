@@ -1,6 +1,6 @@
 # SCUF Omega support
 
-Status: **plan v2, approved by the owner 2026-12-05 12:57 ("apprall"), with mockup A v2; v1 reviewed by four independent reviewers: 0 blockers, 52 should-fix, 30 nits, answered below.** Nothing is built. Every finding was checked against `main` at 1e28dac before it was folded in; "Review answers" at the end says where each went and which were partly wrong.
+Status: **plan v3 (draft, 2026-12-05 23:4x) after the O2 sittings, for review and then the owner's OK.** Plan v2 was approved by the owner 2026-12-05 12:57 ("apprall"), with mockup A v2; v1 was reviewed by four independent reviewers (0 blockers, 52 should-fix, 30 nits, answered below). **What v3 changes is in the section "Plan v3 (after O2)" right below; everything it does not name stands as in v2.** O1 is built; O2's findings are in "Results".
 
 - **This file** is `docs/plans/omega-plan.md`, committed 2026-12-05 with the protocol doc, the captures and mockup A.
 - **Now:** O1 (listening tools). Questions 1–3 were not answered in chat; each is asked inside its own row (the consent ask), so O1 builds all seven listening rows. Mockup A: `docs/mockups/omega-discovery.html`, v2, approved with the plan.
@@ -10,6 +10,91 @@ Status: **plan v2, approved by the owner 2026-12-05 12:57 ("apprall"), with mock
 - **Other work in flight:** see "Working beside the other plans". Remap-step2 S5–S6 stay on a branch while any O phase still needs an app-only install.
 - **Progress line:** counts the `## Phases` ledger from the owner's approval on. N is 10 (O0–O8 and O11). O9 and O10 join N only when the owner says yes to them; otherwise they are marked skipped.
 - **Facts about the receiver:** `docs/protocol/omega-receiver.md`, raw files in `scuf-omega/captures/`. Both were committed on 2026-12-05 after a scan by hand with the checks of safety rule 7 (the receiver's live serial read into memory and searched for, home paths, e-mail addresses, location ids, the host name). The scan script itself is built at the start of O1, before the next commit of run data.
+
+## Plan v3 (after O2)
+
+The owner, 2026-12-05: "We need to ensure all G1-G5 works and profile, same like Envision pro"; then "I remaped G1-G5 to 1-5 on mobile app. and it works"; and at 23:36, "Yes, write plan v3". This section is the O2 gate's answer and what it changes in v2. Every fact below was measured on the owner's Omega on 2026-12-05 (`docs/protocol/omega-receiver.md`, "Results" here).
+
+### V3.1 What O2 found (the gate)
+
+| | PlayStation position (receiver 3A29, cable 3A27) | PC position (receiver 3A2A, cable 3A28) |
+|---|---|---|
+| Game pad | HID game pad, report 0x01, 250/s; macOS's own HID driver | Xbox protocol (XInput) on USB interface 5 (class 255/93/1), interrupt IN, about 500–1000 packets/s; **no macOS driver**, read only by opening the interface |
+| ✕ ○ □ △, L1 R1, L3 R3, Create, Options, PS | own bits | A B X Y, LB RB, LS RS, Back, Start, Guide |
+| L2 / R2 | analogue bytes and digital bits | analogue bytes only (a press is "past half") |
+| D-pad | hat | four bits |
+| Touchpad | one click bit for both halves; touch position bytes | click = **Back**, the same bit as Create; no touch |
+| Paddles | copies of ✕ □ △ ○ (controller profile) | copies of the D-pad ← ↑ ↓ → |
+| Side buttons | copies of L1 / R1 | copies of A / B |
+| **G1–G5** | **nothing at all** | **with the owner's SCUF-app setting: keyboard keys 1–5** (top-row digits, usages 0x1E–0x22) in the key list of the receiver's HID keyboard interface; held while held. By the controller's default: G2/G4 = Consumer volume down/up, G1/G3/G5 nothing |
+| **Profile** | nothing | **nothing on any channel**; only the controller's light changes |
+| Battery, rumble | not in any report; the Omega has no rumble | same |
+
+**The gate's answer: support the PC position first.** It is the only connection in which the G-keys have an identity of their own, which is the owner's goal. The PlayStation position stays listed and readable (monitor, listening rows) and becomes a second identity later (its game pad is the easier one: a plain HID report). Bluetooth is not available on the Mac (O2, 18:45). **Profile cannot be read in any position**: it waits for the vendor channel (O10), so v2's question 12 is answered "GDHub ignores the button until it can own it". The paddles and side buttons are copies in both positions (question V3-Q4 below asks whether SCUF's app can give them keys too, as it did for the G-keys).
+
+### V3.2 The Omega's frame in the PC position (replaces §2's Omega column)
+
+Built from two sources at the edge, into the canonical `GamepadFrame` of §2 (unchanged for the Envision):
+
+| Canonical place | From the XInput packet (20 bytes; byte 0 type, 1 length) |
+|---|---|
+| `x`, `y` / `z`, `rz` | bytes 6–7, 8–9 / 10–11, 12–13, int16 little-endian; **Y and RY negated** (XInput is up-positive, the frame down-positive), −32768 clamped to −32767 |
+| `lt`, `rt` | bytes 4, 5: `(v << 2) \| (v >> 6)` (255 → 1023) |
+| `hat` | byte 2 bits 0–3 (up, down, left, right) → 0 N … 7 NW, 8 none (opposite bits together → that axis none) |
+| buttons 1–4 | A (3.4), B (3.5), X (3.6), Y (3.7) |
+| buttons 5–6, 7–8, 9–10, 11 | LB RB (3.0, 3.1), Back Start (2.5, 2.4), LS RS (2.6, 2.7), Guide (3.2) |
+| **buttons 12–16 (G1–G5)** | **from the keyboard interface's key list**: the key the description names for each G-key (the owner's setting: key 1…key 5) |
+| button 17 (Profile) | never |
+| buttons 18–19, extra bits | never in the PC position (touchpad = Back; paddles and side buttons are copies) |
+
+- **The G-keys land on the Envision's G-key places (buttons 12–16).** With one profile library (v2 question 6), the owner's existing G1–G5 bindings and profiles then act on the Omega's G-keys from O3 on, without an Omega file: "same like Envision pro" for G1–G5.
+- The description gains `input.format: "xinput-20"` (a fixed decoder, like the Envision's `canonical-0x06`, no table on the hot path) and `gKeys: {"g1": "key 1", …}`: the owner's SCUF-app setting as data. A G-key with no entry sends nothing GDHub uses.
+- A controller held still with still sticks gives equal frames, which the sink drops as today (`VirtualPadSink.swift:568`); stick jitter (the runs saw RX/RY low bytes move by a few counts) makes new frames as on any controller.
+- The decoder is pure and engine-safe (`Sources/GDHub/Devices/Input/XInputPadDecoder.swift`, on `EngineIsolationTests`' list by name); tests on recorded packets of the owner's runs (no identifiers).
+
+### V3.3 The engine reads the Omega in the PC position (replaces §4's `GamepadHIDReader(description:)` for the Omega)
+
+- **`XInputPadReader`** (engine): opens USB interface 5 of the identity's product with the measured recipe (IOUSBHostInterface; the IN endpoint found by `IOUSBGetNextEndpointDescriptor`; the read buffer from `ioData(withCapacity:)`; `completionTimeout` 0; no start message; `destroy()` to close). It reuses the listening tap's backend (`DevUSBHostBackend` / `DevUSBHostOpened` move to an engine-safe file with no UI imports, both callers unchanged). **IN endpoint only: no OUT endpoint, no control request, no configuration change** (source scans as for `DevUSBInterfaceTap`).
+- **The interface takes one opener.** While the engine holds it, the app cannot open it. So:
+  - **Developer listening rows** on the Omega take the interface by the existing controller lease (§4 "Developer runs pin the driver"): the engine closes it, the pad goes neutral through the arbiter, and the engine opens it again when the lease ends (Stop, the run's end, the app's connection lost).
+  - **The input monitor** (mockup C) does not take it: it asks the engine for a **mirror** of the packets (a subscription over the engine link: only changed packets, at most 100 a second, only while subscribed, ended with the connection). Its chip then says "Game pad · Xbox protocol (XInput) · read by the engine". V3-Q5 asks whether this is worth it now or the monitor may pause the pad instead.
+- **`KeyListReader`** (engine): the receiver's HID keyboard interface (usage page 1, usage 6, matching from the description's identities), opened non-exclusively as `InterfaceFourReader` opens interface 4. It decodes the key list with the shared `HIDReportDescriptor` (key lists are presses since 105e425) and sets buttons 12–16 by `gKeys`. A key change makes a new frame at once, with the last XInput packet's sticks and buttons.
+- **The digits must not reach the game.** Today G1 types "1" into whatever app is in front. **`KeyMute`** (a generalisation of `ConsumerKeyMute`) sets `UserKeyMapping` on that one service, mapping exactly the `gKeys` usages (page 7: 0x70000001E … 0x700000022, as `ConsumerKeyMute` writes `HIDKeyboardModifierMappingSrc`) to 0: the same per-service property, no seize, no entitlement, the owner's real keyboard untouched; cleared when the engine stops or the device is disabled, set again at start. **To be proven before it is relied on (O3 prerequisite P2):** with the mapping set, the raw HID input report still carries the key (the Envision's mute relies on the event path only, so this is not yet shown for a key list), and nothing is typed.
+- **Presence** in the PC position: XInput packets flow continuously while the controller is linked (about 950/s, sticks idle). What happens when the controller is off or asleep is **not measured yet**: "Omega 4. Off, on, sleep and wake" must run in the PC position before O3 can install (v2's rule stands).
+- **Off switch:** `disabledDevices: ["omega"]` stops both readers and the key mute; the interface is never opened.
+- The rest of §4 stands: `PadArbiter`, the stand-down by mapping offer (the driver is never offered an Omega mapping), Envision-only parts armed by capability, status `devices`.
+
+### V3.4 What the owner gets, phase by phase (the ledger's O3 and O8 change)
+
+- **O3, PC position:** the Omega drives GDHub's game pad through the engine (App path), G1–G5 work as the Envision's G1–G5 under one library and no longer type digits, G2/G4 volume follows the owner's setting (with keys set, there is none). Omega rows 9–11 run in the PC position.
+- **O5, O7:** as v2 (per-device files; the Omega's own drawing and Mapping mode, so the Omega's G-keys can differ from the Envision's).
+- **O8 shrinks:** Profile goes to O10; the paddles and side buttons get their own places only if SCUF's app can set them to keys (V3-Q4); the touchpad has no place of its own in the PC position.
+- **The PlayStation position** becomes its own later phase (O3-PS) on the owner's word: `DescribedReportDecoder` for report 0x01 as v2 §2 had it, the touch position deciding the touchpad's two halves.
+
+### V3.5 Before O3 can start (prerequisites)
+
+- **P1. The engine may open interface 5** as a LaunchAgent: a receive-only check from the installed engine (the open result and the access check logged once), not a Terminal tool (v2's lesson of 2026-11-30). If refused, the reader stays closed and the Envision is unaffected.
+- **P2. The key mute leaves the raw report intact:** a receive-only probe sets the mapping on the receiver's keyboard service, the owner presses G1 (a listening row with a consent ask), the raw key list shows key 1, nothing is typed, and the mapping is cleared after. Then the probe is removed.
+- **P3. Omega 4 in the PC position** (presence).
+- **P4. Steam and other programs:** v2's "Omega 6" in the PC position shows whether anything else opens interface 5 (an open by someone else would keep the engine out).
+
+### V3.6 Safety rule changes (on the owner's word with the OK on v3)
+
+- Safety rule 1's exception grows a third time: besides listening rows and the input monitor, **the engine** opens interface 5 the same way (IN only) while the Omega is enabled and present.
+- **A new kind of system change:** `KeyMute` writes `UserKeyMapping` on the receiver's keyboard HID service (only the `gKeys` usages, only that service, cleared on stop). This is the same kind of write `ConsumerKeyMute` already makes on the Envision's receiver, and nothing is sent to the controller or the receiver.
+- Everything else in "Safety rules" stands: nothing in `Dext/`, `Shared/` or the driver block (O3 stays app-only, driver 25); copy before and compare after every install; **ask the owner before every install** (since 23:01, when an install cut a sitting short).
+
+### V3.7 Questions with this plan (each with every answer; asked in the OK, not one by one)
+
+- **V3-Q1. Support the PC position first** (G-keys readable, Profile not) — Yes / The PlayStation position first / Both from the start / Something else / Not sure (then: yes).
+- **V3-Q2. One profile library for both controllers** (v2 question 6), so your Envision's G1–G5 bindings work on the Omega's G-keys from O3 — One library / Separate libraries / One now, maybe separate later / Something else / Not sure (then: one library).
+- **V3-Q3. Both receivers plugged in: who drives the pad** (v2 question 5) — The one I last pressed / I plug in one at a time / The Envision always while it is on / The Omega always while it is on / I pick in GDHub / Something else / Not sure (then: last pressed).
+- **V3-Q4. Try giving the paddles and side buttons keys in SCUF's app** (for example F13–F18), as you did for G1–G5, and run a listening row to see what arrives — Yes, I'll try / No, leave them as copies / Something else / Not sure.
+- **V3-Q5. The input monitor while the engine reads the Omega** — It gets a mirror from the engine; the pad keeps working (recommended) / It pauses the pad while it reads / Hide the Xbox channel in the monitor then / Something else / Not sure (then: mirror).
+- **V3-Q6. The engine may open the Omega's Xbox-protocol interface and silence keys 1–5 from the Omega's receiver** (V3.6) — Yes / Only the reading, not the silencing / No / Something else / Not sure (then: no, and O3 waits).
+- **V3-Q7. Names** (v2 question 9) for the PC position — PlayStation names on the drawing, "what games receive" in the Mapping menu / Xbox names (the PC position's own) / Something else / Not sure.
+- v2's questions 1 (off and on: asked inside Omega 4), 7, 10, 11 and 13–17 stand where v2 put them; 2 and 3 are answered by the sittings (the owner moved the switch and used the cable); 8 is V3-Q1; 12 is answered above (ignore Profile until O10); 16 is answered by the measurement (the touchpad is Back in the PC position); 18 is answered by the owner's setting (with keys set, G2/G4 send no volume).
+
 
 ## Why
 
@@ -543,13 +628,13 @@ Models (the owner's rule):
 |---|---|---|---|---|---|
 | 1 | O0 | Plan, reviews, the owner's OK, mockup A | Reviews folded in (this v2). **The owner's OK on plan v2, quoted in "Answers".** The "Before O1" answers quoted (question 4 was answered on mockup A v1, 12:48). Mockup A approved. This plan, the protocol doc and the captures committed after the scan. HANDOFF gets an "in flight" entry. No-hands baselines recorded in the protocol doc: `sdlmatch` (done today), `gcprobe`, the personality scan, the other programs on the receiver | The OK; four short answers; a look at mockup A | ✅ done 2026-12-05 12:57 ("apprall") |
 | 2 | O1 | Listening tools (app-only) | `scripts/tools/commit-scan.py` first; the sidebar list with the Omega (description step 0: id, name, identities; a registry-only watch) and its page without a drawing; the picker per controller with "Every controller"; `DevRawTap`, the USB watcher, the raw record step, the template `device` and `match` fields, the gates, Omega 1–7 with their answer lists, `raw-survey.py`, serial redaction, `hidcap` arguments, the Python readers' refusal, `developer-mode-files.md`. Installed; owner's files equal to their copies; engine steady for 30 s; the open result logged | None, unless macOS asks for an approval in System Settings | ✅ done 2026-12-05 14:38 (installed app-only, driver 25; see "O1 result") |
-| 3 | O2 | The owner's listening sittings; findings; plan v3 | Omega 1–4, then 29–31 as allowed. Results written into the protocol doc and "Results" here. Decided: the button table, the presence rule, where extras show, battery in the report or not, the identity to support first. **Gate:** if no readable position gives paddles, side buttons and G-keys bits of their own, the owner chooses how to go on (see Risks). Plan v3 reviewed; the "before O3" questions answered; **the owner's OK on plan v3, quoted** | **Yes**, about 30 min in two sittings; the answers; the OK | ▶ current (waiting for the owner's sittings) |
-| 4 | O3 | The Omega drives the game pad (engine, App path; app-only) | Description step 1 and `omega-device.json`; `DescribedReportDecoder`; the layout guard; a reader, presence and meter per device; `PadArbiter` with the gate, the start rule, the pin and the 2 s re-arm; the stand-down by mapping offer; `composed(bindings:)`; `disabledDevices`; status `devices` and the strip line (mockup A); per-device run mapping; Omega 9–11 built. Installed; engine log shows the Omega reader open and its access result. **Cannot install without Omega 4's presence rule** | The Envision plugged in once: "1. Full check" on Driver | planned |
+| 3 | O2 | The owner's listening sittings; findings; plan v3 | Omega 1, 2 (both positions), 7 and 8 (both positions) run; findings in the protocol doc and "Results". **Gate answered in "Plan v3 (after O2)": the PC position first** (G-keys readable as keys 1–5 with the owner's SCUF-app setting; Profile in no position). Left: V3.5's P1–P4 checks (Omega 4 and 6 in the PC position), v3 reviewed, V3.7's answers and **the owner's OK on plan v3, quoted** | **Yes**: Omega 4 and 6 in the PC position, the P2 row; the answers; the OK | ▶ current (plan v3 drafted 2026-12-05 23:4x) |
+| 4 | O3 | The Omega drives the game pad in the PC position (engine, App path; app-only) | V3.2–V3.3: `XInputPadDecoder`, `XInputPadReader` (interface 5, IN only, the shared host backend), `KeyListReader` and `gKeys` into buttons 12–16, `KeyMute` for the `gKeys` usages; the lease for listening rows and the engine mirror for the monitor (as V3-Q5 says); description step 1 and `omega-device.json` (`input.format`, `gKeys`); a presence and meter per device; `PadArbiter` with the gate, the start rule, the pin and the 2 s re-arm; the stand-down by mapping offer; `composed(bindings:)`; `disabledDevices`; status `devices` and the strip line (mockup A); Omega 9–11 built for the PC position. Installed (asked first); the engine log shows the interface's open result. **Cannot install without P1–P4 (V3.5)** | The Envision plugged in once: "1. Full check" on Driver | planned |
 | 5 | O4 | The owner plays with the Omega | Omega 9, 10 (and 33) pass; Omega 6 again with GDHub's pad on; the owner's word after play. Fixes go in as app-only installs, between phases | **Yes** | planned |
 | 6 | O5 | Devices as data, step 2 (app-only, no visible change) | `DeviceFiles` and per-device stores; `HardwareDescription.files` retired as a source; no sender without a control channel; the control lists in the description (§6's table); `EnvisionProDevice` → `ControllerDevice` (a mechanical commit of its own, `EngineIsolationTests` paths updated); the three `HIDMonitor` fixes; interface 4's matching from the description. Installed; every Envision file equal to its copy; nothing on screen changed | "1. Full check" on Driver, with the Envision plugged in | planned |
 | 7 | O6 | Mockup B | `docs/mockups/omega-devices.html` approved. Can be drawn from O2 on (docs only) | Review; the "before O7" questions | planned |
 | 8 | O7 | The Omega in the window (app-only) | Mockup B built: the Omega's drawing on its page, menus following the selection, Omega layout, pictures and descriptions, capability gates, Learn and Mapping on the Omega, the engine watching the Omega's mapping file; Omega 12, 13 and 9 v2 | Check the drawing; Omega 12, 13; "1. Full check" on Driver | planned |
-| 9 | O8 | Extras from the findings (app-only) | Scope set from O2: paddles, side buttons and G-keys in the frame (with the echo tables of §6 if they echo); the G2–G4 choice; the touchpad's choices; the Profile button if wanted; the PC position as a second identity if it shows more. **Mockup B updated and approved first.** Each with its own rows | Its rows; "1. Full check" on Driver | planned |
+| 9 | O8 | Extras from the findings (app-only) | Scope set by O2 and V3.4: the G-keys are done in O3; paddles and side buttons get places of their own only if SCUF's app can set them to keys (V3-Q4, a listening row first); Profile moves to O10; the touchpad has no place of its own in the PC position. The PlayStation position as a second identity (O3-PS) on the owner's word. **Mockup B updated and approved first.** Each with its own rows | Its rows; "1. Full check" on Driver | planned |
 | 10 | O9 | The driver path for the Omega (**on the owner's word**) | Sub-plan reviewed; mockup for the Driver menu's wording; built on a branch; the swap by §7.1 with §9's changes; Omega 9–11 on Driver shadow, then Driver; "1. Full check" on Driver for the Envision | **Yes**: the swap, power cycles, the receiver replug | planned (conditional) |
 | 11 | O10 | The vendor channel: lights, battery, keys (**on the owner's word**) | Sub-plan reviewed; the capture first; GET-only discovery; each write area after its own consented test; mockup B updated first | **Yes** | planned (conditional) |
 | 12 | O11 | Results, docs, HANDOFF | Protocol doc final; ledger closed; HANDOFF; a "devices as data" section in ARCHITECTURE; pushed | None | planned |
