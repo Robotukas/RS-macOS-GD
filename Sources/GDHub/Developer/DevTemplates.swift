@@ -66,9 +66,13 @@ enum DevTemplates {
     /// Envision's list shows it. Nothing is copied anywhere, so a fix shipped in the app reaches every Mac.
     static func load(device: String = DeviceRegistry.envisionID, bundle: Bundle = .module, folder: URL? = nil, layout: ControlLayout?,
                      hardware: HardwareDescription = .bundled, lights: LightsDescription = .bundled) -> [DevTemplateEntry] {
+        // "Every controller" rows decode the controller's input, so a controller GDHub cannot decode yet (a listed one) does not see them:
+        // hidden, not greyed. They appear on it when it joins `decodableDevices`.
+        let decodes = decodableDevices.contains(device)
         func belongs(_ e: DevTemplateEntry) -> Bool {
             guard let t = e.template else { return device == DeviceRegistry.envisionID }
-            return t.deviceID == device || t.isForEveryController
+            if t.isForEveryController { return decodes }
+            return t.deviceID == device
         }
         var entries: [DevTemplateEntry] = []
 

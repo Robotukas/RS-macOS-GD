@@ -191,7 +191,7 @@ enum DevJudge {
 
         guard let kind = step.devKind else { return done(.inconclusive("unknown kind \"\(step.kind)\""), "The step has a kind this build cannot judge.") }
         // A record step has nothing to judge: the runner stores the receiver's reports and says so.
-        if kind == .record { return done(.recorded("nothing was judged"), "Recorded; nothing was judged.") }
+        if kind == .record || kind == .listen { return done(.recorded("nothing was judged"), "Recorded; nothing was judged.") }
         if input.matchedCount != 1 {
             return done(.inconclusive("reader matched \(input.matchedCount) pads"),
                         "The pad reader must see exactly one GDHub pad to judge a step; it saw \(input.matchedCount).")
@@ -216,7 +216,7 @@ enum DevJudge {
             outcome = tl.judgeDigital(input, entry: entry, rules: rules, metrics: &metrics)
             if let want = step.expect?.volumeExpectation { outcome = applyVolume(want, to: outcome, input: input) }
         case .held: outcome = tl.judgeHeld(input, rules: rules, metrics: &metrics)
-        case .record: return done(.recorded("nothing was judged"), "Recorded; nothing was judged.")
+        case .record, .listen: return done(.recorded("nothing was judged"), "Recorded; nothing was judged.")
         // Questions and the power step are never judged on the pad (the run core does not hand them to the judge).
         case .ask, .power: return done(.recorded("nothing was judged"), "Nothing on the pad is judged for this kind of step.")
         }
@@ -279,7 +279,7 @@ enum DevJudge {
     private static func latencyWatch(_ input: Input, kind: DevKind, timeline tl: Timeline, rules: Rules) -> DevLatency.Watch? {
         let step = input.step
         switch kind {
-        case .rest, .record, .ask, .power:
+        case .rest, .record, .ask, .power, .listen:
             return nil
         case .stick:
             switch step.controls.first {

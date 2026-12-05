@@ -324,6 +324,94 @@ struct DevLiveStrip: View {
     }
 }
 
+// MARK: - Listening run
+
+/// The live line of a listening run (mockup omega-discovery, section 2): what is being listened to, then on its own line what moved.
+struct DevListenStrip: View {
+    @ObservedObject var session: DevSession
+
+    var body: some View { DevListenStripContent(live: session.live?.listen ?? DevListenLive()) }
+}
+
+/// The strip as a value of what it shows, so a test can lay it out.
+struct DevListenStripContent: View {
+    let live: DevListenLive
+
+    /// The words of the items, as drawn: "listening SCUF …", "ids 1B1C:3A29", "interfaces 2", "reports in 250/s", "others holding it 3".
+    static func items(_ l: DevListenLive) -> [(name: String, value: String)] {
+        [("listening", l.product.isEmpty ? "–" : l.product),
+         ("ids", l.ids.isEmpty ? "–" : l.ids),
+         ("interfaces", "\(l.interfaces)"),
+         ("reports in", String(format: "%.0f/s", l.reportsPerSecond)),
+         ("others holding it", "\(l.holders)")]
+    }
+
+    /// The text of the second line; "nothing yet" until a press-class bit moves.
+    static func movedText(_ l: DevListenLive) -> String { l.whatMoved.isEmpty ? "nothing yet" : l.whatMoved }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            DevFlowLayout(spacing: 16) {
+                ForEach(Array(Self.items(live).enumerated()), id: \.offset) { _, item in
+                    HStack(spacing: 4) {
+                        Text(item.name).foregroundStyle(.secondary)
+                        Text(item.value).bold()
+                    }
+                }
+            }
+            // Its own line, wrapping: the longest form names several bytes that move by themselves.
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text("what moved").foregroundStyle(.secondary)
+                Text(Self.movedText(live)).bold().fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+            }
+            .accessibilityIdentifier("listen.moved")
+        }
+        .font(.system(.caption, design: .monospaced))
+        .padding(.vertical, 5)
+        .padding(.horizontal, 9)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.black.opacity(0.25), in: RoundedRectangle(cornerRadius: 7))
+        .padding(.horizontal)
+    }
+}
+
+/// Where the drawing would be: the step's title large, and a short "seen this step" list. Shown on a listed controller's page while a
+/// listening run is on.
+struct DevListenWords: View {
+    @ObservedObject var session: DevSession
+
+    /// "step 3 of 9" (nil before the first step).
+    static func position(index: Int?, of total: Int) -> String? {
+        guard let index, total > 0 else { return nil }
+        return "step \(index + 1) of \(total)"
+    }
+
+    var body: some View {
+        let live = session.live?.listen
+        VStack(alignment: .leading, spacing: 6) {
+            Text(session.instruction.title.isEmpty ? "Get ready…" : session.instruction.title)
+                .font(.system(size: 28, weight: .heavy))
+                .fixedSize(horizontal: false, vertical: true)
+            if let p = Self.position(index: session.currentStepIndex, of: session.chips.first?.chips.count ?? 0) {
+                Text(p).foregroundStyle(.secondary)
+            }
+            if let seen = live?.seen, !seen.isEmpty, session.isRunning {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Seen this step").font(.caption).foregroundStyle(.secondary)
+                    ForEach(Array(seen.enumerated()), id: \.offset) { _, line in
+                        Text("• " + line).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .padding(.top, 4)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 20)
+        .accessibilityIdentifier("listen.words")
+    }
+}
+
 // MARK: - Chips
 
 /// Wraps its children onto as many lines as the width needs.
@@ -485,7 +573,7 @@ struct DevPanel: View {
                 DevInstructionBox(session: session)
             }
             if session.isRunning {
-                DevLiveStrip(session: session)
+                if session.isListeningRun { DevListenStrip(session: session) } else { DevLiveStrip(session: session) }
             }
             if !session.chips.isEmpty {
                 DevChips(session: session)

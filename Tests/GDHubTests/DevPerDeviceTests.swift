@@ -134,15 +134,15 @@ final class DevPerDeviceTests: XCTestCase {
     }
 
     func testAListeningTemplateMayOnlyHaveTheListeningKindsAndNoControls() {
-        XCTAssertEqual(DevTemplate.listeningKinds, [.ask], "the next sub-step adds its record kind to this one list")
+        XCTAssertEqual(DevTemplate.listeningKinds, [.ask, .listen], "the questions and the listening record step, and nothing else")
         let t = listening(steps: [ask("q1"), digital("d1"), DevStep(id: "r1", kind: .rest, title: "Rest"),
                                   DevStep(id: "p1", kind: .power, title: "Power"), DevStep(id: "rec", kind: .record, controls: ["a"], title: "Rec")])
         XCTAssertEqual(t.validate(layout: nil), [
-            "listen.json step 2: a listening template may only have ask steps, not digital",
+            "listen.json step 2: a listening template may only have ask or listen steps, not digital",
             "listen.json step 2: a listening template's steps take no controls (it names them in words)",
-            "listen.json step 3: a listening template may only have ask steps, not rest",
-            "listen.json step 4: a listening template may only have ask steps, not power",
-            "listen.json step 5: a listening template may only have ask steps, not record",
+            "listen.json step 3: a listening template may only have ask or listen steps, not rest",
+            "listen.json step 4: a listening template may only have ask or listen steps, not power",
+            "listen.json step 5: a listening template may only have ask or listen steps, not record",
             "listen.json step 5: a listening template's steps take no controls (it names them in words)",
         ])
         // With a layout the controls are still refused for a listening template (no layout is used for it).
@@ -192,13 +192,10 @@ final class DevPerDeviceTests: XCTestCase {
         XCTAssertFalse(envision.contains { $0.id == "hear" }, "another controller's local file is not in the Envision's list")
 
         let list = DevTemplates.load(device: otherID, folder: dir, layout: layout)
-        XCTAssertEqual(list.map(\.id), ["all", "hear"], "no built-ins yet; Every controller, then its local row")
-        XCTAssertEqual(list.map(\.source), [.local, .local])
+        XCTAssertEqual(list.map(\.id), ["hear"], "no built-ins yet; Every controller rows decode input, so a controller GDHub cannot decode does not list them")
+        XCTAssertEqual(list.map(\.source), [.local])
         XCTAssertTrue(list.allSatisfy(\.isRunnable), "\(list.map(\.problems))")
         XCTAssertEqual(list.last?.template?.match?.productIds, [0x3a29])
-
-        // The "any" template is in both lists.
-        XCTAssertEqual(envision.first { $0.id == "all" }?.template, list.first { $0.id == "all" }?.template)
     }
 
     func testALocalFileOnlyOverridesABuiltInOfItsOwnController() throws {
@@ -252,8 +249,9 @@ final class DevPerDeviceTests: XCTestCase {
     func testEachControllersListIsNumberedFromOne() throws {
         let dir = try folder([listening("hear"), listening("hear-more"), DevTemplate(id: "all", title: "All", device: "any", steps: [ask()])])
         let list = DevTemplates.load(device: otherID, folder: dir, layout: layout)
-        XCTAssertEqual(DeveloperBar.numbers(list), ["all": 1, "hear": 2, "hear-more": 3])
-        XCTAssertEqual(DeveloperBar.sections(list, controllerName: other.displayName).map(\.title), ["Every controller", "Local"])
+        XCTAssertEqual(DeveloperBar.numbers(list), ["hear": 1, "hear-more": 2])
+        XCTAssertEqual(DeveloperBar.sections(list, controllerName: other.displayName).map(\.title), ["Local"],
+                       "the Every controller group is hidden, not empty, on a controller GDHub cannot decode")
     }
 
     /// The Envision's picker as today: rows 1 to 24 in the built-in order with today's titles, then the owner's local row 25.
@@ -314,7 +312,7 @@ final class DevPerDeviceTests: XCTestCase {
         return (host, session)
     }
 
-    func testASessionOnAListedHostLoadsItsRowsAndBlocksStartWithTheReason() throws {
+    func testASessionOnAListedHostLoadsItsRowsAndAListeningRowCanStart() throws {
         let envisionLocal = DevTemplate(id: "mine", title: "Mine", steps: [ask()])
         let (_, session) = try listedSession([listening("hear"), envisionLocal])
         XCTAssertTrue(session.isListed)
@@ -324,11 +322,8 @@ final class DevPerDeviceTests: XCTestCase {
         XCTAssertEqual(session.selectedTemplateID, "hear")
         XCTAssertEqual(session.pathsNote, "Listening only")
         XCTAssertTrue(session.targets.isEmpty, "a listening row switches no input path")
-        XCTAssertEqual(session.startBlockReason, "Listening runs come with the listening tool (next step)")
-        XCTAssertFalse(session.canStart)
-        session.start()
-        XCTAssertFalse(session.isRunning)
-        XCTAssertEqual(session.hint, DevSession.listeningBlock)
+        XCTAssertNil(session.startBlockReason, "a listening row can run on its own controller's page (the tap is a fake in tests)")
+        XCTAssertTrue(session.canStart)
         XCTAssertEqual(session.state, .idle)
     }
 
@@ -347,10 +342,24 @@ final class DevPerDeviceTests: XCTestCase {
     }
 
     func testARowThatNeedsDecodingCannotStartOnAListedHost() throws {
+        let decode = DevTemplate(id: "decode-me", title: "Decode", device: otherID, steps: [digital()])
+        let (_, session) = try listedSession([decode])
+        XCTAssertEqual(session.templates.map(\.id), ["decode-me"])
+        XCTAssertNotNil(session.startBlockReason, "its own file says it cannot be run: only a listening row may name this controller")
+        XCTAssertFalse(session.canStart)
+    }
+
+    /// "Every controller" rows decode the controller's input: a controller GDHub cannot decode does not list them. Hidden, not greyed, so
+    /// they are not in its list at all and the picker has no such section. The Envision, which GDHub decodes, still lists them; the switch
+    /// is `DevTemplates.decodableDevices`.
+    func testEveryControllerRowsAreHiddenOnAControllerGDHubCannotDecode() throws {
         let everyone = DevTemplate(id: "all", title: "All", device: "any", steps: [digital()])
-        let (_, session) = try listedSession([everyone])
-        XCTAssertEqual(session.templates.map(\.id), ["all"], "Every controller rows are in the list")
-        XCTAssertEqual(session.startBlockReason, DevSession.cannotDecodeBlock)
+        let (_, session) = try listedSession([everyone, listening("hear")])
+        XCTAssertEqual(session.templates.map(\.id), ["hear"])
+        XCTAssertFalse(DevTemplates.decodableDevices.contains(otherID))
+        XCTAssertEqual(DeveloperBar.sections(session.templates, controllerName: session.deviceName).map(\.title), ["Local"])
+        let envision = DevTemplates.load(folder: try folder([everyone]), layout: layout)
+        XCTAssertTrue(envision.contains { $0.id == "all" }, "the Envision lists it")
     }
 
     func testListedDeveloperModeBeginsAndEndsWithoutTouchingTheEnvision() throws {

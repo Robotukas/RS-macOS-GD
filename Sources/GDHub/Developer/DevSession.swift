@@ -73,8 +73,8 @@ final class DevSession: ObservableObject {
 
     private static let log = Logger(subsystem: "com.interlinked.gdhub", category: "devmode")
     static let lastTemplateKey = "devLastTemplate"
-    /// What Start says for a listening row until the listening tool exists (the next sub-step); it replaces this block.
-    static let listeningBlock = "Listening runs come with the listening tool (next step)"
+    /// What Start says on the Envision's page for a listening row: it listens to a controller GDHub cannot decode, on that controller's page.
+    static let listeningElsewhereBlock = "A listening row runs on the page of a controller GDHub cannot decode yet"
     /// What Start says on a listed controller for a row that has to decode its input.
     static let cannotDecodeBlock = "GDHub cannot decode this controller yet; only its listening rows can run"
     static let lastTargetKey = "devLastTarget"
@@ -121,6 +121,8 @@ final class DevSession: ObservableObject {
     @Published private(set) var isDialogueStep = false
     /// The run is over and the controller is being given back; the report is written when that is done.
     @Published private(set) var isRestoring = false
+    /// The run (or the last one) listens to a controller GDHub cannot decode: the page shows the step's words instead of a drawing.
+    @Published private(set) var isListeningRun = false
 
     // Choices.
     @Published private(set) var targets: [DevTarget] = []
@@ -204,6 +206,13 @@ final class DevSession: ObservableObject {
     /// Where templates are read from and reports go; nil = the support folder (tests pass their own).
     private let templateFolder: URL?
     private let reportDirectory: URL?
+    /// A listening run's tap and USB watcher: made at Start, closed at the end, at Stop and at termination, and nowhere else. The
+    /// factories are the real ones; the unit tests pass fakes. `nextRawSource` keeps interface numbers unique over the session's re-runs.
+    private let rawTapFactory: @MainActor (DevMatch, Int) -> DevRawTapping
+    private let usbWatcherFactory: @MainActor (Int) -> DevUSBWatching
+    private var rawTap: DevRawTapping?
+    private var usbWatcher: DevUSBWatching?
+    private var nextRawSource = 0
 
     init(device: EnvisionProDevice, driver: DriverManager, reader: VirtualPadReader = VirtualPadReader(),
          pathControl: DevInputPathControlling = DevInputPathControl(), defaults: UserDefaults = .standard,
@@ -218,6 +227,8 @@ final class DevSession: ObservableObject {
         self.defaults = defaults
         self.templateFolder = templateFolder
         self.reportDirectory = reportDirectory
+        self.rawTapFactory = { DevRawTap(match: $0, firstSource: $1) }
+        self.usbWatcherFactory = { DevUSBWatcher(vendorId: $0) }
         reader.open()
         reloadTemplates()
         refreshTargets()
@@ -227,17 +238,21 @@ final class DevSession: ObservableObject {
     /// The session of a listed controller's page. It has no layout, mapping, frames or taps; it never opens the pad reader and never
     /// touches the input path, and it reads the driver only to know the build for a report. Its picker is that controller's rows only.
     init(listed: ListedDevice, driver: DriverManager, defaults: UserDefaults = .standard, templateFolder: URL? = nil,
-         reportDirectory: URL? = nil) {
+         reportDirectory: URL? = nil, pathControl: DevInputPathControlling = DevInputPathControl(),
+         rawTapFactory: (@MainActor (DevMatch, Int) -> DevRawTapping)? = nil,
+         usbWatcherFactory: (@MainActor (Int) -> DevUSBWatching)? = nil) {
         self.listedHost = listed
         self.deviceID = listed.id
         self.deviceName = listed.displayName
         self.driver = driver
         self.reader = VirtualPadReader()            // never opened: this session reads no pad
-        self.pathControl = DevInputPathControl()    // never used: a listening row switches no path
+        self.pathControl = pathControl              // never used: a listening row switches no path
         self.volumeObserver = CoreAudioVolumeObserver()
         self.defaults = defaults
         self.templateFolder = templateFolder
         self.reportDirectory = reportDirectory
+        self.rawTapFactory = rawTapFactory ?? { DevRawTap(match: $0, firstSource: $1) }
+        self.usbWatcherFactory = usbWatcherFactory ?? { DevUSBWatcher(vendorId: $0) }
         reloadTemplates()
     }
 
@@ -293,6 +308,7 @@ final class DevSession: ObservableObject {
         device?.frameTap = nil
         device?.profileSlotTap = nil
         stopVolumeWatch()
+        stopListening()
         if listedHost == nil { reader.close() }
     }
 
@@ -376,7 +392,8 @@ final class DevSession: ObservableObject {
         guard let entry = selectedEntry else { return "No template selected" }
         guard let template = entry.template else { return entry.errors.first ?? "The template cannot be read" }
         if !entry.errors.isEmpty { return entry.errors[0] }
-        if template.isListening { return Self.listeningBlock }
+        // A listening row belongs to a listed controller's page; the Envision's session never runs one.
+        if template.isListening { return Self.listeningElsewhereBlock }
         if template.paths != nil, driver.mode == .inApp {
             return "This template switches who drives the controller, which needs the background engine; in-app mode has none."
         }
@@ -394,13 +411,13 @@ final class DevSession: ObservableObject {
         return DevRequirementCheck.startBlock(template: template, mapping: device.mapping, layout: layout)
     }
 
-    /// A listed controller's session reads nothing of the engine, the path or the pad, so only the row decides. Until the listening tool
-    /// exists no row runs: a listening row is blocked with its reason, any other row cannot be decoded.
+    /// A listed controller's session reads nothing of the engine, the path or the pad, so only the row decides: a listening row can run
+    /// (it reads the raw tap), any other row has to decode the controller's input, which GDHub cannot do yet.
     private func computeListedStartBlock() -> String? {
         guard let entry = selectedEntry else { return "No template selected" }
         guard let template = entry.template else { return entry.errors.first ?? "The template cannot be read" }
         if !entry.errors.isEmpty { return entry.errors[0] }
-        if template.isListening { return Self.listeningBlock }
+        if template.isListening, template.deviceID == deviceID { return nil }
         return Self.cannotDecodeBlock
     }
 
@@ -412,6 +429,10 @@ final class DevSession: ObservableObject {
         guard !isRunning, !isStarting else { return }
         updateStartBlock()
         if let why = startBlockReason { hint = why; return }
+        if listedHost != nil {
+            if let template = selectedEntry?.template { launchListening(template: template) }
+            return
+        }
         guard let device, let layout = device.layout, let target = selectedTarget,
               let template = selectedEntry?.template else { return }
         // A template that asks the controller for something runs under a lease of the takeover guard. Without one the run does
@@ -527,6 +548,58 @@ final class DevSession: ObservableObject {
         }
     }
 
+    /// The start of a listening run on a listed controller's page. No layout, mapping, pad reader, input path or lease is involved: the
+    /// core is told the run listens (its target is `.inApp`, which arms and snapshots nothing), and the taps open when it says capture.
+    private func launchListening(template: DevTemplate) {
+        error = nil
+        hint = nil
+        restoreNote = nil
+        lastReportURL = nil
+        lastReport = nil
+        core = DevRunCore()
+        let mapping = ControlMapping()
+        let now = LatencyMeter.nowNs()
+        let s = DevRunSetup(target: .inApp, template: template, steps: DevResolvedStep.listening(template: template), mapping: mapping,
+                            header: makeHeader(template: template, mapping: mapping), startedAt: Date(), t0Ns: now, nowNs: now)
+        setup = s
+        send(.start(s))
+        if !core.isRunning { hint = "The run did not start." }
+    }
+
+    /// Opens the raw tap and the USB watcher for the run's template, and feeds what they say to the core. Only a listening run calls it.
+    private func startListening() {
+        guard rawTap == nil, let match = setup?.template.match else { return }
+        let tap = rawTapFactory(match, nextRawSource)
+        tap.onInterface = { [weak self] change, t in
+            // Interface numbers stay unique over the session's re-runs: the next tap starts where this one stopped.
+            if case .attached(let info) = change { self?.nextRawSource = max(self?.nextRawSource ?? 0, info.src + 1) }
+            self?.send(.deviceInterface(change, tNs: t))
+        }
+        tap.onReport = { [weak self] src, id, bytes, t in self?.send(.deviceReport(src: src, id: id, bytes: bytes, tNs: t)) }
+        rawTap = tap
+        let watcher = usbWatcherFactory(match.vendorId)
+        watcher.onObservation = { [weak self] o, t in self?.send(.usbObservation(o, tNs: t)) }
+        usbWatcher = watcher
+        watcher.start()
+        tap.start()
+    }
+
+    /// Closes the tap and the watcher (the end of the run, Stop, termination). Safe to call when they are closed.
+    private func stopListening() {
+        if let tap = rawTap {
+            tap.stop()
+            tap.onInterface = nil
+            tap.onReport = nil
+        }
+        rawTap = nil
+        usbWatcher?.stop()
+        usbWatcher?.onObservation = nil
+        usbWatcher = nil
+    }
+
+    /// Whether the listening tap is open now (the unit tests ask).
+    var isListeningTapOpen: Bool { rawTap != nil }
+
     /// The run's hold on the controller is over (after the report is written, or when a start was refused).
     private func endLease() {
         guard let l = lease else { return }
@@ -598,6 +671,7 @@ final class DevSession: ObservableObject {
         hint = nil
         restoreNote = nil
         wroteAnyPath = false
+        if listedHost != nil { return }                     // a listening run feeds nothing of the pad
         drainReader()
         feedCurrentInputs()
         send(.profileSlot(device?.lastProfileSlot, tNs: LatencyMeter.nowNs()))
@@ -671,9 +745,10 @@ final class DevSession: ObservableObject {
     }
 
     private func pumpOnce() {
-        drainReader()
+        // A listed controller's session never touches the pad reader.
+        if listedHost == nil { drainReader() }
         let now = LatencyMeter.nowNs()
-        if now &- lastIdentityCheck > 1_000_000_000 {
+        if listedHost == nil, now &- lastIdentityCheck > 1_000_000_000 {
             lastIdentityCheck = now
             reader.reopenIfIdentityChanged()
         }
@@ -695,7 +770,10 @@ final class DevSession: ObservableObject {
         for action in actions {
             switch action {
             case .setCapture(let on):
-                if on {
+                if setup?.template.isListening == true {
+                    // A listening run reads the raw tap; there is no pad, no frame tap and no volume watch.
+                    if on { startListening() } else { stopListening() }
+                } else if on {
                     device?.frameTap = { [weak self] f, t in MainActor.assumeIsolated { self?.onFrame(f, t) } }
                     device?.profileSlotTap = { [weak self] slot, t in MainActor.assumeIsolated { self?.send(.profileSlot(slot, tNs: t)) } }
                     startVolumeWatch()
@@ -902,6 +980,7 @@ final class DevSession: ObservableObject {
         device?.frameTap = nil
         device?.profileSlotTap = nil
         stopVolumeWatch()
+        stopListening()
         var parts: [String] = []
         if let t = hint, !t.isEmpty, t.hasPrefix("The pad reader") { parts.append(t) }
         if let note = core.standDownNote { parts.append(note) }
@@ -939,6 +1018,7 @@ final class DevSession: ObservableObject {
         if usesController != core.rerunBlocked { usesController = core.rerunBlocked }
         if isDialogueStep != core.isDialogueStep { isDialogueStep = core.isDialogueStep }
         if isRestoring != core.isRestoring { isRestoring = core.isRestoring }
+        if isListeningRun != core.isListening { isListeningRun = core.isListening }
         let newChips = buildChips()
         if chips != newChips { chips = newChips }
         let results = core.results.map { $0.compactMap { $0 } }
@@ -1007,7 +1087,7 @@ final class DevSession: ObservableObject {
             if let times = rs.step.expect?.times, rs.step.devKind == .digital || rs.step.devKind == .trigger { text = expected.summary(times: times) }
             // A held step watches one item (a trigger has no place in the expected buttons).
             if rs.step.devKind == .held { text = DevJudge.heldSummary(step: rs.step, expected: expected) }
-            if rs.step.devKind == .record || rs.step.devKind == .ask || rs.step.devKind == .power { text = recordExpected }
+            if rs.step.devKind == .record || rs.step.devKind == .ask || rs.step.devKind == .power || rs.step.devKind == .listen { text = recordExpected }
             if rs.builtInEcho { text = builtInEchoExpected }
             if !rs.background.isEmpty {
                 background = rs.background.sorted().map(\.ownerName).joined(separator: " and ")
@@ -1041,9 +1121,13 @@ final class DevSession: ObservableObject {
         case .inApp: h.guiMode = "inApp"
         case .displayOnly: h.guiMode = "displayOnly"
         }
-        h.padIdentity = reader.openedIdentityID ?? VirtualPadReader.activeIdentity().id
-        h.vpadMaxRateHz = VirtualPadSink.runtimeMaxRateHz()
-        h.xlateCore = VirtualPadSink.runtimeXlateCore() == .swift ? "swift" : "c"
+        if template.isListening {
+            // A listening run reads no pad and decodes nothing: these fields stay empty, and `usbDevice` carries what was read.
+        } else {
+            h.padIdentity = reader.openedIdentityID ?? VirtualPadReader.activeIdentity().id
+            h.vpadMaxRateHz = VirtualPadSink.runtimeMaxRateHz()
+            h.xlateCore = VirtualPadSink.runtimeXlateCore() == .swift ? "swift" : "c"
+        }
         h.mapping = mapping
         h.mappingHash = DevRunReportStore.mappingHash(mapping)
         h.templateId = template.id
