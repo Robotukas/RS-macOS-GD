@@ -800,6 +800,13 @@ Short answers are fine, and you can always just type your own. They are asked a 
 - Seen running by the assistant: the engine and the install checks. **Not seen on screen by the assistant:** the sidebar with the Omega, its page, its Developer mode and the listening rows; the real tap and USB watcher have only run in tests. The owner's first sitting (Omega 1) is their first real run.
 - Questions 1–3 ("Before O1") stay open in chat; Omega 4, 5 and 7 ask for consent inside the row.
 
+### During O2 (2026-12-05)
+
+- **The PC position** was found in the first sitting (receiver 3A2A, the game pad on an XInput interface macOS cannot read); the owner moved the switch to PlayStation. Protocol doc updated.
+- **Window fix** (ecbd80d, installed 15:27): the Omega page forced the window taller than the screen once a step's "seen" list filled; it now reuses the Envision page's layout.
+- **The Omega's drawing** (a943264, mockup B v2) and the **listening-tap handle fix** (5a9e56c) installed 16:38, app-only, driver 25: files equal to their copies, engine steady, no crash report, nothing written to the data folder for the Omega, no handle left on the receiver. Seen on screen by the assistant: the Omega page with its four pictures and labels. Not yet seen: a step's button lit during a run (the owner's next run).
+- Results so far: Omega 1 complete (protocol doc); Omega 2 recorded to step 19 of 53 (D-pad, face buttons, L1/R1, L2/R2 digital bits, L3/R3, as Sony's layout); its rerun on the new build (54 steps, two touchpad steps) is next.
+
 ## Not in this plan
 
 - Motion sensors and touch positions as inputs (unless question 16 asks for touch).
