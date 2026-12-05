@@ -133,6 +133,25 @@ side buttons fitted; trigger stops present on both triggers.
   button it copies, a side button from L1/R1, and the G-keys and Profile cannot be seen at all. This is the O2 gate of
   `docs/plans/omega-plan.md`.
 
+## G-keys and Profile (Omega 8, 2026-12-05 17:35)
+
+The owner's run of "Omega 8. G-keys and Profile: what each one does (listen only)", with the receiver's sound device
+watched read-only. No headset was plugged into the controller's jack; the Mac's sound went to its own speakers.
+
+- **No HID report** for G1–G5 or Profile, on either interface (as in Omega 2).
+- **No sound change** on the receiver's output device ("SCUF OMEGA WIRELESS RECEIVER", 2 channels) for G4 or G2 pressed
+  once and three times: its volume and mute stayed as they were. The only sound event of the run was the owner switching
+  the Mac's default output.
+- **G3:** no change seen; the receiver's input device (the controller's mic, 1 channel, a separate CoreAudio device with
+  the same name) was **not** watched in this run (a gap in the watch: only one of the two same-named devices was picked up).
+  The owner: the mute light was as at the start after the second press; no sidetone (no headset).
+- **G1, G5:** nothing ("Empty/Programmable" by default, SCUF's manual).
+- **Profile:** the light changed colour; nothing reached the Mac.
+
+So in the PlayStation position, without a headset on the controller, the G-keys and Profile act inside the controller
+only. GDHub can see G1/G5 only once they are assigned on the controller to a standard button, and then only as that
+button. G2/G4 may still change the volume of a headset plugged into the controller (not tested).
+
 ## The PC position, measured (2026-12-05 14:56)
 
 During the owner's first run of "Omega 1. Is the controller linked? (rest, hands, PS)" the receiver showed as
