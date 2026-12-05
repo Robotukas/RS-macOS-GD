@@ -180,6 +180,27 @@ SteelSeries GG/Engine).
 So in the PC position G2 and G4 are separate, readable keys (like the Envision's G-keys on its interface 4), while the
 game pad itself is the XInput interface 5 (not readable as HID).
 
+## Every control in the PC position, XInput read (Omega 2, 2026-12-05 20:29)
+
+The owner's run of "Omega 2" with the receiver in the PC position (1B1C:3A2A), reading the XInput interface:
+
+| Control | XInput (interface 5, 20-byte report) |
+|---|---|
+| D-pad | byte 2 bits 0–3 (up, down, left, right) |
+| ✕ ○ □ △ | A, B, X, Y (byte 3 bits 4–7) |
+| L1, R1 | LB, RB (byte 3 bits 0, 1) |
+| L2, R2 | analogue LT, RT (bytes 4, 5); no digital bit |
+| L3, R3 | LS, RS (byte 2 bits 6, 7) |
+| Create, Options, PS | Back, Start, Guide (byte 2 bit 5, byte 2 bit 4, byte 3 bit 2) |
+| Touchpad click (left or right side) | **Back** (byte 2 bit 5), the same as Create |
+| Paddles | **copies of the D-pad** in this profile: outer left ←, inner left ↑, inner right ↓, outer right → |
+| Side buttons | **copies of A (left) and B (right)** |
+| G2, G4 | Consumer volume down / up on the HID interface |
+| G1, G3, G5, Profile | nothing on any channel |
+
+The extra bytes 14 on never moved. So in the PC position too the extras have no identity of their own; what the
+paddles and side buttons copy depends on the controller's profile (the PlayStation run had the paddles on ✕ □ △ ○).
+
 ## G-keys and Profile in the PC position, every channel recorded (Omega 8, 2026-12-05 20:23)
 
 Second PC-position run of "Omega 8", now also reading the XInput interface (installed e55b62b) and both of the
