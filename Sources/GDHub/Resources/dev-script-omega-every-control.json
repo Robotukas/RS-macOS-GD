@@ -1,0 +1,828 @@
+{
+  "device" : "omega",
+  "id" : "omega-every-control",
+  "match" : {
+    "productIds" : [
+      "0x3a29",
+      "0x3a2a",
+      "0x3a28"
+    ],
+    "vendorId" : "0x1b1c"
+  },
+  "notes" : "This row only listens. GDHub sends nothing to the controller. You press each control once, one after the other, and GDHub writes down which part of the controller's reports changed. It is for building the table of buttons, and for finding out whether the paddles, side buttons and G keys have reports of their own. After each G key and the Profile button it asks what happened. The Profile button comes last, because each press steps the controller's own profile. At the end you press it until the light is the colour it was at the start.",
+  "schema" : 1,
+  "steps" : [
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Look at the light on the controller now. The row ends by asking you to put it back.",
+      "expect" : {
+        "choices" : [
+          "Off",
+          "Red",
+          "Green",
+          "Blue",
+          "White",
+          "Yellow",
+          "Orange",
+          "Purple or pink",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "light-start",
+      "kind" : "ask",
+      "title" : "What colour is the light now?"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "They are small switches that shorten how far L2 and R2 pull in. If you do not have them, answer No.",
+      "expect" : {
+        "choices" : [
+          "Yes, on both triggers",
+          "On one trigger",
+          "No",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "trigger-switches",
+      "kind" : "ask",
+      "title" : "Does the controller have trigger stop switches, and are they on?"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "GDHub learns what moves by itself, so it can tell it from a press.",
+      "expect" : {
+        "learnNoise" : true
+      },
+      "id" : "still",
+      "kind" : "listen",
+      "seconds" : 5,
+      "title" : "Hold the controller still in your hands. Do not press anything."
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10
+      },
+      "id" : "dpad-up",
+      "kind" : "listen",
+      "seconds" : 3,
+      "title" : "Press D-pad up once, then let go"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10
+      },
+      "id" : "dpad-right",
+      "kind" : "listen",
+      "seconds" : 3,
+      "title" : "Press D-pad right once, then let go"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10
+      },
+      "id" : "dpad-down",
+      "kind" : "listen",
+      "seconds" : 3,
+      "title" : "Press D-pad down once, then let go"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10
+      },
+      "id" : "dpad-left",
+      "kind" : "listen",
+      "seconds" : 3,
+      "title" : "Press D-pad left once, then let go"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10
+      },
+      "id" : "cross",
+      "kind" : "listen",
+      "seconds" : 3,
+      "title" : "Press ✕ (Cross) once, then let go"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10
+      },
+      "id" : "circle",
+      "kind" : "listen",
+      "seconds" : 3,
+      "title" : "Press ○ (Circle) once, then let go"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10
+      },
+      "id" : "square",
+      "kind" : "listen",
+      "seconds" : 3,
+      "title" : "Press □ (Square) once, then let go"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10
+      },
+      "id" : "triangle",
+      "kind" : "listen",
+      "seconds" : 3,
+      "title" : "Press △ (Triangle) once, then let go"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10
+      },
+      "id" : "l1",
+      "kind" : "listen",
+      "seconds" : 3,
+      "title" : "Press L1 once, then let go"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10
+      },
+      "id" : "r1",
+      "kind" : "listen",
+      "seconds" : 3,
+      "title" : "Press R1 once, then let go"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10
+      },
+      "id" : "l2",
+      "kind" : "listen",
+      "seconds" : 3,
+      "title" : "Pull L2 all the way, then let go"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10
+      },
+      "id" : "r2",
+      "kind" : "listen",
+      "seconds" : 3,
+      "title" : "Pull R2 all the way, then let go"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Skip if your controller has no trigger stops or you answered No. If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10
+      },
+      "id" : "l2-stop",
+      "kind" : "listen",
+      "seconds" : 3,
+      "title" : "With the trigger stop switched on, pull L2 all the way, then let go"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Skip if your controller has no trigger stops or you answered No. If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10
+      },
+      "id" : "r2-stop",
+      "kind" : "listen",
+      "seconds" : 3,
+      "title" : "With the trigger stop switched on, pull R2 all the way, then let go"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10
+      },
+      "id" : "l3",
+      "kind" : "listen",
+      "seconds" : 3,
+      "title" : "Press the left stick in, then let go"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10
+      },
+      "id" : "r3",
+      "kind" : "listen",
+      "seconds" : 3,
+      "title" : "Press the right stick in, then let go"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10
+      },
+      "id" : "create",
+      "kind" : "listen",
+      "seconds" : 3,
+      "title" : "Press Create once, then let go"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10
+      },
+      "id" : "options",
+      "kind" : "listen",
+      "seconds" : 3,
+      "title" : "Press Options once, then let go"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10
+      },
+      "id" : "ps",
+      "kind" : "listen",
+      "seconds" : 3,
+      "title" : "Press PS once, briefly"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10
+      },
+      "id" : "touchpad-click",
+      "kind" : "listen",
+      "seconds" : 3,
+      "title" : "Press the touchpad down once"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "",
+      "id" : "touch-one",
+      "kind" : "listen",
+      "seconds" : 6,
+      "title" : "Slide one finger across the touchpad"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "",
+      "id" : "touch-two",
+      "kind" : "listen",
+      "seconds" : 6,
+      "title" : "Slide two fingers across the touchpad"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "The paddles are named as seen from the back.",
+      "expect" : {
+        "choices" : [
+          "Fitted",
+          "Removed",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "fitted-outer-left",
+      "kind" : "ask",
+      "title" : "Is the outer left paddle fitted?"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Skip if it is removed. The paddles are named as seen from the back. If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10
+      },
+      "id" : "press-outer-left",
+      "kind" : "listen",
+      "seconds" : 3,
+      "title" : "Press the outer left paddle once"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "The paddles are named as seen from the back.",
+      "expect" : {
+        "choices" : [
+          "Fitted",
+          "Removed",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "fitted-inner-left",
+      "kind" : "ask",
+      "title" : "Is the inner left paddle fitted?"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Skip if it is removed. The paddles are named as seen from the back. If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10
+      },
+      "id" : "press-inner-left",
+      "kind" : "listen",
+      "seconds" : 3,
+      "title" : "Press the inner left paddle once"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "The paddles are named as seen from the back.",
+      "expect" : {
+        "choices" : [
+          "Fitted",
+          "Removed",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "fitted-inner-right",
+      "kind" : "ask",
+      "title" : "Is the inner right paddle fitted?"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Skip if it is removed. The paddles are named as seen from the back. If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10
+      },
+      "id" : "press-inner-right",
+      "kind" : "listen",
+      "seconds" : 3,
+      "title" : "Press the inner right paddle once"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "The paddles are named as seen from the back.",
+      "expect" : {
+        "choices" : [
+          "Fitted",
+          "Removed",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "fitted-outer-right",
+      "kind" : "ask",
+      "title" : "Is the outer right paddle fitted?"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Skip if it is removed. The paddles are named as seen from the back. If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10
+      },
+      "id" : "press-outer-right",
+      "kind" : "listen",
+      "seconds" : 3,
+      "title" : "Press the outer right paddle once"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "It is on the edge of the controller.",
+      "expect" : {
+        "choices" : [
+          "Fitted",
+          "Removed",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "fitted-side-left",
+      "kind" : "ask",
+      "title" : "Is the left side button fitted?"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Skip if it is removed. If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10
+      },
+      "id" : "press-side-left",
+      "kind" : "listen",
+      "seconds" : 3,
+      "title" : "Press the left side button once"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "It is on the edge of the controller.",
+      "expect" : {
+        "choices" : [
+          "Fitted",
+          "Removed",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "fitted-side-right",
+      "kind" : "ask",
+      "title" : "Is the right side button fitted?"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Skip if it is removed. If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10
+      },
+      "id" : "press-side-right",
+      "kind" : "listen",
+      "seconds" : 3,
+      "title" : "Press the right side button once"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10
+      },
+      "id" : "g1",
+      "kind" : "listen",
+      "seconds" : 3,
+      "title" : "Press G1 once"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Choose what you saw or heard. Choose Nothing if there was nothing.",
+      "expect" : {
+        "choices" : [
+          "Nothing I could see",
+          "The Mac's volume changed",
+          "The receiver's own volume changed",
+          "The microphone muted or unmuted",
+          "A sound in the headset",
+          "The light changed colour",
+          "The light blinked",
+          "The light went off",
+          "The light went white",
+          "The controller switched off",
+          "Something on the Mac's screen changed",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "after-g1",
+      "kind" : "ask",
+      "title" : "After G1: what did the Mac, the headset or the light do?"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10
+      },
+      "id" : "g2",
+      "kind" : "listen",
+      "seconds" : 3,
+      "title" : "Press G2 once"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Choose what you saw or heard. Choose Nothing if there was nothing.",
+      "expect" : {
+        "choices" : [
+          "Nothing I could see",
+          "The Mac's volume changed",
+          "The receiver's own volume changed",
+          "The microphone muted or unmuted",
+          "A sound in the headset",
+          "The light changed colour",
+          "The light blinked",
+          "The light went off",
+          "The light went white",
+          "The controller switched off",
+          "Something on the Mac's screen changed",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "after-g2",
+      "kind" : "ask",
+      "title" : "After G2: what did the Mac, the headset or the light do?"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10
+      },
+      "id" : "g3",
+      "kind" : "listen",
+      "seconds" : 3,
+      "title" : "Press G3 once"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Choose what you saw or heard. Choose Nothing if there was nothing.",
+      "expect" : {
+        "choices" : [
+          "Nothing I could see",
+          "The Mac's volume changed",
+          "The receiver's own volume changed",
+          "The microphone muted or unmuted",
+          "A sound in the headset",
+          "The light changed colour",
+          "The light blinked",
+          "The light went off",
+          "The light went white",
+          "The controller switched off",
+          "Something on the Mac's screen changed",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "after-g3",
+      "kind" : "ask",
+      "title" : "After G3: what did the Mac, the headset or the light do?"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10
+      },
+      "id" : "g4",
+      "kind" : "listen",
+      "seconds" : 3,
+      "title" : "Press G4 once"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Choose what you saw or heard. Choose Nothing if there was nothing.",
+      "expect" : {
+        "choices" : [
+          "Nothing I could see",
+          "The Mac's volume changed",
+          "The receiver's own volume changed",
+          "The microphone muted or unmuted",
+          "A sound in the headset",
+          "The light changed colour",
+          "The light blinked",
+          "The light went off",
+          "The light went white",
+          "The controller switched off",
+          "Something on the Mac's screen changed",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "after-g4",
+      "kind" : "ask",
+      "title" : "After G4: what did the Mac, the headset or the light do?"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10
+      },
+      "id" : "g5",
+      "kind" : "listen",
+      "seconds" : 3,
+      "title" : "Press G5 once"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Choose what you saw or heard. Choose Nothing if there was nothing.",
+      "expect" : {
+        "choices" : [
+          "Nothing I could see",
+          "The Mac's volume changed",
+          "The receiver's own volume changed",
+          "The microphone muted or unmuted",
+          "A sound in the headset",
+          "The light changed colour",
+          "The light blinked",
+          "The light went off",
+          "The light went white",
+          "The controller switched off",
+          "Something on the Mac's screen changed",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "after-g5",
+      "kind" : "ask",
+      "title" : "After G5: what did the Mac, the headset or the light do?"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Any button on the controller that this row did not ask for.",
+      "expect" : {
+        "choices" : [
+          "No other button",
+          "Yes, there is one (the next step listens to it)",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "other-button",
+      "kind" : "ask",
+      "title" : "Any other button?"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Skip if there is no other button. If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10
+      },
+      "id" : "other-press",
+      "kind" : "listen",
+      "seconds" : 3,
+      "title" : "Press that other button once"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10
+      },
+      "id" : "profile",
+      "kind" : "listen",
+      "seconds" : 3,
+      "title" : "Press the Profile button once"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Choose what you saw or heard.",
+      "expect" : {
+        "choices" : [
+          "Nothing I could see",
+          "The Mac's volume changed",
+          "The receiver's own volume changed",
+          "The microphone muted or unmuted",
+          "A sound in the headset",
+          "The light changed colour",
+          "The light blinked",
+          "The light went off",
+          "The light went white",
+          "The controller switched off",
+          "Something on the Mac's screen changed",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "after-profile",
+      "kind" : "ask",
+      "title" : "After the Profile button: what did the Mac, the headset or the light do?"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Press it as many times as it takes. If nothing happens, wait: this step moves on by itself after 30 s.",
+      "expect" : {
+        "noPressSeconds" : 30
+      },
+      "id" : "profile-back",
+      "kind" : "listen",
+      "seconds" : 3,
+      "title" : "Press the Profile button until the light is the colour it was at the start"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Look at the light now.",
+      "expect" : {
+        "choices" : [
+          "The same as at the start",
+          "Another colour",
+          "Off",
+          "Blinking",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "light-end",
+      "kind" : "ask",
+      "title" : "The light at the end"
+    }
+  ],
+  "title" : "Every control, one by one (listen only)",
+  "version" : 1
+}

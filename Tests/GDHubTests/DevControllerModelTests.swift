@@ -246,17 +246,20 @@ final class DevControllerModelTests: XCTestCase {
         XCTAssertEqual(errors([rest(ops: [])], paths: ["engine"]), [])
     }
 
-    func testAnAskMayWaitUpTo600SecondsAndEveryOtherKindKeepsItsOwnLimit() {
+    func testAnAskMayWaitUpTo900SecondsAndEveryOtherKindKeepsItsOwnLimit() {
         func warnings(_ steps: [DevStep]) -> [String] {
             DevTemplate(id: "t", title: "t", steps: steps).validation(layout: layout, hardware: hardware, lights: lights).warnings
         }
-        XCTAssertEqual(warnings([ask(seconds: 600)]), [])
-        XCTAssertEqual(warnings([ask(seconds: 601)]), ["t.json step 1: seconds 601 is outside 1…600, using 600"])
-        XCTAssertEqual(warnings([ask(seconds: 0.5)]), ["t.json step 1: seconds 0.5 is outside 1…600, using 1"])
+        XCTAssertEqual(DevTemplate.askMaxSeconds, 900, "the Omega's sleep question waits 12 minutes (720 s)")
+        XCTAssertEqual(warnings([ask(seconds: 720)]), [])
+        XCTAssertEqual(warnings([ask(seconds: 900)]), [])
+        XCTAssertEqual(warnings([ask(seconds: 901)]), ["t.json step 1: seconds 901 is outside 1…900, using 900"])
+        XCTAssertEqual(warnings([ask(seconds: 0.5)]), ["t.json step 1: seconds 0.5 is outside 1…900, using 1"])
         XCTAssertEqual(warnings([DevStep(id: "r", kind: .rest, title: "t", seconds: 121)]), ["t.json step 1: seconds 121 is outside 1…120, using 120"])
         XCTAssertEqual(warnings([DevStep(id: "p", kind: .power, title: "t", seconds: 121)]), ["t.json step 1: seconds 121 is outside 1…120, using 120"])
         XCTAssertEqual(ask(seconds: 600).askSeconds, 600)
-        XCTAssertEqual(ask(seconds: 900).askSeconds, 600)
+        XCTAssertEqual(ask(seconds: 900).askSeconds, 900)
+        XCTAssertEqual(ask(seconds: 1000).askSeconds, 900)
         XCTAssertNil(ask().askSeconds, "a question without seconds has no limit")
         XCTAssertNil(DevStep(id: "r", kind: .rest, title: "t", seconds: 5).askSeconds)
         XCTAssertEqual(DevStep(id: "p", kind: .power, title: "t").effectiveSeconds, 120)

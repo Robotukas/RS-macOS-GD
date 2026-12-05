@@ -1,0 +1,193 @@
+{
+  "device" : "omega",
+  "id" : "omega-who-sees",
+  "match" : {
+    "productIds" : [
+      "0x3a29",
+      "0x3a2a",
+      "0x3a28"
+    ],
+    "vendorId" : "0x1b1c"
+  },
+  "notes" : "This row only listens. GDHub sends nothing to the controller. You press ✕ while you look at five places and say which ones react: System Settings, Steam, a web page that tests game pads, Shadow and GeForce NOW. It opens by saying that Steam may change the controller's light by itself. It is for finding out whether input arrives twice, and whether other software writes to the controller.",
+  "schema" : 1,
+  "steps" : [
+    {
+      "consent" : true,
+      "controls" : [
+
+      ],
+      "detail" : "Steam can change the light when it treats the Omega as a PlayStation pad. GDHub only listens. Stop ends the row with nothing lost.",
+      "id" : "consent",
+      "kind" : "ask",
+      "title" : "Steam may change the Omega's light by itself during this row"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Look at the light on the controller now. The row ends by asking you to put it back.",
+      "expect" : {
+        "choices" : [
+          "Off",
+          "Red",
+          "Green",
+          "Blue",
+          "White",
+          "Yellow",
+          "Orange",
+          "Purple or pink",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "light-start",
+      "kind" : "ask",
+      "title" : "What colour is the light now?"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "It is in Steam ▸ Settings ▸ Controller.",
+      "expect" : {
+        "choices" : [
+          "On",
+          "Off",
+          "Steam is not installed",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "steam-support",
+      "kind" : "ask",
+      "title" : "Is Steam's PlayStation controller support on?"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Choose what reacted. GDHub's pad is the one GDHub itself makes.",
+      "expect" : {
+        "choices" : [
+          "Nothing reacted",
+          "Only GDHub's pad reacted",
+          "Only the Omega reacted",
+          "Both reacted (two controllers)",
+          "Not installed or not tried",
+          "The Omega stopped working on the Mac",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "press-system-settings",
+      "kind" : "ask",
+      "title" : "Press ✕ a few times while you look at System Settings ▸ Game Controllers"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Choose what reacted. GDHub's pad is the one GDHub itself makes.",
+      "expect" : {
+        "choices" : [
+          "Nothing reacted",
+          "Only GDHub's pad reacted",
+          "Only the Omega reacted",
+          "Both reacted (two controllers)",
+          "Not installed or not tried",
+          "The Omega stopped working on the Mac",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "press-steam-list",
+      "kind" : "ask",
+      "title" : "Press ✕ a few times while you look at Steam's controller list (Steam ▸ Settings ▸ Controller)"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Choose what reacted. GDHub's pad is the one GDHub itself makes.",
+      "expect" : {
+        "choices" : [
+          "Nothing reacted",
+          "Only GDHub's pad reacted",
+          "Only the Omega reacted",
+          "Both reacted (two controllers)",
+          "Not installed or not tried",
+          "The Omega stopped working on the Mac",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "press-browser",
+      "kind" : "ask",
+      "title" : "Press ✕ a few times while you look at the web page hardwaretester.com/gamepad in your browser"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Choose what reacted. GDHub's pad is the one GDHub itself makes.",
+      "expect" : {
+        "choices" : [
+          "Nothing reacted",
+          "Only GDHub's pad reacted",
+          "Only the Omega reacted",
+          "Both reacted (two controllers)",
+          "Not installed or not tried",
+          "The Omega stopped working on the Mac",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "press-shadow",
+      "kind" : "ask",
+      "title" : "Press ✕ a few times while you look at Shadow"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Choose what reacted. GDHub's pad is the one GDHub itself makes.",
+      "expect" : {
+        "choices" : [
+          "Nothing reacted",
+          "Only GDHub's pad reacted",
+          "Only the Omega reacted",
+          "Both reacted (two controllers)",
+          "Not installed or not tried",
+          "The Omega stopped working on the Mac",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "press-geforce-now",
+      "kind" : "ask",
+      "title" : "Press ✕ a few times while you look at GeForce NOW"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Look at the light now.",
+      "expect" : {
+        "choices" : [
+          "The same as at the start",
+          "Another colour",
+          "Off",
+          "Blinking",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "light-end",
+      "kind" : "ask",
+      "title" : "The light at the end"
+    }
+  ],
+  "title" : "Who else sees it (Mac, Steam, browser, Shadow, GeForce NOW)",
+  "version" : 1
+}

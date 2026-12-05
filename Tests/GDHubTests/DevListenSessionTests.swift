@@ -53,6 +53,8 @@ final class DevListenSessionTests: XCTestCase {
                            usbWatcherFactory: { [unowned self] vendor in
                                let w = FakeUSBWatcher(vendorId: vendor); self.watchers.append(w); return w })
         sessions.append(s)
+        // The Omega's own built-in rows come first in its list; the run under test is the local one.
+        s.selectedTemplateID = t.id
         return s
     }
 
