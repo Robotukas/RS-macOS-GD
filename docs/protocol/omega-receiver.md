@@ -180,6 +180,20 @@ SteelSeries GG/Engine).
 So in the PC position G2 and G4 are separate, readable keys (like the Envision's G-keys on its interface 4), while the
 game pad itself is the XInput interface 5 (not readable as HID).
 
+## G-keys and Profile in the PC position, every channel recorded (Omega 8, 2026-12-05 20:23)
+
+Second PC-position run of "Omega 8", now also reading the XInput interface (installed e55b62b) and both of the
+receiver's sound devices (output and input). All three channels delivered: the XInput stream (about 6,500 reports in a
+10 s step), the HID keyboard/digitizer interface (its digitizer report 0x02 runs at about 900 a second and its bytes
+11–12 move by themselves — touchpad noise), and the vendor interface (silent).
+
+- **G4 / G2:** Consumer volume up / down on the HID interface, the Mac's volume moved (as at 19:17).
+- **G3, G1, G5, Profile:** **nothing on any channel** — no HID report, no XInput change, no extra bytes, no sound
+  change on the receiver's output or input device. The light changed with Profile; no headset was plugged in.
+
+So with the controller's own settings unchanged, G1, G5, G3 and Profile reach the Mac in neither position. G1/G5
+("Empty/Programmable") need an assignment on the controller (or in the SCUF app) before they send anything.
+
 ## The XInput interface is readable (probe, 2026-12-05 19:5x)
 
 With the owner's consent (plan "Answers" 19:43), a read-only probe opened the receiver's interface 5 in the PC
