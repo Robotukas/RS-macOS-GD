@@ -51,15 +51,23 @@ final class DevRawTap: DevRawTapping {
         let buffer: UnsafeMutablePointer<UInt8>
         let size: Int
         weak var tap: DevRawTap?
-        let device: IOHIDDevice
+        /// Dropped by `retire()`: a device reference still held here keeps IOKit's user client (the open handle) alive.
+        private(set) var device: IOHIDDevice?
 
-        init(src: Int, size: Int, device: IOHIDDevice, tap: DevRawTap) {
+        init(src: Int, size: Int, device: IOHIDDevice?, tap: DevRawTap) {
             self.src = src
             self.size = size
             self.device = device
             self.tap = tap
             buffer = .allocate(capacity: size)
             buffer.initialize(repeating: 0, count: size)
+        }
+
+        /// Called once the device is unregistered, unscheduled and (when it was ours to close) closed. Releases the device so IOKit can free
+        /// its user client; only the object itself (its address is the callback context) and the buffer stay for a late callback.
+        func retire() {
+            tap = nil
+            device = nil
         }
     }
 
@@ -121,10 +129,12 @@ final class DevRawTap: DevRawTapping {
         guard let mgr = manager else { return }
         manager = nil
         for (_, c) in contexts {
-            IOHIDDeviceRegisterInputReportWithTimeStampCallback(c.device, c.buffer, c.size, nil, nil)
-            IOHIDDeviceUnscheduleFromRunLoop(c.device, CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue)
-            IOHIDDeviceClose(c.device, IOOptionBits(kIOHIDOptionsTypeNone))
-            c.tap = nil
+            if let device = c.device {
+                IOHIDDeviceRegisterInputReportWithTimeStampCallback(device, c.buffer, c.size, nil, nil)
+                IOHIDDeviceUnscheduleFromRunLoop(device, CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue)
+                IOHIDDeviceClose(device, IOOptionBits(kIOHIDOptionsTypeNone))
+            }
+            c.retire()
             Self.retired.append(c)
         }
         contexts = [:]
@@ -167,7 +177,7 @@ final class DevRawTap: DevRawTapping {
         contexts[key] = nil
         IOHIDDeviceRegisterInputReportWithTimeStampCallback(device, ctx.buffer, ctx.size, nil, nil)
         IOHIDDeviceUnscheduleFromRunLoop(device, CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue)
-        ctx.tap = nil
+        ctx.retire()
         Self.retired.append(ctx)
         onInterface?(.detached(src: ctx.src), LatencyMeter.nowNs())
     }

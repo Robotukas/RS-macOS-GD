@@ -183,4 +183,29 @@ final class ListeningSafetyTests: XCTestCase {
             }
         }
     }
+
+    // MARK: A retired interface keeps no device (the leaked IOHIDLibUserClient handles, 2026-12-05)
+
+    /// A retired context must not hold its device: the IOHIDDeviceRef it kept alive kept IOKit's user client open after every run.
+    @MainActor
+    func testARetiredContextReleasesItsDeviceAndTapButKeepsItsBuffer() {
+        let tap = DevRawTap(match: DevMatch(vendorId: 1, productIds: [2], usagePages: nil))
+        let ctx = DevRawTap.Context(src: 3, size: 16, device: nil, tap: tap)
+        XCTAssertNotNil(ctx.tap)
+        ctx.retire()
+        XCTAssertNil(ctx.device)
+        XCTAssertNil(ctx.tap)
+        XCTAssertEqual(ctx.buffer[15], 0, "the buffer stays valid for a late callback")
+        XCTAssertEqual(ctx.src, 3)
+    }
+
+    func testEveryRetirementGoesThroughRetireAndNothingReadsTheDeviceAfterIt() throws {
+        let text = try code("Sources/GDHub/Developer/DevRawTap.swift")
+        let lines = text.split(separator: "\n").map(String.init)
+        XCTAssertEqual(lines.filter { $0.contains("Self.retired.append(") }.count, 2)
+        for (i, line) in lines.enumerated() where line.contains("Self.retired.append(") {
+            XCTAssertTrue(lines[i - 1].contains(".retire()"), "a context is retired (device released) before it is kept: \(line)")
+        }
+        XCTAssertFalse(text.contains("ctx.tap = nil") || text.contains("c.tap = nil"))
+    }
 }
