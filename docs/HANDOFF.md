@@ -40,7 +40,8 @@ the old chat. Read in this order:
   for the owner's OK and four short answers. Facts: `docs/protocol/omega-receiver.md`, raw files in `scuf-omega/captures/`.
   O0 approved ("apprall", 12:57). **O1 installed 2026-12-05 14:38** (app-only, driver 25): the Omega has its own row and page; with
   GDHub ▸ Developer on, its page's Developer mode lists its seven listening rows ("Omega 1. Is the controller linked? (rest, hands,
-  PS)" …). Next: O2, the owner's two sittings. Rollback copy: `~/GDHub-rollback/pre-omega-O1-1205-1431/`. Read a run with
+  PS)" …). Since 16:38 the Omega's page also shows its drawing (SCUF's pictures, labels copied from the Envision
+  layout), and a listening step lights the button it asks for. Next: O2, the owner's sittings (Omega 2 rerun first). Rollback copy: `~/GDHub-rollback/pre-omega-O1-1205-1431/`. Read a run with
   `python3 -I scripts/tools/raw-survey.py <run.json>`. Nothing has been sent to the Omega or its receiver.
 - **Controller tests (K0–K6, `docs/plans/controller-tests-plan.md`)**: can the app drive the controller's own lights and take
   keys from it (the owner's "hardware has defaults and limits, the app has no limits"; research in
