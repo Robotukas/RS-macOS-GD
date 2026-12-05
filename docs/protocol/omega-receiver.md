@@ -1,0 +1,141 @@
+# SCUF Omega — wireless receiver, what the Mac sees
+
+First look, 2026-12-05, macOS 27 (arm64), read-only: `ioreg`, `hidutil list`, and a copy of `scuf-envision/tools/hidcap`
+pointed at product 0x3A29. Nothing was written to the receiver or the controller. Raw files: `scuf-omega/captures/`.
+
+The owner, 2026-12-05: "I bought Controller Scuf Omega. Layout is similar to Scuf Envision Pro. Most stuff you can copy".
+
+## The product (from SCUF's and retailers' pages, not yet checked on the unit)
+
+- SCUF's wireless controller for PS5 and PC: PlayStation layout (cross, circle, square, triangle, Create, Options, PS button,
+  touchpad), plus **four rear paddles** (the inner pair removable), **two side buttons** and **five G-keys** (11 extra inputs).
+- Paddles can be remapped on the controller itself, without software. The SCUF app configures the rest.
+- Connections: the 2.4 GHz receiver, Bluetooth, and wired USB-C. Under the faceplate there is a **connectivity switch**
+  (wired / wireless) and a **platform switch** (PlayStation / PC). Which position the owner's unit is in today is not known;
+  the PC position may present a different identity or report.
+
+## USB device
+
+- Product "SCUF OMEGA WIRELESS RECEIVER", manufacturer "Corsair"
+- idVendor 0x1B1C (Corsair), idProduct **0x3A29**, bcdDevice 0x0402, USB full speed, composite, one configuration
+- Interface 0: HID, **standard Game Pad** (usage page 1, usage 5) — the gamepad interface
+- Interface 1: HID, Corsair vendor page 0xFF42 usage 1 — 64-byte input and output reports, **no report IDs**
+- Interfaces 2–4: USB Audio
+
+Differences from the Envision Pro's receiver (`envision-pro-receiver.md`, 0x3A08):
+
+| | Envision Pro receiver (0x3A08) | Omega receiver (0x3A29) |
+|---|---|---|
+| Gamepad interface | 3, vendor page 0xFF58 with a Gamepad collection inside | 0, a standard Game Pad (page 1, usage 5) |
+| Who owns it on macOS today | GDHub's driver tap | **Apple's own `AppleUserHIDEventDriver`** (a standard pad, so macOS claims it) |
+| Input report | 0x06, 16 bytes, int16 sticks, 10-bit triggers | 0x01, 64 bytes, 8-bit sticks and triggers |
+| Rate | about 1000 per second | **250 per second** (ReportInterval 4000 µs; 1250 reports in 5 s) |
+| Control channel | interface 4, page 0xFF42, report IDs 0x02 out / 0x01, 0x03 in, 63 bytes | interface 1, page 0xFF42, no report IDs, 64 bytes |
+| Volume keys (Consumer page) | interface 4, report 0x11 (G2–G4) | **none** in any descriptor |
+| Audio | interfaces 0–2 | interfaces 2–4 |
+| Product id when the controller is off | 0x3A09 (HID only) | not yet seen |
+
+## Interface 0 report descriptor (decoded with `scuf-envision/tools/hiddesc.py`)
+
+Raw: `scuf-omega/captures/desc_if0_gamepad.hex`. It has the shape of Sony's DualSense descriptor, which a PlayStation-licensed
+controller copies: the same report IDs, the same axis order, and the same authentication reports 0xF0–0xF2.
+
+| Report | Dir | Size (after the ID byte) | Content |
+|---|---|---|---|
+| **0x01** | in | 63 bytes | X, Y, Z, Rz, Rx, Ry (8 bits each, 0..255), vendor byte 0xFF00:0x20, hat (4 bits, 0..7, 8 = none), **14 buttons**, **14 vendor bits** 0xFF00:0x21, 52 vendor bytes 0xFF00:0x22 |
+| 0x02 | out | 47 bytes | vendor 0xFF00:0x23 (on a DualSense: rumble, lights, trigger effects) |
+| 0x03 | feature | 47 bytes | vendor 0xFF00:0x2821 |
+| 0xE0 | feature | 2 bytes | vendor page 0xFF80, usage 0x57 |
+| 0xF0, 0xF1, 0xF2 | feature | 63, 63, 15 bytes | second collection, page 0xFFF0 usage 0x40: PlayStation authentication |
+
+A DualSense has 15 buttons and 13 vendor bits in the same place; the Omega has 14 and 14.
+
+## Interface 1 report descriptor
+
+Raw: `scuf-omega/captures/desc_if1_ff42.hex`. One vendor collection (page 0xFF42, usage 1): a 64-byte input and a 64-byte
+output, no report IDs. On the Envision Pro the same page carries Corsair's "Bragi" control channel (battery, sleep timer,
+software mode, lights, key table). Whether the Omega speaks Bragi here, and with which targets, is not yet tested: it needs a
+read-only GET first. The interface sent no input reports in two 4–5 s captures.
+
+## Idle input report
+
+Captured twice, 4 s and 5 s (`scuf-omega/captures/01-idle-no-input.txt`). Every report was identical:
+
+```
+01 80 80 80 80 00 00 00 08 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+80 00 00 00 80 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+```
+
+| Bytes | Value | Reading (from the descriptor; not yet confirmed by pressing anything) |
+|---|---|---|
+| 0 | 01 | report ID |
+| 1–4 | 80 80 80 80 | X, Y, Z, Rz: both sticks centred |
+| 5–6 | 00 00 | Rx, Ry: both triggers released |
+| 7 | 00 | vendor byte 0x20 (a DualSense puts a running counter here; it did not move) |
+| 8 | 08 | low 4 bits: hat 8 = no direction; high 4 bits: the first buttons, none pressed |
+| 9–… | 00 | the rest of the 14 buttons, then the 14 vendor bits, then vendor bytes |
+| 32, 36 | 80 | inside the vendor bytes; on a DualSense the two touch points sit one byte later (33, 37) with 0x80 = "not touching" |
+
+**Open question:** a DualSense never sends two identical reports in a row (its motion sensors and timestamp always move).
+Here 1250 reports in a row were identical. So either the Omega sends no motion data or timestamp over the receiver, or the
+receiver keeps sending a neutral report while **no controller is linked**. Other people's measurements (below) point to the
+second: the receiver repeats its last report while the controller is off, and the motion bytes move while it is live. A
+button press during a capture settles it ("25. Omega: is the controller linked?" in the plan).
+
+## From other people's work (not yet checked on this unit)
+
+Found while planning on 2026-12-05. Confidence in brackets.
+
+- **Report layout** (high). Sony's DualSense report as licensed pads use it, in SDL's "Alt" form: byte 8 is the hat (low 4
+  bits) then □ ✕ ○ △; byte 9 is L1 R1 L2 R2 Create Options L3 R3; byte 10 is PS and the touchpad click. Gyro sits at bytes
+  16–21, the accelerometer at 22–27, a timestamp at 28–31, and the two touch points at 32 and 36 (one byte earlier than on a
+  Sony pad; checked on a 3A29 receiver by esp32-procon-bridge). Sources: Linux `hid-playstation.c`, SDL `SDL_hidapi_ps5.c`.
+- **A receiver that repeats** (medium). The 3A29 receiver repeats its last report byte for byte while the controller is off,
+  asleep or not linked; bytes 28–31 change on every report while it is live. Source: esp32-procon-bridge, docs/CONTROLLERS.md.
+- **The PC position** (medium). The receiver shows as 1B1C:**3A2A** with a 14-byte report like an Xbox pad's and no motion
+  data, at up to 1000 reports a second. The PlayStation position is locked to 250. Sources: esp32-procon-bridge parse.rs;
+  PC Gamer and PCGH reviews.
+- **Other identities.** 1B1C:3A27, a SCUF Omega in PlayStation mode with the same report, probably by cable (medium;
+  pedjaaaaa/Scuf-Omega-PS5-for-PC). 1B1C:**3A28** "SCUF OMEGA WIRELESS CONTROLLER" (high; seen on Windows in PadForge
+  issues 326 and 327).
+- **Apple's own model of the Omega** (high, read on this Mac). Apple's GameController database (a system asset,
+  `GameControllers-Custom.bundle/Personalities/Corsair/scuff-omega/Default.plist`) matches **3A28 only**. In it every extra
+  is a button of its own: S1/S2 are buttons 19/20, P1–P4 are 21–24, G1–G5 are 25–29. Which connection or switch position
+  gives 3A28 is not known (low; perhaps the cable in the PC position).
+- **The controls** (high; SCUF's manual). Four paddles P1–P4 (inner pair removable), two side buttons S1/S2, G1–G5, and a
+  Profile button with three onboard profiles. Paddles can be set on the controller itself. No rumble motors, no haptics,
+  no adaptive triggers; instant triggers.
+- **G2–G4 in the PlayStation position** (high; SCUF's manual). G2 is volume down, G3 mic mute, G4 volume up, fixed on the
+  controller; only G1 and G5 can be remapped there. In the PC position all five can.
+- **Paddles in the PlayStation position** (medium). They arrive as the standard button they are set to; no bits of their
+  own are documented for 3A29. Source: esp32-procon-bridge.
+- **What the receiver answers** (high, someone else's tests; GDHub sends nothing). It answers none of the DualSense feature
+  reports 0x05, 0x09 or 0x20, its 0xFF42 interface stays silent, and its authentication reports give read errors.
+- **Software** (medium). Set up with the SCUF app (phones); firmware through a Windows "SCUF Omega Firmware Updater Tool".
+  No source confirms iCUE support. OpenLinkHub does not support the Omega, and Linux `hid-playstation` binds only Sony's ids.
+- **SDL and Steam** (medium). Corsair is on SDL's list of vendors whose pads are asked whether they are PlayStation pads,
+  through feature report 0x03. If the Omega says yes, SDL treats it as a PS5 pad, and may then write its output report
+  (lights). That would be other software writing to the Omega, not GDHub.
+
+Links: [esp32-procon-bridge](https://github.com/NoxLoveYa/esp32-procon-bridge),
+[Scuf-Omega-PS5-for-PC](https://github.com/pedjaaaaa/Scuf-Omega-PS5-for-PC),
+[PadForge issue 326](https://github.com/hifihedgehog/PadForge/issues/326),
+[OpenLinkHub](https://github.com/jurkovic-nikola/OpenLinkHub),
+[SDL](https://github.com/libsdl-org/SDL), [Linux hid-playstation.c](https://github.com/torvalds/linux/blob/master/drivers/hid/hid-playstation.c).
+
+## What else the Mac does with it
+
+- Apple's GameController framework does not list the Omega (only GDHub's own virtual pad).
+- Apple's HID event driver owns interface 0, so programs that read any HID gamepad see it. SDL-style matching
+  (`scuf-envision/tools/sdlmatch`, read-only) lists `1b1c:3a29` with 6 axes, 14 buttons and 1 hat, beside GDHub's own pad.
+  Games that read controllers this way will probably see two controllers. Not yet tested in a game.
+- GDHub ignores it today: the app, the engine and the driver's tap all match product 0x3A08 (and 0x3A09) only.
+
+## Still to learn (each one a Developer-mode template, see `docs/plans/omega-plan.md`)
+
+- Which byte and bit every control moves: face buttons, D-pad, sticks and their clicks, triggers, bumpers, Create, Options,
+  PS, touchpad (click and touch), mute (if any), the four paddles, the two side buttons, the five G-keys, any profile button.
+- Whether paddles and side buttons have a physical-identity bit (as the Envision's extra bits) besides their echo.
+- What the platform switch's PC position changes (identity, report).
+- What the receiver shows when the controller is off, asleep, or wakes.
+- Whether interface 1 answers Bragi GETs (battery, firmware, mode).

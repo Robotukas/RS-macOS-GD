@@ -33,6 +33,12 @@ the old chat. Read in this order:
 
 ### What is in flight
 
+- **SCUF Omega, GDHub's second controller (planning, 2026-12-05):** the owner bought one ("Layout is similar to Scuf
+  Envision Pro. Most stuff you can copy"). Its receiver is 1B1C:3A29, a standard Game Pad with a DualSense-style report at
+  250 per second, owned by macOS's own HID driver; GDHub, its engine and driver 25 ignore it today. Plan
+  `docs/plans/omega-plan.md` (v2, four independent reviews folded in) and mockup A `docs/mockups/omega-discovery.html` wait
+  for the owner's OK and four short answers. Facts: `docs/protocol/omega-receiver.md`, raw files in `scuf-omega/captures/`.
+  Nothing is built; nothing was sent to the Omega or its receiver.
 - **Controller tests (K0–K6, `docs/plans/controller-tests-plan.md`)**: can the app drive the controller's own lights and take
   keys from it (the owner's "hardware has defaults and limits, the app has no limits"; research in
   `docs/research/controller-hardware-vs-app.md`). K1–K3 built and installed app-only on 2026-11-29 (driver 24): the takeover
