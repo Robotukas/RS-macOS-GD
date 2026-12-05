@@ -28,8 +28,12 @@ extension DevBuiltins {
     /// Vendor 0x1b1c; the receiver (3A29), its PC position (3A2A) and the cable (3A28); every HID interface of them.
     private static let omegaMatch = DevMatch(vendorId: 0x1b1c, productIds: [0x3a29, 0x3a2a, 0x3a28])
 
-    private static func omegaRow(_ id: String, _ title: String, notes: String, watchAudio: Bool = false, steps: [DevStep]) -> DevTemplate {
-        DevTemplate(id: id, version: 1, title: title, notes: notes, device: omegaID, match: omegaMatch,
+    /// The cable row also reads 3A27, the identity another person reports for a controller in PlayStation mode, probably by cable.
+    private static let omegaCableMatch = DevMatch(vendorId: 0x1b1c, productIds: [0x3a29, 0x3a2a, 0x3a28, 0x3a27])
+
+    private static func omegaRow(_ id: String, _ title: String, notes: String, watchAudio: Bool = false, match: DevMatch? = nil,
+                          steps: [DevStep]) -> DevTemplate {
+        DevTemplate(id: id, version: 1, title: title, notes: notes, device: omegaID, match: match ?? omegaMatch,
                     watchAudio: watchAudio ? true : nil, steps: steps)
     }
 
@@ -377,7 +381,7 @@ extension DevBuiltins {
                         notes: "\(listenOnly) It asks you to move the connection switch to wired, plug the controller into the Mac, press a few "
                             + "controls, and check the Game Controllers list, then to put it back to wireless. It opens by asking whether you agree, "
                             + "and Stop ends it with nothing lost. It is for finding out what the controller looks like to the Mac on the cable.",
-                        steps: steps)
+                        match: omegaCableMatch, steps: steps)
     }
 
     // MARK: Omega 8

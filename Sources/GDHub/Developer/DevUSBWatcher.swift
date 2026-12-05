@@ -55,8 +55,7 @@ final class DevUSBWatcher: DevUSBWatching {
         handles = h
         let me = Unmanaged.passUnretained(self).toOpaque()
         for terminated in [false, true] {
-            let dict = IOServiceMatching("IOUSBHostDevice") as NSMutableDictionary
-            dict[Keys.vendor] = NSNumber(value: vendorId)
+            let dict = Self.matchingDictionary(vendorId: vendorId)
             var iterator: io_iterator_t = 0
             let kind = terminated ? kIOTerminatedNotification : kIOFirstMatchNotification
             let callback: IOServiceMatchingCallback = terminated ? Self.leftCallback : Self.arrivedCallback
@@ -64,6 +63,14 @@ final class DevUSBWatcher: DevUSBWatching {
             h.iterators.append(iterator)
             drain(iterator, arrived: !terminated, initial: true)
         }
+    }
+
+    /// The matching dictionary of both notifications. The USB family does not accept `idVendor` alone as a top-level matching key (it
+    /// matches nothing; only combinations such as idVendor with idProduct do), so the vendor goes in an `IOPropertyMatch` dictionary.
+    nonisolated static func matchingDictionary(vendorId: Int) -> NSMutableDictionary {
+        let dict = IOServiceMatching("IOUSBHostDevice") as NSMutableDictionary
+        dict[kIOPropertyMatchKey] = [Keys.vendor: NSNumber(value: vendorId)] as NSDictionary
+        return dict
     }
 
     func stop() {

@@ -69,10 +69,21 @@ struct DevAudioDeviceBlock: Codable, Equatable {
     var atStart: [DevAudioReading]
     /// ms from the run's start to the moment the watch began on this device (about 0 for the devices found at the start).
     var addedMs: Double?
+    /// CoreAudio's id of the device, which tells two devices with the same name apart within one run. Never written to the file (not
+    /// in `CodingKeys`) and not part of equality: a block read back from a file has none.
+    var objectId: UInt32?
 
-    init(index: Int = 0, name: String, roles: [String], inputChannels: Int, outputChannels: Int, atStart: [DevAudioReading], addedMs: Double? = nil) {
+    private enum CodingKeys: String, CodingKey { case index, name, roles, inputChannels, outputChannels, atStart, addedMs }
+
+    init(index: Int = 0, name: String, roles: [String], inputChannels: Int, outputChannels: Int, atStart: [DevAudioReading], addedMs: Double? = nil,
+         objectId: UInt32? = nil) {
         self.index = index; self.name = name; self.roles = roles; self.inputChannels = inputChannels
-        self.outputChannels = outputChannels; self.atStart = atStart; self.addedMs = addedMs
+        self.outputChannels = outputChannels; self.atStart = atStart; self.addedMs = addedMs; self.objectId = objectId
+    }
+
+    static func == (a: DevAudioDeviceBlock, b: DevAudioDeviceBlock) -> Bool {
+        a.index == b.index && a.name == b.name && a.roles == b.roles && a.inputChannels == b.inputChannels
+            && a.outputChannels == b.outputChannels && a.atStart == b.atStart && a.addedMs == b.addedMs
     }
 }
 
@@ -246,7 +257,8 @@ final class DevAudioWatcher: DevAudioWatching {
     }
 
     private func watch(_ device: UInt32) -> DevAudioDeviceBlock? {
-        guard let name = backend.name(device), !name.isEmpty else { return nil }
+        guard let rawName = backend.name(device), !rawName.isEmpty else { return nil }
+        let name = displayName(device, rawName)
         let props = backend.properties(device)
         var readings: [DevAudioReading] = []
         for p in props {
@@ -262,8 +274,21 @@ final class DevAudioWatcher: DevAudioWatching {
         met += 1
         watched[device] = Watched(index: index, name: name, tokens: tokens)
         order.append(device)
-        return DevAudioDeviceBlock(index: index, name: name, roles: roles(of: device, name: name), inputChannels: backend.channels(device, .input),
-                                   outputChannels: backend.channels(device, .output), atStart: readings)
+        return DevAudioDeviceBlock(index: index, name: name, roles: roles(of: device, name: rawName), inputChannels: backend.channels(device, .input),
+                                   outputChannels: backend.channels(device, .output), atStart: readings, objectId: device)
+    }
+
+    /// The name shown for a device. A receiver can be two sound devices with one name (an output and the controller's microphone):
+    /// when another device of the system has the same name, the direction is added, "Name (output)" or "Name (input)" (from the
+    /// channel counts), and a number if even that repeats one already watched.
+    private func displayName(_ device: UInt32, _ name: String) -> String {
+        guard backend.deviceIDs().contains(where: { $0 != device && backend.name($0) == name }) else { return name }
+        let i = backend.channels(device, .input), o = backend.channels(device, .output)
+        let direction = o > 0 && i == 0 ? "output" : i > 0 && o == 0 ? "input" : i > 0 ? "input and output" : "no channels"
+        let base = "\(name) (\(direction))"
+        var candidate = base, n = 2
+        while watched.contains(where: { $0.key != device && $0.value.name == candidate }) { candidate = "\(base) \(n)"; n += 1 }
+        return candidate
     }
 
     // MARK: Notifications
