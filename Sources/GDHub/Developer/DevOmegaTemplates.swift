@@ -1,6 +1,6 @@
 import Foundation
 
-// The Omega's own list in the Developer picker, rows 1 to 7 (docs/plans/omega-plan.md, "Templates" and "Answer lists"). Every row is a
+// The Omega's own list in the Developer picker, rows 1 to 8 (docs/plans/omega-plan.md, "Templates" and "Answer lists"). Every row is a
 // listening template: only `ask` and `listen` steps, no control, and nothing is ever sent to the controller. The owner names rows by
 // number and title, so the titles are exact. The words are plain on purpose: the owner reads every title, detail and answer.
 
@@ -8,9 +8,9 @@ extension DevBuiltins {
     /// The Omega's id in the device list (`omega-device.json`). No code reads it as anything but a name.
     static let omegaID = "omega"
 
-    /// The rows in picker order: the numbers 1 to 7 of the plan.
+    /// The rows in picker order: the numbers 1 to 8 (row 8 is the G-keys and Profile, with the sound-device watch).
     static let omegaRowIDs = ["omega-linked", "omega-every-control", "omega-paddles-profiles", "omega-power", "omega-platform-switch",
-                              "omega-who-sees", "omega-cable"]
+                              "omega-who-sees", "omega-cable", "omega-gkeys"]
 
     /// Each listed controller's built-in rows, by device id, in picker order.
     static let listedRowOrders: [String: [String]] = [omegaID: omegaRowIDs]
@@ -19,7 +19,8 @@ extension DevBuiltins {
     static func listedTemplates(device: String) -> [DevTemplate]? { device == omegaID ? omegaTemplates() : nil }
 
     static func omegaTemplates() -> [DevTemplate] {
-        [omegaLinked(), omegaEveryControl(), omegaPaddlesProfiles(), omegaPower(), omegaPlatformSwitch(), omegaWhoSees(), omegaCable()]
+        [omegaLinked(), omegaEveryControl(), omegaPaddlesProfiles(), omegaPower(), omegaPlatformSwitch(), omegaWhoSees(), omegaCable(),
+         omegaGKeys()]
     }
 
     // MARK: The listening scope
@@ -27,8 +28,9 @@ extension DevBuiltins {
     /// Vendor 0x1b1c; the receiver (3A29), its PC position (3A2A) and the cable (3A28); every HID interface of them.
     private static let omegaMatch = DevMatch(vendorId: 0x1b1c, productIds: [0x3a29, 0x3a2a, 0x3a28])
 
-    private static func omegaRow(_ id: String, _ title: String, notes: String, steps: [DevStep]) -> DevTemplate {
-        DevTemplate(id: id, version: 1, title: title, notes: notes, device: omegaID, match: omegaMatch, steps: steps)
+    private static func omegaRow(_ id: String, _ title: String, notes: String, watchAudio: Bool = false, steps: [DevStep]) -> DevTemplate {
+        DevTemplate(id: id, version: 1, title: title, notes: notes, device: omegaID, match: omegaMatch,
+                    watchAudio: watchAudio ? true : nil, steps: steps)
     }
 
     private static let listenOnly = "This row only listens. GDHub sends nothing to the controller."
@@ -116,6 +118,11 @@ extension DevBuiltins {
     private static let startLightDetail = "Look at the light on the controller now. The row ends by asking you to put it back."
     private static let afterKeyTitle = "what did the Mac, the headset or the light do?"
 
+    private static func soundOutputAsk() -> DevStep {
+        omegaAsk("sound-output", "Where does the Mac play sound?", "Look in System Settings ▸ Sound, under Output.",
+                 ["The Mac's own speakers", "The SCUF OMEGA receiver", "A headset or other speakers"])
+    }
+
     // MARK: Omega 1
 
     static func omegaLinked() -> DevTemplate {
@@ -128,8 +135,7 @@ extension DevBuiltins {
                               ["Wireless, with the receiver", "By cable", "Bluetooth"]))
         steps.append(omegaAsk("light-now", "What is the light doing now?", "Look at the light on the controller.",
                               ["Off", "One steady colour", "Blinking", "Changing colours"]))
-        steps.append(omegaAsk("sound-output", "Where does the Mac play sound?", "Look in System Settings ▸ Sound, under Output.",
-                              ["The Mac's own speakers", "The SCUF OMEGA receiver", "A headset or other speakers"]))
+        steps.append(soundOutputAsk())
         steps.append(omegaAsk("vm-running", "Is Shadow or the Windows VM running?",
                               "Either one can take the receiver away from the Mac.", ["Neither", "Shadow", "The Windows VM", "Both"]))
         steps.append(omegaAsk("unit-settings", "Has this controller's own setup ever been changed?",
@@ -372,6 +378,61 @@ extension DevBuiltins {
                             + "controls, and check the Game Controllers list, then to put it back to wireless. It opens by asking whether you agree, "
                             + "and Stop ends it with nothing lost. It is for finding out what the controller looks like to the Mac on the cable.",
                         steps: steps)
+    }
+
+    // MARK: Omega 8
+
+    /// The G-keys and Profile, listen only, with the sound-device watch (`watchAudio`): in PlayStation mode G2, G3 and G4 are the
+    /// headset's volume down, mic mute and volume up, and may show on the Mac as changes of the receiver's sound device. Every
+    /// press step is a plain window that runs out by itself, because these keys show no HID press that could open one.
+    static func omegaGKeys() -> DevTemplate {
+        var steps: [DevStep] = []
+        steps.append(omegaAsk("headset", "Is a headset plugged into the controller's 3.5 mm jack?",
+                              "G2, G3 and G4 act on a headset plugged into the controller. Answer for what is plugged in now.",
+                              ["No", "Yes, a wired headset"]))
+        steps.append(soundOutputAsk())
+        steps.append(omegaStill())
+        steps.append(omegaAsk("light-start", "What colour is the light now?", startLightDetail, lightColour))
+        // G4 is volume up and G2 volume down: one press, then three more, each time asking what changed.
+        for (n, up, headsetWord) in [(4, "went up", "got louder"), (2, "went down", "got quieter")] {
+            steps.append(omegaWindow("g\(n)-one", "Press G\(n) once, then let go", seconds: 6, shows: ["g\(n)"]))
+            steps.append(omegaWindow("g\(n)-three", "Press G\(n) three more times, slowly", seconds: 8, shows: ["g\(n)"]))
+            steps.append(omegaAsk("after-g\(n)", "What changed when you pressed G\(n)?", "Choose what you saw or heard. Choose Nothing if there was nothing.",
+                                  ["Nothing I could see", "The Mac's volume \(up)", "The headset \(headsetWord)", "A sound in the headset",
+                                   "The controller's light changed", "Something on the Mac's screen changed"]))
+        }
+        steps.append(omegaWindow("g3-one", "Press G3 once, then let go", seconds: 6, shows: ["g3"]))
+        steps.append(omegaAsk("after-g3", "What did G3 do?", "Choose what you saw or heard. Choose Nothing if there was nothing.",
+                              ["Nothing I could see", "A mute light came on", "A mute light went off", "The mic on the Mac was muted",
+                               "A sound in the headset"]))
+        steps.append(omegaWindow("g3-again", "Press G3 once more", "This puts the mute back as it was.", seconds: 6, shows: ["g3"]))
+        steps.append(omegaAsk("mute-back", "Is the mute light as it was at the start?", "Look at the controller. If it has no mute light, say so.",
+                              ["Yes, as at the start", "No, it is still on", "No, it is off now", "There is no mute light"]))
+        steps.append(omegaWindow("g3-hold", "Hold G3 for 2 seconds, let go, and do that three times",
+                                 "Each long press steps the headset's own voice (sidetone): off, medium, high, then off again, so it ends where it began.",
+                                 seconds: 12, shows: ["g3"]))
+        steps.append(omegaAsk("sidetone", "Did you hear your own voice in the headset change?", "Say something while you listen.",
+                              ["No headset plugged in", "Yes, it changed", "No change"]))
+        steps.append(omegaWindow("g1-once", "Press G1 once", seconds: 6, shows: ["g1"]))
+        steps.append(omegaWindow("g5-once", "Press G5 once", seconds: 6, shows: ["g5"]))
+        steps.append(omegaAsk("g1-g5", "Did G1 or G5 do anything?", "Choose what you saw or heard. Choose Nothing if there was nothing.",
+                              ["Nothing", "G1 did something", "G5 did something", "Both did"]))
+        // Profile last, because each press steps the controller's own profile. Never held: holding it starts the controller's own remap mode.
+        steps.append(omegaWindow("profile-once", "Press the Profile button once, then let go", "Do not hold it.", seconds: 6, shows: ["profile"]))
+        steps.append(omegaAsk("after-profile", "What changed when you pressed Profile?", "Choose what you saw or heard. Choose Nothing if there was nothing.",
+                              ["Nothing I could see", "The light changed colour", "The light blinked", "A sound in the headset",
+                               "Something on the Mac's screen changed"]))
+        steps.append(omegaWindow("profile-back", "Press the Profile button until the light is the colour it was at the start",
+                                 "Press it as many times as it takes, one short press each. Do not hold it.", seconds: 30, shows: ["profile"]))
+        steps.append(omegaAsk("light-end", "Is the light as it was at the start?", "Look at the light now.", lightAtEnd))
+        return omegaRow("omega-gkeys", "G-keys and Profile: what each one does (listen only)",
+                        notes: "\(listenOnly) It also watches, read only, the volume and mute of the Mac's sound devices (the receiver's, and the "
+                            + "current output and input) and writes down every change, so GDHub can tell whether G2, G3 and G4 show up there. "
+                            + "GDHub changes nothing on the controller and nothing in the Mac's sound. You press G4, G2, G3 (once, once "
+                            + "more, then held for 2 seconds three times), G1 and G5, and the Profile button last, because each Profile press "
+                            + "steps the controller's own profile: at the end you press it until the light is the colour it was at the start. "
+                            + "A headset plugged into the controller's 3.5 mm jack is what G2 to G4 act on.",
+                        watchAudio: true, steps: steps)
     }
 }
 

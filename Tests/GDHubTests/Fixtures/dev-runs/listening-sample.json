@@ -4,6 +4,33 @@
   "endedAt" : "2026-12-01T10:00:12+01:00",
   "header" : {
     "appBuild" : "41",
+    "audioDevices" : [
+      {
+        "addedMs" : 0,
+        "atStart" : [
+          {
+            "channel" : 0,
+            "property" : "volume",
+            "scope" : "output",
+            "value" : 0.4
+          },
+          {
+            "channel" : 0,
+            "property" : "mute",
+            "scope" : "output",
+            "value" : 0
+          }
+        ],
+        "index" : 0,
+        "inputChannels" : 1,
+        "name" : "TEST RECEIVER",
+        "outputChannels" : 2,
+        "roles" : [
+          "matched",
+          "default output"
+        ]
+      }
+    ],
     "decodeTable" : {
       "placements" : [
 
@@ -1314,6 +1341,17 @@
     {
       "attempts" : [
         {
+          "audioEvents" : [
+            {
+              "channel" : 0,
+              "device" : "TEST RECEIVER",
+              "from" : 0.4,
+              "property" : "volume",
+              "scope" : "output",
+              "t" : 1100,
+              "value" : 0.46
+            }
+          ],
           "deviceReports" : [
             {
               "hex" : "01 80 80 80 80 00 00 00 08 00 00 00 00 00 00 00 9a 89 78 67 56 45 34 23 12 01 f0 df ef 02 00 00 80 00 00 00 80 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00",

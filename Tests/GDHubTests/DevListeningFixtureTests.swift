@@ -35,7 +35,8 @@ final class DevListeningFixtureTests: XCTestCase {
         header.templateId = "listen-sample"; header.templateVersion = 1
         header.templateSha256 = String(repeating: "ab", count: 32)
         header.device = DeviceRegistry.listed[0].id
-        let template = F.template(steps, id: "listen-sample")
+        var template = F.template(steps, id: "listen-sample")
+        template.watchAudio = true
         let rig = ListenRig()
         let gamepadHex = F.descriptorHex("scuf-omega/captures/desc_if0_gamepad.hex")
         let vendorHex = F.descriptorHex("scuf-omega/captures/desc_if1_ff42.hex")
@@ -49,10 +50,21 @@ final class DevListeningFixtureTests: XCTestCase {
         }
         rig.start(template, header: header, attach: false)
         rig.attach(F.interface(src: 0, descriptorHex: gamepadHex))
+        rig.send(.audioDevices([DevAudioDeviceBlock(name: F.productName, roles: ["matched", "default output"], inputChannels: 1, outputChannels: 2,
+                                                    atStart: [DevAudioReading(scope: .output, property: .volume, channel: 0, value: 0.4),
+                                                              DevAudioReading(scope: .output, property: .mute, channel: 0, value: 0)])],
+                             tNs: rig.now))
         for _ in 0..<400 where rig.core.currentStepIndex == 0 { rig.advance(20) }   // hands still
         for _ in 0..<400 where rig.phase != .window { rig.advance(4) }
         windowStart = rig.now
-        for _ in 0..<400 where rig.core.currentStepIndex == 1 { rig.advance(20) }   // the press
+        var soundChanged = false
+        for _ in 0..<400 where rig.core.currentStepIndex == 1 {                      // the press
+            rig.advance(20)
+            if !soundChanged, Double(rig.now - windowStart!) / 1e6 >= 1500 {
+                soundChanged = true       // a made-up sound change in the press step: the volume goes up
+                rig.send(.audioChange(DevAudioEvent(device: F.productName, scope: .output, property: .volume, value: 0.46, from: 0.4), tNs: rig.now))
+            }
+        }
         XCTAssertEqual(rig.core.currentStepIndex, 2)
         rig.advance(200)
         rig.send(.answer("It blinked"))
@@ -107,5 +119,7 @@ final class DevListeningFixtureTests: XCTestCase {
         XCTAssertTrue(json.contains("\"learnedNoise\""))
         XCTAssertTrue(json.contains("\"interfaceEvents\""))
         XCTAssertTrue(json.contains("\"usbEvents\""))
+        XCTAssertTrue(json.contains("\"audioEvents\""))
+        XCTAssertTrue(json.contains("\"audioDevices\""))
     }
 }

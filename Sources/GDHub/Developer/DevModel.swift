@@ -538,11 +538,15 @@ struct DevTemplate: Codable, Equatable {
     /// For a listening row: what to listen to. nil = an ordinary row (a template with `match` is a "listening template"). Left out
     /// of the file when nil.
     var match: DevMatch?
+    /// true = a listening run also watches, read only, the volume, mute and data source of the Mac's sound devices (the default output
+    /// and input, and the ones named like the matched USB product) and records every change (`audioEvents`). Listening templates only.
+    /// Left out of the file when nil, so every other template keeps its bytes.
+    var watchAudio: Bool?
     var steps: [DevStep] = []
 
     init(id: String, version: Int = 1, title: String, notes: String = "", paths: [String]? = nil,
          recordReceiver: Bool? = nil, underHold: Bool? = nil, requires: DevTemplateRequires? = nil,
-         device: String? = nil, match: DevMatch? = nil, steps: [DevStep]) {
+         device: String? = nil, match: DevMatch? = nil, watchAudio: Bool? = nil, steps: [DevStep]) {
         self.id = id
         self.version = version
         self.title = title
@@ -553,6 +557,7 @@ struct DevTemplate: Codable, Equatable {
         self.requires = requires
         self.device = device
         self.match = match
+        self.watchAudio = watchAudio
         self.steps = steps
     }
 
@@ -570,6 +575,7 @@ struct DevTemplate: Codable, Equatable {
         requires = try? c.decodeIfPresent(DevTemplateRequires.self, forKey: .requires)
         device = try c.decodeIfPresent(String.self, forKey: .device)
         match = try c.decodeIfPresent(DevMatch.self, forKey: .match)
+        watchAudio = try c.decodeIfPresent(Bool.self, forKey: .watchAudio)
         steps = try c.value(.steps, [])
     }
 
@@ -830,6 +836,9 @@ struct DevTemplate: Codable, Equatable {
         }
         if isListening, paths != nil {
             v.errors.append("\(file): a listening template switches no input path (leave paths out)")
+        }
+        if watchAudio != nil, !isListening {
+            v.errors.append("\(file): watchAudio belongs to a listening template (one with a match block)")
         }
         return v
     }
@@ -1180,6 +1189,10 @@ struct DevAttempt: Codable, Equatable {
     var interfaceEvents: [DevInterfaceEvent]?
     /// A hands-still step (`expect.learnNoise`): the run's noise mask as it stood when the step ended.
     var learnedNoise: [DevNoiseEntry]?
+    /// A listening run of a template with `watchAudio`: the changes of the Mac's sound devices (volume, mute, data source, default
+    /// device) in the step, with their times (ms from the step's window start). `audioEventsDropped` says how many did not fit.
+    var audioEvents: [DevAudioEvent]?
+    var audioEventsDropped: Int?
 
     init() {}
 
@@ -1222,6 +1235,8 @@ struct DevAttempt: Codable, Equatable {
         usbEvents = try? c.decodeIfPresent([DevUSBEvent].self, forKey: .usbEvents)
         interfaceEvents = try? c.decodeIfPresent([DevInterfaceEvent].self, forKey: .interfaceEvents)
         learnedNoise = try? c.decodeIfPresent([DevNoiseEntry].self, forKey: .learnedNoise)
+        audioEvents = try? c.decodeIfPresent([DevAudioEvent].self, forKey: .audioEvents)
+        audioEventsDropped = try? c.decodeIfPresent(Int.self, forKey: .audioEventsDropped)
     }
 }
 
@@ -1383,6 +1398,9 @@ struct DevRunHeader: Codable, Equatable {
     /// when the receiver came back as another product. Left out of every other run, so the Envision's reports keep their bytes.
     var usbDevice: DevUSBDeviceBlock?
     var otherUsbDevices: [DevUSBDeviceBlock]?
+    /// A listening run of a template with `watchAudio`: the sound devices watched, with their values when the watch began on them.
+    /// Left out of every other run.
+    var audioDevices: [DevAudioDeviceBlock]?
     /// The controller's profile slot (0, 1, 2 …) as the app last knew it before the run started, and that slot's name from the
     /// lights description ("Green"); absent when the app had no reading.
     var profileAtStart: Int?
@@ -1413,6 +1431,7 @@ struct DevRunHeader: Codable, Equatable {
         device = try? c.decodeIfPresent(String.self, forKey: .device)
         usbDevice = try? c.decodeIfPresent(DevUSBDeviceBlock.self, forKey: .usbDevice)
         otherUsbDevices = try? c.decodeIfPresent([DevUSBDeviceBlock].self, forKey: .otherUsbDevices)
+        audioDevices = try? c.decodeIfPresent([DevAudioDeviceBlock].self, forKey: .audioDevices)
         profileAtStart = try? c.decodeIfPresent(Int.self, forKey: .profileAtStart)
         profileName = try? c.decodeIfPresent(String.self, forKey: .profileName)
         controllerChanged = try? c.decodeIfPresent(Bool.self, forKey: .controllerChanged)
