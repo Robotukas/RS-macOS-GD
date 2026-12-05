@@ -684,6 +684,9 @@ struct DevRunCore {
         /// carried over), and whether the press came before Go and was counted (`earlyPressCounted`).
         var recordRestSeen = false
         var earlyPressCounted = false
+        /// A listen step that waits for a press: no unmasked press-class control was held on some report of this step yet (so a
+        /// button still down from the step before never counts as this step's own press).
+        var listenRestSeen = false
         /// The presses of remapped paddle and SAX keys since the step began, and the run's echo counters at its start.
         var echoHolds: [EchoHold] = []
         var echoBefore: (counters: EchoCounters, valid: Bool)?
@@ -1913,9 +1916,10 @@ struct DevRunCore {
 
     /// The ready gate of a listen step: a listed identity is present and its reports arrived within 250 ms (`Timing.framesFlowing`).
     /// Nothing about the controller's own state is asked: no pad check, no input-path check, no `controllerActive`.
-    private func listenGate(now: UInt64, _ c: Cur, _ r: DevResolvedStep) -> (ok: Bool, why: String) {
+    private func listenGate(now: UInt64, _ c: Cur, _ r: DevResolvedStep, ignoringCountdown: Bool = false) -> (ok: Bool, why: String) {
         if listen.attached.isEmpty { return (false, "Waiting for the receiver: no listed device is plugged in") }
         if !listen.reportsFlowing(now: now, within: Timing.framesFlowing) { return (false, "Waiting for the receiver's reports") }
+        if ignoringCountdown { return (true, "") }
         let need = UInt64(r.step.effectiveReadySeconds * 1e9)
         if now < c.startedNs || now - c.startedNs < need { return (false, "Starting in a moment") }
         return (true, "")
@@ -1931,6 +1935,7 @@ struct DevRunCore {
         guard let r = rs, cur != nil else { return }
         cur!.windowStartNs = t
         cur!.windowEndNs = t + UInt64(r.step.windowSeconds * 1e9)
+        if r.step.expect?.learnNoise == true { listen.clearNoise() }
         listen.setLearning(r.step.expect?.learnNoise == true)
         setPhase(.window, now: t)
     }
@@ -1949,6 +1954,10 @@ struct DevRunCore {
         let text = DevListenText.summary(rec, learning: learn)
         att.verdict = .recorded(text)
         att.metrics.detail = text
+        if c.earlyPressCounted {
+            att.earlyPress = true
+            att.metrics.detail += " " + DevRecorder.earlyPressText
+        }
         att.metrics.values["listen.presses"] = Double(rec.presses)
         att.metrics.values["listen.reports"] = Double(rec.reportCount)
         att.metrics.values["listen.movingBytes"] = Double(rec.movingByteCount)
@@ -1986,9 +1995,23 @@ struct DevRunCore {
         // This report may be what lets the step go (the receiver was quiet): look before judging the press, so the press is not lost.
         if isRunning, case .step(_, .ready) = state, cur != nil, rs?.step.devKind == .listen { evaluateReady(now: clock, a: &a) }
         // A step that waits for a press opens its window on the first press outside the noise mask.
-        guard isRunning, case .step(_, .ready) = state, let r = rs, r.step.devKind == .listen, let c = cur, let go = c.goNs,
-              c.windowStartNs == nil, !listenOpensAtGo(r.step), !got.presses.isEmpty else { return }
-        startListenWindow(at: max(tNs, go))
+        guard isRunning, case .step(_, .ready) = state, let r = rs, r.step.devKind == .listen, let c = cur,
+              c.windowStartNs == nil, !listenOpensAtGo(r.step) else { return }
+        if let go = c.goNs {
+            guard !got.presses.isEmpty else { return }
+            startListenWindow(at: max(tNs, go))
+            return
+        }
+        // Before Go (the countdown): a press of the step's own counts, as a record step's does. It is this step's own when the pad
+        // was seen at rest in this step first (a button held over from the step before never is), and the receiver's reports flow.
+        if !listen.pressHeld { cur!.listenRestSeen = true }
+        guard cur!.listenRestSeen, got.presses.contains(where: \.down), listenGate(now: tNs, c, r, ignoringCountdown: true).ok else { return }
+        let go = max(tNs, c.startedNs)
+        cur!.goNs = go
+        cur!.pathAtReady = observedPathName()
+        cur!.profileAtGo = profileNow
+        cur!.earlyPressCounted = true
+        startListenWindow(at: go)
     }
 
     private mutating func onDeviceInterface(_ change: DevInterfaceChange, tNs: UInt64, a: inout [Action]) {
