@@ -346,6 +346,9 @@ struct DevListenStripContent: View {
          ("others holding it", "\(l.holders)")]
     }
 
+    /// The most lines the second line takes; the full text is its tooltip (and the run's report has all of it).
+    static let movedLineLimit = 5
+
     /// The text of the second line; "nothing yet" until a press-class bit moves.
     static func movedText(_ l: DevListenLive) -> String { l.whatMoved.isEmpty ? "nothing yet" : l.whatMoved }
 
@@ -362,7 +365,10 @@ struct DevListenStripContent: View {
             // Its own line, wrapping: the longest form names several bytes that move by themselves.
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text("what moved").foregroundStyle(.secondary)
-                Text(Self.movedText(live)).bold().fixedSize(horizontal: false, vertical: true)
+                // Bounded: at the narrowest width SwiftUI measures (the window's minimum size) a text that may grow without limit
+                // is as tall as it has words, which made the page's minimum height larger than any screen (owner, 2026-12-05).
+                Text(Self.movedText(live)).bold().lineLimit(Self.movedLineLimit).fixedSize(horizontal: false, vertical: true)
+                    .help(Self.movedText(live))
                 Spacer(minLength: 0)
             }
             .accessibilityIdentifier("listen.moved")
@@ -376,10 +382,17 @@ struct DevListenStripContent: View {
     }
 }
 
-/// Where the drawing would be: the step's title large, and a short "seen this step" list. Shown on a listed controller's page while a
-/// listening run is on.
+/// Where the drawing would be: the step's title large, what to do, and a short "seen this step" list. Shown on a listed controller's page
+/// while a listening run is on, also while a step waits for its gate (so the owner sees what to do and why nothing has started).
+/// Every part is bounded, so the page's minimum height never depends on how much a step has seen.
 struct DevListenWords: View {
     @ObservedObject var session: DevSession
+
+    /// The most lines of "Seen this step" (the newest ones; the older ones are the table's and the report's).
+    static let maxSeenLines = 6
+    /// The most lines of the title and of one seen line.
+    static let titleLineLimit = 3
+    static let seenLineLimit = 2
 
     /// "step 3 of 9" (nil before the first step).
     static func position(index: Int?, of total: Int) -> String? {
@@ -387,26 +400,52 @@ struct DevListenWords: View {
         return "step \(index + 1) of \(total)"
     }
 
+    /// The seen lines that are drawn: the last `maxSeenLines`, with a first line saying how many older ones are left out.
+    static func shownSeen(_ seen: [String]) -> [String] {
+        guard seen.count > maxSeenLines else { return seen }
+        let left = seen.count - (maxSeenLines - 1)
+        return ["\(left) earlier lines not shown"] + seen.suffix(maxSeenLines - 1)
+    }
+
+    /// The lines under "Seen this step": nil when no run is on; before the step's first live refresh (it waits for its gate) there is
+    /// still the list, saying that nothing has moved yet.
+    static func seenLines(_ live: DevListenLive?, running: Bool) -> [String]? {
+        guard running else { return nil }
+        guard let seen = live?.seen, !seen.isEmpty else { return ["Nothing moved yet."] }
+        return shownSeen(seen)
+    }
+
     var body: some View {
         let live = session.live?.listen
+        let seen = Self.seenLines(live, running: session.isRunning)
         VStack(alignment: .leading, spacing: 6) {
             Text(session.instruction.title.isEmpty ? "Get ready…" : session.instruction.title)
                 .font(.system(size: 28, weight: .heavy))
+                .lineLimit(Self.titleLineLimit)
                 .fixedSize(horizontal: false, vertical: true)
+            if !session.instruction.detail.isEmpty {
+                Text(session.instruction.detail).foregroundStyle(.secondary)
+                    .lineLimit(Self.seenLineLimit).fixedSize(horizontal: false, vertical: true)
+            }
             if let p = Self.position(index: session.currentStepIndex, of: session.chips.first?.chips.count ?? 0) {
                 Text(p).foregroundStyle(.secondary)
             }
-            if let seen = live?.seen, !seen.isEmpty, session.isRunning {
+            if let waiting = live?.waiting, !waiting.isEmpty {
+                Text(waiting).foregroundStyle(.orange).lineLimit(1)
+                    .accessibilityIdentifier("listen.waiting")
+            }
+            if let seen {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Seen this step").font(.caption).foregroundStyle(.secondary)
                     ForEach(Array(seen.enumerated()), id: \.offset) { _, line in
-                        Text("• " + line).fixedSize(horizontal: false, vertical: true)
+                        Text("• " + line).lineLimit(Self.seenLineLimit).fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 .padding(.top, 4)
+                .accessibilityIdentifier("listen.seen")
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
         .padding(.horizontal, 20)
         .accessibilityIdentifier("listen.words")
     }
@@ -417,9 +456,12 @@ struct DevListenWords: View {
 /// Wraps its children onto as many lines as the width needs.
 struct DevFlowLayout: Layout {
     var spacing: CGFloat = 5
+    /// The narrowest width it measures itself for. SwiftUI asks for the minimum size with a zero width (it sets the window's minimum
+    /// size from it), and one line per child there made the strip as tall as it has items.
+    static let narrowest: CGFloat = 320
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        arrange(proposal.width ?? .infinity, subviews).size
+        arrange(max(proposal.width ?? .infinity, Self.narrowest), subviews).size
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {

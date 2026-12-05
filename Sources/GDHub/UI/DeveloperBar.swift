@@ -94,10 +94,11 @@ struct DeveloperBar: View {
     // MARK: Record on
 
     @ViewBuilder private var targetControl: some View {
-        Text("Driven by").foregroundStyle(.secondary)
+        // The label never wraps ("Driven by" on two lines made the bar taller and squeezed its neighbours).
+        Text("Driven by").foregroundStyle(.secondary).lineLimit(1).fixedSize()
         if let note = session.pathsNote {
-            // A `paths` template switches paths itself, so the choice is not the user's.
-            Text(note).foregroundStyle(DevPalette.purple)
+            // A `paths` template switches paths itself, so the choice is not the user's. Short of width, this is cut, not the labels.
+            Text(note).foregroundStyle(DevPalette.purple).lineLimit(1).truncationMode(.tail).help(note)
         } else if session.targets.isEmpty {
             Text("No path available").foregroundStyle(.secondary)
         } else {
@@ -116,9 +117,13 @@ struct DeveloperBar: View {
 
     // MARK: Template
 
+    /// The template picker's width range: the longest row title ("5. Volume keys under a remap: …") fits at the top, a narrow bar cuts it.
+    static let pickerMinWidth: CGFloat = 70
+    static let pickerMaxWidth: CGFloat = 460
+
     private var templateControl: some View {
         HStack(spacing: 6) {
-            Text("Template").foregroundStyle(.secondary)
+            Text("Template").foregroundStyle(.secondary).lineLimit(1).fixedSize()
             Picker("Template", selection: $session.selectedTemplateID) {
                 let numbers = Self.numbers(session.templates)
                 ForEach(Self.sections(session.templates, controllerName: session.deviceName)) { section in
@@ -130,9 +135,12 @@ struct DeveloperBar: View {
                 }
             }
             .labelsHidden()
-            .fixedSize()
+            // Short of width, the picker's title is what gets cut (down to `pickerMinWidth`); its menu still lists the whole titles.
+            .frame(minWidth: Self.pickerMinWidth, maxWidth: Self.pickerMaxWidth)
+            .layoutPriority(-1)
             .disabled(session.isRunning || session.templates.isEmpty)
             Button("Reload") { session.reloadTemplates() }
+                .fixedSize()
                 .disabled(session.isRunning)
                 .help("Read the templates again (dev-scripts folder)")
         }

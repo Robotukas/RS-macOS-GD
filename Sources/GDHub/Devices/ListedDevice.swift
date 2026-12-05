@@ -47,6 +47,8 @@ final class ListedDevice: ObservableObject, Identifiable {
     var developerTemplateFolder: URL?
     var developerReportDirectory: URL?
     var developerDefaults: UserDefaults = .standard
+    /// How the session is made. nil = the real one; tests set it to give the session fakes for the raw tap and the USB watcher.
+    var developerSessionFactory: (@MainActor (ListedDevice, DriverManager) -> DevSession)?
 
     nonisolated var id: String { description.id }
     var displayName: String { description.displayName }
@@ -57,8 +59,9 @@ final class ListedDevice: ObservableObject, Identifiable {
     @discardableResult
     func beginDeveloper() -> Bool {
         guard dev == nil, let driver = driverForDeveloper else { return false }
-        dev = DevSession(listed: self, driver: driver, defaults: developerDefaults, templateFolder: developerTemplateFolder,
-                         reportDirectory: developerReportDirectory)
+        dev = developerSessionFactory?(self, driver)
+            ?? DevSession(listed: self, driver: driver, defaults: developerDefaults, templateFolder: developerTemplateFolder,
+                          reportDirectory: developerReportDirectory)
         return true
     }
 
