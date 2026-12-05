@@ -54,12 +54,51 @@ struct DeviceIdentity: Codable, Equatable, Hashable, Sendable {
     var usbID: USBID { USBID(vendor: vendorId, product: productId) }
 }
 
+/// What the Developer input monitor reads of a device besides its HID interfaces, as data (`listen` in a description file): the USB
+/// interfaces it may open and read by their interrupt IN endpoint (by class triple, as a listening template's `match.usbInterfaces`),
+/// and the words that say what each identity's role is ("PC position").
+struct DeviceListen: Codable, Equatable, Sendable {
+    var usbInterfaces: [DevUSBInterfaceMatch]?
+    var roleWords: [String: String]?
+}
+
+/// What one decoded signal is on the device (a row of `signals`): the drawing's control it belongs to (nil when it has none of its own),
+/// the controls that send the very same signal in this connection (GDHub cannot tell them apart), and further controls that light with
+/// it (a hat's diagonal is two directions). Control ids are those of the device's layout file.
+struct DeviceSignalRow: Codable, Equatable, Sendable {
+    var control: String?
+    var same: [String]?
+    var also: [String]?
+}
+
+/// The rows of one or more roles: the name a decoded signal has in that connection (a HID usage's word such as "Button 2", "Hat 0 (N)",
+/// "Rx", or an Xbox-protocol name such as "A", "LT") mapped to what it is.
+struct DeviceSignalGroup: Codable, Equatable, Sendable {
+    var roles: [String]
+    var rows: [String: DeviceSignalRow]
+}
+
 /// What GDHub knows of a device before it decodes anything: its id, its name and the USB identities it shows (description step 0 of
 /// the Omega plan, §1). Unknown keys in a file are ignored.
 struct DeviceDescription: Codable, Equatable, Sendable {
     var id: String
     var displayName: String
     var identities: [DeviceIdentity]
+    /// nil: the device has no Developer input monitor (the Envision, whose page has its own).
+    var listen: DeviceListen?
+    /// The names and lighting of the monitor's signals, per role; nil with `listen`.
+    var signals: [DeviceSignalGroup]?
+
+    init(id: String, displayName: String, identities: [DeviceIdentity], listen: DeviceListen? = nil, signals: [DeviceSignalGroup]? = nil) {
+        self.id = id; self.displayName = displayName; self.identities = identities; self.listen = listen; self.signals = signals
+    }
+
+    /// The signal rows of an identity's role (every group that names it, later groups over earlier ones); empty when there are none.
+    func signalRows(forRole role: String) -> [String: DeviceSignalRow] {
+        var out: [String: DeviceSignalRow] = [:]
+        for g in signals ?? [] where g.roles.contains(role) { out.merge(g.rows) { _, new in new } }
+        return out
+    }
 
     /// Why this description cannot be used on its own, or nil.
     var problem: String? {
@@ -72,6 +111,8 @@ struct DeviceDescription: Codable, Equatable, Sendable {
             if !(0...0xFFFF).contains(i.vendorId) || !(0...0xFFFF).contains(i.productId) { return "an id is out of range" }
             if !seen.insert(i.usbID).inserted { return "an identity is listed twice" }
         }
+        let roles = Set(identities.map(\.role))
+        for g in signals ?? [] where !g.roles.allSatisfy(roles.contains) { return "a signals group names a role no identity has" }
         return nil
     }
 }

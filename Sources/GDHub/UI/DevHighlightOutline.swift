@@ -70,3 +70,23 @@ struct DevPulse: View {
         }
     }
 }
+
+/// How the input monitor marks a zone: the control a signal belongs to is filled orange (as the Envision's page draws a pressed button), a
+/// control that sends the very same signal has a dashed orange outline. It sits beside `DevHighlightOutline`; a Developer step's purple is
+/// drawn by that one and is not changed.
+struct DevLitOutline: View {
+    let lit: DevLit?
+    let shape: ZoneShape
+
+    var body: some View {
+        switch lit {
+        case .pressed?:
+            shape.fill(Color.orange.opacity(0.55))
+            shape.stroke(Color.orange, lineWidth: 2.5)
+        case .same?:
+            shape.stroke(Color.orange, style: StrokeStyle(lineWidth: 2.5, dash: [4, 3]))
+        case nil:
+            EmptyView()
+        }
+    }
+}

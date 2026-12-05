@@ -157,7 +157,8 @@ struct LayoutSideView: View {
                     ForEach(controls) { c in
                         let zone = ZoneDrawing.geometry(of: c, layout: layout, cache: zoneGeometry)
                         let frame = ZoneDrawing.hotspotFrame(zone, in: view)
-                        LayoutZoneMark(zone: zone, scale: view.imageScale(info), highlight: overlay?.highlights[c.id], paused: overlay?.isPaused ?? false)
+                        LayoutZoneMark(zone: zone, scale: view.imageScale(info), highlight: overlay?.highlights[c.id], paused: overlay?.isPaused ?? false,
+                                       lit: overlay?.lit[c.id])
                             .allowsHitTesting(false)
                             .position(x: frame.midX, y: frame.midY)
                     }
@@ -177,6 +178,8 @@ struct LayoutZoneMark: View {
     let scale: CGFloat
     let highlight: DevHighlight?
     let paused: Bool
+    /// The input monitor's lighting of this control (orange), under a step's purple.
+    var lit: DevLit? = nil
 
     var body: some View {
         let width = zone.box.width * scale, height = zone.box.height * scale
@@ -184,6 +187,7 @@ struct LayoutZoneMark: View {
         let centreOffset = zone.zone.shape == .polygon
             ? CGSize(width: (zone.centre.x - zone.box.midX) * scale, height: (zone.centre.y - zone.box.midY) * scale) : .zero
         ZStack {
+            DevLitOutline(lit: lit, shape: shape)
             DevHighlightOutline(highlight: highlight, paused: paused, shape: shape, width: width, height: height,
                                 diameter: min(width, height), centreOffset: centreOffset)
         }
@@ -221,8 +225,12 @@ struct LayoutCalloutLayer: View {
 
     private func color(_ c: ControlLayout.Control) -> Color {
         if let h = overlay?.highlights[c.id], h != .restOutline { return DevPalette.color(for: h) }
+        if overlay?.lit[c.id] != nil { return .orange }
         return .white
     }
+
+    /// The input monitor lights this control: its label is filled orange (pressed) or outlined by a dashed orange line (the same signal).
+    private func lit(_ c: ControlLayout.Control) -> DevLit? { overlay?.lit[c.id] }
 
     /// ✓ / ✗ after the label once a step has a verdict, as the Envision's.
     private func mark(_ c: ControlLayout.Control) -> String {
@@ -266,7 +274,7 @@ struct LayoutCalloutLayer: View {
 
     @ViewBuilder private func label(_ c: ControlLayout.Control, _ pl: CalloutGeometry.Placed) -> some View {
         let wanted = isWanted(c)
-        let col = wanted ? DevPalette.purpleSoft : color(c)
+        let col = wanted ? DevPalette.purpleSoft : (lit(c) == .pressed ? Color.black : color(c))
         let fs = fontSize
         let dimmed = stepPointsAtSomething && overlay?.highlights[c.id] == nil
         let pill = HStack(spacing: 0) {
@@ -277,8 +285,9 @@ struct LayoutCalloutLayer: View {
             .font(.system(size: fs, weight: .medium))
             .padding(.horizontal, fs * 0.5)
             .padding(.vertical, fs * 0.2)
-            .background(wanted ? DevPalette.purple : Color.black.opacity(0.6), in: Capsule())
+            .background(wanted ? DevPalette.purple : (lit(c) == .pressed ? Color.orange : Color.black.opacity(0.6)), in: Capsule())
             .overlay(Capsule().stroke(wanted ? DevPalette.purple.opacity(0.9) : col.opacity(0.5), lineWidth: 0.5))
+            .overlay(Capsule().stroke(Color.orange, style: StrokeStyle(lineWidth: 1.5, dash: [3, 2])).opacity(lit(c) == .same ? 1 : 0))
             .opacity(dimmed ? 0.45 : 1)
             .fixedSize()
             .background(GeometryReader { g in Color.clear.preference(key: PillSizeKey.self, value: [c.id: g.frame(in: .local)]) })

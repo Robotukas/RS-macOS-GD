@@ -4,7 +4,72 @@
   "identities": [
     { "vendorId": "0x1b1c", "productId": "0x3a29", "role": "linked" },
     { "vendorId": "0x1b1c", "productId": "0x3a2a", "role": "pcMode" },
-    { "vendorId": "0x1b1c", "productId": "0x3a28", "role": "cable" }
+    { "vendorId": "0x1b1c", "productId": "0x3a28", "role": "cable" },
+    { "vendorId": "0x1b1c", "productId": "0x3a27", "role": "cablePlayStation" }
   ],
-  "note": "3a29 was measured on one Mac. 3a2a (the receiver's PC position) and 3a28 (the controller on a cable) come from other people's work; see docs/protocol/omega-receiver.md."
+  "listen": {
+    "usbInterfaces": [ { "class": 255, "subclass": 93, "protocol": 1 } ],
+    "roleWords": {
+      "linked": "PlayStation position",
+      "pcMode": "PC position",
+      "cable": "PC position, by cable",
+      "cablePlayStation": "PlayStation position, by cable"
+    }
+  },
+  "signals": [
+    {
+      "roles": ["linked", "cablePlayStation"],
+      "rows": {
+        "Button 1": {"control": "x", "same": ["paddle_inner_left"]},
+        "Button 2": {"control": "a", "same": ["paddle_outer_left"]},
+        "Button 3": {"control": "b", "same": ["paddle_outer_right"]},
+        "Button 4": {"control": "y", "same": ["paddle_inner_right"]},
+        "Button 5": {"control": "lb", "same": ["sax_left"]},
+        "Button 6": {"control": "rb", "same": ["sax_right"]},
+        "Button 7": {"control": "lt"},
+        "Button 8": {"control": "rt"},
+        "Button 9": {"control": "view"},
+        "Button 10": {"control": "menu"},
+        "Button 11": {"control": "l3"},
+        "Button 12": {"control": "r3"},
+        "Button 13": {"control": "start"},
+        "Button 14": {"same": ["touchpad_left", "touchpad_right"]},
+        "Hat 0 (N)": {"control": "dpad_up"},
+        "Hat 0 (E)": {"control": "dpad_right"},
+        "Hat 0 (S)": {"control": "dpad_down"},
+        "Hat 0 (W)": {"control": "dpad_left"},
+        "Hat 0 (NE)": {"control": "dpad_up", "also": ["dpad_right"]},
+        "Hat 0 (SE)": {"control": "dpad_down", "also": ["dpad_right"]},
+        "Hat 0 (SW)": {"control": "dpad_down", "also": ["dpad_left"]},
+        "Hat 0 (NW)": {"control": "dpad_up", "also": ["dpad_left"]},
+        "Rx": {"control": "lt"},
+        "Ry": {"control": "rt"}
+      }
+    },
+    {
+      "roles": ["pcMode", "cable"],
+      "rows": {
+        "A": {"control": "a", "same": ["sax_left"]},
+        "B": {"control": "b", "same": ["sax_right"]},
+        "X": {"control": "x"},
+        "Y": {"control": "y"},
+        "D-pad up": {"control": "dpad_up", "same": ["paddle_inner_left"]},
+        "D-pad down": {"control": "dpad_down", "same": ["paddle_inner_right"]},
+        "D-pad left": {"control": "dpad_left", "same": ["paddle_outer_left"]},
+        "D-pad right": {"control": "dpad_right", "same": ["paddle_outer_right"]},
+        "Start": {"control": "menu"},
+        "Back": {"control": "view", "same": ["touchpad_left", "touchpad_right"]},
+        "LS": {"control": "l3"},
+        "RS": {"control": "r3"},
+        "LB": {"control": "lb"},
+        "RB": {"control": "rb"},
+        "Guide": {"control": "start"},
+        "LT": {"control": "lt"},
+        "RT": {"control": "rt"},
+        "consumer 0xea": {"control": "g2"},
+        "consumer 0xe9": {"control": "g4"}
+      }
+    }
+  ],
+  "note": "All four were measured on one Mac on 5 December 2026: 3a29 the receiver in the PlayStation position, 3a2a the receiver in the PC position, 3a28 the controller on a cable in the PC position, 3a27 on a cable in the PlayStation position. See docs/protocol/omega-receiver.md. `listen` is what the Developer input monitor reads besides the HID interfaces; `signals` names what each decoded signal is in each position: its control (the drawing's id) and the controls that send the same signal."
 }

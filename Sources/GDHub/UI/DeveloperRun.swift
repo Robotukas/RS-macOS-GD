@@ -62,9 +62,13 @@ struct DevOverlay: Equatable {
     var isPaused = false
     var isRunning = false
     var pad: PadDecodedState?
+    /// What the input monitor lights (a listed controller's page): the control a signal belongs to filled orange, the controls that send the
+    /// same signal outlined by a dashed orange line. Apart from `highlights`, which are the purple of a Developer step.
+    var lit: [String: DevLit] = [:]
 
-    init(highlights: [String: DevHighlight] = [:], isPaused: Bool = false, isRunning: Bool = false, pad: PadDecodedState? = nil) {
-        self.highlights = highlights; self.isPaused = isPaused; self.isRunning = isRunning; self.pad = pad
+    init(highlights: [String: DevHighlight] = [:], isPaused: Bool = false, isRunning: Bool = false, pad: PadDecodedState? = nil,
+         lit: [String: DevLit] = [:]) {
+        self.highlights = highlights; self.isPaused = isPaused; self.isRunning = isRunning; self.pad = pad; self.lit = lit
     }
 
     @MainActor init(_ s: DevSession) {

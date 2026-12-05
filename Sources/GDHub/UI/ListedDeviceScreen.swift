@@ -41,6 +41,11 @@ struct ListedDeviceScreen: View {
                     .layoutPriority(1)
             }
             statusLine
+            // The input monitor, under the drawing and its status strip, as on the Envision's page: for developers (GDHub ▸ Developer),
+            // hidden, not greyed, otherwise. Its panel is bounded, so that the page still fits on the screen.
+            if developer, let monitor = device.inputMonitor {
+                ListedInputMonitorSection(device: device, monitor: monitor)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .padding(.top, 8)
@@ -93,19 +98,31 @@ extension ListedDeviceStatus {
 /// line of what was seen. The tab is remembered per device.
 private struct ListedDrawingArea: View {
     @ObservedObject var device: ListedDevice
+    /// What the input monitor lights (empty while it is not reading).
+    @ObservedObject var lights: DevInputMonitorLights
     let layout: ControlLayout
     @AppStorage private var savedTab: String
     @AppStorage(DeveloperSetting.key) private var developer = false
 
     init(device: ListedDevice, layout: ControlLayout) {
         self.device = device
+        self.lights = device.inputLights
         self.layout = layout
         _savedTab = AppStorage(wrappedValue: ViewTab.all.rawValue, "listedDrawingTab.\(device.id)")
     }
 
+    private static func overlay(_ step: DevOverlay?, lit: [String: DevLit]) -> DevOverlay? {
+        guard !lit.isEmpty else { return step }
+        var o = step ?? DevOverlay()
+        o.lit = lit
+        return o
+    }
+
     var body: some View {
         VStack(spacing: 6) {
-            DevObserved(session: developer ? device.dev : nil) { overlay in
+            DevObserved(session: developer ? device.dev : nil) { stepOverlay in
+                // The monitor's orange on top of a step's purple; with nothing lit the overlay is the step's alone (or nil).
+                let overlay = Self.overlay(stepOverlay, lit: developer ? lights.lit : [:])
                 VStack(spacing: 6) {
                     ZStack {
                         LayoutTabPicker(tab: SwiftUI.Binding<ViewTab>(get: { ViewTab(rawValue: savedTab) ?? .all },

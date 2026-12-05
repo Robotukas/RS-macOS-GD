@@ -1,0 +1,511 @@
+import Foundation
+
+// The Developer input monitor of a listed controller (docs/plans/omega-plan.md, "Answers" 20:52 and 21:07; mockup C): what it shows of the
+// reports the listening taps deliver. This file is the pure core: no IOKit, no clock, no taps. It is fed interface changes, reports,
+// sound changes and notes with kernel times, and it answers with a snapshot: the source chips, what is held now, the raw line of the
+// stream that changed last, the log (newest first, 500 lines) and which controls of the drawing light up.
+//
+// Decoding is `DevListenRun`'s, unchanged (descriptor parsing, the noise a first second of reports shows moving by itself, the trigger
+// words "LT pulled past half"). What is new is only the naming: the device's description says, per role of the identity a report came
+// from, what each decoded signal is (`DeviceSignalRow`: its control on the drawing and the controls that send the same signal).
+// Nothing here names a device. Nothing here sends anything: the taps only listen.
+
+// MARK: - What the drawing shows
+
+/// How the input monitor lights a control of the drawing.
+enum DevLit: Equatable {
+    /// The control the signal belongs to (and any control that lights with it): filled orange, as a pressed button on the Envision's page.
+    case pressed
+    /// A control that sends the very same signal in this connection: a dashed orange outline.
+    case same
+}
+
+// MARK: - What the monitor needs of a device (data)
+
+/// A device's description turned into what the monitor reads: the vendor, the products and USB interfaces to listen to, the role of each
+/// product (which signal table applies to its reports), and the labels of the drawing's controls.
+struct DevInputMonitorProfile: Equatable {
+    var vendorId: Int
+    var productIds: [Int]
+    var usbInterfaces: [DevUSBInterfaceMatch]
+    var roleByProduct: [Int: String]
+    var roleWords: [String: String]
+    /// Role, then the signal's name, to its row.
+    var rows: [String: [String: DeviceSignalRow]]
+    /// Control id to the label the drawing shows for it.
+    var labels: [String: String]
+
+    /// nil when the description has no `listen` (the device has no monitor of this kind) or no identity.
+    init?(description: DeviceDescription, layout: ControlLayout?) {
+        guard let listen = description.listen, let vendor = description.identities.first?.vendorId else { return nil }
+        let own = description.identities.filter { $0.vendorId == vendor }
+        vendorId = vendor
+        productIds = own.map(\.productId)
+        usbInterfaces = listen.usbInterfaces ?? []
+        roleByProduct = Dictionary(own.map { ($0.productId, $0.role) }, uniquingKeysWith: { first, _ in first })
+        roleWords = listen.roleWords ?? [:]
+        var rows: [String: [String: DeviceSignalRow]] = [:]
+        for i in own { rows[i.role] = description.signalRows(forRole: i.role) }
+        self.rows = rows
+        labels = Dictionary((layout?.controls ?? []).map { ($0.id, $0.label) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    /// The match the taps are given: every HID interface of the listed products, and the listed USB interfaces.
+    var match: DevMatch {
+        DevMatch(vendorId: vendorId, productIds: productIds, usagePages: nil, usbInterfaces: usbInterfaces.isEmpty ? nil : usbInterfaces)
+    }
+
+    func label(_ control: String) -> String { labels[control] ?? control }
+}
+
+// MARK: - What the snapshot holds
+
+struct DevInputMonitorSnapshot: Equatable {
+    /// One source the monitor reads: an interface, or the Mac's sound.
+    struct Source: Equatable, Identifiable {
+        var id: Int
+        var title: String
+        var detail: String
+        /// "250/s", "quiet" (nothing came in the last moment), or for the sound the volume.
+        var rate: String
+        /// Something changed on it a moment ago.
+        var flashing: Bool
+        /// The word the log puts in its source column.
+        var short: String
+    }
+
+    /// A signal that is down now.
+    struct Held: Equatable, Identifiable {
+        var id: String
+        /// "A = ✕", "LT = L2 100%".
+        var text: String
+    }
+
+    struct Line: Equatable, Identifiable {
+        var id: Int
+        var tNs: UInt64
+        var source: String
+        var text: String
+        /// "byte 8 bit 5"; "CoreAudio" for a sound change.
+        var place: String
+    }
+
+    /// The newest report of the stream that changed last: its first bytes, which changed, which move by themselves.
+    struct RawLine: Equatable {
+        /// "report 01", "XInput packet".
+        var label: String
+        var bytes: [UInt8]
+        var changed: [Bool]
+        var still: [Bool]
+        /// How many more bytes the report has than are shown.
+        var more: Int
+    }
+
+    var sources: [Source] = []
+    var held: [Held] = []
+    var raw: RawLine?
+    /// Newest first.
+    var log: [Line] = []
+    var lit: [String: DevLit] = [:]
+    var paused = false
+    /// "PC position · 1B1C:3A2A"-style words (the role, then vendor:product) of what is attached; "" while nothing is.
+    var connection = ""
+    /// What the taps said about interfaces they left alone or could not open (the newest few).
+    var notes: [String] = []
+
+    static let empty = DevInputMonitorSnapshot()
+}
+
+// MARK: - The core
+
+struct DevInputMonitorCore {
+    /// Lines kept in the log.
+    static let capacity = 500
+    /// A first stretch of reports on each interface learns what moves by itself.
+    static let learnNs: UInt64 = 1_000_000_000
+    /// How long a source chip flashes after something changed on it.
+    static let flashNs: UInt64 = 400_000_000
+    /// Bytes of a report shown on the raw line (more, when a changed byte lies beyond).
+    static let rawBytes = 16
+    static let maxNotes = 3
+    /// The sound source's id (interfaces have the run's numbers, 0 or more).
+    static let soundSource = -1
+
+    let profile: DevInputMonitorProfile
+    private var run = DevListenRun()
+    private var learnUntil: UInt64?
+    private var infos: [Int: SourceInfo] = [:]
+    private var rates: [Int: Rate] = [:]
+    private var flashAt: [Int: UInt64] = [:]
+    private var previous: [DevListenRun.Key: [UInt8]] = [:]
+    private var held: [HeldEntry] = []
+    private var log: [DevInputMonitorSnapshot.Line] = []
+    private var nextLine = 0
+    private var rawSource: RawSource?
+    private var paused = false
+    private var notes: [String] = []
+    // The Mac's sound (the default output's main volume).
+    private var defaultOutputs: Set<String> = []
+    private var volumes: [String: Double] = [:]
+    private var volumeChannel: [String: Int] = [:]
+    private var soundSeen = false
+
+    init(profile: DevInputMonitorProfile) { self.profile = profile }
+
+    private struct SourceInfo {
+        var title: String
+        var detail: String
+        var short: String
+        var vendorId: Int
+        var productId: Int
+        var role: String?
+        var reportIDs: Bool
+        var isUSB: Bool
+    }
+
+    private struct Rate {
+        var startNs: UInt64
+        var count = 0
+        var perSecond = 0.0
+        var lastNs: UInt64
+    }
+
+    private struct Trigger {
+        var id: Int
+        var bitOffset: Int
+        var bitSize: Int
+        var low: Int
+        var high: Int
+    }
+
+    private struct HeldEntry {
+        var key: String
+        var src: Int
+        var name: String
+        var row: DeviceSignalRow?
+        var trigger: Trigger?
+        var percent: Int?
+    }
+
+    private struct RawSource {
+        var src: Int
+        var id: Int
+        var bytes: [UInt8]
+        var changedBytes: [Bool]
+    }
+
+    // MARK: Input
+
+    /// An interface attached or went away. A new interface learns noise for its first second.
+    mutating func interface(_ change: DevInterfaceChange, tNs: UInt64) {
+        run.apply(change, tNs: tNs)
+        switch change {
+        case .attached(let info):
+            infos[info.src] = Self.describe(run.interfaces[info.src] ?? info, profile: profile)
+            learnUntil = max(learnUntil ?? 0, tNs + Self.learnNs)
+            run.setLearning(true)
+        case .detached(let src):
+            infos[src] = nil
+            rates[src] = nil
+            flashAt[src] = nil
+            held.removeAll { $0.src == src }
+            previous = previous.filter { $0.key.src != src }
+            if rawSource?.src == src { rawSource = nil }
+        }
+    }
+
+    /// One input report, with the kernel time it was taken.
+    mutating func report(src: Int, id: Int, bytes: [UInt8], tNs: UInt64) {
+        guard let info = infos[src] else { return }
+        if run.learning, let until = learnUntil, tNs >= until {
+            run.setLearning(false)
+            learnUntil = nil
+        }
+        let key = DevListenRun.Key(src: src, id: id)
+        let before = previous[key]
+        let ingested = run.report(src: src, id: id, bytes: bytes, tNs: tNs)
+        previous[key] = bytes
+        count(src: src, tNs: tNs)
+        if before == nil || ingested.changed {
+            var moved = [Bool](repeating: false, count: bytes.count)
+            if let before { for i in bytes.indices where i >= before.count || before[i] != bytes[i] { moved[i] = true } }
+            rawSource = RawSource(src: src, id: id, bytes: bytes, changedBytes: moved)
+        }
+        for change in ingested.presses { handle(change, src: src, id: id, info: info, bytes: bytes, tNs: tNs) }
+        refreshPercents(src: src, id: id, bytes: bytes)
+    }
+
+    /// The Mac's sound devices that began to be watched (the first call has the ones found at the start).
+    mutating func audio(devices blocks: [DevAudioDeviceBlock]) {
+        for b in blocks {
+            let outputs = b.atStart.filter { $0.scope == .output && $0.property == .volume }
+            if let main = outputs.min(by: { $0.channel < $1.channel }) {
+                volumeChannel[b.name] = main.channel
+                volumes[b.name] = main.value
+            }
+            if b.roles.contains("default output") { defaultOutputs.insert(b.name) }
+        }
+        if !defaultOutputs.isEmpty { soundSeen = true }
+    }
+
+    /// A change on a sound device. Only the default output's volume is logged ("Mac volume 50% → 44%").
+    mutating func audio(change e: DevAudioEvent, tNs: UInt64) {
+        if e.property == .defaultDevice, e.scope == .output {
+            defaultOutputs = [e.device]
+            soundSeen = true
+            return
+        }
+        guard e.property == .volume, e.scope == .output, defaultOutputs.contains(e.device), e.channel == (volumeChannel[e.device] ?? 0) else { return }
+        let from = e.from ?? volumes[e.device]
+        volumes[e.device] = e.value
+        flashAt[Self.soundSource] = tNs
+        let to = Self.percent(e.value)
+        let text = from.map { "Mac volume \(Self.percent($0))% → \(to)%" } ?? "Mac volume \(to)%"
+        append(source: "sound", text: text, place: "CoreAudio", tNs: tNs)
+    }
+
+    /// What a tap said about an interface it left alone or could not read.
+    mutating func note(_ text: String) {
+        guard !notes.contains(text) else { return }
+        notes.append(text)
+        if notes.count > Self.maxNotes { notes.removeFirst(notes.count - Self.maxNotes) }
+    }
+
+    mutating func setPaused(_ on: Bool) { paused = on }
+
+    var isPaused: Bool { paused }
+
+    /// Empties the log (what is held, the raw line and the noise learnt stay).
+    mutating func clearLog() { log = [] }
+
+    var logCount: Int { log.count }
+
+    // MARK: Signals
+
+    private mutating func handle(_ c: HIDChange, src: Int, id: Int, info: SourceInfo, bytes: [UInt8], tNs: UInt64) {
+        let table = info.role.flatMap { profile.rows[$0] } ?? [:]
+        let pulled = " pulled past half"
+        if c.name.hasSuffix(pulled) {
+            let word = String(c.name.dropLast(pulled.count))
+            signal(word, down: c.down, trigger: trigger(for: c, word: word, src: src, id: id), table: table, c: c, src: src, info: info, bytes: bytes, tNs: tNs)
+        } else if c.name == "Hat", c.width == 4 {
+            // A hat is one field with eight directions: leaving one releases its signal, entering another presses that one.
+            if c.from != "none" { signal("Hat 0 (\(c.from))", down: false, trigger: nil, table: table, c: c, src: src, info: info, bytes: bytes, tNs: tNs) }
+            if c.to != "none" { signal("Hat 0 (\(c.to))", down: true, trigger: nil, table: table, c: c, src: src, info: info, bytes: bytes, tNs: tNs) }
+        } else {
+            signal(c.name, down: c.down, trigger: nil, table: table, c: c, src: src, info: info, bytes: bytes, tNs: tNs)
+        }
+    }
+
+    private mutating func signal(_ name: String, down: Bool, trigger: Trigger?, table: [String: DeviceSignalRow], c: HIDChange, src: Int,
+                                 info: SourceInfo, bytes: [UInt8], tNs: UInt64) {
+        let row = table[name]
+        let key = "\(src)|\(name)"
+        if down {
+            if !held.contains(where: { $0.key == key }) {
+                held.append(HeldEntry(key: key, src: src, name: name, row: row, trigger: trigger, percent: nil))
+            }
+        } else {
+            held.removeAll { $0.key == key }
+        }
+        flashAt[src] = tNs
+        append(source: info.short, text: lineText(name, row: row, down: down, isTrigger: trigger != nil || c.name.hasSuffix(" pulled past half")),
+               place: c.placeText, tNs: tNs)
+    }
+
+    /// "Button 2 = ✕ down · Paddle outer left sends the same", "LT = L2 pulled past half", "Button 14 down · Touchpad left, Touchpad right send the same".
+    private func lineText(_ name: String, row: DeviceSignalRow?, down: Bool, isTrigger: Bool) -> String {
+        var t = name
+        if let what = equals(row) { t += " = " + what }
+        if isTrigger { t += down ? " pulled past half" : " let go" } else { t += down ? " down" : " up" }
+        if down, let same = row?.same, !same.isEmpty {
+            t += " · " + same.map(profile.label).joined(separator: ", ") + (same.count == 1 ? " sends" : " send") + " the same"
+        }
+        return t
+    }
+
+    /// The labels of the controls a row stands for: "✕", "D-pad up, D-pad right"; nil when it has none of its own.
+    private func equals(_ row: DeviceSignalRow?) -> String? {
+        guard let row else { return nil }
+        let controls = ([row.control].compactMap { $0 }) + (row.also ?? [])
+        return controls.isEmpty ? nil : controls.map(profile.label).joined(separator: ", ")
+    }
+
+    private mutating func append(source: String, text: String, place: String, tNs: UInt64) {
+        guard !paused else { return }
+        log.append(DevInputMonitorSnapshot.Line(id: nextLine, tNs: tNs, source: source, text: text, place: place))
+        nextLine += 1
+        if log.count > Self.capacity { log.removeFirst(log.count - Self.capacity) }
+    }
+
+    /// Where the trigger axis of a "pulled past half" change is in its report and what its range is (for the percent under "Held now").
+    private func trigger(for c: HIDChange, word: String, src: Int, id: Int) -> Trigger? {
+        guard let layout = run.interfaces[src]?.descriptor?.layout(forReport: id) else { return nil }
+        let offset = c.byte * 8 + c.bit
+        for f in layout.fields {
+            for e in 0..<f.count where f.bitOffset + e * f.bitSize == offset && f.triggerName(ofElement: e) == word {
+                return Trigger(id: id, bitOffset: offset, bitSize: f.bitSize, low: f.logicalMin, high: f.logicalMax)
+            }
+        }
+        return nil
+    }
+
+    private mutating func refreshPercents(src: Int, id: Int, bytes: [UInt8]) {
+        for i in held.indices where held[i].src == src {
+            guard let t = held[i].trigger, t.id == id, t.high > t.low else { continue }
+            let v = HIDReportDescriptor.value(of: bytes, bitOffset: t.bitOffset, bitSize: t.bitSize)
+            held[i].percent = max(0, min(100, Int((Double(v - t.low) * 100 / Double(t.high - t.low)).rounded())))
+        }
+    }
+
+    // MARK: Rates
+
+    private mutating func count(src: Int, tNs: UInt64) {
+        var r = rates[src] ?? Rate(startNs: tNs, lastNs: tNs)
+        r.count += 1
+        r.lastNs = max(r.lastNs, tNs)
+        if tNs > r.startNs, tNs - r.startNs >= 1_000_000_000 {
+            r.perSecond = Double(r.count) / (Double(tNs - r.startNs) / 1e9)
+            r.startNs = tNs
+            r.count = 0
+        }
+        rates[src] = r
+    }
+
+    // MARK: Words
+
+    static func percent(_ v: Double) -> Int { Int((max(0, min(1, v)) * 100).rounded()) }
+
+    /// What kind of source an interface is, from what the interface says of itself (its usage, or the USB class triple); no device is named.
+    private static func describe(_ i: DevDeviceInterface, profile: DevInputMonitorProfile) -> SourceInfo {
+        let role = profile.roleByProduct[i.productId]
+        let ids = i.descriptor?.usesReportIDs ?? false
+        func make(_ title: String, _ detail: String, _ short: String, usb: Bool = false) -> SourceInfo {
+            SourceInfo(title: title, detail: detail, short: short, vendorId: i.vendorId, productId: i.productId, role: role, reportIDs: ids, isUSB: usb)
+        }
+        if let usb = i.usbRead {
+            return usb.isXInput ? make("Game pad", "Xbox protocol (XInput)", "XInput", usb: true)
+                : make("USB interface \(usb.number)", "class \(usb.interfaceClass)/\(usb.subClass)/\(usb.interfaceProtocol)", "usb", usb: true)
+        }
+        var detail = "HID"
+        if let d = i.descriptor, d.usesReportIDs {
+            let list = d.reportIDs.map(Self.hex2)
+            detail = "HID report" + (list.count == 1 ? " " : "s ") + list.joined(separator: ", ")
+        }
+        let pages = Set([i.primaryUsagePage] + i.usagePairs.map(\.usagePage))
+        if i.primaryUsagePage == 0x01, [0x04, 0x05].contains(i.primaryUsage) { return make("Game pad", detail, "pad") }
+        if pages.contains(0x0C) || (i.primaryUsagePage == 0x01 && i.primaryUsage == 0x06) {
+            return make(pages.contains(0x0C) ? "Keys and volume" : "Keyboard", detail, "keys")
+        }
+        if i.primaryUsagePage >= 0xFF00 { return make("Vendor channel", "read only", "vendor") }
+        return make("HID interface", detail, "hid")
+    }
+
+    private func rawLine() -> DevInputMonitorSnapshot.RawLine? {
+        guard let r = rawSource, let info = infos[r.src] else { return nil }
+        let lastChanged = r.changedBytes.lastIndex(of: true) ?? -1
+        let shown = min(r.bytes.count, max(Self.rawBytes, min(lastChanged + 1, 64)))
+        let noise = run.noiseMask(src: r.src, id: r.id) ?? []
+        let changed = (0..<shown).map { r.changedBytes[$0] }
+        let still = (0..<shown).map { !changed[$0] && $0 < noise.count && noise[$0] != 0 }
+        let label = info.isUSB ? "\(info.short) packet" : (info.reportIDs ? "report " + Self.hex2(r.id) : "report")
+        return DevInputMonitorSnapshot.RawLine(label: label, bytes: Array(r.bytes.prefix(shown)), changed: changed, still: still,
+                                               more: r.bytes.count - shown)
+    }
+
+    // MARK: Output
+
+    /// Everything the panel and the drawing show, as of `nowNs`.
+    func snapshot(nowNs: UInt64) -> DevInputMonitorSnapshot {
+        var s = DevInputMonitorSnapshot()
+        s.paused = paused
+        s.notes = notes
+        for src in run.attached {
+            guard let info = infos[src] else { continue }
+            s.sources.append(.init(id: src, title: info.title, detail: info.detail, rate: rateText(src, nowNs: nowNs),
+                                   flashing: flashing(src, nowNs: nowNs), short: info.short))
+        }
+        if soundSeen {
+            let volume = defaultOutputs.compactMap { volumes[$0] }.first
+            s.sources.append(.init(id: Self.soundSource, title: "Sound", detail: "Mac volume", rate: volume.map { "\(Self.percent($0))%" } ?? "—",
+                                   flashing: flashing(Self.soundSource, nowNs: nowNs), short: "sound"))
+        }
+        var seen: [String] = []
+        for src in run.attached {
+            guard let info = infos[src] else { continue }
+            let text = Self.hex(info.vendorId) + ":" + Self.hex(info.productId)
+            let words = info.role.map { profile.roleWords[$0] ?? $0 }
+            let entry = (words.map { $0 + " · " } ?? "") + text
+            if !seen.contains(entry) { seen.append(entry) }
+        }
+        s.connection = seen.joined(separator: "  ")
+        var lit: [String: DevLit] = [:]
+        for h in held {
+            var text = h.name
+            if let what = equals(h.row) { text += " = " + what }
+            if let p = h.percent { text += " \(p)%" }
+            s.held.append(.init(id: h.key, text: text))
+            if let row = h.row {
+                for id in ([row.control].compactMap { $0 }) + (row.also ?? []) { lit[id] = .pressed }
+            }
+        }
+        for h in held {
+            for id in h.row?.same ?? [] where lit[id] == nil { lit[id] = .same }
+        }
+        s.lit = lit
+        s.raw = rawLine()
+        s.log = Array(log.reversed())
+        return s
+    }
+
+    private func rateText(_ src: Int, nowNs: UInt64) -> String {
+        guard let r = rates[src], nowNs < r.lastNs || nowNs - r.lastNs <= 1_500_000_000 else { return "quiet" }
+        // The last whole second's count; before one has passed, what has come so far (once a quarter of a second has).
+        var perSecond = r.perSecond
+        let elapsed = nowNs > r.startNs ? Double(nowNs - r.startNs) / 1e9 : 0
+        if perSecond == 0, elapsed >= 0.25 { perSecond = Double(r.count) / elapsed }
+        return perSecond >= 1 ? "\(Int(perSecond.rounded()))/s" : "quiet"
+    }
+
+    private func flashing(_ src: Int, nowNs: UInt64) -> Bool {
+        guard let t = flashAt[src] else { return false }
+        return nowNs < t || nowNs - t <= Self.flashNs
+    }
+
+    private static func hex(_ n: Int) -> String {
+        let digits = String(n, radix: 16, uppercase: true)
+        return String(repeating: "0", count: max(0, 4 - digits.count)) + digits
+    }
+
+    private static func hex2(_ n: Int) -> String {
+        let digits = String(n, radix: 16)
+        return String(repeating: "0", count: max(0, 2 - digits.count)) + digits
+    }
+}
+
+extension HIDChange {
+    /// Where the change is in the report, in words: "byte 8 bit 5", "byte 8 low nibble", "byte 5".
+    var placeText: String {
+        if width == 1 { return "byte \(byte) bit \(bit)" }
+        if width == 4, bit == 0 { return "byte \(byte) low nibble" }
+        if width == 4, bit == 4 { return "byte \(byte) high nibble" }
+        if width == 8 { return "byte \(byte)" }
+        return "byte \(byte) bits \(bit)–\(bit + width - 1)"
+    }
+}
+
+// MARK: - Words for the time column
+
+enum DevInputMonitorText {
+    private static let formatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm:ss.SSS"
+        return f
+    }()
+
+    /// "14:03:21.482": a kernel time shown on the wall clock, from one pair (the kernel time and the date) taken together.
+    static func time(_ tNs: UInt64, baseNs: UInt64, baseDate: Date) -> String {
+        let delta = tNs >= baseNs ? Double(tNs - baseNs) : -Double(baseNs - tNs)
+        return formatter.string(from: baseDate.addingTimeInterval(delta / 1e9))
+    }
+}

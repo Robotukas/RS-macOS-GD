@@ -29,7 +29,7 @@ final class DeviceRegistryTests: XCTestCase {
         XCTAssertNil(d.problem)
     }
 
-    func testTheOmegaFileDecodesWithItsThreeIdentities() throws {
+    func testTheOmegaFileDecodesWithItsFourIdentities() throws {
         let files = DeviceRegistry.bundledFiles()
         let omega = try XCTUnwrap(files.first { $0.name == "omega-device.json" })
         let d = try JSONDecoder().decode(DeviceDescription.self, from: omega.data)
@@ -37,7 +37,8 @@ final class DeviceRegistryTests: XCTestCase {
         XCTAssertEqual(d.displayName, "SCUF Omega")
         XCTAssertEqual(d.identities, [DeviceIdentity(vendorId: 0x1b1c, productId: 0x3a29, role: "linked"),
                                       DeviceIdentity(vendorId: 0x1b1c, productId: 0x3a2a, role: "pcMode"),
-                                      DeviceIdentity(vendorId: 0x1b1c, productId: 0x3a28, role: "cable")])
+                                      DeviceIdentity(vendorId: 0x1b1c, productId: 0x3a28, role: "cable"),
+                                      DeviceIdentity(vendorId: 0x1b1c, productId: 0x3a27, role: "cablePlayStation")])
         XCTAssertNil(d.problem)
     }
 
@@ -127,6 +128,7 @@ final class DeviceRegistryTests: XCTestCase {
         XCTAssertEqual(ListedDeviceStatus.disconnected.label, "Disconnected")
         XCTAssertEqual(ListedDeviceStatus.disconnected.label, ControllerStatus.disconnected.label)
         XCTAssertEqual(ListedDeviceStatus.pluggedIn(role: "cable").label, "Plugged in by cable")
+        XCTAssertEqual(ListedDeviceStatus.pluggedIn(role: "cablePlayStation").label, "Plugged in by cable")
         XCTAssertEqual(ListedDeviceStatus.pluggedIn(role: "linked").label, "Receiver plugged in")
         XCTAssertEqual(ListedDeviceStatus.pluggedIn(role: "pcMode").label, "Receiver plugged in")
         XCTAssertEqual(ListedDeviceStatus.pluggedIn(role: "idle").label, "Receiver plugged in")

@@ -16,6 +16,10 @@ final class ListeningSafetyTests: XCTestCase {
         "Sources/GDHub/Developer/DevListening.swift",
         "Sources/GDHub/Developer/HIDReportDescriptor.swift",
         "Sources/GDHub/HID/USBPresenceWatcher.swift",
+        // The Developer input monitor of a listed controller: it reads through the taps above and sends nothing.
+        "Sources/GDHub/Developer/DevInputMonitorCore.swift",
+        "Sources/GDHub/Developer/DevInputMonitor.swift",
+        "Sources/GDHub/UI/DevInputMonitorView.swift",
     ]
 
     /// Safety rule 1's list, and the keys that would read a serial number, plus the neighbours that would change or open the device another way.
@@ -212,6 +216,7 @@ final class ListeningSafetyTests: XCTestCase {
     func testNoListeningCodeNamesTheOmegaOrItsIds() throws {
         let files = listeningFiles + ["Sources/GDHub/Developer/DevRunCore.swift", "Sources/GDHub/Developer/DevSession.swift",
                                       "Sources/GDHub/UI/DeveloperRun.swift", "Sources/GDHub/UI/ListedDeviceScreen.swift",
+                                      "Sources/GDHub/UI/DevHighlightOutline.swift", "Sources/GDHub/Devices/ListedDevice.swift",
                                       "Sources/GDHub/Developer/DevTemplates.swift"]
         for file in files {
             let text = try code(file).lowercased()
