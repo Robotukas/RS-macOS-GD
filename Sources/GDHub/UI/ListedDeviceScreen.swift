@@ -29,21 +29,30 @@ struct ListedDeviceScreen: View {
                 DevPanel(session: dev, onDone: { device.endDeveloper() })
                     .layoutPriority(2)
             }
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 8) {
-                    Circle().fill(device.status.dotColor).frame(width: 9, height: 9)
-                    Text(device.status.label)
+            if developer, let dev = device.dev, dev.isRunning, dev.isListeningRun {
+                // No drawing yet: the step's words take its place, with what GDHub has seen.
+                DevListenWords(session: dev)
+            } else {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(spacing: 8) {
+                        Circle().fill(device.status.dotColor).frame(width: 9, height: 9)
+                        Text(device.status.label)
+                    }
+                    Text("GDHub does not read this controller's buttons yet.")
+                        .foregroundStyle(.secondary)
+                    if developer, device.dev == nil {
+                        Button("Developer") { device.beginDeveloper() }
+                            .help("Developer mode for this controller: the template picker and the run panel")
+                            .accessibilityIdentifier("listed.developer")
+                    }
                 }
-                Text("GDHub does not read this controller's buttons yet.")
-                    .foregroundStyle(.secondary)
-                if developer, device.dev == nil {
-                    Button("Developer") { device.beginDeveloper() }
-                        .help("Developer mode for this controller: the template picker and the run panel")
-                        .accessibilityIdentifier("listed.developer")
-                }
+                .padding(.horizontal, 20)
             }
-            .padding(.horizontal, 20)
             Spacer()
+            if developer, let dev = device.dev, dev.finishedWithResults || !dev.rows.isEmpty {
+                DevResultTable(session: dev)
+                    .layoutPriority(1)
+            }
         }
         .padding(.vertical, 20)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

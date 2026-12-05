@@ -133,7 +133,11 @@ final class AppModel: ObservableObject {
         // mode (the in-app observer below only deals with the pad).
         let devTerminate = NotificationCenter.default.addObserver(
             forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.envision.dev?.finishForTermination() }
+            MainActor.assumeIsolated {
+                self?.envision.dev?.finishForTermination()
+                // A listening run on a listed controller's page: the report is written and the tap is closed too.
+                self?.listed.forEach { $0.dev?.finishForTermination() }
+            }
         }
         lifecycleObservers.append(devTerminate)
         if mode == .inApp { wireVirtualPad() }

@@ -88,6 +88,8 @@ struct DevLiveStats: Equatable {
     var parityOkBucket: Int?
     var parityMismatches: Int?
     var matched = 0
+    /// A listening run's live line and `Seen` list; nil for every other run.
+    var listen: DevListenLive?
 }
 
 enum DevPrompt: Equatable {
@@ -120,6 +122,17 @@ struct DevResolvedStep: Equatable {
     /// An ask step: the words on its buttons, in order (the consent ask's `Go on` and `Stop`, or the step's `expect.choices`
     /// with `"lights"` worked out from the lights description). Empty for every other step.
     var choices: [String] = []
+
+    /// The steps of a listening template: no control, no expectation, no skip. A question's answers are its own list.
+    static func listening(template: DevTemplate) -> [DevResolvedStep] {
+        template.steps.map { step in
+            var r = DevResolvedStep(step: step, expected: DevExpectedItems(), wanted: [], linked: [])
+            if step.devKind == .ask {
+                r.choices = step.isConsentAsk ? DevChoices.consentAnswers : (step.expect?.choices?.answers(lights: .empty) ?? [])
+            }
+            return r
+        }
+    }
 
     /// Resolves every step against `mapping` and `layout`; `lights` names the lights an ask's `"lights"` choice offers.
     static func resolve(template: DevTemplate, mapping: ControlMapping, layout: ControlLayout,
@@ -361,6 +374,13 @@ struct DevRunCore {
         case volumeEvent(VolumeEvent)
         /// A raw 0x11 report from the receiver's consumer interface (the volume keys).
         case consumerReport(DevConsumerReport)
+        /// A listening run: a report of one HID interface of the template's products, as the raw tap read it (`bytes` are the report as
+        /// delivered, the id byte first when the descriptor has ids), with its kernel timestamp.
+        case deviceReport(src: Int, id: Int, bytes: [UInt8], tNs: UInt64)
+        /// A listening run: an interface attached or went away.
+        case deviceInterface(DevInterfaceChange, tNs: UInt64)
+        /// A listening run: the registry says a USB device of the template's vendor arrived or left.
+        case usbObservation(DevUSBObservation, tNs: UInt64)
         /// A reading of the controller's profile slot (nil = cleared or unknown) with the time it reached the app (ns on the
         /// frames' clock). Every reading counts, also one that repeats the last value. Never asked for by a run.
         case profileSlot(Int?, tNs: UInt64)
@@ -496,6 +516,11 @@ struct DevRunCore {
     private var echoParams = EchoParams.none
     private var echoHeld: UInt8 = 0
     private var echoCounters = EchoCounters()
+    /// A listening run's recording state (the raw tap's interfaces, the noise mask, the open step's record); idle for every other run.
+    private var listen = DevListenRun()
+    private var listenReportsAtLastLive = 0
+    /// What the last attempt's recording held, for the words of its verdict.
+    private var lastListenRecord: DevListenRecord?
     /// Set when the Driver pass was not run because the driver cannot take the mapping and the owner stopped there: the
     /// pass (index) and the plain words. The views show a "stood down" chip instead of a row of steps.
     private(set) var standDownPass: Int?
@@ -737,6 +762,10 @@ struct DevRunCore {
     /// does the step's ops again when the step is entered.
     var usesController: Bool { setup?.template.hasControllerOps ?? false }
 
+    /// The run listens to a controller GDHub cannot decode (its template has a `match` block): it reads the raw tap, never the pad, and
+    /// switches no input path, takes no lease and sends no controller op.
+    var isListening: Bool { setup?.template.isListening == true }
+
     /// No re-run and no continuing after the run: the template changes the controller, or asks the engine for the test profiles or the keys test (a
     /// step run again alone would run without them: the set ended with the run).
     var rerunBlocked: Bool { usesController || (setup?.template.hasEngineOps ?? false) }
@@ -770,7 +799,7 @@ struct DevRunCore {
     /// A press step (`record`) that ended by itself with no press: done, but nothing came, so the chip, the table and the picture
     /// show it amber rather than green. A question that ran out is a "nothing changed" answer and stays green.
     static func noPressRecorded(_ r: DevStepResult?, kind: DevKind?) -> Bool {
-        guard kind == .record, let last = r?.attempts.last(where: { !$0.superseded }), case .recorded = last.verdict else { return false }
+        guard kind == .record || kind == .listen, let last = r?.attempts.last(where: { !$0.superseded }), case .recorded = last.verdict else { return false }
         return last.timedOut == true
     }
 
@@ -792,6 +821,9 @@ struct DevRunCore {
         case .volumeState(let s, let t): volumeTimeline.append((t, s))
         case .volumeEvent(let e): onVolumeEvent(e)
         case .consumerReport(let r): onConsumerReport(r)
+        case .deviceReport(let src, let id, let bytes, let t): onDeviceReport(src: src, id: id, bytes: bytes, tNs: t, a: &a)
+        case .deviceInterface(let change, let t): onDeviceInterface(change, tNs: t, a: &a)
+        case .usbObservation(let o, let t): onUSBObservation(o, tNs: t)
         case .profileSlot(let slot, let t): onProfileSlot(slot, tNs: t)
         case .hold(let status): holdNow = status
         case .pause: pause(reason: nil, a: &a)
@@ -831,6 +863,8 @@ struct DevRunCore {
         // says which control to set first): a skipped step would leave the questions about it unasked.
         if s.template.hasControllerOps, s.steps.contains(where: { $0.skipReason != nil }) { return }
         var s = s
+        // A listening run switches no input path, whatever the shell says: nothing is armed, snapshotted, written or put back.
+        if s.template.isListening { s.target = .inApp }
         // Actions switch the input path, which only the background engine can follow.
         if s.target == .inApp {
             for i in s.steps.indices where s.steps[i].skipReason == nil && s.steps[i].step.hasInputPathActions {
@@ -877,6 +911,9 @@ struct DevRunCore {
         pauseReason = nil
         digitalIDs = Array(Set(s.mapping.buttons.keys).union(s.mapping.physicalBits.keys)).sorted()
         echoState = EchoState()
+        listen = DevListenRun()
+        listenReportsAtLastLive = 0
+        lastListenRecord = nil
         echoParams = s.mapping.echoParams
         echoHeld = 0
         echoCounters = EchoCounters()
@@ -1104,6 +1141,7 @@ struct DevRunCore {
             c.echoBefore = (echoCounters, echoState.flags & EchoState.valid != 0)
             cur = c
             pauseReason = nil
+            if isListening { listen.beginStep(learning: false) }
             beginStep(a: &a)
             return
         }
@@ -1200,6 +1238,7 @@ struct DevRunCore {
     /// `ignoringStillness`: everything but "still" and "keep still for a moment" (a record step's own press before Go).
     private func readyGate(now: UInt64, ignoringStillness: Bool = false) -> (ok: Bool, why: String) {
         guard let c = cur, let r = rs else { return (false, "") }
+        if isListening { return listenGate(now: now, c, r) }
         if !controllerActive { return (false, "Waiting for the controller (asleep or not connected)") }
         if lastFrameNs.map({ now >= $0 && now - $0 > Timing.framesFlowing }) ?? true { return (false, "Waiting for controller frames") }
         if matched != 1 { return (false, "Waiting for the virtual pad (the reader sees \(matched))") }
@@ -1232,6 +1271,7 @@ struct DevRunCore {
                 cur!.profileAtGo = profileNow
             }
             if r.step.devKind == .rest { startWindow(at: now, restBefore: stillSince != nil, a: &a) }
+            if r.step.devKind == .listen, cur!.windowStartNs == nil, listenOpensAtGo(r.step) { startListenWindow(at: now) }
         } else if cur!.goNs != nil {
             // Something the Go depended on broke before the hands moved (frames stopped, the path changed).
             cur!.goNs = nil
@@ -1466,7 +1506,7 @@ struct DevRunCore {
         enterStep(at: pos + 1, a: &a)
     }
 
-    private func makeAttempt(_ c: Cur, raw: [DevRawReport]) -> DevAttempt {
+    private mutating func makeAttempt(_ c: Cur, raw: [DevRawReport]) -> DevAttempt {
         var att = DevAttempt()
         att.startedNs = c.startedNs
         att.readyNs = c.goNs ?? 0
@@ -1496,15 +1536,38 @@ struct DevRunCore {
         if !c.controllerRecords.isEmpty { att.controller = c.controllerRecords }
         if c.rewound { att.afterBackRestore = true }
         if c.openedBySoftwareEvent { att.pressSource = "softwareEvent" }
+        if isListening { takeListenRecord(c, into: &att) }
         return att
+    }
+
+    /// The step's recording goes on its attempt: times in ms from the window start (from the question's start for an ask, from Go
+    /// before any window).
+    private mutating func takeListenRecord(_ c: Cur, into att: inout DevAttempt) {
+        let base = c.windowStartNs ?? (c.askStartNs != 0 ? c.askStartNs : (c.goNs ?? c.startedNs))
+        let end = max(min(c.windowEndNs ?? clock, clock), base)
+        let rec = listen.endStep(base: base, endNs: end)
+        lastListenRecord = rec
+        att.deviceReports = rec.reports
+        att.deviceReportsDropped = rec.dropped > 0 ? rec.dropped : nil
+        att.deviceSummary = rec.summary
+        att.usbEvents = rec.usbEvents.isEmpty ? nil : rec.usbEvents
+        att.interfaceEvents = rec.interfaceEvents.isEmpty ? nil : rec.interfaceEvents
+        att.learnedNoise = rec.noise.isEmpty ? nil : rec.noise
+        att.metrics.framesSeen = rec.reportCount
+        att.metrics.framesPerSecond = rec.reportsPerSecond
     }
 
     /// Closes the open attempt without judging it. Only an attempt that reached its window is worth keeping.
     private mutating func closeOpen(_ verdict: DevVerdict, superseded: Bool, detail: String) {
         guard let c = cur else { return }
-        defer { cur = nil }
-        // Only an attempt that reached its window is worth keeping, or one whose ops were done (the report shows them).
-        guard let ws = c.windowStartNs ?? (c.controllerRecords.isEmpty ? nil : c.startedNs) else { return }
+        defer {
+            cur = nil
+            if isListening, listen.stepOpen { _ = listen.endStep(base: clock, endNs: clock) }       // nothing kept: the step is dropped
+        }
+        // Only an attempt that reached its window is worth keeping, or one whose ops were done (the report shows them). In a listening
+        // run a question is kept too: its recording is the point of it (a stop in a 12-minute wait keeps what was heard).
+        let askOpened: UInt64? = isListening && c.askStartNs != 0 ? c.askStartNs : nil
+        guard let ws = c.windowStartNs ?? (c.controllerRecords.isEmpty ? askOpened : c.startedNs) else { return }
         let we = c.windowEndNs ?? ws
         let input = DevJudge.Input(step: rs?.step ?? DevStep(id: "", kind: .rest, title: ""), entryState: c.entry,
                                    reports: c.reports, windowStartNs: ws, windowEndNs: min(we, max(clock, ws)),
@@ -1828,6 +1891,185 @@ struct DevRunCore {
         }
     }
 
+    // MARK: Listening
+
+    /// What a listening run records as its path (nothing is switched, so there is no path to arm or to name).
+    static let noPath = "none"
+
+    /// The ready gate of a listen step: a listed identity is present and its reports arrived within 250 ms (`Timing.framesFlowing`).
+    /// Nothing about the controller's own state is asked: no pad check, no input-path check, no `controllerActive`.
+    private func listenGate(now: UInt64, _ c: Cur, _ r: DevResolvedStep) -> (ok: Bool, why: String) {
+        if listen.attached.isEmpty { return (false, "Waiting for the receiver: no listed device is plugged in") }
+        if !listen.reportsFlowing(now: now, within: Timing.framesFlowing) { return (false, "Waiting for the receiver's reports") }
+        let need = UInt64(r.step.effectiveReadySeconds * 1e9)
+        if now < c.startedNs || now - c.startedNs < need { return (false, "Starting in a moment") }
+        return (true, "")
+    }
+
+    /// A hands-still step, and any step with no `noPressSeconds`, records from its Go for its whole `seconds`. A step with
+    /// `noPressSeconds` waits for the first press instead (the window opens on it, as a record step's does).
+    private func listenOpensAtGo(_ step: DevStep) -> Bool {
+        step.expect?.learnNoise == true || step.expect?.noPressSeconds == nil
+    }
+
+    private mutating func startListenWindow(at t: UInt64) {
+        guard let r = rs, cur != nil else { return }
+        cur!.windowStartNs = t
+        cur!.windowEndNs = t + UInt64(r.step.windowSeconds * 1e9)
+        listen.setLearning(r.step.expect?.learnNoise == true)
+        setPhase(.window, now: t)
+    }
+
+    private mutating func tickListenWindow(now: UInt64, a: inout [Action]) {
+        guard let c = cur, let we = c.windowEndNs, now >= we else { return }
+        finishListen(a: &a)
+    }
+
+    /// The window is over: the step's recording is its attempt, "recorded", never a failure.
+    private mutating func finishListen(a: inout [Action]) {
+        guard let c = cur, let r = rs else { return }
+        let learn = r.step.expect?.learnNoise == true
+        var att = makeAttempt(c, raw: [])
+        let rec = lastListenRecord ?? DevListenRecord()
+        let text = DevListenText.summary(rec, learning: learn)
+        att.verdict = .recorded(text)
+        att.metrics.detail = text
+        att.metrics.values["listen.presses"] = Double(rec.presses)
+        att.metrics.values["listen.reports"] = Double(rec.reportCount)
+        att.metrics.values["listen.movingBytes"] = Double(rec.movingByteCount)
+        if learn {
+            let noise = listen.noiseText()
+            notes.append("Step \(r.step.id) (hands still): " + (noise.isEmpty ? "nothing moved by itself." : "\(noise) move by themselves; later steps treat them as noise."))
+        }
+        append(att, to: c.idx)
+        cur = nil
+        enterStep(at: pos + 1, a: &a)
+    }
+
+    /// A listen step with `expect.noPressSeconds` that has had its Go for that long with no unmasked press ends by itself: "No press seen
+    /// in N s", a recorded finding, and the run goes on.
+    private mutating func endListenWithoutPressIfDue(now: UInt64, a: inout [Action]) {
+        guard let c = cur, let r = rs, case .step(_, .ready) = state, c.windowStartNs == nil, let go = c.goNs,
+              let wait = r.step.expect?.noPressSeconds, r.step.expect?.learnNoise != true else { return }
+        let secs = min(max(wait, 1), DevTemplate.maxSeconds)
+        guard now >= go, now - go >= UInt64(secs * 1e9) else { return }
+        cur!.windowStartNs = go
+        cur!.windowEndNs = now
+        var att = makeAttempt(cur!, raw: [])
+        let text = DevListenText.noPress(seconds: secs)
+        att.timedOut = true
+        att.verdict = .recorded(text)
+        att.metrics.detail = text
+        append(att, to: c.idx)
+        cur = nil
+        enterStep(at: pos + 1, a: &a)
+    }
+
+    private mutating func onDeviceReport(src: Int, id: Int, bytes: [UInt8], tNs: UInt64, a: inout [Action]) {
+        guard isListening, setup != nil else { return }
+        let got = listen.report(src: src, id: id, bytes: bytes, tNs: tNs)
+        // This report may be what lets the step go (the receiver was quiet): look before judging the press, so the press is not lost.
+        if isRunning, case .step(_, .ready) = state, cur != nil, rs?.step.devKind == .listen { evaluateReady(now: clock, a: &a) }
+        // A step that waits for a press opens its window on the first press outside the noise mask.
+        guard isRunning, case .step(_, .ready) = state, let r = rs, r.step.devKind == .listen, let c = cur, let go = c.goNs,
+              c.windowStartNs == nil, !listenOpensAtGo(r.step), !got.presses.isEmpty else { return }
+        startListenWindow(at: max(tNs, go))
+    }
+
+    private mutating func onDeviceInterface(_ change: DevInterfaceChange, tNs: UInt64, a: inout [Action]) {
+        guard isListening, setup != nil else { return }
+        let during = listen.stepOpen
+        listen.apply(change, tNs: tNs)
+        // In a step it is in the step's record; between steps (paused) it goes to the run's notes.
+        guard isRunning, !during else { return }
+        switch change {
+        case .attached(let i):
+            notes.append("Interface attached while no step was open: \(Self.idText(i.vendorId, i.productId)) (\(runTime(tNs))).")
+        case .detached(let src):
+            if let i = listen.interfaces[src] {
+                notes.append("Interface detached while no step was open: \(Self.idText(i.vendorId, i.productId)) (\(runTime(tNs))).")
+            }
+        }
+    }
+
+    private mutating func onUSBObservation(_ o: DevUSBObservation, tNs: UInt64) {
+        guard isListening, let s = setup else { return }
+        guard listen.stepOpen else {
+            if isRunning {
+                notes.append("USB \(o.arrived ? "arrival" : "departure") while no step was open: \(Self.idText(o.vendorId, o.productId)) \(o.productString ?? "") (\(runTime(tNs))).")
+            }
+            return
+        }
+        listen.note(usb: o, listed: s.template.match?.productIds.contains(o.productId) == true, tNs: tNs)
+    }
+
+    /// "12.3 s into the run".
+    private func runTime(_ tNs: UInt64) -> String {
+        let t0 = setup?.t0Ns ?? 0
+        return String(format: "%.1f s into the run", tNs >= t0 ? Double(tNs - t0) / 1e9 : 0)
+    }
+
+    /// "1B1C:3A29".
+    static func idText(_ vendor: Int, _ product: Int) -> String {
+        func h(_ n: Int) -> String {
+            let d = String(n, radix: 16, uppercase: true)
+            return String(repeating: "0", count: max(0, 4 - d.count)) + d
+        }
+        return h(vendor) + ":" + h(product)
+    }
+
+    /// The header's USB device blocks: one per product id the run saw, in the order seen, each with its interfaces (one entry per distinct
+    /// interface, a replugged one is not listed twice). With nothing seen, one block with the template's vendor and no product.
+    private func usbDeviceBlocks(_ s: DevRunSetup) -> [DevUSBDeviceBlock] {
+        var blocks: [DevUSBDeviceBlock] = []
+        var seen: [(vendor: Int, product: Int)] = []
+        for i in listen.interfaces.values.sorted(by: { $0.src < $1.src }) {
+            if !seen.contains(where: { $0 == (i.vendorId, i.productId) }) { seen.append((i.vendorId, i.productId)) }
+        }
+        for (vendor, product) in seen {
+            let all = listen.interfaces.values.filter { $0.vendorId == vendor && $0.productId == product }.sorted { $0.src < $1.src }
+            var interfaces: [DevUSBInterfaceBlock] = []
+            for i in all {
+                let b = DevUSBInterfaceBlock(i)
+                if !interfaces.contains(b) { interfaces.append(b) }
+            }
+            let first = all.first
+            blocks.append(DevUSBDeviceBlock(vendorId: DevMatch.hex(vendor), productId: DevMatch.hex(product),
+                                            product: first?.productString, bcdDevice: first.map { DevMatch.hex($0.bcdDevice) },
+                                            interfaces: interfaces))
+        }
+        if blocks.isEmpty {
+            blocks.append(DevUSBDeviceBlock(vendorId: DevMatch.hex(s.template.match?.vendorId ?? 0), productId: nil, product: nil,
+                                            bcdDevice: nil, interfaces: []))
+        }
+        return blocks
+    }
+
+    /// The live line and the `Seen` list of a listening run (refreshed with the live strip).
+    private func liveListen(dt: Double) -> DevListenLive {
+        var l = DevListenLive()
+        let ints = listen.attached.compactMap { listen.interfaces[$0] }
+        l.product = ints.first?.productString ?? ""
+        var ids: [String] = []
+        for i in ints {
+            let t = Self.idText(i.vendorId, i.productId)
+            if !ids.contains(t) { ids.append(t) }
+        }
+        l.ids = ids.joined(separator: " ")
+        l.interfaces = ints.count
+        l.reportsPerSecond = dt > 0 ? Double(listen.totalReports - listenReportsAtLastLive) / dt : 0
+        l.holders = listen.holders.count
+        var moved = listen.lastMoved ?? ""
+        let noise = listen.noiseText()
+        if !noise.isEmpty { moved += (moved.isEmpty ? "" : " · ") + "\(noise) move by themselves" }
+        l.whatMoved = moved
+        l.seen = DevListenText.seen(listen.peek())
+        if case .step(_, .ready) = state, let c = cur, let r = rs, r.step.devKind == .listen, c.goNs == nil {
+            l.waiting = listenGate(now: clock, c, r).why
+        }
+        return l
+    }
+
     // MARK: Volume
 
     /// Only a step that asks for the volume keeps what comes in, so every other step costs nothing.
@@ -1941,6 +2183,11 @@ struct DevRunCore {
                 tickAsk(now: now, a: &a)
             case .power:
                 tickPower(now: now, a: &a)
+            case .ready where rs?.step.devKind == .listen:
+                evaluateReady(now: now, a: &a)
+                endListenWithoutPressIfDue(now: now, a: &a)
+            case .window where rs?.step.devKind == .listen:
+                tickListenWindow(now: now, a: &a)
             case .ready:
                 // No time limit before the first press (owner, 2026-11-27: "I need to read the text first, but the time is
                 // running while I am reading"). The step's clock starts on the first movement of a wanted control; until
@@ -2174,7 +2421,8 @@ struct DevRunCore {
         }
         if text == DevChoices.goOn {
             consentGiven = true
-            a.append(.grantConsent)
+            // A listening run holds no lease: there is nothing for the consent to open.
+            if !isListening { a.append(.grantConsent) }
             enterStep(at: pos + 1, a: &a)
         } else {
             finish(complete: false, note: consentEndNote("The owner answered Stop at the consent question"), a: &a)
@@ -2590,6 +2838,11 @@ struct DevRunCore {
         r.complete = complete
         r.requestedPath = target.pathName
         r.effectivePath = armedBaseline.map(DevTarget.pathName(forArmed:)) ?? observedPathName()
+        if isListening {
+            // Nothing drives anything in a listening run: both paths are "none", and the header says what was read.
+            r.requestedPath = Self.noPath
+            r.effectivePath = Self.noPath
+        }
         r.pathEvents = pathEvents
         r.header = s.header
         if s.template.hasControllerOps {
@@ -2598,6 +2851,11 @@ struct DevRunCore {
             r.header.controllerChanged = controllerTouched && !restore.ok
         }
         r.header.readerMatched = matched
+        if isListening {
+            let blocks = usbDeviceBlocks(s)
+            r.header.usbDevice = blocks.first
+            r.header.otherUsbDevices = blocks.count > 1 ? Array(blocks.dropFirst()) : nil
+        }
         r.steps = results.indices.contains(pass) ? results[pass].compactMap { $0 } : []
         r.notes = notes
         return r
@@ -2646,6 +2904,11 @@ struct DevRunCore {
         guard results.indices.contains(p), !valid.isEmpty else { return }
         pass = p
         isRerun = true
+        if isListening {
+            // The tap is opened again for the re-run and says what it finds; what the run learned about noise stays.
+            listen.resetStreams()
+            listenReportsAtLastLive = listen.totalReports
+        }
         order = valid
         pos = 0
         cur = nil
@@ -2725,7 +2988,7 @@ struct DevRunCore {
                 if let go = c.goNs {
                     // A press step that moves on by itself with no press shows that time as the ring, and says so (owner,
                     // 2026-11-30: "time is not working": the words said "take your time" while 10 s ran unseen).
-                    if r.step.devKind == .record, let wait = r.step.expect?.noPressSeconds {
+                    if r.step.devKind == .record || r.step.devKind == .listen, let wait = r.step.expect?.noPressSeconds {
                         let secs = min(max(wait, 1), DevTemplate.maxSeconds)
                         let text = "Your turn: do it now. If nothing is pressed, this step moves on by itself when the ring runs out "
                             + "(\(Int(secs)) s). " + r.step.detail
@@ -2876,6 +3139,11 @@ struct DevRunCore {
             st.parityMismatches = s.parityMismatches
         }
         st.matched = matched
+        if isListening {
+            st.target = Self.noPath
+            st.listen = liveListen(dt: dt)
+            listenReportsAtLastLive = listen.totalReports
+        }
         a.append(.setLiveStrip(st))
     }
 }

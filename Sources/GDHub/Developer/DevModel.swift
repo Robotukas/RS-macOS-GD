@@ -31,12 +31,15 @@ enum DevKind: String, Codable, CaseIterable {
     case ask
     /// "Switch the controller off, then on": ends when the run has seen the controller go inactive and then active again.
     case power
+    /// A listening template's recording step (docs/plans/omega-plan.md §8): it takes no controls, listens to the template's `match`
+    /// list for `seconds`, and judges nothing ("recorded"). Only a listening template may have one. See `DevListening`.
+    case listen
 
     /// Whether a control of this layout kind fits a step of this kind; `rest` takes no control. A held step watches
     /// one pad item: a button, or a trigger held down.
     func fits(_ control: ControlLayout.Kind) -> Bool {
         switch self {
-        case .ask, .power: return false
+        case .ask, .power, .listen: return false
         case .rest: return true
         case .stick: return control == .stick
         case .trigger: return control == .trigger
@@ -55,7 +58,7 @@ enum DevKind: String, Codable, CaseIterable {
         case .digital: return "a button"
         case .held: return "a button or a trigger"
         case .record: return "a button or a trigger"
-        case .ask, .power: return "no control"
+        case .ask, .power, .listen: return "no control"
         }
     }
 
@@ -72,6 +75,7 @@ enum DevKind: String, Codable, CaseIterable {
         case .record: return 20
         case .ask: return DevTemplate.askMaxSeconds
         case .power: return 120
+        case .listen: return 10
         }
     }
 
@@ -120,6 +124,10 @@ struct DevExpect: Codable, Equatable {
     /// (a result, not a failure or a skip), and the run goes on. Range 1...`DevTemplate.maxSeconds`; absent = the step waits for
     /// the press for as long as the owner takes (Skip is there). Used where a press may legitimately show nowhere.
     var noPressSeconds: Double?
+    /// Listen steps only: a hands-still step. Every bit that changes while it runs is added to the run's noise mask (one per interface
+    /// and report id), and the steps after it treat those bits as noise: a press is looked for everywhere else. Left out of the file
+    /// when nil.
+    var learnNoise: Bool?
     /// Digital steps on one untouched paddle or SAX key: exactly one pad item (a button, a D-pad direction or a trigger
     /// pull) comes with each press, whichever the controller's profile gives; the result names it. A step on one of those
     /// six keys that is left on Controller's profile takes this rule without saying so (`DevExpectation.resolve`).
@@ -160,6 +168,7 @@ struct DevExpect: Codable, Equatable {
         volume = try c.decodeIfPresent(String.self, forKey: .volume)
         rises = try c.decodeIfPresent(Int.self, forKey: .rises)
         noPressSeconds = try c.decodeIfPresent(Double.self, forKey: .noPressSeconds)
+        learnNoise = try c.decodeIfPresent(Bool.self, forKey: .learnNoise)
         builtInEcho = try c.decodeIfPresent(Bool.self, forKey: .builtInEcho)
         background = try c.decodeIfPresent([String].self, forKey: .background)
         profileBack = try c.decodeIfPresent(Bool.self, forKey: .profileBack)
@@ -560,8 +569,8 @@ struct DevTemplate: Codable, Equatable {
 
     /// `device` of a row that every controller shows.
     static let anyDevice = "any"
-    /// The kinds of step a listening template may have. The next sub-step adds the listening record kind here, and only here.
-    static let listeningKinds: [DevKind] = [.ask]
+    /// The kinds of step a listening template may have: questions and the listening record step.
+    static let listeningKinds: [DevKind] = [.ask, .listen]
 
     /// The controller the row belongs to (nil = the Envision Pro); `anyDevice` for "Every controller".
     var deviceID: String { device ?? DeviceRegistry.envisionID }
@@ -643,8 +652,10 @@ struct DevTemplate: Codable, Equatable {
             if kind == nil { v.errors.append("\(at): unknown kind \"\(step.kind)\"") }
             if kind == .rest {
                 if !step.controls.isEmpty { v.errors.append("\(at): a rest step takes no controls") }
-            } else if kind == .ask || kind == .power {
-                if !step.controls.isEmpty { v.errors.append("\(at): \(kind == .ask ? "an ask" : "a power") step takes no controls") }
+            } else if kind == .ask || kind == .power || kind == .listen {
+                if !step.controls.isEmpty {
+                    v.errors.append("\(at): \(kind == .ask ? "an ask" : kind == .listen ? "a listen" : "a power") step takes no controls")
+                }
             } else if kind != nil, step.controls.isEmpty {
                 v.errors.append("\(at): needs at least one control")
             }
@@ -740,9 +751,20 @@ struct DevTemplate: Codable, Equatable {
                     v.errors.append("\(at): expect rises \(rises) must be 1 or more")
                 }
             }
+            if kind == .listen, !isListening {
+                v.errors.append("\(at): a listen step belongs to a listening template (one with a match block)")
+            }
+            if step.expect?.learnNoise == true {
+                if kind != nil, kind != .listen {
+                    v.errors.append("\(at): expect learnNoise only applies to listen steps")
+                } else if step.expect?.noPressSeconds != nil {
+                    v.warnings.append("\(at): a learnNoise step records from its start; noPressSeconds is ignored")
+                }
+            }
             if let wait = step.expect?.noPressSeconds {
-                if kind != nil, kind != .record {
-                    v.errors.append("\(at): expect noPressSeconds only applies to record steps")
+                if kind != nil, kind != .record, kind != .listen {
+                    // The Envision's rows keep the message they always had.
+                    v.errors.append("\(at): expect noPressSeconds only applies to record\(isListening ? " and listen" : "") steps")
                 } else if !(1...Self.maxSeconds).contains(wait) {
                     v.errors.append("\(at): expect noPressSeconds \(Self.number(wait)) must be between 1 and \(Self.number(Self.maxSeconds))")
                 }
@@ -1120,6 +1142,20 @@ struct DevAttempt: Codable, Equatable {
     var earlyPress: Bool?
     /// An ask answered in the owner's own words (`answer` holds them) rather than with a button. Absent otherwise.
     var typed: Bool?
+    /// A step of a listening run (every step of one, asks too): the reports the tap read, kept as `{n, t, src, id, hex}`. A report whose
+    /// press-class bits changed is kept whole; one where only motion or noise bits changed, every Nth. `deviceReportsDropped` says how
+    /// many did not fit under `DevRecorder.maxFramesPerStep`. Absent for every other run (their report bytes do not change).
+    var deviceReports: [DevDeviceReport]?
+    var deviceReportsDropped: Int?
+    /// Per interface and report id: how often each byte changed, its lowest and highest value, its first and last, and the first and
+    /// last 50 reports whole.
+    var deviceSummary: [DevDeviceSummary]?
+    /// USB arrivals and departures of the template's vendor, and HID interfaces of the listed products attaching and detaching, with
+    /// their times (ms from the step's window start).
+    var usbEvents: [DevUSBEvent]?
+    var interfaceEvents: [DevInterfaceEvent]?
+    /// A hands-still step (`expect.learnNoise`): the run's noise mask as it stood when the step ended.
+    var learnedNoise: [DevNoiseEntry]?
 
     init() {}
 
@@ -1156,6 +1192,12 @@ struct DevAttempt: Codable, Equatable {
         pressSource = try? c.decodeIfPresent(String.self, forKey: .pressSource)
         earlyPress = try? c.decodeIfPresent(Bool.self, forKey: .earlyPress)
         typed = try? c.decodeIfPresent(Bool.self, forKey: .typed)
+        deviceReports = try? c.decodeIfPresent([DevDeviceReport].self, forKey: .deviceReports)
+        deviceReportsDropped = try? c.decodeIfPresent(Int.self, forKey: .deviceReportsDropped)
+        deviceSummary = try? c.decodeIfPresent([DevDeviceSummary].self, forKey: .deviceSummary)
+        usbEvents = try? c.decodeIfPresent([DevUSBEvent].self, forKey: .usbEvents)
+        interfaceEvents = try? c.decodeIfPresent([DevInterfaceEvent].self, forKey: .interfaceEvents)
+        learnedNoise = try? c.decodeIfPresent([DevNoiseEntry].self, forKey: .learnedNoise)
     }
 }
 
@@ -1312,6 +1354,11 @@ struct DevRunHeader: Codable, Equatable {
     var decodeTable = DevDecodeTable()
     /// The controller the run was for (a `DeviceRegistry` id). Left out for the Envision Pro, so its reports keep their bytes.
     var device: String?
+    /// A listening run only: the USB device the tap read (ids, product string, release number, and per HID interface its usage pairs,
+    /// descriptor hash, report sizes and the other programs holding it open; never a serial), and the other identities the run saw
+    /// when the receiver came back as another product. Left out of every other run, so the Envision's reports keep their bytes.
+    var usbDevice: DevUSBDeviceBlock?
+    var otherUsbDevices: [DevUSBDeviceBlock]?
     /// The controller's profile slot (0, 1, 2 …) as the app last knew it before the run started, and that slot's name from the
     /// lights description ("Green"); absent when the app had no reading.
     var profileAtStart: Int?
@@ -1340,6 +1387,8 @@ struct DevRunHeader: Codable, Equatable {
         templateSha256 = try c.value(.templateSha256, "")
         decodeTable = try c.value(.decodeTable, DevDecodeTable())
         device = try? c.decodeIfPresent(String.self, forKey: .device)
+        usbDevice = try? c.decodeIfPresent(DevUSBDeviceBlock.self, forKey: .usbDevice)
+        otherUsbDevices = try? c.decodeIfPresent([DevUSBDeviceBlock].self, forKey: .otherUsbDevices)
         profileAtStart = try? c.decodeIfPresent(Int.self, forKey: .profileAtStart)
         profileName = try? c.decodeIfPresent(String.self, forKey: .profileName)
         controllerChanged = try? c.decodeIfPresent(Bool.self, forKey: .controllerChanged)
