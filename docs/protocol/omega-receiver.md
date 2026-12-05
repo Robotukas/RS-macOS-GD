@@ -201,6 +201,18 @@ The owner's run of "Omega 2" with the receiver in the PC position (1B1C:3A2A), r
 The extra bytes 14 on never moved. So in the PC position too the extras have no identity of their own; what the
 paddles and side buttons copy depends on the controller's profile (the PlayStation run had the paddles on ✕ □ △ ○).
 
+## G1–G5 set to keys 1–5 in SCUF's app (Omega 8, 2026-12-05 23:22, complete)
+
+The owner's own setting in SCUF's phone app: G1–G5 = keyboard keys 1–5. In the PC position (receiver 3A2A) each G-key
+sends its **top-row digit** on the receiver's HID keyboard interface, report 1, in the key list (bytes 2–16, one
+byte per key held): G1 = 0x1E (key 1), G2 = 0x1F, G3 = 0x20, G4 = 0x21, G5 = 0x22 (key 5). Down while held (G3 held
+for 1.3 s stays down 1.3 s), up on release. No volume key, no XInput change, nothing the owner could see on the Mac.
+The app of commit 105e425 counted every one as a press, including presses made before the step said Go (G2's first
+press at −0.63 s). **Profile** still sends nothing on any channel; it only changes the light (blue → another colour,
+and back at the end of the run). So with this setting the five G-keys have an identity of their own in the PC
+position; Profile, the paddles and the side buttons still do not (the paddles copy the D-pad and the side buttons
+A/B in the controller's current profile).
+
 ## G4 set to a keyboard key in SCUF's app (Omega 8, 2026-12-05 22:49, cut short)
 
 The owner set G1–G5 to the keyboard keys 1–5 in SCUF's phone app. In the PC position (receiver 3A2A) G4 then sends the
