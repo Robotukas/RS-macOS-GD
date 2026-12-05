@@ -12,6 +12,9 @@ enum ListenFixtures {
         (try? String(contentsOf: repoRoot.appendingPathComponent(relative), encoding: .utf8)) ?? ""
     }
 
+    /// A capture file's descriptor as one lowercase hex string without spaces.
+    static func descriptorHex(_ relative: String) -> String { hexFile(relative).filter { !$0.isWhitespace }.lowercased() }
+
     static func descriptor(_ relative: String) -> HIDReportDescriptor {
         HIDReportDescriptor.parse(hex: hexFile(relative)) ?? HIDReportDescriptor.parse([])
     }
@@ -58,12 +61,14 @@ enum ListenFixtures {
     }
 
     static func interface(src: Int = 0, product: Int = productId, descriptor: HIDReportDescriptor? = gamepad, name: String = productName,
-                          programs: [String] = ["Some Program"], usagePage: Int = 0x01, usage: Int = 0x05) -> DevDeviceInterface {
-        DevDeviceInterface(src: src, vendorId: vendorId, productId: product, productString: name, bcdDevice: 0x0402,
+                          programs: [String] = ["Some Program"], usagePage: Int = 0x01, usage: Int = 0x05,
+                          descriptorHex: String = "", bcdDevice: Int = 0x0402) -> DevDeviceInterface {
+        DevDeviceInterface(src: src, vendorId: vendorId, productId: product, productString: name, bcdDevice: bcdDevice,
                            primaryUsagePage: usagePage, primaryUsage: usage,
                            usagePairs: [DevUsagePair(usagePage: usagePage, usage: usage)],
                            maxInputReportSize: 64, maxOutputReportSize: 64, maxFeatureReportSize: 63,
-                           descriptorSha256: String(repeating: "ab", count: 32), otherPrograms: programs, descriptor: descriptor)
+                           descriptorSha256: String(repeating: "ab", count: 32), otherPrograms: programs, descriptor: descriptor,
+                           descriptorHex: descriptorHex)
     }
 
     // MARK: Steps and templates

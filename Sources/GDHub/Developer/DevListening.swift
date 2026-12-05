@@ -32,16 +32,19 @@ struct DevDeviceInterface: Equatable {
     var otherPrograms: [String]
     /// The parsed report descriptor; nil when the interface gave none.
     var descriptor: HIDReportDescriptor?
+    /// The descriptor's own bytes as lowercase hex without spaces ("" when the interface gave none); the run header carries it.
+    var descriptorHex: String
 
     init(src: Int, vendorId: Int, productId: Int, productString: String = "", bcdDevice: Int = 0, primaryUsagePage: Int = 0,
          primaryUsage: Int = 0, usagePairs: [DevUsagePair] = [], maxInputReportSize: Int = 0, maxOutputReportSize: Int = 0,
          maxFeatureReportSize: Int = 0, descriptorSha256: String = "", otherPrograms: [String] = [],
-         descriptor: HIDReportDescriptor? = nil) {
+         descriptor: HIDReportDescriptor? = nil, descriptorHex: String = "") {
         self.src = src; self.vendorId = vendorId; self.productId = productId; self.productString = productString
         self.bcdDevice = bcdDevice; self.primaryUsagePage = primaryUsagePage; self.primaryUsage = primaryUsage
         self.usagePairs = usagePairs; self.maxInputReportSize = maxInputReportSize
         self.maxOutputReportSize = maxOutputReportSize; self.maxFeatureReportSize = maxFeatureReportSize
         self.descriptorSha256 = descriptorSha256; self.otherPrograms = otherPrograms; self.descriptor = descriptor
+        self.descriptorHex = descriptorHex
     }
 }
 
@@ -142,6 +145,9 @@ struct DevUSBInterfaceBlock: Codable, Equatable {
     var usage: String
     var usagePairs: [String]
     var descriptorSha256: String
+    /// The report descriptor itself, lowercase hex without spaces, so a reader can name fields without guessing. Left out when empty.
+    /// A descriptor is a property of the product, not of the unit.
+    var descriptor: String?
     var maxInputReportSize: Int
     var maxOutputReportSize: Int
     var maxFeatureReportSize: Int
@@ -152,6 +158,7 @@ struct DevUSBInterfaceBlock: Codable, Equatable {
         usage = DevMatch.hex(i.primaryUsage)
         usagePairs = i.usagePairs.map { "\(DevMatch.hex($0.usagePage)):\(DevMatch.hex($0.usage))" }
         descriptorSha256 = i.descriptorSha256
+        descriptor = i.descriptorHex.isEmpty ? nil : i.descriptorHex
         maxInputReportSize = i.maxInputReportSize
         maxOutputReportSize = i.maxOutputReportSize
         maxFeatureReportSize = i.maxFeatureReportSize

@@ -188,9 +188,11 @@ final class DevRawTap: DevRawTapping {
         }
         var descriptor: HIDReportDescriptor?
         var hash = ""
+        var descriptorHex = ""
         if let data = IOHIDDeviceGetProperty(device, kIOHIDReportDescriptorKey as CFString) as? Data {
             descriptor = HIDReportDescriptor.parse([UInt8](data))
             hash = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+            descriptorHex = data.map { String(format: "%02x", $0) }.joined()
         }
         var creators: [String] = []
         let service = IOHIDDeviceGetService(device)
@@ -209,7 +211,7 @@ final class DevRawTap: DevRawTapping {
             maxFeatureReportSize: int(device, kIOHIDMaxFeatureReportSizeKey),
             descriptorSha256: hash,
             otherPrograms: otherPrograms(creators: creators, ownPid: ownPid),
-            descriptor: descriptor)
+            descriptor: descriptor, descriptorHex: descriptorHex)
     }
 
     /// The `IOUserClientCreator` strings of the user clients below `service` in the service plane (the clients of the HID device and of
