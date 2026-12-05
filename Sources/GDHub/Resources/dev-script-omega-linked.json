@@ -7,6 +7,13 @@
       "0x3a2a",
       "0x3a28"
     ],
+    "usbInterfaces" : [
+      {
+        "class" : "0xff",
+        "protocol" : "0x01",
+        "subclass" : "0x5d"
+      }
+    ],
     "vendorId" : "0x1b1c"
   },
   "notes" : "This row only listens. GDHub sends nothing to the controller. It checks that GDHub hears the controller through its receiver: first lying still, then in your hands, with PS, a tilt, both sticks and both triggers. It is for finding out whether the first capture had a linked controller, what moves by itself, how fast reports come, and whether they keep coming while the controller is still. It needs the receiver, and it asks six short questions first.",

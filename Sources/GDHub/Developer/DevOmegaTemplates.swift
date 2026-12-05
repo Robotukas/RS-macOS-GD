@@ -26,10 +26,15 @@ extension DevBuiltins {
     // MARK: The listening scope
 
     /// Vendor 0x1b1c; the receiver (3A29), its PC position (3A2A) and the cable (3A28); every HID interface of them.
-    private static let omegaMatch = DevMatch(vendorId: 0x1b1c, productIds: [0x3a29, 0x3a2a, 0x3a28])
+    /// Also the Xbox-protocol ("XInput") USB interface, class 255, subclass 93, protocol 1: in the PC position the receiver and the cable carry the
+    /// game pad there, it has no HID side and no driver, and the owner said yes (2026-12-05) to opening it when nothing holds it and reading its
+    /// interrupt IN endpoint, nothing more.
+    private static let xinputInterface = DevUSBInterfaceMatch(interfaceClass: 255, subClass: 93, interfaceProtocol: 1)
+
+    private static let omegaMatch = DevMatch(vendorId: 0x1b1c, productIds: [0x3a29, 0x3a2a, 0x3a28], usbInterfaces: [xinputInterface])
 
     /// The cable row also reads 3A27, the identity another person reports for a controller in PlayStation mode, probably by cable.
-    private static let omegaCableMatch = DevMatch(vendorId: 0x1b1c, productIds: [0x3a29, 0x3a2a, 0x3a28, 0x3a27])
+    private static let omegaCableMatch = DevMatch(vendorId: 0x1b1c, productIds: [0x3a29, 0x3a2a, 0x3a28, 0x3a27], usbInterfaces: [xinputInterface])
 
     private static func omegaRow(_ id: String, _ title: String, notes: String, watchAudio: Bool = false, match: DevMatch? = nil,
                           steps: [DevStep]) -> DevTemplate {

@@ -50,6 +50,10 @@ final class DevListeningFixtureTests: XCTestCase {
         }
         rig.start(template, header: header, attach: false)
         rig.attach(F.interface(src: 0, descriptorHex: gamepadHex))
+        // A USB interface read through its interrupt IN endpoint (the Xbox protocol): no descriptor, its own source number, and a note about another
+        // one that a driver held.
+        rig.attach(F.xinputInterface(src: 1000))
+        rig.send(.deviceNote("USB interface 6 (class 255/93/1) of 1B1C:3A29 is held by another driver or program (TestDriver); it was not opened.", tNs: rig.now))
         rig.send(.audioDevices([DevAudioDeviceBlock(name: F.productName, roles: ["matched", "default output"], inputChannels: 1, outputChannels: 2,
                                                     atStart: [DevAudioReading(scope: .output, property: .volume, channel: 0, value: 0.4),
                                                               DevAudioReading(scope: .output, property: .mute, channel: 0, value: 0)])],

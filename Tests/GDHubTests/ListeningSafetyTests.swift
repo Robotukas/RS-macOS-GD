@@ -11,6 +11,7 @@ final class ListeningSafetyTests: XCTestCase {
     private let listeningFiles = [
         "Sources/GDHub/Developer/DevRawTap.swift",
         "Sources/GDHub/Developer/DevUSBWatcher.swift",
+        "Sources/GDHub/Developer/DevUSBInterfaceTap.swift",
         "Sources/GDHub/Developer/DevAudioWatcher.swift",
         "Sources/GDHub/Developer/DevListening.swift",
         "Sources/GDHub/Developer/HIDReportDescriptor.swift",
@@ -128,6 +129,82 @@ final class ListeningSafetyTests: XCTestCase {
         // write, no restore), the consent grants nothing, and no step of a listening template has ops.
         XCTAssertTrue(text.contains("if s.template.isListening { s.target = .inApp }"))
         XCTAssertTrue(text.contains("if !isListening { a.append(.grantConsent) }"))
+    }
+
+    // MARK: The USB-interface listener (the owner's one exception, 2026-12-05): it reads one IN endpoint and sends nothing
+
+    private let usbTapFile = "Sources/GDHub/Developer/DevUSBInterfaceTap.swift"
+
+    /// Everything that would send, write, reconfigure, restart, seize or capture. A comment may not name them either.
+    func testTheUSBInterfaceListenerNeverSendsConfiguresRestartsSeizesOrAbortsAnything() throws {
+        let whole = try source(usbTapFile)
+        let tokens = [
+            // Requests to the device, in every spelling the framework has.
+            "sendDeviceRequest", "enqueueDeviceRequest", "DeviceRequest", "sendControlRequest", "enqueueControlRequest", "IOUSBDeviceRequest",
+            "IOUSBDevRequest", "ControlRequest",
+            // Writing to a pipe: a send of data, or an empty packet sent on purpose.
+            "sendIORequest", "enqueueIORequest(with: nil", "enqueueIORequest(withData: nil", "enqueueIORequest(with: Data(",
+            "WritePipe", "WriteAsync",
+            // Changing the device or the interface.
+            "setConfiguration", "SetConfiguration", "selectAlternateSetting", "setIdleTimeout", "ClearPipeStall", "clearStall",
+            "ResetDevice", "USBDeviceReEnumerate", "reset", "Reset",
+            // Taking the device from others.
+            "DeviceCapture", "DeviceSeize", "deviceCapture", "deviceSeize", "SeizeDevice", "IOServiceOpen", "IOServiceAuthorize",
+            // Aborting anything (the interface is simply destroyed at the end; its own pending read is then completed as aborted by the system).
+            "abortDevice", "abortWith", ".abort(", "__abort", "abortWithOption", "IOUSBHostAbortOption",
+            // A unit's number.
+            "serial", "Serial",
+        ]
+        for t in tokens { XCTAssertFalse(whole.contains(t), "\(usbTapFile) contains \(t)") }
+    }
+
+    func testTheUSBInterfaceListenerOpensWithNoOptionsAndAsksForOnePipeFromTheCheckedEndpoint() throws {
+        let text = try code(usbTapFile)
+        let lines = text.split(separator: "\n").map(String.init)
+        // The interface is opened in one place, with no options.
+        let opens = lines.filter { $0.contains("IOUSBHostInterface(") }
+        XCTAssertEqual(opens.count, 1)
+        XCTAssertTrue(opens[0].contains("options: []"), opens[0])
+        // A pipe is asked for in one place, and only for the address of a `DevUSBReadableEndpoint` (the value only the IN check can make).
+        let pipes = lines.filter { $0.contains("copyPipe(") }
+        XCTAssertEqual(pipes.count, 1)
+        XCTAssertTrue(pipes[0].contains("withAddress: endpoint.address"), pipes[0])
+        let readFunction = try XCTUnwrap(lines.first { $0.contains("func read(_ endpoint: DevUSBReadableEndpoint") })
+        XCTAssertTrue(readFunction.contains("DevUSBReadableEndpoint"))
+        // The one constructor of that value is private to the file and is called once, after the IN and interrupt check.
+        XCTAssertEqual(lines.filter { $0.contains("DevUSBReadableEndpoint(address:") }.count, 1, "its one use")
+        let make = try XCTUnwrap(lines.firstIndex { $0.contains("return DevUSBReadableEndpoint(address:") })
+        XCTAssertTrue(lines[make - 1].contains("isIn && $0.isInterrupt"), lines[make - 1])
+        // Reads only: every enqueue is a read request on the pipe with the interface's own buffer and no timeout.
+        let enqueues = lines.filter { $0.contains("enqueueIORequest(") }
+        XCTAssertEqual(enqueues.count, 1)
+        XCTAssertTrue(enqueues[0].contains("with: buffer, completionTimeout: 0"), enqueues[0])
+        XCTAssertTrue(text.contains("interface.ioData(withCapacity:"), "the buffer is the interface's own")
+        // Closed by destroying the interface, and nothing else is done to it.
+        XCTAssertEqual(lines.filter { $0.contains("interface.destroy()") }.count, 1)
+        // `buffer.length` is read and never set (setting it on kernel memory raises an exception that ends the process).
+        XCTAssertFalse(lines.contains { $0.contains(".length =") || $0.contains("setLength") || $0.contains("increaseLength") })
+    }
+
+    func testTheUSBInterfaceListenerReadsOnlyTheRegistryKeysOfTheWatcherAndTheClassNamesOfWhatHoldsTheInterface() throws {
+        let text = try code(usbTapFile)
+        for line in text.split(separator: "\n") where line.contains("IORegistryEntryCreateCFProperty") {
+            XCTAssertTrue(line.contains("key as CFString"), "only a named key is read: \(line)")
+        }
+        let keys = Set(text.components(separatedBy: "DevUSBWatcher.Keys.").dropFirst().map { String($0.prefix { $0.isLetter }) })
+        XCTAssertEqual(keys, ["vendor", "product", "productName", "release", "interfaceNumber", "interfaceClass", "interfaceSubClass", "interfaceProtocol"])
+        XCTAssertFalse(text.contains("IORegistryEntrySetCFProperty"))
+        XCTAssertFalse(text.contains("IOConnectCall"))
+    }
+
+    func testTheSessionClosesTheUSBInterfaceListenerEverywhereItClosesTheTap() throws {
+        let text = try code("Sources/GDHub/Developer/DevSession.swift")
+        let stop = try XCTUnwrap(text.range(of: "private func stopListening()"))
+        let body = String(text[stop.lowerBound...].prefix(900))
+        XCTAssertTrue(body.contains("usbTap.stop()"))
+        XCTAssertTrue(body.contains("usbInterfaceTap = nil"))
+        let starts = text.components(separatedBy: "usbInterfaceTapFactory(match").count - 1
+        XCTAssertEqual(starts, 1, "the listener is made in one place (startListening), next to the tap")
     }
 
     // MARK: Nothing in the code names a device

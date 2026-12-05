@@ -13,6 +13,7 @@ final class DevListenSessionTests: XCTestCase {
     private var sessions: [DevSession] = []
     private var taps: [FakeRawTap] = []
     private var watchers: [FakeUSBWatcher] = []
+    private var usbTaps: [FakeUSBInterfaceTap] = []
     private let path = RecordingPathControl()
 
     override func setUp() async throws {
@@ -38,10 +39,10 @@ final class DevListenSessionTests: XCTestCase {
                              embeddedBuild: "17", arguments: [])
     }
 
-    private func session(_ steps: [DevStep]) throws -> DevSession {
+    private func session(_ steps: [DevStep], usbInterfaces: [DevUSBInterfaceMatch]? = nil) throws -> DevSession {
         let dir = work.appendingPathComponent("scripts-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let t = F.template(steps)
+        let t = F.template(steps, usbInterfaces: usbInterfaces)
         try t.encoded().write(to: dir.appendingPathComponent("\(t.id).json"))
         let host = ListedDevice(description: other)
         hosts.append(host)
@@ -51,7 +52,9 @@ final class DevListenSessionTests: XCTestCase {
                            rawTapFactory: { [unowned self] match, first in
                                let t = FakeRawTap(match: match, firstSource: first); self.taps.append(t); return t },
                            usbWatcherFactory: { [unowned self] vendor in
-                               let w = FakeUSBWatcher(vendorId: vendor); self.watchers.append(w); return w })
+                               let w = FakeUSBWatcher(vendorId: vendor); self.watchers.append(w); return w },
+                           usbInterfaceTapFactory: { [unowned self] match, first in
+                               let t = FakeUSBInterfaceTap(match: match, firstSource: first); self.usbTaps.append(t); return t })
         sessions.append(s)
         // The Omega's own built-in rows come first in its list; the run under test is the local one.
         s.selectedTemplateID = t.id
@@ -204,5 +207,81 @@ final class DevListenSessionTests: XCTestCase {
         XCTAssertGreaterThan(a.deviceReports?.count ?? 0, 5)
         XCTAssertEqual(s.rows.first?.verdict, .recorded(text))
         XCTAssertEqual(path.calls, [])
+    }
+
+    // MARK: The USB-interface listener
+
+    func testARowWithoutUSBInterfacesOpensNoUSBInterfaceListener() throws {
+        let s = try session([F.ask("q1"), F.ask("q2")])
+        s.start()
+        XCTAssertTrue(usbTaps.isEmpty)
+        XCTAssertFalse(s.isUSBInterfaceTapOpen)
+        s.stop()
+    }
+
+    func testARowWithUSBInterfacesOpensTheListenerWithTheTapAndClosesItAtStop() async throws {
+        let s = try session([F.ask("q1"), F.listen("l", seconds: 1)], usbInterfaces: [F.xinputMatch])
+        XCTAssertFalse(s.isUSBInterfaceTapOpen)
+        s.start()
+        XCTAssertTrue(s.isUSBInterfaceTapOpen)
+        let usb = try XCTUnwrap(usbTaps.first)
+        XCTAssertEqual(usbTaps.count, 1)
+        XCTAssertEqual(usb.starts, 1)
+        XCTAssertEqual(usb.firstSource, DevUSBInterfaceTap.firstSource)
+        XCTAssertEqual(usb.match.usbInterfaces, [F.xinputMatch])
+        XCTAssertEqual(taps.count, 1, "the HID tap opens as before")
+        usb.attach(F.xinputInterface(src: 1000))
+        usb.note("USB interface 5 (class 255/93/1) of 1B1C:3A2A could not be opened: nope (x 1).")
+        s.answer("Nothing changed")
+        for n in 0..<60 {
+            usb.report(src: 1000, F.xinputPacket(buttons: n == 30 ? 0x1000 : 0, lt: UInt8(n)))
+            await pause(4)
+        }
+        s.stop()
+        XCTAssertFalse(s.isUSBInterfaceTapOpen)
+        XCTAssertEqual(usb.stops, 1)
+        XCTAssertEqual(taps[0].stops, 1)
+        XCTAssertEqual(path.calls, [])
+        let report = try readReport(s)
+        XCTAssertTrue(report.notes.contains { $0.contains("could not be opened") })
+        let heard = try XCTUnwrap(report.steps[1].attempts.last)
+        XCTAssertTrue(heard.deviceSummary?.contains { $0.src == 1000 && $0.id == 0 } == true)
+        XCTAssertEqual(report.header.usbDevice?.interfaces.first?.usbInterface?.endpointAddress, 0x84)
+        XCTAssertTrue(report.steps.flatMap(\.attempts).contains { $0.interfaceEvents?.contains { $0.interfaceNumber == 5 } == true })
+    }
+
+    func testTheListenerClosesWhenTheRunEndsAtTerminationAndWhenTheModeIsSwitchedOff() async throws {
+        let ends = try session([F.ask("q1")], usbInterfaces: [F.xinputMatch])
+        ends.start()
+        ends.answer("Nothing changed")
+        XCTAssertFalse(ends.isRunning)
+        XCTAssertFalse(ends.isUSBInterfaceTapOpen)
+        XCTAssertEqual(usbTaps[0].stops, 1)
+
+        let quits = try session([F.ask("q1"), F.ask("q2")], usbInterfaces: [F.xinputMatch])
+        quits.start()
+        quits.finishForTermination()
+        XCTAssertFalse(quits.isUSBInterfaceTapOpen)
+        XCTAssertEqual(usbTaps[1].stops, 1)
+
+        let off = try session([F.ask("q1"), F.ask("q2")], usbInterfaces: [F.xinputMatch])
+        off.start()
+        off.shutDown()
+        XCTAssertFalse(off.isUSBInterfaceTapOpen)
+        XCTAssertEqual(usbTaps[2].stops, 1)
+    }
+
+    func testTheListenersNumbersGoOnWhereTheFirstRunStopped() async throws {
+        let s = try session([F.ask("q1"), F.ask("q2")], usbInterfaces: [F.xinputMatch])
+        s.start()
+        usbTaps[0].attach(F.xinputInterface(src: 1000))
+        usbTaps[0].attach(F.xinputInterface(src: 1001))
+        s.answer("Nothing changed")
+        s.stop()
+        s.continueRun()
+        XCTAssertEqual(usbTaps.count, 2)
+        XCTAssertEqual(usbTaps[1].firstSource, 1002)
+        s.answer("Not sure")
+        XCTAssertEqual(usbTaps[1].stops, 1)
     }
 }

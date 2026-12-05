@@ -441,20 +441,26 @@ struct DevMatch: Codable, Equatable {
     var productIds: [Int]
     /// Left out of the file when nil (every interface of the listed products).
     var usagePages: [Int]?
+    /// USB interfaces of the listed products that the run may open and read (their interrupt IN endpoint only), when no driver and no
+    /// other program holds them: the ones the HID tap cannot see (a game pad's Xbox-protocol interface has no HID descriptor). Left out
+    /// of the file when nil.
+    var usbInterfaces: [DevUSBInterfaceMatch]?
 
-    init(vendorId: Int, productIds: [Int], usagePages: [Int]? = nil) {
+    init(vendorId: Int, productIds: [Int], usagePages: [Int]? = nil, usbInterfaces: [DevUSBInterfaceMatch]? = nil) {
         self.vendorId = vendorId
         self.productIds = productIds
         self.usagePages = usagePages
+        self.usbInterfaces = usbInterfaces
     }
 
-    private enum CodingKeys: String, CodingKey { case vendorId, productIds, usagePages }
+    private enum CodingKeys: String, CodingKey { case vendorId, productIds, usagePages, usbInterfaces }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         vendorId = try Self.number(c, .vendorId)
         productIds = try Self.numbers(c, .productIds) ?? []
         usagePages = try Self.numbers(c, .usagePages)
+        usbInterfaces = try c.decodeIfPresent([DevUSBInterfaceMatch].self, forKey: .usbInterfaces)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -462,6 +468,7 @@ struct DevMatch: Codable, Equatable {
         try c.encode(Self.hex(vendorId), forKey: .vendorId)
         try c.encode(productIds.map(Self.hex), forKey: .productIds)
         try c.encodeIfPresent(usagePages?.map(Self.hex), forKey: .usagePages)
+        try c.encodeIfPresent(usbInterfaces, forKey: .usbInterfaces)
     }
 
     /// "0x1b1c", four digits at least.
@@ -494,6 +501,55 @@ struct DevMatch: Codable, Equatable {
             out.append(n)
         }
         return out
+    }
+}
+
+/// One USB interface a listening template may open to read: its class, subclass and protocol, as the interface descriptor states them
+/// (`usbInterfaces` in a `match`). In the file each number is an integer or a hex string ("0xff"); it is written as a hex string.
+struct DevUSBInterfaceMatch: Codable, Equatable {
+    var interfaceClass: Int
+    var subClass: Int
+    var interfaceProtocol: Int
+
+    init(interfaceClass: Int, subClass: Int, interfaceProtocol: Int) {
+        self.interfaceClass = interfaceClass; self.subClass = subClass; self.interfaceProtocol = interfaceProtocol
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case interfaceClass = "class", subClass = "subclass", interfaceProtocol = "protocol"
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        interfaceClass = try Self.number(c, .interfaceClass)
+        subClass = try Self.number(c, .subClass)
+        interfaceProtocol = try Self.number(c, .interfaceProtocol)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(Self.hex(interfaceClass), forKey: .interfaceClass)
+        try c.encode(Self.hex(subClass), forKey: .subClass)
+        try c.encode(Self.hex(interfaceProtocol), forKey: .interfaceProtocol)
+    }
+
+    /// "0xff", two digits at least.
+    static func hex(_ n: Int) -> String {
+        let digits = String(n, radix: 16)
+        return "0x" + String(repeating: "0", count: max(0, 2 - digits.count)) + digits
+    }
+
+    private static func number(_ c: KeyedDecodingContainer<CodingKeys>, _ key: CodingKeys) throws -> Int {
+        if let n = try? c.decode(Int.self, forKey: key) { return n }
+        let s = try c.decode(String.self, forKey: key)
+        guard let n = DeviceIdentity.parseHex(s) else {
+            throw DecodingError.dataCorruptedError(forKey: key, in: c, debugDescription: "not a hex number: \(s)")
+        }
+        return n
+    }
+
+    func matches(_ i: DevUSBInterfaceClass) -> Bool {
+        i.interfaceClass == interfaceClass && i.subClass == subClass && i.interfaceProtocol == interfaceProtocol
     }
 }
 

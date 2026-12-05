@@ -26,6 +26,8 @@ struct HIDField: Equatable {
     var logicalMax: Int
     /// The item's data bits (bit 0 constant, 1 variable, 2 relative, 6 null state).
     var flags: Int
+    /// A fixed word for the field's element(s), for layouts that do not come from a descriptor (the Xbox-protocol packet below). nil for a parsed field.
+    var label: String? = nil
 
     var isConstant: Bool { flags & 0x01 != 0 }
     var isVariable: Bool { flags & 0x02 != 0 }
@@ -322,6 +324,39 @@ struct HIDReportDescriptor: Equatable {
         return false
     }
 
+    // MARK: The Xbox-protocol packet
+
+    /// The button bits of the Xbox 360 protocol's input packet (bytes 2 and 3, least significant bit first), as published for that protocol.
+    static let xinputButtons = ["D-pad up", "D-pad down", "D-pad left", "D-pad right", "Start", "Back", "LS", "RS",
+                                "LB", "RB", "Guide", "unused bit 3 of byte 3", "A", "B", "X", "Y"]
+
+    /// The first byte that is not part of the published packet: what a vendor adds from here on is classified as press bits.
+    static let xinputFixedBytes = 14
+
+    /// The layout of an Xbox-protocol input packet read from an interrupt endpoint: byte 0 the message type (0 = input), byte 1 the
+    /// length, bytes 2 and 3 sixteen buttons, byte 4 the left trigger, byte 5 the right trigger, bytes 6 to 13 the two sticks (four
+    /// little-endian 16-bit values: LX, LY, RX, RY). Every bit of byte 14 and after is classified as a press bit named "extra byte N bit M":
+    /// a vendor's own keys would sit there, and the noise mask of a hands-still step still removes any that move by themselves.
+    /// There is no report id, so the layout answers to id 0.
+    static func xinput(packetSize: Int) -> HIDReportDescriptor {
+        func field(_ offset: Int, size: Int, count: Int = 1, label: String, flags: Int = 0x02) -> HIDField {
+            HIDField(reportID: 0, bitOffset: offset, bitSize: size, count: count, usagePage: 0, usages: [], logicalMin: 0,
+                     logicalMax: (1 << min(size, 30)) - 1, flags: flags, label: label)
+        }
+        var fields = [field(0, size: 8, count: 2, label: "message type and length", flags: 0x01)]
+        for (i, name) in xinputButtons.enumerated() { fields.append(field(16 + i, size: 1, label: name)) }
+        fields.append(field(32, size: 8, label: "LT"))
+        fields.append(field(40, size: 8, label: "RT"))
+        for (i, name) in ["LX", "LY", "RX", "RY"].enumerated() { fields.append(field(48 + 16 * i, size: 16, label: name)) }
+        let bytes = max(packetSize, xinputFixedBytes)
+        for byte in xinputFixedBytes..<bytes {
+            for bit in 0..<8 { fields.append(field(byte * 8 + bit, size: 1, label: "extra byte \(byte) bit \(bit)")) }
+        }
+        var d = HIDReportDescriptor()
+        d.inputs[0] = HIDReportLayout(id: 0, fields: fields, bitCount: bytes * 8)
+        return d
+    }
+
     // MARK: Reading values
 
     /// The unsigned value of `size` bits starting at `offset` (least significant bit first); bytes past the end read as 0.
@@ -344,6 +379,7 @@ struct HIDReportDescriptor: Equatable {
 
     /// The owner's word for element `i` of `field`: "Button 2", "Hat", "X", "vendor 0x21 bit 5".
     static func name(of field: HIDField, element i: Int) -> String {
+        if let label = field.label { return label }
         guard let u = field.usage(ofElement: i) else { return "padding" }
         switch field.usagePage {
         case 0x01: return desktopUsages[u] ?? "usage 0x\(String(u, radix: 16))"

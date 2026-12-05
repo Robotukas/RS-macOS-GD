@@ -7,6 +7,13 @@
       "0x3a2a",
       "0x3a28"
     ],
+    "usbInterfaces" : [
+      {
+        "class" : "0xff",
+        "protocol" : "0x01",
+        "subclass" : "0x5d"
+      }
+    ],
     "vendorId" : "0x1b1c"
   },
   "notes" : "This row only listens. GDHub sends nothing to the controller. You press each control once, one after the other, and GDHub writes down which part of the controller's reports changed. It is for building the table of buttons, and for finding out whether the paddles, side buttons and G keys have reports of their own. After each G key and the Profile button it asks what happened. The Profile button comes last, because each press steps the controller's own profile. At the end you press it until the light is the colour it was at the start.",
