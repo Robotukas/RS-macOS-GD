@@ -159,7 +159,7 @@ final class DevInputMonitorDataTests: XCTestCase {
         }
         for n in 1...5 {
             XCTAssertEqual(rows["key \(n)"]?.control, "g\(n)", "the top-row digit \(n) is G\(n)")
-            XCTAssertEqual(rows["keypad \(n)"]?.control, "g\(n)", "so is the keypad digit")
+            XCTAssertNil(rows["keypad \(n)"], "measured (Omega 8, 23:22): the receiver sends the top-row digits, so the keypad has no row")
             XCTAssertNil(rows["key \(n)"]?.same)
             XCTAssertTrue(produced.contains("key \(n)") && produced.contains("keypad \(n)"), "the keyboard descriptor can say both")
         }
