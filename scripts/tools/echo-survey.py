@@ -103,6 +103,10 @@ def load_run(path):
             data = json.loads(f.read().decode("utf-8"))
     except (OSError, ValueError) as e:
         raise SurveyError("%s: cannot read (%s)" % (path, e))
+    header = data.get("header") if isinstance(data, dict) else None
+    if isinstance(header, dict) and "device" in header and header["device"] != "envision-pro":
+        name = header["device"] if isinstance(header["device"], str) else "(not a name)"
+        raise SurveyError("%s: report is for device %r; this tool reads envision-pro reports only" % (path, name))
     if isinstance(data, dict) and isinstance(data.get("attempts"), list) and "steps" not in data:
         items = []
         seen = Counter()

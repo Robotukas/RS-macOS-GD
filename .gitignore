@@ -27,3 +27,6 @@ scuf-envision/tools/latency/hidprobe
 
 # Agent worktrees (local only)
 .claude/worktrees/
+
+# local secrets for scripts/tools/commit-scan.py
+.commit-scan-secrets

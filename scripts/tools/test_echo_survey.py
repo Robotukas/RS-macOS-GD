@@ -515,5 +515,25 @@ class AppWrittenReportTest(unittest.TestCase):
         self.assertIn("SAX left", out)
 
 
+class DeviceHeaderTests(unittest.TestCase):
+    def go(self, obj):
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "r.json")
+            with open(p, "w") as f:
+                json.dump(obj, f)
+            return run_tool(p)
+
+    def test_other_device_is_refused_with_exit_2(self):
+        code, out, err = self.go({"header": {"device": "scuf-omega"}, "steps": []})
+        self.assertEqual(code, 2)
+        self.assertIn("scuf-omega", err)
+        self.assertEqual(len(err.strip().splitlines()), 1)
+
+    def test_missing_or_envision_pro_is_not_refused(self):
+        for header in ({}, {"device": "envision-pro"}):
+            code, out, err = self.go({"header": header, "steps": []})
+            self.assertNotIn("reads envision-pro reports only", err)
+
+
 if __name__ == "__main__":
     unittest.main()

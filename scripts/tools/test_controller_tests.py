@@ -1103,3 +1103,24 @@ class ProfilesSummaryTests(unittest.TestCase):
     def test_other_templates_get_no_such_lines(self):
         lines = self.summary("hw-lights", [step(0, "x", "ask", ask("A"))])
         self.assertFalse(any(l.startswith(("P7", "K ")) for l in lines))
+
+
+class DeviceHeaderTests(unittest.TestCase):
+    def check(self, header, code, text=None):
+        tmp = Temp()
+        p = tmp.write("r.json", {"header": header, "steps": []})
+        c, out, err = run(p)
+        self.assertEqual(c, code, err)
+        if text:
+            self.assertIn(text, err)
+            self.assertEqual(len(err.strip().splitlines()), 1)
+
+    def test_other_device_is_refused_with_exit_2(self):
+        self.check({"templateId": "t", "device": "scuf-omega"}, 2, "scuf-omega")
+
+    def test_missing_or_envision_pro_device_is_read(self):
+        self.check({"templateId": "t"}, 0)
+        self.check({"templateId": "t", "device": "envision-pro"}, 0)
+
+    def test_non_string_device_is_refused(self):
+        self.check({"templateId": "t", "device": {"id": "x"}}, 2)
