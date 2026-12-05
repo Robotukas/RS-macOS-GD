@@ -82,6 +82,27 @@ receiver keeps sending a neutral report while **no controller is linked**. Other
 second: the receiver repeats its last report while the controller is off, and the motion bytes move while it is live. A
 button press during a capture settles it ("25. Omega: is the controller linked?" in the plan).
 
+## The PlayStation position with the controller linked (Omega 1, 2026-12-05 15:03)
+
+The owner's run of "Omega 1. Is the controller linked? (rest, hands, PS)" (listening only; read with
+`scripts/tools/raw-survey.py`). Answers: switch on PlayStation, wireless with the receiver, light "changing colours",
+the Mac's sound output is the SCUF OMEGA receiver, Shadow and the VM "Neither", the unit's settings never changed.
+
+- **The first capture of the day had no controller linked**: with the controller linked, no two reports are alike.
+- **Rate:** 250 reports a second, every 4 ms, steady in every step.
+- **Bytes that move by themselves on every report** (also lying still): byte 12 (a counter, +1 per report) with byte 13
+  (its high byte, slowly), bytes 28–29 (another counter, changing about every 2.5 reports), and bytes **56–63** (they look
+  random, a new value every report). Byte 3 (right stick X) flickers 127–128 in the hands.
+- **No motion data:** bytes 16–27, where a DualSense sends gyro and accelerometer, stayed 0 through the tilt step.
+- **Sticks:** left X byte 1, left Y byte 2, right X byte 3, right Y byte 4, each 0–255 with the centre at 0x80/0x7F.
+- **Triggers:** L2 analogue byte 5 and its digital bit byte 9 bit 2 (Button 7); R2 analogue byte 6, digital byte 9 bit 3
+  (Button 8).
+- **PS:** byte 10 bit 0 (Button 13).
+- All of this matches Sony's DualSense layout as licensed pads use it (SDL's "Alt" form).
+- **Who else holds the game-pad interface open:** WindowServer, SteelSeries Engine and the **Shadow PC** client (the owner
+  answered that Shadow is not running; its client keeps a handle on the receiver all the same). SteelSeries Engine also
+  holds interface 1.
+
 ## The PC position, measured (2026-12-05 14:56)
 
 During the owner's first run of "Omega 1. Is the controller linked? (rest, hands, PS)" the receiver showed as
