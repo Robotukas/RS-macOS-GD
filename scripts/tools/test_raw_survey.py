@@ -153,6 +153,69 @@ class FixtureTests(unittest.TestCase):
         self.assertNotIn("/Users", text)
 
 
+class AudioTests(unittest.TestCase):
+    """The sound watch (`watchAudio`): the header's devices and each step's changes are printed and put in the JSON."""
+
+    def test_the_fixtures_sound_devices_and_change_are_printed(self):
+        code, out, err = run(FIXTURE)
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("Sound devices watched (read only):", out)
+        self.assertIn("TEST RECEIVER  [matched, default output]  1 in, 2 out channels", out)
+        self.assertIn("at the start: output volume = 0.40", out)
+        self.assertIn("at the start: output mute = off", out)
+        self.assertRegex(out, r"sound: TEST RECEIVER output volume 0\.40 → 0\.46 at 1\.100 s")
+        self.assertNotIn("serial", out.lower())
+
+    def test_json_carries_the_devices_and_the_events(self):
+        code, out, _ = run("--json", FIXTURE)
+        self.assertEqual(code, 0)
+        data = json.loads(out)
+        dev = data["header"]["audioDevices"][0]
+        self.assertEqual((dev["name"], dev["roles"], dev["inputChannels"], dev["outputChannels"]),
+                         ("TEST RECEIVER", ["matched", "default output"], 1, 2))
+        self.assertEqual(dev["atStart"][0], {"scope": "output", "property": "volume", "channel": 0, "value": 0.4})
+        events = data["steps"][1]["audioEvents"]
+        self.assertEqual(len(events), 1)
+        self.assertEqual((events[0]["device"], events[0]["scope"], events[0]["property"], events[0]["value"], events[0]["from"]),
+                         ("TEST RECEIVER", "output", "volume", 0.46, 0.4))
+        self.assertEqual(data["steps"][0]["audioEvents"], [])
+
+    def synthetic(self, events, devices=None, dropped=None):
+        attempt = {"verdict": {"verdict": "recorded", "reason": "r"}, "audioEvents": events}
+        if dropped:
+            attempt["audioEventsDropped"] = dropped
+        header = {"usbDevice": {"vendorId": "0x1b1c", "productId": "0x3a29", "interfaces": []}}
+        if devices:
+            header["audioDevices"] = devices
+        return {"header": header, "steps": [{"index": 0, "stepId": "s", "kind": "listen", "attempts": [attempt]}]}
+
+    def printed(self, report):
+        path = write_tmp(report)
+        try:
+            code, out, err = run(path)
+        finally:
+            os.unlink(path)
+        self.assertEqual((code, err), (0, ""))
+        return out
+
+    def test_mute_channels_data_sources_and_default_changes_are_worded_and_sorted_by_time(self):
+        out = self.printed(self.synthetic([
+            {"t": 900, "device": "D", "scope": "input", "property": "mute", "channel": 0, "value": 1, "from": 0},
+            {"t": 100, "device": "D", "scope": "output", "property": "volume", "channel": 2, "value": 0.5},
+            {"t": 400, "device": "D", "scope": "output", "property": "dataSource", "channel": 0, "value": 2, "from": 1},
+            {"t": 500, "device": "Headset", "scope": "output", "property": "default", "channel": 0, "value": 1}], dropped=3))
+        lines = [l.strip() for l in out.splitlines() if l.strip().startswith("sound:")]
+        self.assertEqual(lines, ["sound: D output volume (channel 2) now 0.50 at 0.100 s",
+                                 "sound: D output data source 1 → 2 at 0.400 s",
+                                 "sound: the default output is now Headset at 0.500 s",
+                                 "sound: D input mute off → on at 0.900 s"])
+        self.assertIn("3 more sound changes did not fit", out)
+
+    def test_a_run_without_the_watch_prints_nothing_about_sound(self):
+        out = self.printed(self.synthetic([]))
+        self.assertNotIn("sound", out.lower())
+
+
 class RefusalTests(unittest.TestCase):
     def test_an_envision_run_is_refused_with_one_line(self):
         code, out, err = run(ENVISION)

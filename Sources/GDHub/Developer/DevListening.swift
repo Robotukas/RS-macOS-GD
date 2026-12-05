@@ -190,6 +190,9 @@ struct DevListenRecord: Equatable {
     var summary: [DevDeviceSummary] = []
     var usbEvents: [DevUSBEvent] = []
     var interfaceEvents: [DevInterfaceEvent] = []
+    /// Changes of the Mac's sound devices (a template with `watchAudio`), and how many did not fit under `DevListenRun.maxAudioEvents`.
+    var audioEvents: [DevAudioEvent] = []
+    var audioDropped = 0
     var noise: [DevNoiseEntry] = []
     var reportCount = 0
     /// Reports a second over the span of the step's own reports (0 when there were fewer than two).
@@ -254,6 +257,8 @@ struct DevListenRun {
     static let analogKeptPerSecond = 25.0
     /// Reports kept whole at the start and at the end of a stream, per step.
     static let wholeReports = 50
+    /// Sound changes kept in one step (a held volume key can make many); the rest are counted.
+    static let maxAudioEvents = 400
     /// The rate to use before one second of reports has been seen: 250 a second is the plain case.
     static let assumedRate = 250.0
     /// Samples of motion stop here, so presses always have room under `DevRecorder.maxFramesPerStep`.
@@ -282,6 +287,14 @@ struct DevListenRun {
         step?.usb.append((tNs, DevUSBEvent(t: 0, event: o.present ? "present" : o.arrived ? "arrived" : "left", vendorId: DevMatch.hex(o.vendorId),
                                            productId: DevMatch.hex(o.productId), product: o.productString,
                                            bcdDevice: o.bcdDevice.map(DevMatch.hex), interfaces: o.interfaces, listed: listed)))
+    }
+
+    /// A change of a sound device. Kept in the open step with its time; `false` when no step is open (the run notes it instead).
+    @discardableResult
+    mutating func note(audio e: DevAudioEvent, tNs: UInt64) -> Bool {
+        guard step != nil else { return false }
+        if step!.audio.count < Self.maxAudioEvents { step!.audio.append((tNs, e)) } else { step!.audioDropped += 1 }
+        return true
     }
 
     /// A new run, or a re-run: the tap reads from nothing again, so what it said before is forgotten (the learned noise stays).
@@ -331,6 +344,8 @@ struct DevListenRun {
         rec.seconds = endNs > base ? Double(endNs - base) / 1e9 : 0
         rec.usbEvents = r.usb.map { var e = $0.1; e.t = ms($0.0); return e }
         rec.interfaceEvents = r.interfaceEvents.map { var e = $0.1; e.t = ms($0.0); return e }
+        rec.audioEvents = r.audio.map { var e = $0.1; e.t = ms($0.0); return e }
+        rec.audioDropped = r.audioDropped
         for key in r.streamOrder {
             guard let s = r.streams[key] else { continue }
             rec.summary.append(s.summary(key: key, firstData: firstDataByte(of: key)))
@@ -351,6 +366,8 @@ struct DevListenRun {
         rec.presses = r.presses
         rec.pressed = r.pressed
         rec.movingBytes = r.moving
+        rec.audioEvents = r.audio.map(\.1)
+        rec.audioDropped = r.audioDropped
         return rec
     }
 
@@ -465,6 +482,8 @@ struct DevListenRun {
         var streamOrder: [Key] = []
         var usb: [(UInt64, DevUSBEvent)] = []
         var interfaceEvents: [(UInt64, DevInterfaceEvent)] = []
+        var audio: [(UInt64, DevAudioEvent)] = []
+        var audioDropped = 0
         var learned: Set<Key> = []
         var analogSeen: [Int: Int] = [:]
         var keptFirst: Set<Key> = []
@@ -592,7 +611,7 @@ enum DevListenText {
     }
 
     /// The `Seen` list under the step's title: what went down and up, which bytes moved, or that nothing did.
-    static func seen(_ r: DevListenRecord, limit: Int = 5) -> [String] {
+    static func seen(_ r: DevListenRecord, limit: Int = 5, audioLimit: Int = 3) -> [String] {
         var lines: [String] = []
         for p in r.pressed.prefix(limit) {
             var s = "\(p.name): went on \(p.down) time\(p.down == 1 ? "" : "s")"
@@ -600,6 +619,10 @@ enum DevListenText {
             lines.append(s)
         }
         if r.pressed.count > limit { lines.append("and \(r.pressed.count - limit) more") }
+        // Sound changes: the newest few, so a key held down does not push everything else off the list.
+        let sound = r.audioEvents.count + r.audioDropped
+        for e in r.audioEvents.suffix(audioLimit) { lines.append(DevAudioText.line(e)) }
+        if sound > audioLimit { lines.append("and \(sound - audioLimit) earlier sound change\(sound - audioLimit == 1 ? "" : "s")") }
         let moved = r.movingBytes.keys.sorted().compactMap { src -> String? in
             let mask = bytesMask(r.movingBytes[src] ?? [])
             let t = HIDReportDescriptor.byteRangesText(mask)

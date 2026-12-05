@@ -193,7 +193,7 @@ final class DevPerDeviceTests: XCTestCase {
 
         let list = DevTemplates.load(device: otherID, folder: dir, layout: layout)
         XCTAssertEqual(list.map(\.id), DevBuiltins.omegaRowIDs + ["hear"], "its own rows, then local; Every controller rows decode input, so a controller GDHub cannot decode does not list them")
-        XCTAssertEqual(list.map(\.source), Array(repeating: .builtIn, count: 7) + [.local])
+        XCTAssertEqual(list.map(\.source), Array(repeating: .builtIn, count: DevBuiltins.omegaRowIDs.count) + [.local])
         XCTAssertTrue(list.allSatisfy(\.isRunnable), "\(list.map(\.problems))")
         XCTAssertEqual(list.last?.template?.match?.productIds, [0x3a29])
     }
@@ -251,7 +251,8 @@ final class DevPerDeviceTests: XCTestCase {
         let dir = try folder([listening("hear"), listening("hear-more"), DevTemplate(id: "all", title: "All", device: "any", steps: [ask()])])
         let list = DevTemplates.load(device: otherID, folder: dir, layout: layout)
         var want = Dictionary(uniqueKeysWithValues: DevBuiltins.omegaRowIDs.enumerated().map { ($0.element, $0.offset + 1) })
-        want["hear"] = 8; want["hear-more"] = 9
+        let rows = DevBuiltins.omegaRowIDs.count
+        want["hear"] = rows + 1; want["hear-more"] = rows + 2
         XCTAssertEqual(DeveloperBar.numbers(list), want, "its own rows from 1, then its local rows")
         XCTAssertEqual(DeveloperBar.sections(list, controllerName: other.displayName).map(\.title), [other.displayName, "Local"],
                        "the Every controller group is hidden, not empty, on a controller GDHub cannot decode")

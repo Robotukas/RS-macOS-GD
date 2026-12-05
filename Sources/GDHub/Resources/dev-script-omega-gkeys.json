@@ -1,0 +1,390 @@
+{
+  "device" : "omega",
+  "id" : "omega-gkeys",
+  "match" : {
+    "productIds" : [
+      "0x3a29",
+      "0x3a2a",
+      "0x3a28"
+    ],
+    "vendorId" : "0x1b1c"
+  },
+  "notes" : "This row only listens. GDHub sends nothing to the controller. It also watches, read only, the volume and mute of the Mac's sound devices (the receiver's, and the current output and input) and writes down every change, so GDHub can tell whether G2, G3 and G4 show up there. GDHub changes nothing on the controller and nothing in the Mac's sound. You press G4, G2, G3 (once, once more, then held for 2 seconds three times), G1 and G5, and the Profile button last, because each Profile press steps the controller's own profile: at the end you press it until the light is the colour it was at the start. A headset plugged into the controller's 3.5 mm jack is what G2 to G4 act on.",
+  "schema" : 1,
+  "steps" : [
+    {
+      "controls" : [
+
+      ],
+      "detail" : "G2, G3 and G4 act on a headset plugged into the controller. Answer for what is plugged in now.",
+      "expect" : {
+        "choices" : [
+          "No",
+          "Yes, a wired headset",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "headset",
+      "kind" : "ask",
+      "title" : "Is a headset plugged into the controller's 3.5 mm jack?"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Look in System Settings ▸ Sound, under Output.",
+      "expect" : {
+        "choices" : [
+          "The Mac's own speakers",
+          "The SCUF OMEGA receiver",
+          "A headset or other speakers",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "sound-output",
+      "kind" : "ask",
+      "title" : "Where does the Mac play sound?"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "GDHub learns what moves by itself, so it can tell it from a press.",
+      "expect" : {
+        "learnNoise" : true
+      },
+      "id" : "still",
+      "kind" : "listen",
+      "seconds" : 5,
+      "title" : "Hold the controller still in your hands. Do not press anything."
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Look at the light on the controller now. The row ends by asking you to put it back.",
+      "expect" : {
+        "choices" : [
+          "Off",
+          "Red",
+          "Green",
+          "Blue",
+          "White",
+          "Yellow",
+          "Orange",
+          "Purple or pink",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "light-start",
+      "kind" : "ask",
+      "title" : "What colour is the light now?"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "",
+      "id" : "g4-one",
+      "kind" : "listen",
+      "seconds" : 6,
+      "shows" : [
+        "g4"
+      ],
+      "title" : "Press G4 once, then let go"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "",
+      "id" : "g4-three",
+      "kind" : "listen",
+      "seconds" : 8,
+      "shows" : [
+        "g4"
+      ],
+      "title" : "Press G4 three more times, slowly"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Choose what you saw or heard. Choose Nothing if there was nothing.",
+      "expect" : {
+        "choices" : [
+          "Nothing I could see",
+          "The Mac's volume went up",
+          "The headset got louder",
+          "A sound in the headset",
+          "The controller's light changed",
+          "Something on the Mac's screen changed",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "after-g4",
+      "kind" : "ask",
+      "title" : "What changed when you pressed G4?"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "",
+      "id" : "g2-one",
+      "kind" : "listen",
+      "seconds" : 6,
+      "shows" : [
+        "g2"
+      ],
+      "title" : "Press G2 once, then let go"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "",
+      "id" : "g2-three",
+      "kind" : "listen",
+      "seconds" : 8,
+      "shows" : [
+        "g2"
+      ],
+      "title" : "Press G2 three more times, slowly"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Choose what you saw or heard. Choose Nothing if there was nothing.",
+      "expect" : {
+        "choices" : [
+          "Nothing I could see",
+          "The Mac's volume went down",
+          "The headset got quieter",
+          "A sound in the headset",
+          "The controller's light changed",
+          "Something on the Mac's screen changed",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "after-g2",
+      "kind" : "ask",
+      "title" : "What changed when you pressed G2?"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "",
+      "id" : "g3-one",
+      "kind" : "listen",
+      "seconds" : 6,
+      "shows" : [
+        "g3"
+      ],
+      "title" : "Press G3 once, then let go"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Choose what you saw or heard. Choose Nothing if there was nothing.",
+      "expect" : {
+        "choices" : [
+          "Nothing I could see",
+          "A mute light came on",
+          "A mute light went off",
+          "The mic on the Mac was muted",
+          "A sound in the headset",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "after-g3",
+      "kind" : "ask",
+      "title" : "What did G3 do?"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "This puts the mute back as it was.",
+      "id" : "g3-again",
+      "kind" : "listen",
+      "seconds" : 6,
+      "shows" : [
+        "g3"
+      ],
+      "title" : "Press G3 once more"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Look at the controller. If it has no mute light, say so.",
+      "expect" : {
+        "choices" : [
+          "Yes, as at the start",
+          "No, it is still on",
+          "No, it is off now",
+          "There is no mute light",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "mute-back",
+      "kind" : "ask",
+      "title" : "Is the mute light as it was at the start?"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Each long press steps the headset's own voice (sidetone): off, medium, high, then off again, so it ends where it began.",
+      "id" : "g3-hold",
+      "kind" : "listen",
+      "seconds" : 12,
+      "shows" : [
+        "g3"
+      ],
+      "title" : "Hold G3 for 2 seconds, let go, and do that three times"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Say something while you listen.",
+      "expect" : {
+        "choices" : [
+          "No headset plugged in",
+          "Yes, it changed",
+          "No change",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "sidetone",
+      "kind" : "ask",
+      "title" : "Did you hear your own voice in the headset change?"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "",
+      "id" : "g1-once",
+      "kind" : "listen",
+      "seconds" : 6,
+      "shows" : [
+        "g1"
+      ],
+      "title" : "Press G1 once"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "",
+      "id" : "g5-once",
+      "kind" : "listen",
+      "seconds" : 6,
+      "shows" : [
+        "g5"
+      ],
+      "title" : "Press G5 once"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Choose what you saw or heard. Choose Nothing if there was nothing.",
+      "expect" : {
+        "choices" : [
+          "Nothing",
+          "G1 did something",
+          "G5 did something",
+          "Both did",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "g1-g5",
+      "kind" : "ask",
+      "title" : "Did G1 or G5 do anything?"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Do not hold it.",
+      "id" : "profile-once",
+      "kind" : "listen",
+      "seconds" : 6,
+      "shows" : [
+        "profile"
+      ],
+      "title" : "Press the Profile button once, then let go"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Choose what you saw or heard. Choose Nothing if there was nothing.",
+      "expect" : {
+        "choices" : [
+          "Nothing I could see",
+          "The light changed colour",
+          "The light blinked",
+          "A sound in the headset",
+          "Something on the Mac's screen changed",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "after-profile",
+      "kind" : "ask",
+      "title" : "What changed when you pressed Profile?"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Press it as many times as it takes, one short press each. Do not hold it.",
+      "id" : "profile-back",
+      "kind" : "listen",
+      "seconds" : 30,
+      "shows" : [
+        "profile"
+      ],
+      "title" : "Press the Profile button until the light is the colour it was at the start"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Look at the light now.",
+      "expect" : {
+        "choices" : [
+          "The same as at the start",
+          "Another colour",
+          "Off",
+          "Blinking",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "light-end",
+      "kind" : "ask",
+      "title" : "Is the light as it was at the start?"
+    }
+  ],
+  "title" : "G-keys and Profile: what each one does (listen only)",
+  "version" : 1,
+  "watchAudio" : true
+}

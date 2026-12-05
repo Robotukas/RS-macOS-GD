@@ -381,6 +381,10 @@ struct DevRunCore {
         case deviceInterface(DevInterfaceChange, tNs: UInt64)
         /// A listening run: the registry says a USB device of the template's vendor arrived or left.
         case usbObservation(DevUSBObservation, tNs: UInt64)
+        /// A listening run with `watchAudio`: sound devices began to be watched (with the values they had then).
+        case audioDevices([DevAudioDeviceBlock], tNs: UInt64)
+        /// A listening run with `watchAudio`: a real change of a sound device's volume, mute, data source or of the default device.
+        case audioChange(DevAudioEvent, tNs: UInt64)
         /// A reading of the controller's profile slot (nil = cleared or unknown) with the time it reached the app (ns on the
         /// frames' clock). Every reading counts, also one that repeats the last value. Never asked for by a run.
         case profileSlot(Int?, tNs: UInt64)
@@ -521,6 +525,8 @@ struct DevRunCore {
     private var listenReportsAtLastLive = 0
     /// What the last attempt's recording held, for the words of its verdict.
     private var lastListenRecord: DevListenRecord?
+    /// The sound devices a `watchAudio` run watches, in the order met; they go into the report's header.
+    private var audioDevices: [DevAudioDeviceBlock] = []
     /// Set when the Driver pass was not run because the driver cannot take the mapping and the owner stopped there: the
     /// pass (index) and the plain words. The views show a "stood down" chip instead of a row of steps.
     private(set) var standDownPass: Int?
@@ -824,6 +830,8 @@ struct DevRunCore {
         case .deviceReport(let src, let id, let bytes, let t): onDeviceReport(src: src, id: id, bytes: bytes, tNs: t, a: &a)
         case .deviceInterface(let change, let t): onDeviceInterface(change, tNs: t, a: &a)
         case .usbObservation(let o, let t): onUSBObservation(o, tNs: t)
+        case .audioDevices(let blocks, let t): onAudioDevices(blocks, tNs: t)
+        case .audioChange(let e, let t): onAudioChange(e, tNs: t)
         case .profileSlot(let slot, let t): onProfileSlot(slot, tNs: t)
         case .hold(let status): holdNow = status
         case .pause: pause(reason: nil, a: &a)
@@ -914,6 +922,7 @@ struct DevRunCore {
         listen = DevListenRun()
         listenReportsAtLastLive = 0
         lastListenRecord = nil
+        audioDevices = []
         echoParams = s.mapping.echoParams
         echoHeld = 0
         echoCounters = EchoCounters()
@@ -1552,6 +1561,8 @@ struct DevRunCore {
         att.deviceSummary = rec.summary
         att.usbEvents = rec.usbEvents.isEmpty ? nil : rec.usbEvents
         att.interfaceEvents = rec.interfaceEvents.isEmpty ? nil : rec.interfaceEvents
+        att.audioEvents = rec.audioEvents.isEmpty ? nil : rec.audioEvents
+        att.audioEventsDropped = rec.audioDropped > 0 ? rec.audioDropped : nil
         att.learnedNoise = rec.noise.isEmpty ? nil : rec.noise
         att.metrics.framesSeen = rec.reportCount
         att.metrics.framesPerSecond = rec.reportsPerSecond
@@ -2001,6 +2012,24 @@ struct DevRunCore {
             return
         }
         listen.note(usb: o, listed: s.template.match?.productIds.contains(o.productId) == true, tNs: tNs)
+    }
+
+    private var watchesAudio: Bool { isListening && setup?.template.watchAudio == true }
+
+    private mutating func onAudioDevices(_ blocks: [DevAudioDeviceBlock], tNs: UInt64) {
+        guard watchesAudio, let s = setup else { return }
+        for var b in blocks where !audioDevices.contains(where: { $0.name == b.name }) {
+            b.index = audioDevices.count
+            b.addedMs = tNs >= s.t0Ns ? (Double(tNs - s.t0Ns) / 1e6).rounded() : 0
+            audioDevices.append(b)
+        }
+    }
+
+    private mutating func onAudioChange(_ e: DevAudioEvent, tNs: UInt64) {
+        guard watchesAudio else { return }
+        if !listen.note(audio: e, tNs: tNs), isRunning {
+            notes.append("Sound changed while no step was open: \(DevAudioText.words(e)) (\(runTime(tNs))).")
+        }
     }
 
     /// "12.3 s into the run".
@@ -2855,6 +2884,7 @@ struct DevRunCore {
             let blocks = usbDeviceBlocks(s)
             r.header.usbDevice = blocks.first
             r.header.otherUsbDevices = blocks.count > 1 ? Array(blocks.dropFirst()) : nil
+            r.header.audioDevices = watchesAudio && !audioDevices.isEmpty ? audioDevices : nil
         }
         r.steps = results.indices.contains(pass) ? results[pass].compactMap { $0 } : []
         r.notes = notes

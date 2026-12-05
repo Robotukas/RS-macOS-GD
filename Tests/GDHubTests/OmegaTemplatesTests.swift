@@ -1,7 +1,7 @@
 import XCTest
 @testable import GDHub
 
-/// O1e of docs/plans/omega-plan.md ("Templates", "Answer lists"): the Omega's seven listening rows, generated in code, bundled as
+/// O1e of docs/plans/omega-plan.md ("Templates", "Answer lists"): the Omega's eight listening rows, generated in code, bundled as
 /// `dev-script-omega-*.json`, and the checks that hold for every built-in of every device.
 /// `GDHUB_WRITE_DEV_TEMPLATES=1 swift test --filter OmegaTemplatesTests/testWriteBundledOmegaTemplates` rewrites the bundled files.
 @MainActor
@@ -16,7 +16,8 @@ final class OmegaTemplatesTests: XCTestCase {
 
     private let titles = ["Is the controller linked? (rest, hands, PS)", "Every control, one by one (listen only)",
                           "Paddles and side buttons in each of the controller's own profiles", "Off, on, sleep and wake",
-                          "The PlayStation / PC switch", "Who else sees it (Mac, Steam, browser, Shadow, GeForce NOW)", "By USB-C cable"]
+                          "The PlayStation / PC switch", "Who else sees it (Mac, Steam, browser, Shadow, GeForce NOW)", "By USB-C cable",
+                          "G-keys and Profile: what each one does (listen only)"]
 
     func testWriteBundledOmegaTemplates() throws {
         let writing = ProcessInfo.processInfo.environment["GDHUB_WRITE_DEV_TEMPLATES"] == "1"
@@ -41,7 +42,7 @@ final class OmegaTemplatesTests: XCTestCase {
         }
     }
 
-    func testThePickerListsTheSevenTitlesNumberedOneToSevenAndTheEnvisionsListIsUnchanged() throws {
+    func testThePickerListsTheEightTitlesNumberedOneToEightAndTheEnvisionsListIsUnchanged() throws {
         let list = DevTemplates.load(device: DevBuiltins.omegaID, folder: emptyFolder(), layout: layout)
         let numbers = DeveloperBar.numbers(list)
         XCTAssertEqual(list.map { DeveloperBar.rowLabel($0, number: numbers[$0.id]) }, titles.enumerated().map { "\($0.offset + 1). \($0.element)" })
@@ -56,7 +57,7 @@ final class OmegaTemplatesTests: XCTestCase {
     }
 
     func testEveryOmegaRowIsAListeningTemplateOfAskAndListenStepsWithNoControls() {
-        XCTAssertEqual(omega.count, 7)
+        XCTAssertEqual(omega.count, 8)
         for t in omega {
             XCTAssertEqual(t.device, "omega", t.id)
             XCTAssertEqual(t.match, DevMatch(vendorId: 0x1b1c, productIds: [0x3a29, 0x3a2a, 0x3a28]), t.id)
@@ -248,7 +249,7 @@ final class OmegaTemplatesTests: XCTestCase {
         for device in DeviceRegistry.all.map(\.id) where device != DeviceRegistry.envisionID {
             rows += DevBuiltins.generate(device: device, layout: layout)
         }
-        XCTAssertEqual(rows.count, 24 + 7)
+        XCTAssertEqual(rows.count, 24 + 8)
         var asks = 0
         for t in rows {
             for s in t.steps where s.kind == "ask" {

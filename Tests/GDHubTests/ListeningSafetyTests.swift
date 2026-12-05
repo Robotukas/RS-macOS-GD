@@ -11,6 +11,7 @@ final class ListeningSafetyTests: XCTestCase {
     private let listeningFiles = [
         "Sources/GDHub/Developer/DevRawTap.swift",
         "Sources/GDHub/Developer/DevUSBWatcher.swift",
+        "Sources/GDHub/Developer/DevAudioWatcher.swift",
         "Sources/GDHub/Developer/DevListening.swift",
         "Sources/GDHub/Developer/HIDReportDescriptor.swift",
         "Sources/GDHub/HID/USBPresenceWatcher.swift",

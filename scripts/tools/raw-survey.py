@@ -7,12 +7,14 @@ docs/protocol/developer-mode-files.md, "Listening runs") and prints what the dev
     python3 -I scripts/tools/raw-survey.py --json RUN.json       the same data as JSON
 
 At the top: the USB device the run read (product, ids, release number, per HID interface its usage pairs, the descriptor's SHA-256, the
-other programs that held it open) and the other identities the receiver showed. Never a serial: the run file has none.
+other programs that held it open) and the other identities the receiver showed. Never a serial: the run file has none. A run of a template
+with `watchAudio` also lists the sound devices it watched (name, why, channels, and their volume and mute when the watch began).
 Then, per step: its number, kind and id (the report keeps no title), its verdict; for a `listen` step which byte and bit went on and
 off and when (named from the report descriptor in the header: "byte 8 bit 5 Button 2 on at 1.204 s, off at 1.391 s", "Hat 0 (N)",
 "vendor 0xff00:0x21 bit 3"), per stream the report rate and the longest gap, each byte that moved with its range (min-max) and number of
 changes, which bytes moved while the controller was held still (`learnedNoise`), reports of other interfaces, interface and USB arrivals and
-departures with product id, product string and bcdDevice, and for an ask the answer. Times are seconds from the step's window start.
+departures with product id, product string and bcdDevice, the changes of the Mac's sound devices (`audioEvents`: "sound: DEVICE output volume 0.40 → 0.46
+at 1.204 s", also mute, data source and a change of the default device), and for an ask the answer. Times are seconds from the step's window start.
 
 Presses are read from the reports the run kept whole (every press change is kept; motion only every Nth report), so the times are
 exact for presses and the gap is the longest between kept reports. A report that is not a listening run is refused (exit 2); an Envision
@@ -106,6 +108,7 @@ def header_data(report):
     out = {"template": h.get("templateId"), "device": h.get("device"), "requestedPath": report.get("requestedPath"),
            "startedAt": report.get("startedAt"), "endedAt": report.get("endedAt"), "complete": report.get("complete"),
            "usbDevices": []}
+    out["audioDevices"] = [audio_device(d) for d in (h.get("audioDevices") or []) if isinstance(d, dict)]
     for i, b in enumerate(usb_blocks(h)):
         ifaces = []
         for f in b.get("interfaces") or []:
@@ -116,6 +119,45 @@ def header_data(report):
                            "maxFeatureReportSize": f.get("maxFeatureReportSize"), "otherPrograms": f.get("otherPrograms") or []})
         out["usbDevices"].append({"first": i == 0, "vendorId": b.get("vendorId"), "productId": b.get("productId"),
                                   "product": b.get("product"), "bcdDevice": b.get("bcdDevice"), "interfaces": ifaces})
+    return out
+
+
+def audio_value(prop, value):
+    """A sound property's number in words: a volume as 0.46, a mute as on or off, a data source as its number."""
+    if value is None:
+        return None
+    if prop == "mute":
+        return "on" if value else "off"
+    if prop == "volume":
+        return "%.2f" % value
+    return "%d" % value if float(value).is_integer() else "%g" % value
+
+
+def audio_place(e):
+    scope = e.get("scope") or "-"
+    prop = e.get("property") or "-"
+    if prop == "default":
+        return "the default %s is now %s" % (scope, e.get("device"))
+    what = "data source" if prop == "dataSource" else prop
+    channel = " (channel %s)" % e["channel"] if e.get("channel") else ""
+    now = audio_value(prop, e.get("value"))
+    before = audio_value(prop, e.get("from"))
+    return "%s %s %s%s %s" % (e.get("device"), scope, what, channel, "%s → %s" % (before, now) if before is not None else "now %s" % now)
+
+
+def audio_device(d):
+    start = [{"scope": r.get("scope"), "property": r.get("property"), "channel": r.get("channel"), "value": r.get("value")}
+             for r in d.get("atStart") or [] if isinstance(r, dict)]
+    return {"index": d.get("index"), "name": d.get("name"), "roles": d.get("roles") or [], "inputChannels": d.get("inputChannels"),
+            "outputChannels": d.get("outputChannels"), "addedMs": d.get("addedMs"), "atStart": start}
+
+
+def audio_events(attempt):
+    """The changes of the sound devices in a step, in time order, with the words each one is shown in."""
+    out = []
+    for e in sorted((x for x in attempt.get("audioEvents") or [] if isinstance(x, dict)), key=lambda x: x.get("t", 0)):
+        out.append({"t": e.get("t"), "device": e.get("device"), "scope": e.get("scope"), "property": e.get("property"),
+                    "channel": e.get("channel", 0), "value": e.get("value"), "from": e.get("from"), "text": audio_place(e)})
     return out
 
 
@@ -274,6 +316,8 @@ def step_data(report, step, ifaces, primary):
                        "byteList": [i for i, b in enumerate(hexbytes(n.get("mask"))) if b]} for n in a.get("learnedNoise") or []]
     d["usbEvents"] = a.get("usbEvents") or []
     d["interfaceEvents"] = a.get("interfaceEvents") or []
+    d["audioEvents"] = audio_events(a)
+    d["audioEventsDropped"] = a.get("audioEventsDropped") or 0
     d["reportsDropped"] = a.get("deviceReportsDropped") or 0
     return d
 
@@ -316,6 +360,17 @@ def render(data, path=None):
                                                          ", %d bytes in the header" % f["descriptorBytes"] if f["descriptorBytes"] else ", not in the header"))
             if f["otherPrograms"]:
                 lines.append("    also held open by: %s" % ", ".join(f["otherPrograms"]))
+    if h.get("audioDevices"):
+        lines.append("")
+        lines.append("Sound devices watched (read only):")
+        for dev in h["audioDevices"]:
+            lines.append("  %s  [%s]  %s in, %s out channels%s" % (
+                dev.get("name") or "-", ", ".join(dev["roles"]) or "-", dev.get("inputChannels"), dev.get("outputChannels"),
+                ", watched from %s ms into the run" % ("%g" % dev["addedMs"]) if dev.get("addedMs") else ""))
+            for r in dev["atStart"]:
+                lines.append("    at the start: %s %s%s = %s" % (r["scope"], "data source" if r["property"] == "dataSource" else r["property"],
+                                                                " (channel %s)" % r["channel"] if r.get("channel") else "",
+                                                                audio_value(r["property"], r["value"])))
     if data["movedWhileStill"]:
         lines.append("")
         lines.append("Moved while the controller was held still: %s" % "; ".join(x for x in data["movedWhileStill"] if x))
@@ -360,6 +415,10 @@ def render_step(s):
     for e in s.get("interfaceEvents", []):
         lines.append("  interface %s src %s (%s:%s, product %s) at %s" % (e.get("event"), e.get("src"), e.get("usagePage"), e.get("usage"),
                                                                         e.get("productId"), seconds(e["t"])))
+    for e in s.get("audioEvents", []):
+        lines.append("  sound: %s at %s" % (e["text"], seconds(e["t"] or 0)))
+    if s.get("audioEventsDropped"):
+        lines.append("  %s more sound changes did not fit and were left out" % s["audioEventsDropped"])
     if s.get("reportsDropped"):
         lines.append("  %s reports did not fit and were left out" % s["reportsDropped"])
     return lines

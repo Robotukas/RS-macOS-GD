@@ -530,6 +530,7 @@ words), and have no `controller` ops and no `paths`. The model is in `Sources/GD
 | `match.vendorId` | The USB vendor id to read, a hex string (`"0x1b1c"`) or an integer. |
 | `match.productIds` | The products of that vendor to read, hex strings or integers; at least one. A receiver that comes back as another product (a boot or update identity) is only read if that product is listed. |
 | `match.usagePages` | Optional: only HID interfaces with one of these usage pages are read. Absent = every interface of the listed products; an empty list is refused. |
+| `watchAudio` | Optional, listening templates only (any other template with it is refused). `true` = the run also watches, read only, the Mac's sound devices and records every change (see "The sound watch" below). Left out of the file when absent, so every other template keeps its bytes. |
 
 Ids are written as hex strings of at least four digits (`0x3a29`) and must lie between 0 and 0xffff. No id is in the code: a listening
 row for a third controller is new data.
@@ -554,6 +555,22 @@ Excerpt of the fixture's template (the run in "Listening runs" came from steps l
     { "id": "light", "kind": "ask", "title": "What did the light do?",
       "expect": { "choices": ["Nothing changed", "It blinked", "Something else", "Not sure"] } } ] }
 ```
+
+**The sound watch (`watchAudio`).** Some keys of a controller (a headset's volume and mute keys, say) never show in its HID reports and may
+act on the Mac's sound instead. A listening run of a template with `"watchAudio": true` therefore also listens, with CoreAudio property
+listeners and property reads only (no property of any sound device is ever set; a source scan pins it), to:
+
+- the current default output device and the current default input device;
+- every sound device whose name equals or contains the product string of the USB device the run matched (the strings the tap and the USB
+  watcher read, learnt as they appear), ignoring case;
+- at most 8 devices at once. A device that becomes the default, or appears, during the run is picked up (its values are read at that
+  moment); a device is watched until the run ends.
+
+For each watched device it listens to the output and the input volume scalar (the main element, and each channel that has one), the output
+and the input mute, and the data source. A notification counts only when the value really changed. Every listener is removed when the run
+ends, at Stop and at termination. No feature code names a controller; the watch finds the devices by name.
+
+The names of the devices are the ones the Mac shows; an identifier of the unit is never read, so a report carries none.
 
 ### Built-in templates
 
@@ -869,6 +886,18 @@ interface (a replugged one is not listed twice):
 | `maxInputReportSize`, `maxOutputReportSize`, `maxFeatureReportSize` | The sizes the registry reports, in bytes. |
 | `otherPrograms` | Names (no pid) of other programs that held the interface open, this app left out. |
 
+**Sound devices (`audioDevices`).** The header of a run of a template with `watchAudio` also has `audioDevices`, one entry for each sound device
+the watch began on, in the order met (absent when none was found or the template has no `watchAudio`). An entry has no identifier of the
+unit; `index` is only the order the run met it.
+
+| Key | Meaning |
+|---|---|
+| `index`, `name` | The order met (from 0) and the device's name as the Mac shows it. |
+| `roles` | Why it is watched: `matched` (its name has the USB product's name), `default output`, `default input`. |
+| `inputChannels`, `outputChannels` | Channels the device has for each scope. |
+| `atStart` | `[{scope, property, channel, value}]`: what each watched property said when the watch began on this device (same words as `audioEvents`). |
+| `addedMs` | Milliseconds from the run's start to that moment: about 0 for the devices found at the start, later for one that became the default or appeared during the run. |
+
 **Attempts.** Every step of a listening run (asks too) records, under these keys; they are absent from every other run:
 
 | Key | Meaning |
@@ -879,6 +908,8 @@ interface (a replugged one is not listed twice):
 | `usbEvents` | `[{t, event, vendorId, productId, product?, bcdDevice?, interfaces, listed}]`: arrivals and departures of USB devices of the template's vendor. `event` is `arrived`, `left` or `present` (already plugged in when the watch began); `interfaces` is `[{number, interfaceClass, subClass, interfaceProtocol}]` from the registry; `listed` says the product is one of the template's `match`. Registry reads only. |
 | `interfaceEvents` | `[{t, event, src, productId, usagePage, usage}]`: HID interfaces of the listed products attaching (`attached`) and going away (`detached`). |
 | `learnedNoise` | Only on a `learnNoise` step: `[{src, id, mask}]`, the run's noise mask for each stream as it stood when the step ended, as hex (a bit set = that bit moved by itself). |
+| `audioEvents` | Only in a run of a template with `watchAudio`, and only when something changed in the step: `[{t, device, scope, property, channel, value, from?}]`. `t` is milliseconds from the step's window start, like `deviceReports`. `device` is the sound device's name. `scope` is `output` or `input`. `property` is `volume` (a scalar 0 to 1), `mute` (0 or 1), `dataSource` (the device's number for its current source) or `default` (the system's default device for that `scope` is now `device`; `value` is 1). `channel` is 0 for the main element, otherwise the channel (1 and up). `value` is the new value and `from` the one before it (absent when it was not known). |
+| `audioEventsDropped` | How many changes did not fit under the 400 a step keeps. Absent when none. |
 
 An `ask` adds `answer`, `answeredMs`, `typed` (the owner's own words) and `timedOut` as it does in any run.
 
@@ -910,6 +941,20 @@ The last step has the receiver leave and come back as another product:
                  "bcdDevice": "0x0101", "interfaces": [ { "number": 0, "interfaceClass": 3, "subClass": 0, "interfaceProtocol": 0 } ], "listed": true } ],
 "interfaceEvents": [ { "t": 600, "event": "attached", "src": 1, "productId": "0x3a2a", "usagePage": "0xff42", "usage": "0x0001" } ]
 ```
+
+A run of a template with `watchAudio` (the fixture's has it) lists the sound devices in the header, and the step in which a sound changed
+carries the change, here a made-up volume that went up during the press step:
+
+```json
+"header": { "audioDevices": [ { "index": 0, "name": "TEST RECEIVER", "roles": ["matched", "default output"],
+  "inputChannels": 1, "outputChannels": 2, "addedMs": 0,
+  "atStart": [ { "scope": "output", "property": "volume", "channel": 0, "value": 0.4 },
+               { "scope": "output", "property": "mute", "channel": 0, "value": 0 } ] } ] }
+"audioEvents": [ { "t": 1100, "device": "TEST RECEIVER", "scope": "output", "property": "volume", "channel": 0, "value": 0.46, "from": 0.4 } ]
+```
+
+`scripts/tools/raw-survey.py` prints the devices under the header ("Sound devices watched (read only)") and each change under its step
+("sound: TEST RECEIVER output volume 0.40 → 0.46 at 1.100 s").
 
 The fixture is written by the real encoder from synthetic data (the Omega's descriptors from `scuf-omega/captures`, a scripted clock), and a test fails
 when it drifts from the encoder (`GDHUB_WRITE_DEV_FIXTURES=1 swift test --filter DevListeningFixtureTests` rewrites it). A Python test fails when a key of

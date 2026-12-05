@@ -210,8 +210,11 @@ final class DevSession: ObservableObject {
     /// factories are the real ones; the unit tests pass fakes. `nextRawSource` keeps interface numbers unique over the session's re-runs.
     private let rawTapFactory: @MainActor (DevMatch, Int) -> DevRawTapping
     private let usbWatcherFactory: @MainActor (Int) -> DevUSBWatching
+    /// The sound-device watch of a run whose template has `watchAudio`: made and closed with the tap, nowhere else.
+    private let audioWatcherFactory: @MainActor () -> DevAudioWatching
     private var rawTap: DevRawTapping?
     private var usbWatcher: DevUSBWatching?
+    private var audioWatcher: DevAudioWatching?
     private var nextRawSource = 0
 
     init(device: EnvisionProDevice, driver: DriverManager, reader: VirtualPadReader = VirtualPadReader(),
@@ -229,6 +232,7 @@ final class DevSession: ObservableObject {
         self.reportDirectory = reportDirectory
         self.rawTapFactory = { DevRawTap(match: $0, firstSource: $1) }
         self.usbWatcherFactory = { DevUSBWatcher(vendorId: $0) }
+        self.audioWatcherFactory = { DevAudioWatcher(backend: CoreAudioReadOnlyBackend()) }
         reader.open()
         reloadTemplates()
         refreshTargets()
@@ -240,7 +244,8 @@ final class DevSession: ObservableObject {
     init(listed: ListedDevice, driver: DriverManager, defaults: UserDefaults = .standard, templateFolder: URL? = nil,
          reportDirectory: URL? = nil, pathControl: DevInputPathControlling = DevInputPathControl(),
          rawTapFactory: (@MainActor (DevMatch, Int) -> DevRawTapping)? = nil,
-         usbWatcherFactory: (@MainActor (Int) -> DevUSBWatching)? = nil) {
+         usbWatcherFactory: (@MainActor (Int) -> DevUSBWatching)? = nil,
+         audioWatcherFactory: (@MainActor () -> DevAudioWatching)? = nil) {
         self.listedHost = listed
         self.deviceID = listed.id
         self.deviceName = listed.displayName
@@ -253,6 +258,7 @@ final class DevSession: ObservableObject {
         self.reportDirectory = reportDirectory
         self.rawTapFactory = rawTapFactory ?? { DevRawTap(match: $0, firstSource: $1) }
         self.usbWatcherFactory = usbWatcherFactory ?? { DevUSBWatcher(vendorId: $0) }
+        self.audioWatcherFactory = audioWatcherFactory ?? { DevAudioWatcher(backend: CoreAudioReadOnlyBackend()) }
         reloadTemplates()
     }
 
@@ -572,14 +578,28 @@ final class DevSession: ObservableObject {
         let tap = rawTapFactory(match, nextRawSource)
         tap.onInterface = { [weak self] change, t in
             // Interface numbers stay unique over the session's re-runs: the next tap starts where this one stopped.
-            if case .attached(let info) = change { self?.nextRawSource = max(self?.nextRawSource ?? 0, info.src + 1) }
+            if case .attached(let info) = change {
+                self?.nextRawSource = max(self?.nextRawSource ?? 0, info.src + 1)
+                self?.audioWatcher?.addProductName(info.productString)
+            }
             self?.send(.deviceInterface(change, tNs: t))
         }
         tap.onReport = { [weak self] src, id, bytes, t in self?.send(.deviceReport(src: src, id: id, bytes: bytes, tNs: t)) }
         rawTap = tap
         let watcher = usbWatcherFactory(match.vendorId)
-        watcher.onObservation = { [weak self] o, t in self?.send(.usbObservation(o, tNs: t)) }
+        watcher.onObservation = { [weak self] o, t in
+            if match.productIds.contains(o.productId), let name = o.productString { self?.audioWatcher?.addProductName(name) }
+            self?.send(.usbObservation(o, tNs: t))
+        }
         usbWatcher = watcher
+        // The sound devices are read first, so their values at the start are the values before anything is pressed.
+        if setup?.template.watchAudio == true {
+            let audio = audioWatcherFactory()
+            audio.onDevices = { [weak self] blocks, t in self?.send(.audioDevices(blocks, tNs: t)) }
+            audio.onChange = { [weak self] e, t in self?.send(.audioChange(e, tNs: t)) }
+            audioWatcher = audio
+            audio.start()
+        }
         watcher.start()
         tap.start()
     }
@@ -595,10 +615,16 @@ final class DevSession: ObservableObject {
         usbWatcher?.stop()
         usbWatcher?.onObservation = nil
         usbWatcher = nil
+        audioWatcher?.stop()
+        audioWatcher?.onDevices = nil
+        audioWatcher?.onChange = nil
+        audioWatcher = nil
     }
 
     /// Whether the listening tap is open now (the unit tests ask).
     var isListeningTapOpen: Bool { rawTap != nil }
+    /// Whether the sound-device watch is open now (the unit tests ask).
+    var isAudioWatchOpen: Bool { audioWatcher != nil }
 
     /// The run's hold on the controller is over (after the report is written, or when a start was refused).
     private func endLease() {
