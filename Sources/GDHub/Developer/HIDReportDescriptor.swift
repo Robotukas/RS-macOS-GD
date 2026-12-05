@@ -44,6 +44,22 @@ struct HIDField: Equatable {
         return usages[min(i, usages.count - 1)]
     }
 
+    /// The word for element `i` when it can be a pulled trigger: an unsigned analogue axis of 4 bits or more that is a trigger by its
+    /// usage (Z, Rx, Ry, Rz on the generic desktop page, Accelerator and Brake on the simulation page) or by its fixed label (the
+    /// Xbox-protocol packet's LT and RT). Sticks (X, Y) never; an axis that rests at half range is told apart by the run (a stick).
+    /// The field stays `.analog`: this changes nothing about how the bits are classified.
+    func triggerName(ofElement i: Int) -> String? {
+        guard !isConstant, isVariable, !isHat, bitSize >= 4, logicalMin >= 0, logicalMax > logicalMin else { return nil }
+        if let label { return label == "LT" || label == "RT" ? label : nil }
+        guard let u = usage(ofElement: i) else { return nil }
+        switch (usagePage, u) {
+        case (0x01, 0x32), (0x01, 0x33), (0x01, 0x34), (0x01, 0x35): return HIDReportDescriptor.name(of: self, element: i)
+        case (0x02, 0xC4): return "Accelerator"
+        case (0x02, 0xC5): return "Brake"
+        default: return nil
+        }
+    }
+
     /// How the field's bits are classified (padding and constants are `.none`).
     var bitClass: HIDBitClass {
         if isConstant { return .none }
@@ -429,6 +445,24 @@ struct HIDReportDescriptor: Equatable {
             }
         }
         return out
+    }
+
+    /// Whether report `id` shows any press-class control held (a button on, a hat off centre) outside `noise`: the state, not a change.
+    func holdsPress(reportID id: Int, bytes: [UInt8], noise: [UInt8]? = nil) -> Bool {
+        guard let layout = layout(forReport: id) else { return false }
+        for f in layout.fields where f.bitClass == .press {
+            for e in 0..<f.count {
+                let off = f.bitOffset + e * f.bitSize
+                let after = Self.value(of: bytes, bitOffset: off, bitSize: f.bitSize)
+                if let noise, after & ~Self.value(of: noise, bitOffset: off, bitSize: f.bitSize) == 0 { continue }
+                if f.isHat && f.isVariable {
+                    if Self.hatName(after, field: f) != "none" { return true }
+                } else if after != 0 {
+                    return true
+                }
+            }
+        }
+        return false
     }
 
     /// "bytes 28–31, 33": the bytes with at least one bit set in `mask` (byte numbers as in the report), as runs.

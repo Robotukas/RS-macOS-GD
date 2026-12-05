@@ -269,6 +269,21 @@ struct DevListenRun {
     /// The last press-class change, in words ("byte 8 bit 5 (Button 2) on → off"), for the live line.
     private(set) var lastMoved: String?
     private var rates: [Int: RateWindow] = [:]
+    /// The streams whose newest report shows a press-class control held (outside the noise mask).
+    private var holding: Set<Key> = []
+    /// Trigger axes (an analogue field that is a trigger): a pull past half is a press, falling back under a quarter a release.
+    private struct TriggerKey: Hashable { var key: Key; var offset: Int }
+    private struct TriggerState {
+        /// The axis was at the low end when first seen (a stick rests at half and is never a trigger).
+        var restOK: Bool
+        var down = false
+        /// The axis is off its rest (a pull is going on), and a digital press went down during it (the report has its own bit for this
+        /// trigger: that bit is the press, this one is not counted twice).
+        var pulling = false
+        var digitalInPull = false
+        var quiet = false
+    }
+    private var triggers: [TriggerKey: TriggerState] = [:]
 
     private struct RateWindow {
         var startNs: UInt64
@@ -310,6 +325,8 @@ struct DevListenRun {
         case .detached(let src):
             attached.removeAll { $0 == src }
             for k in last.keys where k.src == src { last[k] = nil }
+            holding = holding.filter { $0.src != src }
+            triggers = triggers.filter { $0.key.key.src != src }
             if let info = interfaces[src] {
                 step?.interfaceEvents.append((tNs, DevInterfaceEvent(t: 0, event: "detached", src: src, productId: DevMatch.hex(info.productId),
                                                                      usagePage: DevMatch.hex(info.primaryUsagePage), usage: DevMatch.hex(info.primaryUsage),
@@ -336,6 +353,8 @@ struct DevListenRun {
     mutating func resetStreams() {
         attached = []
         last = [:]
+        holding = []
+        triggers = [:]
         lastReportNs = nil
         rates = [:]
     }
@@ -359,6 +378,18 @@ struct DevListenRun {
 
     /// Whether a hands-still step's changes go into the noise mask (the window is open).
     mutating func setLearning(_ on: Bool) { learning = on }
+
+    /// A hands-still step learns the mask afresh: what an earlier (superseded or restarted) attempt of it found moving, because
+    /// a hand touched the pad, must not hide that control's presses for the rest of the run.
+    mutating func clearNoise() {
+        noise = [:]
+        holding = Set(last.compactMap { key, bytes in
+            interfaces[key.src]?.descriptor?.holdsPress(reportID: key.id, bytes: bytes) == true ? key : nil
+        })
+    }
+
+    /// Whether any stream's newest report shows a press-class control held now (outside the noise mask).
+    var pressHeld: Bool { !holding.isEmpty || triggers.values.contains { $0.down } }
 
     /// Closes the step's recording. `base` is the time zero of `t` (the window start, or the step's start before it); `endNs` the end.
     mutating func endStep(base: UInt64, endNs: UInt64) -> DevListenRecord {
@@ -467,9 +498,65 @@ struct DevListenRun {
                 if !out.presses.isEmpty { lastMoved = out.presses.prefix(3).map(\.text).joined(separator: " · ") }
             }
         }
+        if let layout, previous == nil || out.changed {
+            let edges = triggerEdges(key: key, fields: layout.fields, bytes: bytes, noise: mask, digitalDown: out.presses.contains { $0.down })
+            if !edges.isEmpty {
+                out.presses += edges
+                lastMoved = out.presses.prefix(3).map(\.text).joined(separator: " · ")
+            }
+        }
+        if previous == nil || out.changed {
+            if let desc, desc.holdsPress(reportID: id, bytes: bytes, noise: mask.isEmpty ? nil : mask) { holding.insert(key) } else { holding.remove(key) }
+        }
         let firstData = firstDataByte(of: key), every = sampleEvery(src: src), sequence = totalReports
         step?.take(key: key, bytes: bytes, tNs: tNs, previous: previous, out: out, sequence: sequence, firstData: firstData,
                    pressMask: layout?.pressMask ?? [], noise: mask, every: every)
+        return out
+    }
+
+    /// The press and release of the trigger axes of one report. Nothing is said while a hands-still step learns, or for an axis the noise
+    /// mask covers.
+    private mutating func triggerEdges(key: Key, fields: [HIDField], bytes: [UInt8], noise: [UInt8], digitalDown: Bool) -> [HIDChange] {
+        var out: [HIDChange] = []
+        for f in fields {
+            for e in 0..<f.count {
+                guard let word = f.triggerName(ofElement: e) else { continue }
+                let off = f.bitOffset + e * f.bitSize
+                if HIDReportDescriptor.value(of: noise, bitOffset: off, bitSize: f.bitSize) != 0 { continue }
+                let v = HIDReportDescriptor.value(of: bytes, bitOffset: off, bitSize: f.bitSize)
+                let lo = f.logicalMin, range = f.logicalMax - f.logicalMin
+                let tk = TriggerKey(key: key, offset: off)
+                var st = triggers[tk] ?? TriggerState(restOK: v * 4 <= 4 * lo + range)
+                if !st.restOK, triggers[tk] == nil { st.down = v * 4 > 4 * lo + 3 * range }
+                if !st.restOK {
+                    // Not at the low end when first seen: a stick (rests at half), or a trigger already held. Held near the top it counts
+                    // as held (`pressHeld`), and once it comes back down it is a trigger like any other.
+                    if st.down, v * 4 <= 4 * lo + range { st.restOK = true; st.down = false } else {
+                        st.down = v * 4 > 4 * lo + 3 * range
+                        triggers[tk] = st
+                        continue
+                    }
+                }
+                let offRest = v * 16 > 16 * lo + range
+                if offRest && !st.pulling { st.pulling = true; st.digitalInPull = false }
+                if !offRest { st.pulling = false }
+                if st.pulling && digitalDown { st.digitalInPull = true }
+                func change(_ down: Bool) -> HIDChange {
+                    HIDChange(byte: off / 8, bit: off % 8, width: f.bitSize, name: "\(word) pulled past half",
+                              from: down ? "off" : "on", to: down ? "on" : "off", down: down)
+                }
+                if !st.down, v * 2 > 2 * lo + range {
+                    st.down = true
+                    st.quiet = st.digitalInPull
+                    if !st.quiet, !learning { out.append(change(true)) }
+                } else if st.down, v * 4 < 4 * lo + range {
+                    st.down = false
+                    if !st.quiet, !learning { out.append(change(false)) }
+                    st.quiet = false
+                }
+                triggers[tk] = st
+            }
+        }
         return out
     }
 
