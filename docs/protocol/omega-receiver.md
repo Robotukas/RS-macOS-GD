@@ -103,6 +103,36 @@ the Mac's sound output is the SCUF OMEGA receiver, Shadow and the VM "Neither", 
   answered that Shadow is not running; its client keeps a handle on the receiver all the same). SteelSeries Engine also
   holds interface 1.
 
+## Every control in the PlayStation position (Omega 2, 2026-12-05 16:42)
+
+The owner's run of "Omega 2. Every control, one by one (listen only)" (54 steps; read with `raw-survey.py`). Paddles and
+side buttons fitted; trigger stops present on both triggers.
+
+| Control | What the receiver's report 0x01 shows |
+|---|---|
+| D-pad | the hat, byte 8 low nibble (0 N, 2 E, 4 S, 6 W) |
+| □ ✕ ○ △ | byte 8 bits 4, 5, 6, 7 (Buttons 1–4) |
+| L1, R1 | byte 9 bits 0, 1 (Buttons 5, 6) |
+| L2, R2 | analogue bytes 5, 6 and digital byte 9 bits 2, 3 (Buttons 7, 8); the same with the trigger stops on |
+| Create, Options | byte 9 bits 4, 5 (Buttons 9, 10) |
+| L3, R3 | byte 9 bits 6, 7 (Buttons 11, 12) |
+| PS | byte 10 bit 0 (Button 13) |
+| Touchpad click | byte 10 bit 1 (Button 14) — **the same bit for the left and the right side** |
+| Touch | bytes 32–35 (first finger) and 36–39 (second): contact byte (bit 7 = no finger), then position; a left-side press and a right-side press differ in the position bytes, so the side can be told from where the finger is |
+| Paddle outer left | **Button 2 (✕)** — the same bit as ✕, nothing of its own |
+| Paddle inner left | **Button 1 (□)** |
+| Paddle inner right | **Button 4 (△)** |
+| Paddle outer right | **Button 3 (○)** |
+| Side button left | **Button 5 (L1)** |
+| Side button right | **Button 6 (R1)** |
+| G1–G5 | **nothing** in report 0x01, nothing on interface 1; the owner saw nothing happen either (G1 and G5 are "Empty/Programmable" by default, SCUF's manual; G2–G4 are volume and mic for the controller's own headset jack) |
+| Profile | **nothing** in the report; the light changed colour (the controller stepped its own profile) |
+
+- The 14 vendor bits (0xFF00:0x21) never moved; interface 1 sent nothing in any step.
+- So in the PlayStation position the extras have **no identity of their own**: a paddle cannot be told from the face
+  button it copies, a side button from L1/R1, and the G-keys and Profile cannot be seen at all. This is the O2 gate of
+  `docs/plans/omega-plan.md`.
+
 ## The PC position, measured (2026-12-05 14:56)
 
 During the owner's first run of "Omega 1. Is the controller linked? (rest, hands, PS)" the receiver showed as
