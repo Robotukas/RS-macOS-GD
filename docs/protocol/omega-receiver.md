@@ -152,6 +152,19 @@ So in the PlayStation position, without a headset on the controller, the G-keys 
 only. GDHub can see G1/G5 only once they are assigned on the controller to a standard button, and then only as that
 button. G2/G4 may still change the volume of a headset plugged into the controller (not tested).
 
+## By USB-C cable, PlayStation position (Omega 7, 2026-12-05 18:41)
+
+With the connection switch on wired and the cable in, the controller itself appears beside the receiver as
+**1B1C:3A27 "SCUF OMEGA WIRELESS CONTROLLER"** (bcdDevice 0x0402), with the same two HID interfaces as the receiver
+(game pad page 1 usage 5 with the 0xFFF0 authentication collection; vendor page 0xFF42) and **byte-identical report
+descriptors** (same SHA-256), report 0x01 at 250 a second. The receiver stayed plugged in and kept repeating its last
+report. Presses came only through the cable's stream: □ (byte 8 bit 4), L2 (byte 9 bit 2), D-pad left (hat W); G1
+nothing. The Mac's Game Controllers list did not show it (3A27 is not in Apple's database). Back to wireless, 3A27 left.
+
+So the cable in the PlayStation position gives the same 14-button report as the receiver: no own bits for the extras.
+Apple's model with every extra as its own button belongs to **1B1C:3A28**, whose product name is the controller's own
+(as 3A27's) and which others saw on Windows: most likely **the cable in the PC position**. Not yet tested.
+
 ## The PC position, measured (2026-12-05 14:56)
 
 During the owner's first run of "Omega 1. Is the controller linked? (rest, hands, PS)" the receiver showed as
