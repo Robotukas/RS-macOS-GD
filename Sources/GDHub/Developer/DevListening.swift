@@ -276,6 +276,9 @@ struct DevListenRun {
     private struct TriggerState {
         /// The axis was at the low end when first seen (a stick rests at half and is never a trigger).
         var restOK: Bool
+        /// First seen in the middle of its range: a stick (a DualSense-style pad's right stick is Z/Rz), never a trigger, however far it
+        /// is pushed later.
+        var stick = false
         var down = false
         /// The axis is off its rest (a pull is going on), and a digital press went down during it (the report has its own bit for this
         /// trigger: that bit is the press, this one is not counted twice).
@@ -527,7 +530,11 @@ struct DevListenRun {
                 let lo = f.logicalMin, range = f.logicalMax - f.logicalMin
                 let tk = TriggerKey(key: key, offset: off)
                 var st = triggers[tk] ?? TriggerState(restOK: v * 4 <= 4 * lo + range)
-                if !st.restOK, triggers[tk] == nil { st.down = v * 4 > 4 * lo + 3 * range }
+                if !st.restOK, triggers[tk] == nil {
+                    st.down = v * 4 > 4 * lo + 3 * range
+                    st.stick = !st.down
+                }
+                if st.stick { triggers[tk] = st; continue }
                 if !st.restOK {
                     // Not at the low end when first seen: a stick (rests at half), or a trigger already held. Held near the top it counts
                     // as held (`pressHeld`), and once it comes back down it is a trigger like any other.
