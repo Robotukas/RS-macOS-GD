@@ -419,6 +419,70 @@ struct DevStep: Codable, Equatable {
     }
 }
 
+/// What a listening template listens to (`match` in the file): one vendor, the products of that vendor to read, and optionally
+/// the HID usage pages to read of them. Ids are hex strings ("0x1b1c") or plain integers in the file and written as hex strings.
+/// No id is in the code: a listening row for a third device is new data (docs/plans/omega-plan.md §8).
+struct DevMatch: Codable, Equatable {
+    var vendorId: Int
+    var productIds: [Int]
+    /// Left out of the file when nil (every interface of the listed products).
+    var usagePages: [Int]?
+
+    init(vendorId: Int, productIds: [Int], usagePages: [Int]? = nil) {
+        self.vendorId = vendorId
+        self.productIds = productIds
+        self.usagePages = usagePages
+    }
+
+    private enum CodingKeys: String, CodingKey { case vendorId, productIds, usagePages }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        vendorId = try Self.number(c, .vendorId)
+        productIds = try Self.numbers(c, .productIds) ?? []
+        usagePages = try Self.numbers(c, .usagePages)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(Self.hex(vendorId), forKey: .vendorId)
+        try c.encode(productIds.map(Self.hex), forKey: .productIds)
+        try c.encodeIfPresent(usagePages?.map(Self.hex), forKey: .usagePages)
+    }
+
+    /// "0x1b1c", four digits at least.
+    static func hex(_ n: Int) -> String {
+        let digits = String(n, radix: 16)
+        return "0x" + String(repeating: "0", count: max(0, 4 - digits.count)) + digits
+    }
+
+    private static func number(_ c: KeyedDecodingContainer<CodingKeys>, _ key: CodingKeys) throws -> Int {
+        if let n = try? c.decode(Int.self, forKey: key) { return n }
+        let s = try c.decode(String.self, forKey: key)
+        guard let n = DeviceIdentity.parseHex(s) else {
+            throw DecodingError.dataCorruptedError(forKey: key, in: c, debugDescription: "not a hex number: \(s)")
+        }
+        return n
+    }
+
+    /// A list whose items are hex strings or integers; nil when the key is absent.
+    private static func numbers(_ c: KeyedDecodingContainer<CodingKeys>, _ key: CodingKeys) throws -> [Int]? {
+        guard c.contains(key) else { return nil }
+        if let ints = try? c.decode([Int].self, forKey: key) { return ints }
+        var list = try c.nestedUnkeyedContainer(forKey: key)
+        var out: [Int] = []
+        while !list.isAtEnd {
+            if let n = try? list.decode(Int.self) { out.append(n); continue }
+            let s = try list.decode(String.self)
+            guard let n = DeviceIdentity.parseHex(s) else {
+                throw DecodingError.dataCorruptedError(forKey: key, in: c, debugDescription: "not a hex number: \(s)")
+            }
+            out.append(n)
+        }
+        return out
+    }
+}
+
 struct DevTemplate: Codable, Equatable {
     /// The part of a template's notes the bar shows on its one line: what to set up and what to do afterwards (the picks,
     /// "Do not press Profile", "Afterwards: Mapping → Reset all remaps"). The long explanation that follows "Use it after …"
@@ -453,10 +517,17 @@ struct DevTemplate: Codable, Equatable {
     var underHold: Bool?
     /// What the template needs before Start (`requires.hold`: the hold is on and holding). Left out of the file when nil.
     var requires: DevTemplateRequires?
+    /// The controller the row is for: a `DeviceRegistry` id, or `DevTemplate.anyDevice` ("Every controller"). nil = the Envision
+    /// Pro, and left out of the file, so the Envision's rows keep their bytes (and their SHA-256 pins).
+    var device: String?
+    /// For a listening row: what to listen to. nil = an ordinary row (a template with `match` is a "listening template"). Left out
+    /// of the file when nil.
+    var match: DevMatch?
     var steps: [DevStep] = []
 
     init(id: String, version: Int = 1, title: String, notes: String = "", paths: [String]? = nil,
-         recordReceiver: Bool? = nil, underHold: Bool? = nil, requires: DevTemplateRequires? = nil, steps: [DevStep]) {
+         recordReceiver: Bool? = nil, underHold: Bool? = nil, requires: DevTemplateRequires? = nil,
+         device: String? = nil, match: DevMatch? = nil, steps: [DevStep]) {
         self.id = id
         self.version = version
         self.title = title
@@ -465,6 +536,8 @@ struct DevTemplate: Codable, Equatable {
         self.recordReceiver = recordReceiver
         self.underHold = underHold
         self.requires = requires
+        self.device = device
+        self.match = match
         self.steps = steps
     }
 
@@ -480,8 +553,21 @@ struct DevTemplate: Codable, Equatable {
         recordReceiver = try c.decodeIfPresent(Bool.self, forKey: .recordReceiver)
         underHold = try c.decodeIfPresent(Bool.self, forKey: .underHold)
         requires = try? c.decodeIfPresent(DevTemplateRequires.self, forKey: .requires)
+        device = try c.decodeIfPresent(String.self, forKey: .device)
+        match = try c.decodeIfPresent(DevMatch.self, forKey: .match)
         steps = try c.value(.steps, [])
     }
+
+    /// `device` of a row that every controller shows.
+    static let anyDevice = "any"
+    /// The kinds of step a listening template may have. The next sub-step adds the listening record kind here, and only here.
+    static let listeningKinds: [DevKind] = [.ask]
+
+    /// The controller the row belongs to (nil = the Envision Pro); `anyDevice` for "Every controller".
+    var deviceID: String { device ?? DeviceRegistry.envisionID }
+    var isForEveryController: Bool { device == Self.anyDevice }
+    /// A template with a `match` block listens; it does not decode.
+    var isListening: Bool { match != nil }
 
     /// True when any step asks the controller for something. Such a template runs under the takeover guard (a lease, the
     /// consent ask, one restore at the end); it has no re-run after the run and no `paths` (Back stays: the ops of the step it lands on are done again).
@@ -520,13 +606,14 @@ struct DevTemplate: Codable, Equatable {
     }
 
     /// Messages in the plan's style ("full.json step 7: unknown control g6"), errors first.
-    func validate(layout: ControlLayout, hardware: HardwareDescription = .bundled, lights: LightsDescription = .bundled) -> [String] {
+    func validate(layout: ControlLayout?, hardware: HardwareDescription = .bundled, lights: LightsDescription = .bundled) -> [String] {
         validation(layout: layout, hardware: hardware, lights: lights).messages
     }
 
     /// `hardware` and `lights` are the device's descriptions: the controller ops are checked against them (the key table, the
-    /// number of LEDs), and so is the `"lights"` choice of an ask.
-    func validation(layout: ControlLayout, hardware: HardwareDescription = .bundled, lights: LightsDescription = .bundled) -> Validation {
+    /// number of LEDs), and so is the `"lights"` choice of an ask. A listening template names controls in words and is checked against
+    /// no layout (`layout` is nil for it; a template that needs a layout and gets none says so).
+    func validation(layout: ControlLayout?, hardware: HardwareDescription = .bundled, lights: LightsDescription = .bundled) -> Validation {
         var v = Validation()
         var controllerState = ControllerValidationState()
         let file = (id.isEmpty ? "template" : id) + ".json"
@@ -535,6 +622,7 @@ struct DevTemplate: Codable, Equatable {
         }
         if version < 1 { v.errors.append("\(file): version must be 1 or more") }
         if steps.isEmpty { v.errors.append("\(file): has no steps") }
+        validateDevice(file: file, into: &v)
         if let paths {
             if paths.isEmpty { v.errors.append("\(file): paths is empty (leave it out to run on the chosen target)") }
             for p in paths where !Self.knownPaths.contains(p) {
@@ -560,7 +648,23 @@ struct DevTemplate: Codable, Equatable {
             } else if kind != nil, step.controls.isEmpty {
                 v.errors.append("\(at): needs at least one control")
             }
+            if isListening {
+                // A listening row names controls in words: no control, no layout, nothing asked of the controller.
+                if let kind, !Self.listeningKinds.contains(kind) {
+                    v.errors.append("\(at): a listening template may only have \(Self.listeningKindNames) steps, not \(kind.rawValue)")
+                }
+                if !step.controls.isEmpty, kind != .ask {
+                    v.errors.append("\(at): a listening template's steps take no controls (it names them in words)")
+                }
+                if step.hasControllerOps || step.hasEngineOps {
+                    v.errors.append("\(at): a listening template asks the controller and the engine for nothing")
+                }
+            }
             for cid in step.controls {
+                guard let layout else {
+                    if !isListening { v.errors.append("\(at): no controller layout to check control \(cid) against") }
+                    continue
+                }
                 guard let control = layout.control(id: cid) else {
                     v.errors.append("\(at): unknown control \(cid)")
                     continue
@@ -580,7 +684,7 @@ struct DevTemplate: Codable, Equatable {
                 v.warnings.append("\(at): releaseSeconds \(Self.number(s)) is outside \(Self.number(DevStep.releaseRange.lowerBound))…\(Self.number(DevStep.releaseRange.upperBound)), using \(Self.number(step.effectiveReleaseSeconds))")
             }
             for (cid, value) in (step.requires?.mapping ?? [:]).sorted(by: { $0.key < $1.key }) {
-                if layout.control(id: cid) == nil {
+                if layout?.control(id: cid) == nil {
                     v.errors.append("\(at): unknown control \(cid) in requires")
                     continue
                 }
@@ -695,7 +799,39 @@ struct DevTemplate: Codable, Equatable {
         if hasControllerOps, paths != nil {
             v.errors.append("\(file): a template with controller ops runs once, on the chosen target (leave paths out)")
         }
+        if isListening, paths != nil {
+            v.errors.append("\(file): a listening template switches no input path (leave paths out)")
+        }
         return v
+    }
+
+    /// The names of `listeningKinds` for a message ("ask").
+    private static var listeningKindNames: String { listeningKinds.map(\.rawValue).joined(separator: " or ") }
+
+    /// `device` and `match`: the controller must be registered (or "any"); a listening template names one concrete controller and at
+    /// least one product; every other template runs only on a controller GDHub can decode, which is the Envision today.
+    private func validateDevice(file: String, into v: inout Validation) {
+        if let device {
+            if device != Self.anyDevice, !DeviceRegistry.all.contains(where: { $0.id == device }) {
+                v.errors.append("\(file): device \"\(device)\" is not a registered controller (use its id, or \"\(Self.anyDevice)\" for every controller)")
+                return
+            }
+        }
+        if let match {
+            if device == nil || device == Self.anyDevice {
+                v.errors.append("\(file): a listening template (match) must name one controller in device, not \(device == nil ? "leave it out" : "\"\(Self.anyDevice)\"")")
+            }
+            if match.productIds.isEmpty { v.errors.append("\(file): match lists no product ids") }
+            let range = 0...0xFFFF
+            if !range.contains(match.vendorId) || !match.productIds.allSatisfy(range.contains) || !(match.usagePages ?? []).allSatisfy(range.contains) {
+                v.errors.append("\(file): match has an id out of range (0 to 0xffff)")
+            }
+            if let pages = match.usagePages, pages.isEmpty {
+                v.errors.append("\(file): match usagePages is empty (leave it out to read every interface)")
+            }
+        } else if let device, device != DeviceRegistry.envisionID, device != Self.anyDevice {
+            v.errors.append("\(file): GDHub cannot decode device \"\(device)\" yet, so only a listening template (match) may name it")
+        }
     }
 
     /// 5 not 5.0; 0.5 stays 0.5.
@@ -1174,6 +1310,8 @@ struct DevRunHeader: Codable, Equatable {
     var templateVersion = 1
     var templateSha256 = ""
     var decodeTable = DevDecodeTable()
+    /// The controller the run was for (a `DeviceRegistry` id). Left out for the Envision Pro, so its reports keep their bytes.
+    var device: String?
     /// The controller's profile slot (0, 1, 2 …) as the app last knew it before the run started, and that slot's name from the
     /// lights description ("Green"); absent when the app had no reading.
     var profileAtStart: Int?
@@ -1201,6 +1339,7 @@ struct DevRunHeader: Codable, Equatable {
         templateVersion = try c.value(.templateVersion, 1)
         templateSha256 = try c.value(.templateSha256, "")
         decodeTable = try c.value(.decodeTable, DevDecodeTable())
+        device = try? c.decodeIfPresent(String.self, forKey: .device)
         profileAtStart = try? c.decodeIfPresent(Int.self, forKey: .profileAtStart)
         profileName = try? c.decodeIfPresent(String.self, forKey: .profileName)
         controllerChanged = try? c.decodeIfPresent(Bool.self, forKey: .controllerChanged)

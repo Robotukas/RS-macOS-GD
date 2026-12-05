@@ -33,13 +33,19 @@ struct DeviceIdentity: Codable, Equatable, Hashable, Sendable {
 
     static func hex(_ n: Int) -> String { "0x" + String(n, radix: 16) }
 
+    /// A hex string ("0x1b1c" or "1b1c"), or nil when it is not one. `DevMatch` (a listening template's ids) reads its numbers the
+    /// same way.
+    static func parseHex(_ text: String) -> Int? {
+        let s = text.trimmingCharacters(in: .whitespaces).lowercased()
+        return Int(s.hasPrefix("0x") ? String(s.dropFirst(2)) : s, radix: 16)
+    }
+
     /// A hex string ("0x1b1c" or "1b1c") or a plain integer.
     private static func number(_ c: KeyedDecodingContainer<Keys>, _ key: Keys) throws -> Int {
         if let n = try? c.decode(Int.self, forKey: key) { return n }
-        let s = try c.decode(String.self, forKey: key).trimmingCharacters(in: .whitespaces).lowercased()
-        let digits = s.hasPrefix("0x") ? String(s.dropFirst(2)) : s
-        guard let n = Int(digits, radix: 16) else {
-            throw DecodingError.dataCorruptedError(forKey: key, in: c, debugDescription: "not a hex number: \(s)")
+        let s = try c.decode(String.self, forKey: key)
+        guard let n = parseHex(s) else {
+            throw DecodingError.dataCorruptedError(forKey: key, in: c, debugDescription: "not a hex number: \(s.trimmingCharacters(in: .whitespaces).lowercased())")
         }
         return n
     }

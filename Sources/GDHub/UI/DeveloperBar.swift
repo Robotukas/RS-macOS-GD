@@ -121,9 +121,9 @@ struct DeveloperBar: View {
             Text("Template").foregroundStyle(.secondary)
             Picker("Template", selection: $session.selectedTemplateID) {
                 let numbers = Self.numbers(session.templates)
-                ForEach(Self.groups(session.templates), id: \.source) { group in
-                    Section(group.source.tag) {
-                        ForEach(group.entries) { e in
+                ForEach(Self.sections(session.templates, controllerName: session.deviceName)) { section in
+                    Section(section.title) {
+                        ForEach(section.entries) { e in
                             Text(Self.rowLabel(e, number: numbers[e.id])).tag(Optional(e.id))
                         }
                     }
@@ -138,11 +138,11 @@ struct DeveloperBar: View {
         }
     }
 
-    /// The number each template shows in the picker: 1, 2, 3… down the list as it is drawn (built-in, local override,
-    /// local), so "template 7" in a message is row 7 on screen.
+    /// The number each template shows in the picker: 1, 2, 3… down the list as it is drawn (the controller's rows, "Every
+    /// controller", local), so "template 7" in a message is row 7 on screen. The list is one controller's, so each starts at 1.
     static func numbers(_ entries: [DevTemplateEntry]) -> [String: Int] {
         var out: [String: Int] = [:]
-        for (i, e) in groups(entries).flatMap(\.entries).enumerated() { out[e.id] = i + 1 }
+        for (i, e) in sections(entries, controllerName: "").flatMap(\.entries).enumerated() { out[e.id] = i + 1 }
         return out
     }
 
@@ -159,6 +159,30 @@ struct DeveloperBar: View {
             let items = entries.filter { $0.source == src }
             return items.isEmpty ? nil : (src, items)
         }
+    }
+
+    /// One heading of the picker and its rows.
+    struct PickerSection: Identifiable {
+        var title: String
+        var entries: [DevTemplateEntry]
+        var id: String { title }
+    }
+
+    static let everyControllerTitle = "Every controller"
+    static let localTitle = "Local"
+
+    /// The picker's sections, each only when it has rows: the controller's own rows (built-in, then local overrides of them, under its
+    /// name), "Every controller" (rows with `device: "any"`, whatever their source), and "Local". The list holds one controller's
+    /// entries already (`DevTemplates.load(device:)`); this only orders and names them.
+    static func sections(_ entries: [DevTemplateEntry], controllerName: String) -> [PickerSection] {
+        let everyone = entries.filter { $0.template?.isForEveryController == true }
+        let own = entries.filter { $0.template?.isForEveryController != true }
+        let result = [
+            PickerSection(title: controllerName, entries: groups(own.filter { $0.source != .local }).flatMap(\.entries)),
+            PickerSection(title: everyControllerTitle, entries: groups(everyone).flatMap(\.entries)),
+            PickerSection(title: localTitle, entries: own.filter { $0.source == .local }),
+        ]
+        return result.filter { !$0.entries.isEmpty }
     }
 
     // MARK: Start / Stop

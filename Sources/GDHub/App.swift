@@ -124,6 +124,7 @@ final class AppModel: ObservableObject {
         startUSBWatch()
         envision.recoverInterruptedEditIfNeeded()
         envision.driverForDeveloper = driver
+        listed.forEach { $0.driverForDeveloper = driver }
         // A Developer run that never finished (crash, kill) left the input path switched: put it back.
         if let note = DevInputPathControl().restoreOnLaunchIfNeeded(mode: mode) {
             Logger(subsystem: "com.interlinked.gdhub", category: "devmode").notice("\(note, privacy: .public)")
@@ -392,7 +393,14 @@ struct RootView: View {
         content
             // Unticking GDHub ▸ Developer also ends Developer mode, Edit layout and Re-learn, if one is on.
             .onChange(of: developer) { _, on in
-                if !on { model.envision.endDeveloperTools() }
+                if !on {
+                    model.envision.endDeveloperTools()
+                    model.listed.forEach { $0.endDeveloper() }
+                }
+            }
+            // Leaving a listed controller's page ends its Developer mode (as unticking does); the Envision's mode is not touched.
+            .onChange(of: resolvedSelection) { _, now in
+                model.listed.filter { $0.id != now }.forEach { $0.endDeveloper() }
             }
     }
 

@@ -38,10 +38,37 @@ final class ListedDevice: ObservableObject, Identifiable {
     let description: DeviceDescription
     @Published var status: ListedDeviceStatus = .disconnected
 
+    /// Developer mode on this device's page (GDHub ▸ Developer must be on): the picker of its own rows, "Driven by Listening only",
+    /// Start / Stop. nil while the mode is off. The Envision's mode lives on `EnvisionProDevice.dev` and is not touched by this one.
+    @Published private(set) var dev: DevSession?
+    /// What a session runs against (the app's driver manager; set once by `AppModel`). Without it the mode cannot begin.
+    var driverForDeveloper: DriverManager?
+    /// Where this device's session reads templates and writes reports; nil = the support folder (tests pass their own).
+    var developerTemplateFolder: URL?
+    var developerReportDirectory: URL?
+    var developerDefaults: UserDefaults = .standard
+
     nonisolated var id: String { description.id }
     var displayName: String { description.displayName }
 
     init(description: DeviceDescription) { self.description = description }
+
+    /// Switches Developer mode on for this device. Refused (false) while it is on or when there is no driver manager.
+    @discardableResult
+    func beginDeveloper() -> Bool {
+        guard dev == nil, let driver = driverForDeveloper else { return false }
+        dev = DevSession(listed: self, driver: driver, defaults: developerDefaults, templateFolder: developerTemplateFolder,
+                         reportDirectory: developerReportDirectory)
+        return true
+    }
+
+    /// Switches Developer mode off: stops a run (its report is written), drops the session. Like the Envision's `endDeveloper`.
+    func endDeveloper() {
+        guard let session = dev else { return }
+        if session.isRunning { session.stop() }
+        session.shutDown()
+        dev = nil
+    }
 
     /// The pairs now present on USB.
     func update(present: Set<USBID>) {

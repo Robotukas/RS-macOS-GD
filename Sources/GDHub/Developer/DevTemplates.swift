@@ -43,19 +43,42 @@ enum DevTemplates {
                                "hw-light-rewrite", "hw-every-control", "hold-check",
                                "profiles-switch", "profiles-front-app", "keys-mouse-reach"]
 
+    /// The picker order of each other controller's built-ins (by device id); anything else follows in id order, local files last.
+    /// Empty for now: the Omega's rows are written in the next sub-steps. "any" (Every controller) has an order of its own.
+    static let otherBuiltInOrders: [String: [String]] = [:]
+
+    /// The built-in order of `device`'s list: the Envision's `builtInOrder` (24 rows, unchanged), another controller's own table, or
+    /// `DevTemplate.anyDevice`'s for "Every controller".
+    static func builtInOrder(for device: String) -> [String] {
+        device == DeviceRegistry.envisionID ? builtInOrder : otherBuiltInOrders[device] ?? []
+    }
+
+    /// The controllers whose input GDHub can decode (a non-listening template may run on them). Only the Envision today.
+    static let decodableDevices: Set<String> = [DeviceRegistry.envisionID]
+
     /// `~/Library/Application Support/GDHub/dev-scripts/` (or under `GDHUB_SUPPORT_DIR`).
     static var folderURL: URL { MappingStore.defaultURL(fileName: "dev-scripts") }
 
-    /// Built-ins from the bundle, then the folder's files, each validated against `layout`. A local file with a
-    /// built-in's id replaces it. Nothing is copied anywhere, so a fix shipped in the app reaches every Mac.
-    static func load(bundle: Bundle = .module, folder: URL? = nil, layout: ControlLayout,
+    /// The picker list of one controller: its own built-ins in its own order, then the built-ins of "Every controller", then the local
+    /// files whose `device` is this controller (no `device` = the Envision Pro) or "any". Each is validated against the Envision's
+    /// `layout`, `hardware` and `lights` (the only controller GDHub can decode), a listening template against no layout. A local file
+    /// with a built-in's id and the same device replaces it. A file that does not decode belongs to no controller, so only the
+    /// Envision's list shows it. Nothing is copied anywhere, so a fix shipped in the app reaches every Mac.
+    static func load(device: String = DeviceRegistry.envisionID, bundle: Bundle = .module, folder: URL? = nil, layout: ControlLayout?,
                      hardware: HardwareDescription = .bundled, lights: LightsDescription = .bundled) -> [DevTemplateEntry] {
+        func belongs(_ e: DevTemplateEntry) -> Bool {
+            guard let t = e.template else { return device == DeviceRegistry.envisionID }
+            return t.deviceID == device || t.isForEveryController
+        }
         var entries: [DevTemplateEntry] = []
 
         let bundled = (bundle.urls(forResourcesWithExtension: "json", subdirectory: nil) ?? [])
             .filter { $0.lastPathComponent.hasPrefix(filePrefix) }
             .sorted { $0.lastPathComponent < $1.lastPathComponent }
-        for url in bundled { entries.append(entry(from: url, source: .builtIn, layout: layout, hardware: hardware, lights: lights)) }
+        for url in bundled {
+            let e = entry(from: url, source: .builtIn, layout: layout, hardware: hardware, lights: lights)
+            if belongs(e) { entries.append(e) }
+        }
 
         let dir = folder ?? folderURL
         let local = ((try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? [])
@@ -63,8 +86,9 @@ enum DevTemplates {
             .sorted { $0.lastPathComponent < $1.lastPathComponent }
         for url in local {
             var e = entry(from: url, source: .local, layout: layout, hardware: hardware, lights: lights)
+            guard belongs(e) else { continue }
             if let t = e.template {
-                if let at = entries.firstIndex(where: { $0.template?.id == t.id && $0.source == .builtIn }) {
+                if let at = entries.firstIndex(where: { $0.template?.id == t.id && $0.template?.deviceID == t.deviceID && $0.source == .builtIn }) {
                     e.source = .localOverride
                     entries[at] = e
                     continue
@@ -76,15 +100,18 @@ enum DevTemplates {
             entries.append(e)
         }
 
+        // Own rows, then "Every controller", then local files; inside each, the built-in order of its device.
         func rank(_ e: DevTemplateEntry) -> (Int, Int, String) {
-            let builtinSlot = e.template.flatMap { builtInOrder.firstIndex(of: $0.id) }
-            return (e.source == .local ? 1 : 0, builtinSlot ?? builtInOrder.count, e.id)
+            let group = e.template?.isForEveryController == true ? 1 : e.source == .local ? 2 : 0
+            let order = builtInOrder(for: group == 1 ? DevTemplate.anyDevice : device)
+            let builtinSlot = e.template.flatMap { order.firstIndex(of: $0.id) }
+            return (group, builtinSlot ?? order.count, e.id)
         }
         return entries.sorted { rank($0) < rank($1) }
     }
 
     /// Reads and validates one file.
-    static func entry(from url: URL, source: DevTemplateSource, layout: ControlLayout,
+    static func entry(from url: URL, source: DevTemplateSource, layout: ControlLayout?,
                       hardware: HardwareDescription = .bundled, lights: LightsDescription = .bundled) -> DevTemplateEntry {
         let fallbackID = url.deletingPathExtension().lastPathComponent
         var e = DevTemplateEntry(id: fallbackID, template: nil, source: source, url: url)
@@ -97,7 +124,9 @@ enum DevTemplates {
             let t = try DevTemplate.decode(data)
             e.template = t
             if !t.id.isEmpty { e.id = t.id }
-            let v = t.validation(layout: layout, hardware: hardware, lights: lights)
+            // A listening template names controls in words: no layout, and no hardware or lights of the Envision's to check against.
+            let v = t.isListening ? t.validation(layout: nil, hardware: .empty, lights: .empty)
+                                  : t.validation(layout: layout, hardware: hardware, lights: lights)
             e.errors = v.errors
             e.warnings = v.warnings
         } catch {
@@ -128,6 +157,12 @@ enum DevBuiltins {
 
     /// `lights` says which button steps the controller's profile (the Full check puts it last and has the owner press it until
     /// the light is back); a device without a profile in its description has no such button.
+    /// The generated built-ins of one controller (`DevTemplate.anyDevice` for "Every controller"). Only the Envision has any today; the
+    /// next controller's rows are generated here when they exist (or stay bundled files only, which `DevTemplates.load` reads as well).
+    static func generate(device: String, layout: ControlLayout, lights: LightsDescription = .bundled) -> [DevTemplate] {
+        device == DeviceRegistry.envisionID ? generate(layout: layout, lights: lights) : []
+    }
+
     static func generate(layout: ControlLayout, lights: LightsDescription = .bundled) -> [DevTemplate] {
         let ordered = layout.controlsByOrder
         let profileID = lights.profile?.button
