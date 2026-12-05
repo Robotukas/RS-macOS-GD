@@ -201,6 +201,15 @@ The owner's run of "Omega 2" with the receiver in the PC position (1B1C:3A2A), r
 The extra bytes 14 on never moved. So in the PC position too the extras have no identity of their own; what the
 paddles and side buttons copy depends on the controller's profile (the PlayStation run had the paddles on ✕ □ △ ○).
 
+## G4 set to a keyboard key in SCUF's app (Omega 8, 2026-12-05 22:49, cut short)
+
+The owner set G1–G5 to the keyboard keys 1–5 in SCUF's phone app. In the PC position (receiver 3A2A) G4 then sends the
+**top-row key 4** (keyboard usage 0x21) on the receiver's HID keyboard interface: report 1, byte 2, the first of 15
+one-byte key slots (`01 00 21 00 …` while held, back to all zero on release). It no longer sends Consumer volume down/up,
+and the Mac's volume did not move. The run was cut short by an app install after G4 (the report says "the app was quit
+during the run"), so G1, G2, G3 and G5 are still to be read. The app of that run did not yet count key lists as presses
+(the steps say "0 presses"); `raw-survey.py` of commit 105e425 reads the key from the header's descriptor.
+
 ## G-keys and Profile in the PC position, every channel recorded (Omega 8, 2026-12-05 20:23)
 
 Second PC-position run of "Omega 8", now also reading the XInput interface (installed e55b62b) and both of the
