@@ -174,9 +174,9 @@ final class DevPerDeviceTests: XCTestCase {
         XCTAssertTrue(entries.allSatisfy { $0.source == .builtIn && $0.isRunnable })
         XCTAssertEqual(DevTemplates.load(device: DeviceRegistry.envisionID, folder: try folder([]), layout: layout), entries, "the default is the Envision")
         XCTAssertEqual(DevTemplates.builtInOrder(for: DeviceRegistry.envisionID), DevTemplates.builtInOrder)
-        XCTAssertEqual(DevTemplates.builtInOrder(for: otherID), [], "no built-in rows for the other controller yet")
+        XCTAssertEqual(DevTemplates.builtInOrder(for: otherID), DevBuiltins.omegaRowIDs, "the other controller's own seven rows")
         XCTAssertEqual(DevTemplates.builtInOrder(for: DevTemplate.anyDevice), [])
-        XCTAssertEqual(DevBuiltins.generate(device: otherID, layout: layout), [])
+        XCTAssertEqual(DevBuiltins.generate(device: otherID, layout: layout).map(\.id), DevBuiltins.omegaRowIDs)
         XCTAssertEqual(DevBuiltins.generate(device: DevTemplate.anyDevice, layout: layout), [])
         XCTAssertEqual(DevBuiltins.generate(device: DeviceRegistry.envisionID, layout: layout), DevBuiltins.generate(layout: layout))
     }
@@ -192,8 +192,8 @@ final class DevPerDeviceTests: XCTestCase {
         XCTAssertFalse(envision.contains { $0.id == "hear" }, "another controller's local file is not in the Envision's list")
 
         let list = DevTemplates.load(device: otherID, folder: dir, layout: layout)
-        XCTAssertEqual(list.map(\.id), ["hear"], "no built-ins yet; Every controller rows decode input, so a controller GDHub cannot decode does not list them")
-        XCTAssertEqual(list.map(\.source), [.local])
+        XCTAssertEqual(list.map(\.id), DevBuiltins.omegaRowIDs + ["hear"], "its own rows, then local; Every controller rows decode input, so a controller GDHub cannot decode does not list them")
+        XCTAssertEqual(list.map(\.source), Array(repeating: .builtIn, count: 7) + [.local])
         XCTAssertTrue(list.allSatisfy(\.isRunnable), "\(list.map(\.problems))")
         XCTAssertEqual(list.last?.template?.match?.productIds, [0x3a29])
     }
@@ -206,25 +206,26 @@ final class DevPerDeviceTests: XCTestCase {
         XCTAssertEqual(envision.first { $0.id == "full" }?.source, .builtIn, "the Envision's Full check is not replaced")
         XCTAssertEqual(envision.count, 24)
         let list = DevTemplates.load(device: otherID, folder: dir, layout: layout)
-        XCTAssertEqual(list.map(\.id), ["full"])
-        XCTAssertEqual(list[0].source, .local, "not an override: the other controller has no such built-in")
+        XCTAssertEqual(list.map(\.id), DevBuiltins.omegaRowIDs + ["full"])
+        XCTAssertEqual(list.last?.source, .local, "not an override: the other controller has no such built-in")
     }
 
     func testAFileThatDoesNotDecodeIsOnlyInTheEnvisionsList() throws {
         let dir = try folder([])
         try Data("{ not json".utf8).write(to: dir.appendingPathComponent("broken.json"))
         XCTAssertEqual(DevTemplates.load(folder: dir, layout: layout).last?.id, "broken")
-        XCTAssertEqual(DevTemplates.load(device: otherID, folder: dir, layout: layout), [])
+        XCTAssertEqual(DevTemplates.load(device: otherID, folder: dir, layout: layout).map(\.id), DevBuiltins.omegaRowIDs, "only its own rows")
     }
 
     func testAListeningFileIsValidatedAgainstNoLayoutAndAnotherDecodedFileIsRefused() throws {
         let refused = DevTemplate(id: "decode-me", title: "Decode", device: otherID, steps: [digital()])
         let dir = try folder([listening("hear"), refused])
         let list = DevTemplates.load(device: otherID, folder: dir, layout: nil)
-        XCTAssertEqual(list.map(\.id), ["decode-me", "hear"])
-        XCTAssertFalse(list[0].isRunnable)
-        XCTAssertTrue(list[0].errors.contains { $0.contains("cannot decode device") }, "\(list[0].errors)")
-        XCTAssertTrue(list[1].isRunnable, "a listening file needs no layout: \(list[1].errors)")
+        XCTAssertEqual(list.map(\.id), DevBuiltins.omegaRowIDs + ["decode-me", "hear"])
+        let n = DevBuiltins.omegaRowIDs.count
+        XCTAssertFalse(list[n].isRunnable)
+        XCTAssertTrue(list[n].errors.contains { $0.contains("cannot decode device") }, "\(list[n].errors)")
+        XCTAssertTrue(list[n + 1].isRunnable, "a listening file needs no layout: \(list[n + 1].errors)")
     }
 
     // MARK: The picker
@@ -249,8 +250,10 @@ final class DevPerDeviceTests: XCTestCase {
     func testEachControllersListIsNumberedFromOne() throws {
         let dir = try folder([listening("hear"), listening("hear-more"), DevTemplate(id: "all", title: "All", device: "any", steps: [ask()])])
         let list = DevTemplates.load(device: otherID, folder: dir, layout: layout)
-        XCTAssertEqual(DeveloperBar.numbers(list), ["hear": 1, "hear-more": 2])
-        XCTAssertEqual(DeveloperBar.sections(list, controllerName: other.displayName).map(\.title), ["Local"],
+        var want = Dictionary(uniqueKeysWithValues: DevBuiltins.omegaRowIDs.enumerated().map { ($0.element, $0.offset + 1) })
+        want["hear"] = 8; want["hear-more"] = 9
+        XCTAssertEqual(DeveloperBar.numbers(list), want, "its own rows from 1, then its local rows")
+        XCTAssertEqual(DeveloperBar.sections(list, controllerName: other.displayName).map(\.title), [other.displayName, "Local"],
                        "the Every controller group is hidden, not empty, on a controller GDHub cannot decode")
     }
 
@@ -318,8 +321,9 @@ final class DevPerDeviceTests: XCTestCase {
         XCTAssertTrue(session.isListed)
         XCTAssertEqual(session.deviceID, otherID)
         XCTAssertEqual(session.deviceName, other.displayName)
-        XCTAssertEqual(session.templates.map(\.id), ["hear"], "only this controller's rows, never the Envision's 24")
-        XCTAssertEqual(session.selectedTemplateID, "hear")
+        XCTAssertEqual(session.templates.map(\.id), DevBuiltins.omegaRowIDs + ["hear"], "only this controller's rows, never the Envision's 24")
+        XCTAssertEqual(session.selectedTemplateID, DevBuiltins.omegaRowIDs[0])
+        session.selectedTemplateID = "hear"
         XCTAssertEqual(session.pathsNote, "Listening only")
         XCTAssertTrue(session.targets.isEmpty, "a listening row switches no input path")
         XCTAssertNil(session.startBlockReason, "a listening row can run on its own controller's page (the tap is a fake in tests)")
@@ -333,18 +337,19 @@ final class DevPerDeviceTests: XCTestCase {
         XCTAssertEqual(session.makeHeader(template: template, mapping: ControlMapping()).device, otherID)
     }
 
-    func testAListedHostWithNoRowsHasAnEmptyPicker() throws {
+    func testAListedHostWithNoLocalRowsListsItsOwnBuiltInRows() throws {
         let (_, session) = try listedSession([])
-        XCTAssertEqual(session.templates, [])
-        XCTAssertNil(session.selectedTemplateID)
-        XCTAssertEqual(session.startBlockReason, "No template selected")
+        XCTAssertEqual(session.templates.map(\.id), DevBuiltins.omegaRowIDs)
+        XCTAssertEqual(session.selectedTemplateID, DevBuiltins.omegaRowIDs[0])
+        XCTAssertNil(session.startBlockReason)
         XCTAssertEqual(session.pathsNote, "Listening only", "the words are the mode's, not the row's")
     }
 
     func testARowThatNeedsDecodingCannotStartOnAListedHost() throws {
         let decode = DevTemplate(id: "decode-me", title: "Decode", device: otherID, steps: [digital()])
         let (_, session) = try listedSession([decode])
-        XCTAssertEqual(session.templates.map(\.id), ["decode-me"])
+        XCTAssertEqual(session.templates.map(\.id), DevBuiltins.omegaRowIDs + ["decode-me"])
+        session.selectedTemplateID = "decode-me"
         XCTAssertNotNil(session.startBlockReason, "its own file says it cannot be run: only a listening row may name this controller")
         XCTAssertFalse(session.canStart)
     }
@@ -355,9 +360,9 @@ final class DevPerDeviceTests: XCTestCase {
     func testEveryControllerRowsAreHiddenOnAControllerGDHubCannotDecode() throws {
         let everyone = DevTemplate(id: "all", title: "All", device: "any", steps: [digital()])
         let (_, session) = try listedSession([everyone, listening("hear")])
-        XCTAssertEqual(session.templates.map(\.id), ["hear"])
+        XCTAssertEqual(session.templates.map(\.id), DevBuiltins.omegaRowIDs + ["hear"])
         XCTAssertFalse(DevTemplates.decodableDevices.contains(otherID))
-        XCTAssertEqual(DeveloperBar.sections(session.templates, controllerName: session.deviceName).map(\.title), ["Local"])
+        XCTAssertEqual(DeveloperBar.sections(session.templates, controllerName: session.deviceName).map(\.title), [session.deviceName, "Local"])
         let envision = DevTemplates.load(folder: try folder([everyone]), layout: layout)
         XCTAssertTrue(envision.contains { $0.id == "all" }, "the Envision lists it")
     }

@@ -504,8 +504,9 @@ struct DevTemplate: Codable, Equatable {
     static let schemaVersion = 1
     /// Longest window a template may ask for (the sleep test waits two minutes for the controller to doze off).
     static let maxSeconds = 120.0
-    /// Longest an ask step may wait (a timed question such as "press when the lights stop being magenta").
-    static let askMaxSeconds = 600.0
+    /// Longest an ask step may wait (a timed question such as "press when the lights stop being magenta"; the Omega's sleep question
+    /// waits up to 12 minutes, 720 s, so the limit is 15 minutes).
+    static let askMaxSeconds = 900.0
     static let knownPaths = ["engine", "shadow", "driver"]
 
     var schema = DevTemplate.schemaVersion

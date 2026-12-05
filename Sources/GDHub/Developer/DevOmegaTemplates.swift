@@ -1,0 +1,378 @@
+import Foundation
+
+// The Omega's own list in the Developer picker, rows 1 to 7 (docs/plans/omega-plan.md, "Templates" and "Answer lists"). Every row is a
+// listening template: only `ask` and `listen` steps, no control, and nothing is ever sent to the controller. The owner names rows by
+// number and title, so the titles are exact. The words are plain on purpose: the owner reads every title, detail and answer.
+
+extension DevBuiltins {
+    /// The Omega's id in the device list (`omega-device.json`). No code reads it as anything but a name.
+    static let omegaID = "omega"
+
+    /// The rows in picker order: the numbers 1 to 7 of the plan.
+    static let omegaRowIDs = ["omega-linked", "omega-every-control", "omega-paddles-profiles", "omega-power", "omega-platform-switch",
+                              "omega-who-sees", "omega-cable"]
+
+    /// Each listed controller's built-in rows, by device id, in picker order.
+    static let listedRowOrders: [String: [String]] = [omegaID: omegaRowIDs]
+
+    /// The listing rows of `device`, or nil when it has none generated here.
+    static func listedTemplates(device: String) -> [DevTemplate]? { device == omegaID ? omegaTemplates() : nil }
+
+    static func omegaTemplates() -> [DevTemplate] {
+        [omegaLinked(), omegaEveryControl(), omegaPaddlesProfiles(), omegaPower(), omegaPlatformSwitch(), omegaWhoSees(), omegaCable()]
+    }
+
+    // MARK: The listening scope
+
+    /// Vendor 0x1b1c; the receiver (3A29), its PC position (3A2A) and the cable (3A28); every HID interface of them.
+    private static let omegaMatch = DevMatch(vendorId: 0x1b1c, productIds: [0x3a29, 0x3a2a, 0x3a28])
+
+    private static func omegaRow(_ id: String, _ title: String, notes: String, steps: [DevStep]) -> DevTemplate {
+        DevTemplate(id: id, version: 1, title: title, notes: notes, device: omegaID, match: omegaMatch, steps: steps)
+    }
+
+    private static let listenOnly = "This row only listens. GDHub sends nothing to the controller."
+
+    // MARK: Step helpers
+
+    private static let somethingElse = "Something else"
+    private static let notSure = "Not sure"
+
+    /// A question. "Something else" and "Not sure" are always the last two answers; `seconds` makes it a timed question that moves on by
+    /// itself (at least six answers).
+    private static func omegaAsk(_ id: String, _ title: String, _ detail: String = "", _ answers: [String], seconds: Double? = nil) -> DevStep {
+        var s = DevStep(id: id, kind: .ask, title: title, detail: detail, seconds: seconds)
+        var e = DevExpect()
+        e.choices = .list(answers + [somethingElse, notSure])
+        s.expect = e
+        return s
+    }
+
+    private static func omegaConsent(_ title: String, _ detail: String) -> DevStep {
+        var s = DevStep(id: "consent", kind: .ask, title: title, detail: detail)
+        s.consent = true
+        return s
+    }
+
+    /// A listening window of `seconds` from its Go.
+    private static func omegaWindow(_ id: String, _ title: String, _ detail: String = "", seconds: Double) -> DevStep {
+        DevStep(id: id, kind: .listen, title: title, detail: detail, seconds: seconds)
+    }
+
+    /// What a press step tells the owner about its own timeout, built from the step's `noPressSeconds` so the two cannot differ.
+    private static func waitText(_ seconds: Double) -> String {
+        "If nothing happens, wait: this step moves on by itself after \(Int(seconds)) s."
+    }
+
+    /// A press step: it waits for the first press (the window opens on it and lasts 3 s). If nothing shows, it moves on by itself and
+    /// that is a finding.
+    private static func omegaPress(_ id: String, _ title: String, _ detail: String = "", waitSeconds: Double = 10) -> DevStep {
+        var s = DevStep(id: id, kind: .listen, title: title, detail: detail.isEmpty ? waitText(waitSeconds) : "\(detail) \(waitText(waitSeconds))", seconds: 3)
+        var e = DevExpect()
+        e.noPressSeconds = waitSeconds
+        s.expect = e
+        return s
+    }
+
+    /// The hands-still step that learns what moves by itself. It comes before the first press step of a row.
+    private static func omegaStill(_ id: String = "still") -> DevStep {
+        var s = DevStep(id: id, kind: .listen, title: "Hold the controller still in your hands. Do not press anything.",
+                        detail: "GDHub learns what moves by itself, so it can tell it from a press.", seconds: 5)
+        var e = DevExpect()
+        e.learnNoise = true
+        s.expect = e
+        return s
+    }
+
+    // MARK: Words
+
+    private static let outerLeft = "the outer left paddle"
+    private static let innerLeft = "the inner left paddle"
+    private static let innerRight = "the inner right paddle"
+    private static let outerRight = "the outer right paddle"
+    private static let leftSide = "the left side button"
+    private static let rightSide = "the right side button"
+    /// The paddles and the side buttons: id piece, words.
+    private static let extras: [(id: String, name: String)] = [
+        ("outer-left", outerLeft), ("inner-left", innerLeft), ("inner-right", innerRight), ("outer-right", outerRight),
+        ("side-left", leftSide), ("side-right", rightSide)]
+    private static let backNote = "The paddles are named as seen from the back."
+    private static let skipRemoved = "Skip if it is removed."
+
+    // MARK: Answers (docs/plans/omega-plan.md, "Answer lists"; the last two are added by `omegaAsk`)
+
+    private static let lightColour = ["Off", "Red", "Green", "Blue", "White", "Yellow", "Orange", "Purple or pink"]
+    private static let lightAtEnd = ["The same as at the start", "Another colour", "Off", "Blinking"]
+    private static let afterKey = ["Nothing I could see", "The Mac's volume changed", "The receiver's own volume changed",
+                                   "The microphone muted or unmuted", "A sound in the headset", "The light changed colour",
+                                   "The light blinked", "The light went off", "The light went white", "The controller switched off",
+                                   "Something on the Mac's screen changed"]
+    private static let fitted = ["Fitted", "Removed"]
+    private static let endCheck = ["Back as it was", "Still the other identity", "Nothing appears on the Mac", "The controller turned off"]
+    private static let afterReplug = ["It worked again at once", "After pressing PS", "Only after switching off and on", "It did not work again"]
+    private static let eachPlace = ["Nothing reacted", "Only GDHub's pad reacted", "Only the Omega reacted", "Both reacted (two controllers)",
+                                    "Not installed or not tried", "The Omega stopped working on the Mac"]
+    private static let startLightDetail = "Look at the light on the controller now. The row ends by asking you to put it back."
+    private static let afterKeyTitle = "what did the Mac, the headset or the light do?"
+
+    // MARK: Omega 1
+
+    static func omegaLinked() -> DevTemplate {
+        var steps: [DevStep] = []
+        steps.append(omegaAsk("platform-switch", "Which way is the platform switch?",
+                              "The switch is behind the faceplate. Do not open the faceplate for this row. If you have not opened it, choose that answer.",
+                              ["PlayStation", "PC", "I have not opened the faceplate"]))
+        steps.append(omegaAsk("connection", "How is the controller connected now?",
+                              "These rows need the receiver. If the controller is on the cable or Bluetooth, press Stop.",
+                              ["Wireless, with the receiver", "By cable", "Bluetooth"]))
+        steps.append(omegaAsk("light-now", "What is the light doing now?", "Look at the light on the controller.",
+                              ["Off", "One steady colour", "Blinking", "Changing colours"]))
+        steps.append(omegaAsk("sound-output", "Where does the Mac play sound?", "Look in System Settings ▸ Sound, under Output.",
+                              ["The Mac's own speakers", "The SCUF OMEGA receiver", "A headset or other speakers"]))
+        steps.append(omegaAsk("vm-running", "Is Shadow or the Windows VM running?",
+                              "Either one can take the receiver away from the Mac.", ["Neither", "Shadow", "The Windows VM", "Both"]))
+        steps.append(omegaAsk("unit-settings", "Has this controller's own setup ever been changed?",
+                              "For example its paddles, or its profiles.",
+                              ["Never changed", "Changed in the SCUF app", "Paddles set on the controller itself",
+                               "Bought used, I don't know its history"]))
+        steps.append(omegaWindow("lying-still", "Leave the controller lying still on the desk",
+                                 "Do not touch it. GDHub sees whether reports keep coming and whether anything moves.", seconds: 10))
+        steps.append(omegaStill("hands-still"))
+        steps.append(omegaPress("ps-once", "Press PS once", "Press it once and let go.", waitSeconds: 15))
+        steps.append(omegaWindow("tilt", "Tilt the controller slowly forward and back, then side to side", seconds: 10))
+        steps.append(omegaWindow("left-circle", "Move the left stick slowly round in a full circle, twice", seconds: 10))
+        steps.append(omegaWindow("right-circle", "Move the right stick slowly round in a full circle, twice", seconds: 10))
+        steps.append(omegaWindow("l2-pull", "Pull L2 slowly all the way in, then let it out slowly", seconds: 8))
+        steps.append(omegaWindow("r2-pull", "Pull R2 slowly all the way in, then let it out slowly", seconds: 8))
+        return omegaRow("omega-linked", "Is the controller linked? (rest, hands, PS)",
+                        notes: "\(listenOnly) It checks that GDHub hears the controller through its receiver: first lying still, then in your hands, "
+                            + "with PS, a tilt, both sticks and both triggers. It is for finding out whether the first capture had a linked "
+                            + "controller, what moves by itself, how fast reports come, and whether they keep coming while the controller is still. "
+                            + "It needs the receiver, and it asks six short questions first.",
+                        steps: steps)
+    }
+
+    // MARK: Omega 2
+
+    static func omegaEveryControl() -> DevTemplate {
+        var steps: [DevStep] = []
+        steps.append(omegaAsk("light-start", "What colour is the light now?", startLightDetail, lightColour))
+        steps.append(omegaAsk("trigger-switches", "Does the controller have trigger stop switches, and are they on?",
+                              "They are small switches that shorten how far L2 and R2 pull in. If you do not have them, answer No.",
+                              ["Yes, on both triggers", "On one trigger", "No"]))
+        steps.append(omegaStill())
+
+        func press(_ id: String, _ what: String, _ detail: String = "") -> DevStep { omegaPress(id, "Press \(what) once, then let go", detail) }
+        for d in ["up", "right", "down", "left"] { steps.append(press("dpad-\(d)", "D-pad \(d)")) }
+        for (id, name) in [("cross", "✕ (Cross)"), ("circle", "○ (Circle)"), ("square", "□ (Square)"), ("triangle", "△ (Triangle)")] {
+            steps.append(press(id, name))
+        }
+        steps.append(press("l1", "L1"))
+        steps.append(press("r1", "R1"))
+        steps.append(omegaPress("l2", "Pull L2 all the way, then let go"))
+        steps.append(omegaPress("r2", "Pull R2 all the way, then let go"))
+        let stopDetail = "Skip if your controller has no trigger stops or you answered No."
+        steps.append(omegaPress("l2-stop", "With the trigger stop switched on, pull L2 all the way, then let go", stopDetail))
+        steps.append(omegaPress("r2-stop", "With the trigger stop switched on, pull R2 all the way, then let go", stopDetail))
+        steps.append(omegaPress("l3", "Press the left stick in, then let go"))
+        steps.append(omegaPress("r3", "Press the right stick in, then let go"))
+        steps.append(press("create", "Create"))
+        steps.append(press("options", "Options"))
+        steps.append(omegaPress("ps", "Press PS once, briefly"))
+        steps.append(omegaPress("touchpad-click", "Press the touchpad down once"))
+        steps.append(omegaWindow("touch-one", "Slide one finger across the touchpad", seconds: 6))
+        steps.append(omegaWindow("touch-two", "Slide two fingers across the touchpad", seconds: 6))
+
+        for (id, name) in extras {
+            steps.append(omegaAsk("fitted-\(id)", "Is \(name) fitted?",
+                                  id.hasPrefix("side") ? "It is on the edge of the controller." : backNote, fitted))
+            steps.append(omegaPress("press-\(id)", "Press \(name) once", "\(skipRemoved) \(id.hasPrefix("side") ? "" : backNote)"
+                .trimmingCharacters(in: .whitespaces)))
+        }
+        for n in 1...5 {
+            steps.append(omegaPress("g\(n)", "Press G\(n) once"))
+            steps.append(omegaAsk("after-g\(n)", "After G\(n): \(afterKeyTitle)", "Choose what you saw or heard. Choose Nothing if there was nothing.", afterKey))
+        }
+        steps.append(omegaAsk("other-button", "Any other button?", "Any button on the controller that this row did not ask for.",
+                              ["No other button", "Yes, there is one (the next step listens to it)"]))
+        steps.append(omegaPress("other-press", "Press that other button once", "Skip if there is no other button."))
+        steps.append(omegaPress("profile", "Press the Profile button once"))
+        steps.append(omegaAsk("after-profile", "After the Profile button: \(afterKeyTitle)", "Choose what you saw or heard.", afterKey))
+        steps.append(omegaPress("profile-back", "Press the Profile button until the light is the colour it was at the start",
+                                "Press it as many times as it takes.", waitSeconds: 30))
+        steps.append(omegaAsk("light-end", "The light at the end", "Look at the light now.", lightAtEnd))
+        return omegaRow("omega-every-control", "Every control, one by one (listen only)",
+                        notes: "\(listenOnly) You press each control once, one after the other, and GDHub writes down which part of the controller's "
+                            + "reports changed. It is for building the table of buttons, and for finding out whether the paddles, side buttons and "
+                            + "G keys have reports of their own. After each G key and the Profile button it asks what happened. The Profile "
+                            + "button comes last, because each press steps the controller's own profile. At the end you press it until the light "
+                            + "is the colour it was at the start.",
+                        steps: steps)
+    }
+
+    // MARK: Omega 3
+
+    static func omegaPaddlesProfiles() -> DevTemplate {
+        var steps: [DevStep] = []
+        steps.append(omegaAsk("light-start", "What colour is the light now?", startLightDetail, lightColour))
+        steps.append(omegaStill())
+        for round in 1...3 {
+            for (id, name) in extras {
+                steps.append(omegaPress("r\(round)-\(id)", "Round \(round) of 3: press \(name) once", "\(skipRemoved) \(backNote)"))
+                steps.append(omegaWindow("r\(round)-\(id)-held", "Round \(round) of 3: hold ✕ (Cross) down, press \(name) once, then let go of both",
+                                         "\(skipRemoved) \(backNote)", seconds: 6))
+            }
+            if round < 3 {
+                steps.append(omegaPress("r\(round)-profile", "Press the Profile button once", "This moves the controller to its next own profile."))
+                steps.append(omegaAsk("r\(round)-light", "What colour is the light now?", "Look at the light on the controller.", lightColour))
+            }
+        }
+        steps.append(omegaPress("profile-back", "Press the Profile button until the light is the colour it was at the start",
+                                "Press it as many times as it takes.", waitSeconds: 30))
+        steps.append(omegaAsk("light-end", "The light at the end", "Look at the light now.", lightAtEnd))
+        return omegaRow("omega-paddles-profiles", "Paddles and side buttons in each of the controller's own profiles",
+                        notes: "\(listenOnly) Nothing is programmed on the controller. You press each paddle and side button alone, then with ✕ held, "
+                            + "in the controller's three own profiles, stepping from one to the next with the Profile button. You put it back "
+                            + "to the first colour at the end. It is for finding out whether a paddle has a report of its own or only sends the "
+                            + "button it is set to.",
+                        steps: steps)
+    }
+
+    // MARK: Omega 4
+
+    static func omegaPower() -> DevTemplate {
+        var steps: [DevStep] = []
+        steps.append(omegaConsent("This row will ask you to switch the controller off and on, and more",
+                                  "It will ask you to: switch the controller off and on, leave it until it goes to sleep (up to 12 minutes), "
+                                      + "plug in the charging cable, unplug the receiver and plug it back in, and put the Mac to sleep. GDHub only listens. "
+                                      + "Stop ends the row with nothing lost."))
+        steps.append(omegaAsk("how-off", "How do you switch it off?", "Choose the way you usually do it.",
+                              ["Hold PS", "A power switch or button", "It only turns off by itself"]))
+        steps.append(omegaStill())
+        steps.append(omegaPress("hold-l1", "Press and hold L1. Keep holding it.", "", waitSeconds: 10).withSeconds(4))
+        steps.append(omegaAsk("off", "Keep holding L1 and switch the controller off now. Let go of L1 when it is off.",
+                              "Press the answer when it happens. If nothing changes, the question moves on by itself after 20 s.",
+                              ["Nothing changed", "The light went off", "The light blinked, then went off", "The light changed colour",
+                               "The light stayed on", "It was already off when the step began"], seconds: 20))
+        steps.append(omegaAsk("on", "Switch the controller on again.",
+                              "Press the answer when it happens. The question moves on by itself after 60 s.",
+                              ["The light came on steady", "It blinked, then went steady", "It keeps blinking", "It did not come on",
+                               "It was already on"], seconds: 60))
+        steps.append(omegaWindow("still-on", "Hold the controller still", "GDHub listens while it is on and still.", seconds: 10))
+        steps.append(omegaAsk("sleep", "Put the controller down and wait. Answer when it goes to sleep, or after 12 minutes.",
+                              "Leave it alone. Press the answer when the light changes. The question moves on by itself after 12 minutes.",
+                              ["Nothing changed in 12 minutes", "The light went off", "The light dimmed", "The light blinked",
+                               "The light changed colour", "It was already off"], seconds: 720))
+        steps.append(omegaAsk("wake", "Press PS to wake it.", "The question moves on by itself after 60 s.",
+                              ["PS woke it", "Another button was needed", "It did not wake", "It was not asleep"], seconds: 60))
+        steps.append(omegaAsk("cable-in", "Plug the charging cable into the controller while it stays on the receiver.",
+                              "Press the answer when it happens. The question moves on by itself after 60 s.",
+                              ["Nothing changed", "A charging light came on", "The light changed colour",
+                               "The controller stopped working until unplugged", "The Mac showed a new device"], seconds: 60))
+        steps.append(omegaWindow("cable-still", "Leave the cable in and hold the controller still", seconds: 10))
+        steps.append(omegaAsk("cable-out", "Unplug the charging cable.", "Press the answer when it is out.",
+                              ["Done", "The controller turned off"]))
+        steps.append(omegaAsk("replug", "Unplug the receiver, wait 5 seconds, plug it back in, then press PS.",
+                              "Press the answer when you have done it. The question moves on by itself after 60 s.", afterReplug, seconds: 60))
+        steps.append(omegaAsk("mac-sleep", "Put the Mac to sleep (Apple menu ▸ Sleep), wait 10 seconds, wake it, then press PS.",
+                              "Press the answer when you have done it. The question moves on by itself after 2 minutes.", afterReplug, seconds: 120))
+        return omegaRow("omega-power", "Off, on, sleep and wake",
+                        notes: "\(listenOnly) It asks you to switch the controller off and on, let it sleep for up to 12 minutes, plug in the charging "
+                            + "cable, unplug the receiver and plug it back in, and put the Mac to sleep. It opens by asking whether you agree, and "
+                            + "Stop ends it with nothing lost. It is for finding out how GDHub can tell that the controller is there, whether a "
+                            + "held button stays in the reports when it goes off, whether charging shows, and what makes the receiver reappear. "
+                            + "About 20 minutes.",
+                        steps: steps)
+    }
+
+    // MARK: Omega 5
+
+    static func omegaPlatformSwitch() -> DevTemplate {
+        var steps: [DevStep] = []
+        steps.append(omegaConsent("This row will ask you to take the faceplate off and move the PlayStation / PC switch",
+                                  "It will ask you to take the faceplate off, move the switch to PC and back, and switch the controller off and on. "
+                                      + "GDHub only listens. Stop ends the row with nothing lost."))
+        steps.append(omegaAsk("to-pc", "Take the faceplate off, move the platform switch to PC, then switch the controller off and on.",
+                              "Press the answer when it is done. The question moves on by itself after 2 minutes.",
+                              ["Done, it is on PC", "I could not find the switch", "The controller did not come back on",
+                               "It came back with a different light", "Nothing seems to have changed"], seconds: 120))
+        steps.append(omegaStill())
+        let ifNothing = "If nothing reaches the Mac in this position, the step says so by itself."
+        steps.append(omegaPress("cross", "Press ✕ once", ifNothing))
+        steps.append(omegaPress("l2", "Pull L2 all the way, then let go", ifNothing))
+        steps.append(omegaPress("paddle", "Press \(outerLeft) once", "\(ifNothing) \(backNote)"))
+        steps.append(omegaPress("g1", "Press G1 once", ifNothing))
+        steps.append(omegaAsk("to-ps", "Move the platform switch back to PlayStation, switch the controller off and on, and put the faceplate back.",
+                              "Press the answer when it is done. The question moves on by itself after 2 minutes.",
+                              ["Done, it is on PlayStation", "I could not find the switch", "The controller did not come back on",
+                               "It came back with a different light", "Nothing seems to have changed"], seconds: 120))
+        steps.append(omegaAsk("as-was", "Is it as it was?", "Is the controller working on the Mac as it did before the row?", endCheck))
+        return omegaRow("omega-platform-switch", "The PlayStation / PC switch",
+                        notes: "\(listenOnly) It asks you to take the faceplate off, move the switch to PC, switch the controller off and on, and press "
+                            + "a few controls, then to put everything back. It opens by asking whether you agree, and Stop ends it with nothing "
+                            + "lost. It is for finding out what the controller looks like to the Mac in the PC position, and whether the extra "
+                            + "buttons show separately there.",
+                        steps: steps)
+    }
+
+    // MARK: Omega 6
+
+    static func omegaWhoSees() -> DevTemplate {
+        var steps: [DevStep] = []
+        steps.append(omegaConsent("Steam may change the Omega's light by itself during this row",
+                                  "Steam can change the light when it treats the Omega as a PlayStation pad. GDHub only listens. "
+                                      + "Stop ends the row with nothing lost."))
+        steps.append(omegaAsk("light-start", "What colour is the light now?", startLightDetail, lightColour))
+        steps.append(omegaAsk("steam-support", "Is Steam's PlayStation controller support on?",
+                              "It is in Steam ▸ Settings ▸ Controller.", ["On", "Off", "Steam is not installed"]))
+        let places = [("system-settings", "System Settings ▸ Game Controllers"),
+                      ("steam-list", "Steam's controller list (Steam ▸ Settings ▸ Controller)"),
+                      ("browser", "the web page hardwaretester.com/gamepad in your browser"),
+                      ("shadow", "Shadow"), ("geforce-now", "GeForce NOW")]
+        for (id, place) in places {
+            steps.append(omegaAsk("press-\(id)", "Press ✕ a few times while you look at \(place)",
+                                  "Choose what reacted. GDHub's pad is the one GDHub itself makes.", eachPlace))
+        }
+        steps.append(omegaAsk("light-end", "The light at the end", "Look at the light now.", lightAtEnd))
+        return omegaRow("omega-who-sees", "Who else sees it (Mac, Steam, browser, Shadow, GeForce NOW)",
+                        notes: "\(listenOnly) You press ✕ while you look at five places and say which ones react: System Settings, Steam, a web page "
+                            + "that tests game pads, Shadow and GeForce NOW. It opens by saying that Steam may change the controller's light by "
+                            + "itself. It is for finding out whether input arrives twice, and whether other software writes to the controller.",
+                        steps: steps)
+    }
+
+    // MARK: Omega 7
+
+    static func omegaCable() -> DevTemplate {
+        var steps: [DevStep] = []
+        steps.append(omegaConsent("This row will ask you to use the USB-C cable",
+                                  "It will ask you to move the connection switch to wired and plug the controller into the Mac with the USB-C cable, "
+                                      + "then to put it back. GDHub only listens. Stop ends the row with nothing lost."))
+        steps.append(omegaAsk("to-cable", "Move the connection switch to wired and plug the controller into the Mac with the USB-C cable.",
+                              "Press the answer when it is done. The question moves on by itself after 2 minutes.",
+                              ["Done", "The controller turned off", "The Mac showed a message", "Nothing seems to have happened",
+                               "I could not find the switch"], seconds: 120))
+        steps.append(omegaWindow("presses", "Press ✕, pull L2, press a paddle and press G1, one after the other",
+                                 "Take your time. \(backNote)", seconds: 10))
+        steps.append(omegaAsk("listed", "Open System Settings ▸ Game Controllers. Is the controller listed?", "",
+                              ["Listed as SCUF Omega", "Listed under another name", "Not listed"]))
+        steps.append(omegaAsk("to-wireless", "Unplug the cable and move the connection switch back to wireless.",
+                              "Press the answer when it is done. The question moves on by itself after 2 minutes.",
+                              ["Done", "The controller turned off", "The Mac showed a message", "Nothing seems to have happened",
+                               "I could not find the switch"], seconds: 120))
+        steps.append(omegaAsk("as-was", "Is it as it was?", "Is the controller working on the Mac as it did before the row?", endCheck))
+        return omegaRow("omega-cable", "By USB-C cable",
+                        notes: "\(listenOnly) It asks you to move the connection switch to wired, plug the controller into the Mac, press a few "
+                            + "controls, and check the Game Controllers list, then to put it back to wireless. It opens by asking whether you agree, "
+                            + "and Stop ends it with nothing lost. It is for finding out what the controller looks like to the Mac on the cable.",
+                        steps: steps)
+    }
+}
+
+private extension DevStep {
+    func withSeconds(_ s: Double) -> DevStep {
+        var c = self
+        c.seconds = s
+        return c
+    }
+}

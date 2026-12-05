@@ -1,0 +1,117 @@
+{
+  "device" : "omega",
+  "id" : "omega-cable",
+  "match" : {
+    "productIds" : [
+      "0x3a29",
+      "0x3a2a",
+      "0x3a28"
+    ],
+    "vendorId" : "0x1b1c"
+  },
+  "notes" : "This row only listens. GDHub sends nothing to the controller. It asks you to move the connection switch to wired, plug the controller into the Mac, press a few controls, and check the Game Controllers list, then to put it back to wireless. It opens by asking whether you agree, and Stop ends it with nothing lost. It is for finding out what the controller looks like to the Mac on the cable.",
+  "schema" : 1,
+  "steps" : [
+    {
+      "consent" : true,
+      "controls" : [
+
+      ],
+      "detail" : "It will ask you to move the connection switch to wired and plug the controller into the Mac with the USB-C cable, then to put it back. GDHub only listens. Stop ends the row with nothing lost.",
+      "id" : "consent",
+      "kind" : "ask",
+      "title" : "This row will ask you to use the USB-C cable"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Press the answer when it is done. The question moves on by itself after 2 minutes.",
+      "expect" : {
+        "choices" : [
+          "Done",
+          "The controller turned off",
+          "The Mac showed a message",
+          "Nothing seems to have happened",
+          "I could not find the switch",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "to-cable",
+      "kind" : "ask",
+      "seconds" : 120,
+      "title" : "Move the connection switch to wired and plug the controller into the Mac with the USB-C cable."
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Take your time. The paddles are named as seen from the back.",
+      "id" : "presses",
+      "kind" : "listen",
+      "seconds" : 10,
+      "title" : "Press ✕, pull L2, press a paddle and press G1, one after the other"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "",
+      "expect" : {
+        "choices" : [
+          "Listed as SCUF Omega",
+          "Listed under another name",
+          "Not listed",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "listed",
+      "kind" : "ask",
+      "title" : "Open System Settings ▸ Game Controllers. Is the controller listed?"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Press the answer when it is done. The question moves on by itself after 2 minutes.",
+      "expect" : {
+        "choices" : [
+          "Done",
+          "The controller turned off",
+          "The Mac showed a message",
+          "Nothing seems to have happened",
+          "I could not find the switch",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "to-wireless",
+      "kind" : "ask",
+      "seconds" : 120,
+      "title" : "Unplug the cable and move the connection switch back to wireless."
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Is the controller working on the Mac as it did before the row?",
+      "expect" : {
+        "choices" : [
+          "Back as it was",
+          "Still the other identity",
+          "Nothing appears on the Mac",
+          "The controller turned off",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "as-was",
+      "kind" : "ask",
+      "title" : "Is it as it was?"
+    }
+  ],
+  "title" : "By USB-C cable",
+  "version" : 1
+}

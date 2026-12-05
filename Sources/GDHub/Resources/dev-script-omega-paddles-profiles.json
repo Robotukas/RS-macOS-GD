@@ -1,0 +1,572 @@
+{
+  "device" : "omega",
+  "id" : "omega-paddles-profiles",
+  "match" : {
+    "productIds" : [
+      "0x3a29",
+      "0x3a2a",
+      "0x3a28"
+    ],
+    "vendorId" : "0x1b1c"
+  },
+  "notes" : "This row only listens. GDHub sends nothing to the controller. Nothing is programmed on the controller. You press each paddle and side button alone, then with ✕ held, in the controller's three own profiles, stepping from one to the next with the Profile button. You put it back to the first colour at the end. It is for finding out whether a paddle has a report of its own or only sends the button it is set to.",
+  "schema" : 1,
+  "steps" : [
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Look at the light on the controller now. The row ends by asking you to put it back.",
+      "expect" : {
+        "choices" : [
+          "Off",
+          "Red",
+          "Green",
+          "Blue",
+          "White",
+          "Yellow",
+          "Orange",
+          "Purple or pink",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "light-start",
+      "kind" : "ask",
+      "title" : "What colour is the light now?"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "GDHub learns what moves by itself, so it can tell it from a press.",
+      "expect" : {
+        "learnNoise" : true
+      },
+      "id" : "still",
+      "kind" : "listen",
+      "seconds" : 5,
+      "title" : "Hold the controller still in your hands. Do not press anything."
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Skip if it is removed. The paddles are named as seen from the back. If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10
+      },
+      "id" : "r1-outer-left",
+      "kind" : "listen",
+      "seconds" : 3,
+      "title" : "Round 1 of 3: press the outer left paddle once"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Skip if it is removed. The paddles are named as seen from the back.",
+      "id" : "r1-outer-left-held",
+      "kind" : "listen",
+      "seconds" : 6,
+      "title" : "Round 1 of 3: hold ✕ (Cross) down, press the outer left paddle once, then let go of both"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Skip if it is removed. The paddles are named as seen from the back. If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10
+      },
+      "id" : "r1-inner-left",
+      "kind" : "listen",
+      "seconds" : 3,
+      "title" : "Round 1 of 3: press the inner left paddle once"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Skip if it is removed. The paddles are named as seen from the back.",
+      "id" : "r1-inner-left-held",
+      "kind" : "listen",
+      "seconds" : 6,
+      "title" : "Round 1 of 3: hold ✕ (Cross) down, press the inner left paddle once, then let go of both"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Skip if it is removed. The paddles are named as seen from the back. If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10
+      },
+      "id" : "r1-inner-right",
+      "kind" : "listen",
+      "seconds" : 3,
+      "title" : "Round 1 of 3: press the inner right paddle once"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Skip if it is removed. The paddles are named as seen from the back.",
+      "id" : "r1-inner-right-held",
+      "kind" : "listen",
+      "seconds" : 6,
+      "title" : "Round 1 of 3: hold ✕ (Cross) down, press the inner right paddle once, then let go of both"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Skip if it is removed. The paddles are named as seen from the back. If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10
+      },
+      "id" : "r1-outer-right",
+      "kind" : "listen",
+      "seconds" : 3,
+      "title" : "Round 1 of 3: press the outer right paddle once"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Skip if it is removed. The paddles are named as seen from the back.",
+      "id" : "r1-outer-right-held",
+      "kind" : "listen",
+      "seconds" : 6,
+      "title" : "Round 1 of 3: hold ✕ (Cross) down, press the outer right paddle once, then let go of both"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Skip if it is removed. The paddles are named as seen from the back. If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10
+      },
+      "id" : "r1-side-left",
+      "kind" : "listen",
+      "seconds" : 3,
+      "title" : "Round 1 of 3: press the left side button once"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Skip if it is removed. The paddles are named as seen from the back.",
+      "id" : "r1-side-left-held",
+      "kind" : "listen",
+      "seconds" : 6,
+      "title" : "Round 1 of 3: hold ✕ (Cross) down, press the left side button once, then let go of both"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Skip if it is removed. The paddles are named as seen from the back. If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10
+      },
+      "id" : "r1-side-right",
+      "kind" : "listen",
+      "seconds" : 3,
+      "title" : "Round 1 of 3: press the right side button once"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Skip if it is removed. The paddles are named as seen from the back.",
+      "id" : "r1-side-right-held",
+      "kind" : "listen",
+      "seconds" : 6,
+      "title" : "Round 1 of 3: hold ✕ (Cross) down, press the right side button once, then let go of both"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "This moves the controller to its next own profile. If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10
+      },
+      "id" : "r1-profile",
+      "kind" : "listen",
+      "seconds" : 3,
+      "title" : "Press the Profile button once"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Look at the light on the controller.",
+      "expect" : {
+        "choices" : [
+          "Off",
+          "Red",
+          "Green",
+          "Blue",
+          "White",
+          "Yellow",
+          "Orange",
+          "Purple or pink",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "r1-light",
+      "kind" : "ask",
+      "title" : "What colour is the light now?"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Skip if it is removed. The paddles are named as seen from the back. If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10
+      },
+      "id" : "r2-outer-left",
+      "kind" : "listen",
+      "seconds" : 3,
+      "title" : "Round 2 of 3: press the outer left paddle once"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Skip if it is removed. The paddles are named as seen from the back.",
+      "id" : "r2-outer-left-held",
+      "kind" : "listen",
+      "seconds" : 6,
+      "title" : "Round 2 of 3: hold ✕ (Cross) down, press the outer left paddle once, then let go of both"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Skip if it is removed. The paddles are named as seen from the back. If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10
+      },
+      "id" : "r2-inner-left",
+      "kind" : "listen",
+      "seconds" : 3,
+      "title" : "Round 2 of 3: press the inner left paddle once"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Skip if it is removed. The paddles are named as seen from the back.",
+      "id" : "r2-inner-left-held",
+      "kind" : "listen",
+      "seconds" : 6,
+      "title" : "Round 2 of 3: hold ✕ (Cross) down, press the inner left paddle once, then let go of both"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Skip if it is removed. The paddles are named as seen from the back. If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10
+      },
+      "id" : "r2-inner-right",
+      "kind" : "listen",
+      "seconds" : 3,
+      "title" : "Round 2 of 3: press the inner right paddle once"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Skip if it is removed. The paddles are named as seen from the back.",
+      "id" : "r2-inner-right-held",
+      "kind" : "listen",
+      "seconds" : 6,
+      "title" : "Round 2 of 3: hold ✕ (Cross) down, press the inner right paddle once, then let go of both"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Skip if it is removed. The paddles are named as seen from the back. If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10
+      },
+      "id" : "r2-outer-right",
+      "kind" : "listen",
+      "seconds" : 3,
+      "title" : "Round 2 of 3: press the outer right paddle once"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Skip if it is removed. The paddles are named as seen from the back.",
+      "id" : "r2-outer-right-held",
+      "kind" : "listen",
+      "seconds" : 6,
+      "title" : "Round 2 of 3: hold ✕ (Cross) down, press the outer right paddle once, then let go of both"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Skip if it is removed. The paddles are named as seen from the back. If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10
+      },
+      "id" : "r2-side-left",
+      "kind" : "listen",
+      "seconds" : 3,
+      "title" : "Round 2 of 3: press the left side button once"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Skip if it is removed. The paddles are named as seen from the back.",
+      "id" : "r2-side-left-held",
+      "kind" : "listen",
+      "seconds" : 6,
+      "title" : "Round 2 of 3: hold ✕ (Cross) down, press the left side button once, then let go of both"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Skip if it is removed. The paddles are named as seen from the back. If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10
+      },
+      "id" : "r2-side-right",
+      "kind" : "listen",
+      "seconds" : 3,
+      "title" : "Round 2 of 3: press the right side button once"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Skip if it is removed. The paddles are named as seen from the back.",
+      "id" : "r2-side-right-held",
+      "kind" : "listen",
+      "seconds" : 6,
+      "title" : "Round 2 of 3: hold ✕ (Cross) down, press the right side button once, then let go of both"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "This moves the controller to its next own profile. If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10
+      },
+      "id" : "r2-profile",
+      "kind" : "listen",
+      "seconds" : 3,
+      "title" : "Press the Profile button once"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Look at the light on the controller.",
+      "expect" : {
+        "choices" : [
+          "Off",
+          "Red",
+          "Green",
+          "Blue",
+          "White",
+          "Yellow",
+          "Orange",
+          "Purple or pink",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "r2-light",
+      "kind" : "ask",
+      "title" : "What colour is the light now?"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Skip if it is removed. The paddles are named as seen from the back. If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10
+      },
+      "id" : "r3-outer-left",
+      "kind" : "listen",
+      "seconds" : 3,
+      "title" : "Round 3 of 3: press the outer left paddle once"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Skip if it is removed. The paddles are named as seen from the back.",
+      "id" : "r3-outer-left-held",
+      "kind" : "listen",
+      "seconds" : 6,
+      "title" : "Round 3 of 3: hold ✕ (Cross) down, press the outer left paddle once, then let go of both"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Skip if it is removed. The paddles are named as seen from the back. If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10
+      },
+      "id" : "r3-inner-left",
+      "kind" : "listen",
+      "seconds" : 3,
+      "title" : "Round 3 of 3: press the inner left paddle once"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Skip if it is removed. The paddles are named as seen from the back.",
+      "id" : "r3-inner-left-held",
+      "kind" : "listen",
+      "seconds" : 6,
+      "title" : "Round 3 of 3: hold ✕ (Cross) down, press the inner left paddle once, then let go of both"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Skip if it is removed. The paddles are named as seen from the back. If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10
+      },
+      "id" : "r3-inner-right",
+      "kind" : "listen",
+      "seconds" : 3,
+      "title" : "Round 3 of 3: press the inner right paddle once"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Skip if it is removed. The paddles are named as seen from the back.",
+      "id" : "r3-inner-right-held",
+      "kind" : "listen",
+      "seconds" : 6,
+      "title" : "Round 3 of 3: hold ✕ (Cross) down, press the inner right paddle once, then let go of both"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Skip if it is removed. The paddles are named as seen from the back. If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10
+      },
+      "id" : "r3-outer-right",
+      "kind" : "listen",
+      "seconds" : 3,
+      "title" : "Round 3 of 3: press the outer right paddle once"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Skip if it is removed. The paddles are named as seen from the back.",
+      "id" : "r3-outer-right-held",
+      "kind" : "listen",
+      "seconds" : 6,
+      "title" : "Round 3 of 3: hold ✕ (Cross) down, press the outer right paddle once, then let go of both"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Skip if it is removed. The paddles are named as seen from the back. If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10
+      },
+      "id" : "r3-side-left",
+      "kind" : "listen",
+      "seconds" : 3,
+      "title" : "Round 3 of 3: press the left side button once"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Skip if it is removed. The paddles are named as seen from the back.",
+      "id" : "r3-side-left-held",
+      "kind" : "listen",
+      "seconds" : 6,
+      "title" : "Round 3 of 3: hold ✕ (Cross) down, press the left side button once, then let go of both"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Skip if it is removed. The paddles are named as seen from the back. If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10
+      },
+      "id" : "r3-side-right",
+      "kind" : "listen",
+      "seconds" : 3,
+      "title" : "Round 3 of 3: press the right side button once"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Skip if it is removed. The paddles are named as seen from the back.",
+      "id" : "r3-side-right-held",
+      "kind" : "listen",
+      "seconds" : 6,
+      "title" : "Round 3 of 3: hold ✕ (Cross) down, press the right side button once, then let go of both"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Press it as many times as it takes. If nothing happens, wait: this step moves on by itself after 30 s.",
+      "expect" : {
+        "noPressSeconds" : 30
+      },
+      "id" : "profile-back",
+      "kind" : "listen",
+      "seconds" : 3,
+      "title" : "Press the Profile button until the light is the colour it was at the start"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Look at the light now.",
+      "expect" : {
+        "choices" : [
+          "The same as at the start",
+          "Another colour",
+          "Off",
+          "Blinking",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "light-end",
+      "kind" : "ask",
+      "title" : "The light at the end"
+    }
+  ],
+  "title" : "Paddles and side buttons in each of the controller's own profiles",
+  "version" : 1
+}

@@ -44,8 +44,8 @@ enum DevTemplates {
                                "profiles-switch", "profiles-front-app", "keys-mouse-reach"]
 
     /// The picker order of each other controller's built-ins (by device id); anything else follows in id order, local files last.
-    /// Empty for now: the Omega's rows are written in the next sub-steps. "any" (Every controller) has an order of its own.
-    static let otherBuiltInOrders: [String: [String]] = [:]
+    /// Each listed controller's own rows (O1e), from the generator. "any" (Every controller) has an order of its own, empty for now.
+    static let otherBuiltInOrders: [String: [String]] = DevBuiltins.listedRowOrders
 
     /// The built-in order of `device`'s list: the Envision's `builtInOrder` (24 rows, unchanged), another controller's own table, or
     /// `DevTemplate.anyDevice`'s for "Every controller".
@@ -161,10 +161,12 @@ enum DevBuiltins {
 
     /// `lights` says which button steps the controller's profile (the Full check puts it last and has the owner press it until
     /// the light is back); a device without a profile in its description has no such button.
-    /// The generated built-ins of one controller (`DevTemplate.anyDevice` for "Every controller"). Only the Envision has any today; the
-    /// next controller's rows are generated here when they exist (or stay bundled files only, which `DevTemplates.load` reads as well).
+    /// The generated built-ins of one controller (`DevTemplate.anyDevice` for "Every controller"): the Envision's, and the listening rows of
+    /// a listed controller (`listedTemplates`); the next controller's rows are generated there when they exist (or stay bundled files
+    /// only, which `DevTemplates.load` reads as well).
     static func generate(device: String, layout: ControlLayout, lights: LightsDescription = .bundled) -> [DevTemplate] {
-        device == DeviceRegistry.envisionID ? generate(layout: layout, lights: lights) : []
+        if let listed = listedTemplates(device: device) { return listed }
+        return device == DeviceRegistry.envisionID ? generate(layout: layout, lights: lights) : []
     }
 
     static func generate(layout: ControlLayout, lights: LightsDescription = .bundled) -> [DevTemplate] {

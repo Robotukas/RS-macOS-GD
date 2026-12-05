@@ -1,0 +1,255 @@
+{
+  "device" : "omega",
+  "id" : "omega-power",
+  "match" : {
+    "productIds" : [
+      "0x3a29",
+      "0x3a2a",
+      "0x3a28"
+    ],
+    "vendorId" : "0x1b1c"
+  },
+  "notes" : "This row only listens. GDHub sends nothing to the controller. It asks you to switch the controller off and on, let it sleep for up to 12 minutes, plug in the charging cable, unplug the receiver and plug it back in, and put the Mac to sleep. It opens by asking whether you agree, and Stop ends it with nothing lost. It is for finding out how GDHub can tell that the controller is there, whether a held button stays in the reports when it goes off, whether charging shows, and what makes the receiver reappear. About 20 minutes.",
+  "schema" : 1,
+  "steps" : [
+    {
+      "consent" : true,
+      "controls" : [
+
+      ],
+      "detail" : "It will ask you to: switch the controller off and on, leave it until it goes to sleep (up to 12 minutes), plug in the charging cable, unplug the receiver and plug it back in, and put the Mac to sleep. GDHub only listens. Stop ends the row with nothing lost.",
+      "id" : "consent",
+      "kind" : "ask",
+      "title" : "This row will ask you to switch the controller off and on, and more"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Choose the way you usually do it.",
+      "expect" : {
+        "choices" : [
+          "Hold PS",
+          "A power switch or button",
+          "It only turns off by itself",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "how-off",
+      "kind" : "ask",
+      "title" : "How do you switch it off?"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "GDHub learns what moves by itself, so it can tell it from a press.",
+      "expect" : {
+        "learnNoise" : true
+      },
+      "id" : "still",
+      "kind" : "listen",
+      "seconds" : 5,
+      "title" : "Hold the controller still in your hands. Do not press anything."
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "If nothing happens, wait: this step moves on by itself after 10 s.",
+      "expect" : {
+        "noPressSeconds" : 10
+      },
+      "id" : "hold-l1",
+      "kind" : "listen",
+      "seconds" : 4,
+      "title" : "Press and hold L1. Keep holding it."
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Press the answer when it happens. If nothing changes, the question moves on by itself after 20 s.",
+      "expect" : {
+        "choices" : [
+          "Nothing changed",
+          "The light went off",
+          "The light blinked, then went off",
+          "The light changed colour",
+          "The light stayed on",
+          "It was already off when the step began",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "off",
+      "kind" : "ask",
+      "seconds" : 20,
+      "title" : "Keep holding L1 and switch the controller off now. Let go of L1 when it is off."
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Press the answer when it happens. The question moves on by itself after 60 s.",
+      "expect" : {
+        "choices" : [
+          "The light came on steady",
+          "It blinked, then went steady",
+          "It keeps blinking",
+          "It did not come on",
+          "It was already on",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "on",
+      "kind" : "ask",
+      "seconds" : 60,
+      "title" : "Switch the controller on again."
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "GDHub listens while it is on and still.",
+      "id" : "still-on",
+      "kind" : "listen",
+      "seconds" : 10,
+      "title" : "Hold the controller still"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Leave it alone. Press the answer when the light changes. The question moves on by itself after 12 minutes.",
+      "expect" : {
+        "choices" : [
+          "Nothing changed in 12 minutes",
+          "The light went off",
+          "The light dimmed",
+          "The light blinked",
+          "The light changed colour",
+          "It was already off",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "sleep",
+      "kind" : "ask",
+      "seconds" : 720,
+      "title" : "Put the controller down and wait. Answer when it goes to sleep, or after 12 minutes."
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "The question moves on by itself after 60 s.",
+      "expect" : {
+        "choices" : [
+          "PS woke it",
+          "Another button was needed",
+          "It did not wake",
+          "It was not asleep",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "wake",
+      "kind" : "ask",
+      "seconds" : 60,
+      "title" : "Press PS to wake it."
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Press the answer when it happens. The question moves on by itself after 60 s.",
+      "expect" : {
+        "choices" : [
+          "Nothing changed",
+          "A charging light came on",
+          "The light changed colour",
+          "The controller stopped working until unplugged",
+          "The Mac showed a new device",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "cable-in",
+      "kind" : "ask",
+      "seconds" : 60,
+      "title" : "Plug the charging cable into the controller while it stays on the receiver."
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "",
+      "id" : "cable-still",
+      "kind" : "listen",
+      "seconds" : 10,
+      "title" : "Leave the cable in and hold the controller still"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Press the answer when it is out.",
+      "expect" : {
+        "choices" : [
+          "Done",
+          "The controller turned off",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "cable-out",
+      "kind" : "ask",
+      "title" : "Unplug the charging cable."
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Press the answer when you have done it. The question moves on by itself after 60 s.",
+      "expect" : {
+        "choices" : [
+          "It worked again at once",
+          "After pressing PS",
+          "Only after switching off and on",
+          "It did not work again",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "replug",
+      "kind" : "ask",
+      "seconds" : 60,
+      "title" : "Unplug the receiver, wait 5 seconds, plug it back in, then press PS."
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Press the answer when you have done it. The question moves on by itself after 2 minutes.",
+      "expect" : {
+        "choices" : [
+          "It worked again at once",
+          "After pressing PS",
+          "Only after switching off and on",
+          "It did not work again",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "mac-sleep",
+      "kind" : "ask",
+      "seconds" : 120,
+      "title" : "Put the Mac to sleep (Apple menu ▸ Sleep), wait 10 seconds, wake it, then press PS."
+    }
+  ],
+  "title" : "Off, on, sleep and wake",
+  "version" : 1
+}
