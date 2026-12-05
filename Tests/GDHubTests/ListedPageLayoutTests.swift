@@ -48,10 +48,11 @@ final class ListedPageLayoutTests: XCTestCase {
     }
 
     /// The Omega's page with Developer mode on and the "Every control, one by one" row selected (not started).
-    private func makeHost() throws {
+    /// `drawing` false: a listed device with no bundled layout (the page then shows the step's words where a drawing would be).
+    private func makeHost(drawing: Bool = true) throws {
         let scripts = work.appendingPathComponent("scripts", isDirectory: true)
         try FileManager.default.createDirectory(at: scripts, withIntermediateDirectories: true)
-        host = ListedDevice(description: DeviceRegistry.listed[0])
+        host = drawing ? ListedDevice(description: DeviceRegistry.listed[0]) : ListedDevice(description: DeviceRegistry.listed[0], layout: nil)
         host.driverForDeveloper = driver()
         let defaults = UserDefaults(suiteName: "gdhub-listed-page-session-\(UUID().uuidString)")!
         let reports = work.appendingPathComponent("reports", isDirectory: true)
@@ -78,8 +79,8 @@ final class ListedPageLayoutTests: XCTestCase {
 
     /// Starts the run, answers the two questions and skips on to `step` (0-based); with `press` a press of Button 2 is on the wire
     /// in that step, so its "Seen this step" list has a line and the rows of the steps before it are in the table.
-    private func run(toStep step: Int, press: Bool = true) async throws {
-        try makeHost()
+    private func run(toStep step: Int, press: Bool = true, drawing: Bool = true) async throws {
+        try makeHost(drawing: drawing)
         session.start()
         XCTAssertTrue(session.isRunning, session.hint ?? "")
         tap.attach(F.interface(src: 0))
@@ -218,11 +219,11 @@ final class ListedPageLayoutTests: XCTestCase {
         }
     }
 
-    func testTheFinishedRunWithAllFiftyThreeRowsLaysOutAndSettles() async throws {
+    func testTheFinishedRunWithAllFiftyFourRowsLaysOutAndSettles() async throws {
         try await runToLastStep()
         session.skip()
         XCTAssertFalse(session.isRunning)
-        XCTAssertEqual(session.rows.count, 53)
+        XCTAssertEqual(session.rows.count, 54)
         for size in sizes {
             assertSane(split(width: size.width, height: size.height), "finished \(Int(size.width))x\(Int(size.height))", requested: size)
         }
@@ -245,6 +246,78 @@ final class ListedPageLayoutTests: XCTestCase {
             if !host.isFlipped { f.origin.y = host.bounds.height - f.maxY }
             XCTAssertGreaterThanOrEqual(f.minY, 0, "host \(height) pt high: the panel is not above the top edge: \(f)")
             XCTAssertLessThan(f.minY, 260, "host \(height) pt high: the panel is where the top of the page is: \(f)")
+        }
+    }
+
+    // MARK: The page with the drawing (the Omega's own, bundled)
+
+    private func stepIndex(_ id: String) throws -> Int {
+        try XCTUnwrap(DevBuiltins.omegaTemplates().first { $0.id == "omega-every-control" }?.steps.firstIndex { $0.id == id }, id)
+    }
+
+    private func segmentedTabs(_ p: Placed) -> [NSSegmentedControl] {
+        allSubviews(p.host).compactMap { $0 as? NSSegmentedControl }.filter { c in
+            (0..<c.segmentCount).map { c.label(forSegment: $0) } == ViewTab.allCases.map(\.title)
+        }
+    }
+
+    private func snapshot(_ p: Placed, _ name: String) {
+        guard let keep = ProcessInfo.processInfo.environment["GDHUB_SNAPSHOT_DIR"],
+              let rep = p.host.bitmapImageRepForCachingDisplay(in: p.host.bounds) else { return }
+        p.host.cacheDisplay(in: p.host.bounds, to: rep)
+        try? FileManager.default.createDirectory(atPath: keep, withIntermediateDirectories: true)
+        try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: keep).appendingPathComponent("\(name).png"))
+    }
+
+    /// A page with a drawing has the view tabs and, in a run, the step's control lit on the right view; it lays out at the app's default window
+    /// size and a small one with a minimum height that fits the default window, settles, and keeps the Developer panel at the top, for a step on
+    /// the front, the back and the sides, with a press in it (a "Seen this step" line) and without.
+    func testThePageWithTheDrawingLaysOutAndSettlesForAStepOnEachView() async throws {
+        for (id, view) in [("dpad-down", "front"), ("touchpad-right", "front"), ("press-outer-left", "back"), ("l1", "sideLeft"), ("r2", "sideRight")] {
+            host = nil; session = nil
+            try makeHost()
+            let index = try stepIndex(id)
+            session.start()
+            XCTAssertTrue(session.isRunning, session.hint ?? "")
+            tap.attach(F.interface(src: 0))
+            for i in 0..<index { if i < 2 { session.answer(i == 0 ? "Off" : "No") } else { session.skip() } }
+            await until("step \(id) is current") { self.session.currentStepIndex == index }
+            let want = session.resolvedSteps[index].step.shows ?? []
+            XCTAssertEqual(Set(session.highlights.filter { $0.value == .wanted }.keys), Set(want), "\(id) is lit")
+            XCTAssertEqual(Set(want.compactMap { c in host.layout?.control(id: c)?.view.rawValue }), [view], "\(id) is on \(view)")
+            for n in 0..<120 {
+                tap.report(F.moving(n) { if (40..<80).contains(n) { $0[8] |= 0x20 } })
+                await pause(4)
+            }
+            for size in sizes {
+                let p = split(width: size.width, height: size.height)
+                assertSane(p, "\(id) split \(Int(size.width))x\(Int(size.height))", requested: size)
+                XCTAssertEqual(segmentedTabs(p).count, 1, "\(id): the view tabs are on the page")
+                XCTAssertEqual(segmentedTabs(p).first?.isEnabled, false, "\(id): a run chooses the views, the tabs wait")
+                if size == sizes[0] { snapshot(p, "page-\(id)") }
+            }
+        }
+    }
+
+    /// Before a run the page is the drawing with its tabs enabled, and the minimum height is small.
+    func testThePageWithTheDrawingBeforeARunHasEnabledTabsAndSettles() throws {
+        try makeHost()
+        for size in sizes {
+            let p = split(width: size.width, height: size.height)
+            assertSane(p, "idle \(Int(size.width))x\(Int(size.height))", requested: size)
+            XCTAssertEqual(segmentedTabs(p).first?.isEnabled, true)
+            if size == sizes[0] { snapshot(p, "page-idle") }
+        }
+    }
+
+    /// A device with no drawing keeps the page it had: the step's words where the drawing would be, no tabs.
+    func testAPageWithNoDrawingKeepsTheWordsAndHasNoTabs() async throws {
+        try await run(toStep: 5, drawing: false)
+        XCTAssertNil(host.layout)
+        for size in sizes {
+            let p = split(width: size.width, height: size.height)
+            assertSane(p, "no drawing \(Int(size.width))x\(Int(size.height))", requested: size)
+            XCTAssertEqual(segmentedTabs(p).count, 0)
         }
     }
 

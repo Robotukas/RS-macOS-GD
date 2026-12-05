@@ -3,7 +3,7 @@ import AppKit
 import UniformTypeIdentifiers
 
 @MainActor
-private enum ControllerImages {
+enum ControllerImages {
     private static var cache: [String: NSImage] = [:]
 
     static func image(file: String) -> NSImage? {
@@ -544,39 +544,8 @@ private struct HotspotView: View {
                     .offset(x: p.x * travel + centreOffset.width, y: p.y * travel + centreOffset.height)
             }
         }
-        switch d.highlight {
-        case .wanted?:
-            if d.paused {
-                shape.fill(purple.opacity(0.2))
-                shape.stroke(purple, lineWidth: 3)
-                Text("❚❚").font(.system(size: max(diameter * 0.35, 9), weight: .heavy)).foregroundStyle(purple)
-                    .offset(centreOffset)
-            } else {
-                DevPulse(shape: shape)
-            }
-        case .linked?:
-            shape.stroke(purple.opacity(0.55), lineWidth: 2)
-        case .passed?:
-            shape.stroke(DevPalette.pass, lineWidth: 2.5)
-        case .failed?:
-            shape.stroke(DevPalette.fail, lineWidth: 2.5)
-        case .inconclusive?:
-            shape.stroke(DevPalette.inconclusive, lineWidth: 2.5)
-        case .recorded?:
-            shape.stroke(DevPalette.recorded, lineWidth: 2.5)
-        case .skipped?:
-            shape.stroke(DevPalette.skipped, lineWidth: 2)
-            Path { p in
-                p.move(to: CGPoint(x: width * 0.15, y: height * 0.85))
-                p.addLine(to: CGPoint(x: width * 0.85, y: height * 0.15))
-            }
-            .stroke(DevPalette.skipped, lineWidth: 1.5)
-            .frame(width: width, height: height)
-        case .restOutline?:
-            shape.stroke(purple.opacity(0.25), lineWidth: 1)
-        case nil:
-            EmptyView()
-        }
+        DevHighlightOutline(highlight: d.highlight, paused: d.paused, shape: shape, width: width, height: height,
+                            diameter: diameter, centreOffset: centreOffset)
     }
 }
 
@@ -600,24 +569,6 @@ private struct HotspotAccessibility: ViewModifier {
     }
 }
 
-/// The purple pulse of the control a step asks for.
-private struct DevPulse: View {
-    let shape: ZoneShape
-
-    var body: some View {
-        TimelineView(.animation) { context in
-            let t = context.date.timeIntervalSinceReferenceDate
-            let phase = 0.5 + 0.5 * sin(t * 2 * .pi / 1.1)
-            ZStack {
-                shape.fill(DevPalette.purple.opacity(0.25))
-                shape.stroke(DevPalette.purple, lineWidth: 3)
-            }
-            .scaleEffect(1 + 0.12 * phase)
-            .shadow(color: DevPalette.purple.opacity(0.4 + 0.3 * phase), radius: 8)
-        }
-    }
-}
-
 /// Callout labels beside each control with a thin leader line to it. Orange while the control is
 /// active, blue while it is being learned, dimmed when it has no mapping yet.
 private struct CalloutLayer: View {
@@ -633,10 +584,12 @@ private struct CalloutLayer: View {
     var dev: DevOverlay?
     let presenter: RemapMenuPresenter
 
-    /// Where a label's anchor point is (frame coordinates) and which pill edge the anchor refers to.
-    struct Placed {
-        var anchor: CGPoint
-        var kind: ControlLayout.LabelAnchor
+    typealias Placed = CalloutGeometry.Placed
+
+    /// The pure part (placements, leaders, pill rectangles) is `CalloutGeometry`, shared with the page of a listed device.
+    private var geo: CalloutGeometry {
+        CalloutGeometry(controls: controls, side: side, layout: layout, view: view, fontSize: fontSize,
+                        cache: device.zoneGeometry, pillSizes: editor.pillSizes, liveAnchors: editor.liveAnchors)
     }
 
     private var viewKey: String { side.rawValue }
@@ -653,114 +606,22 @@ private struct CalloutLayer: View {
         return CGFloat(layout.font.pointSize(viewScale: natural > 0 ? size.width / natural : 1))
     }
 
-    /// The control's zone from the device's cache, and its centre (the anchor everything that read x, y now reads).
-    private func zone(_ c: ControlLayout.Control) -> ZoneGeometry { ZoneDrawing.geometry(of: c, layout: layout, cache: device.zoneGeometry) }
-    private func anchor(_ c: ControlLayout.Control) -> (x: Double, y: Double) { ZoneDrawing.anchor(of: c, layout: layout, cache: device.zoneGeometry) }
+    private func zone(_ c: ControlLayout.Control) -> ZoneGeometry { geo.zone(c) }
+    private func anchor(_ c: ControlLayout.Control) -> (x: Double, y: Double) { geo.anchor(c) }
 
-    private func point(_ c: ControlLayout.Control) -> CGPoint {
-        let a = anchor(c)
-        return view.toFrame(a.x, a.y)
-    }
+    private func point(_ c: ControlLayout.Control) -> CGPoint { geo.point(c) }
 
     private func toFrame(_ fx: Double, _ fy: Double) -> CGPoint { view.toFrame(fx, fy) }
 
     private func toFraction(_ p: CGPoint) -> (Double, Double) { view.toFraction(p) }
 
-    private func freePoint(_ c: ControlLayout.Control) -> CGPoint {
-        ZoneDrawing.freePoint(c, anchor: anchor(c), geometry: zone(c), view: view)
-    }
-
     /// Placements as stored in the layout, ignoring an in-progress drag.
-    private var basePlacements: [String: Placed] { computePlacements(includeLive: false) }
+    private var basePlacements: [String: Placed] { geo.basePlacements }
 
     /// User positions win; then column labels (stacked and pushed apart); then per-control offsets.
-    private var placements: [String: Placed] { computePlacements(includeLive: true) }
+    private var placements: [String: Placed] { geo.placements }
 
-    private func computePlacements(includeLive: Bool) -> [String: Placed] {
-        var out: [String: Placed] = [:]
-        for c in controls {
-            if let lx = c.labelX, let ly = c.labelY {
-                out[c.id] = Placed(anchor: toFrame(lx, ly), kind: c.labelAnchor ?? .center)
-            }
-        }
-        let gap: CGFloat = fontSize * 2
-        let cols = layout.labelColumns?[viewKey]
-        for side in ["left", "right"] {
-            let members = controls.filter { $0.labelSide == side && out[$0.id] == nil }
-            guard !members.isEmpty, let cols else { continue }
-            let x = origin.x + (side == "left" ? cols.left : cols.right) * size.width
-            for m in ZoneDrawing.columnYs(members.map { (id: $0.id, anchorY: anchor($0).y) }, view: view, gap: gap) {
-                out[m.id] = Placed(anchor: CGPoint(x: x, y: m.y), kind: side == "left" ? .trailing : .leading)
-            }
-        }
-        for c in controls where out[c.id] == nil { out[c.id] = Placed(anchor: freePoint(c), kind: .center) }
-        if includeLive {
-            for (id, live) in editor.liveAnchors where out[id] != nil { out[id]!.anchor = live }
-        }
-        return out
-    }
-
-    /// Where the leader meets the label: a side edge, or the bottom / top centre of the pill.
-    private func leaderEnd(_ c: ControlLayout.Control, _ p: Placed) -> CGPoint {
-        let rect = pillRect(c.id, p)
-        if let dx = c.leaderEndDx, let dy = c.leaderEndDy {
-            return CGPoint(x: rect.midX + dx * rect.width, y: rect.midY + dy * rect.height)
-        }
-        let ctr = point(c)
-        var attach = c.leaderAttach ?? "auto"
-        if attach == "auto" {
-            let dx = ctr.x - rect.midX, dy = ctr.y - rect.midY
-            attach = abs(dy) > abs(dx) ? (dy > 0 ? "below" : "above") : "side"
-        }
-        switch attach {
-        case "below": return CGPoint(x: rect.midX, y: rect.maxY + 2)
-        case "above": return CGPoint(x: rect.midX, y: rect.minY - 2)
-        default:
-            return ctr.x < rect.midX ? CGPoint(x: rect.minX - 2, y: rect.midY) : CGPoint(x: rect.maxX + 2, y: rect.midY)
-        }
-    }
-
-    /// Where the leader meets the control: the hand-set target, or the control centre (trimmed to the
-    /// hotspot edge in `leaderPoints`).
-    private func targetPoint(_ c: ControlLayout.Control) -> CGPoint? {
-        guard let dx = c.leaderTargetDx, let dy = c.leaderTargetDy else { return nil }
-        let a = anchor(c)
-        return toFrame(a.x + dx, a.y + dy)
-    }
-
-    private func corners(_ c: ControlLayout.Control, _ p: Placed) -> [CGPoint] {
-        if let l = c.leader { return l.compactMap { $0.count == 2 ? toFrame($0[0], $0[1]) : nil } }
-        return presetCorners(c, p)
-    }
-
-    /// Orthogonal presets: horizontal from the label, vertical into the control (or the other way round
-    /// when the label is mostly above / below the control). Two corners put a vertical middle segment in.
-    private func presetCorners(_ c: ControlLayout.Control, _ p: Placed) -> [CGPoint] {
-        guard let preset = c.leaderPreset else { return [] }
-        let e = leaderEnd(c, p), ctr = targetPoint(c) ?? point(c)
-        let byGeometry = abs(e.x - ctr.x) >= abs(e.y - ctr.y)
-        let horizontal: Bool
-        switch c.leaderOrientation {
-        case "hFirst": horizontal = true
-        case "vFirst": horizontal = false
-        case "flip": horizontal = !byGeometry
-        default: horizontal = byGeometry
-        }
-        switch preset {
-        case "oneCorner":
-            return [horizontal ? CGPoint(x: ctr.x, y: e.y) : CGPoint(x: e.x, y: ctr.y)]
-        case "twoCorners":
-            if horizontal {
-                let m = (e.x + ctr.x) / 2
-                return [CGPoint(x: m, y: e.y), CGPoint(x: m, y: ctr.y)]
-            } else {
-                let m = (e.y + ctr.y) / 2
-                return [CGPoint(x: e.x, y: m), CGPoint(x: ctr.x, y: m)]
-            }
-        default:
-            return []
-        }
-    }
+    private func corners(_ c: ControlLayout.Control, _ p: Placed) -> [CGPoint] { geo.corners(c, p) }
 
     /// Turn a preset into explicit corners so they can be edited individually.
     private func materializeCorners(_ c: ControlLayout.Control, _ p: Placed) {
@@ -770,14 +631,7 @@ private struct CalloutLayer: View {
     }
 
     /// Points of the leader polyline: control edge, corners, label.
-    private func leaderPoints(_ c: ControlLayout.Control, _ p: Placed) -> [CGPoint] {
-        let cs = corners(c, p)
-        let end = leaderEnd(c, p)
-        if let t = targetPoint(c) { return [t] + cs + [end] }
-        let start = ZoneDrawing.leaderStart(geometry: zone(c), view: view, centre: point(c), toward: cs.first ?? end,
-                                            legacyRadius: layout.radius(of: c))
-        return [start] + cs + [end]
-    }
+    private func leaderPoints(_ c: ControlLayout.Control, _ p: Placed) -> [CGPoint] { geo.leaderPoints(c, p) }
 
     /// Drag the point where the leader meets the label; stored relative to the pill so it survives resizes.
     private func moveEnd(_ c: ControlLayout.Control, _ p: Placed, to pt: CGPoint) {
@@ -829,12 +683,7 @@ private struct CalloutLayer: View {
     }
 
     /// Rendered rectangle of a label pill (frame coordinates).
-    private func pillRect(_ id: String, _ p: Placed) -> CGRect {
-        let sz = editor.pillSizes[id] ?? CGSize(width: 40, height: 16)
-        let x: CGFloat
-        switch p.kind { case .center: x = p.anchor.x - sz.width / 2; case .leading: x = p.anchor.x; case .trailing: x = p.anchor.x - sz.width }
-        return CGRect(x: x, y: p.anchor.y - sz.height / 2, width: sz.width, height: sz.height)
-    }
+    private func pillRect(_ id: String, _ p: Placed) -> CGRect { geo.pillRect(id, p) }
 
     private func leftEdge(_ id: String, _ p: Placed) -> CGFloat {
         let w = editor.pillSizes[id]?.width ?? 40

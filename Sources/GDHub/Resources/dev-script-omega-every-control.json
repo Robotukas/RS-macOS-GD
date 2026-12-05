@@ -70,261 +70,337 @@
       "controls" : [
 
       ],
-      "detail" : "If nothing happens, wait: this step moves on by itself after 10 s.",
+      "detail" : "",
       "expect" : {
         "noPressSeconds" : 10
       },
       "id" : "dpad-up",
       "kind" : "listen",
       "seconds" : 3,
+      "shows" : [
+        "dpad_up"
+      ],
       "title" : "Press D-pad up once, then let go"
     },
     {
       "controls" : [
 
       ],
-      "detail" : "If nothing happens, wait: this step moves on by itself after 10 s.",
+      "detail" : "",
       "expect" : {
         "noPressSeconds" : 10
       },
       "id" : "dpad-right",
       "kind" : "listen",
       "seconds" : 3,
+      "shows" : [
+        "dpad_right"
+      ],
       "title" : "Press D-pad right once, then let go"
     },
     {
       "controls" : [
 
       ],
-      "detail" : "If nothing happens, wait: this step moves on by itself after 10 s.",
+      "detail" : "",
       "expect" : {
         "noPressSeconds" : 10
       },
       "id" : "dpad-down",
       "kind" : "listen",
       "seconds" : 3,
+      "shows" : [
+        "dpad_down"
+      ],
       "title" : "Press D-pad down once, then let go"
     },
     {
       "controls" : [
 
       ],
-      "detail" : "If nothing happens, wait: this step moves on by itself after 10 s.",
+      "detail" : "",
       "expect" : {
         "noPressSeconds" : 10
       },
       "id" : "dpad-left",
       "kind" : "listen",
       "seconds" : 3,
+      "shows" : [
+        "dpad_left"
+      ],
       "title" : "Press D-pad left once, then let go"
     },
     {
       "controls" : [
 
       ],
-      "detail" : "If nothing happens, wait: this step moves on by itself after 10 s.",
+      "detail" : "",
       "expect" : {
         "noPressSeconds" : 10
       },
       "id" : "cross",
       "kind" : "listen",
       "seconds" : 3,
+      "shows" : [
+        "a"
+      ],
       "title" : "Press ✕ (Cross) once, then let go"
     },
     {
       "controls" : [
 
       ],
-      "detail" : "If nothing happens, wait: this step moves on by itself after 10 s.",
+      "detail" : "",
       "expect" : {
         "noPressSeconds" : 10
       },
       "id" : "circle",
       "kind" : "listen",
       "seconds" : 3,
+      "shows" : [
+        "b"
+      ],
       "title" : "Press ○ (Circle) once, then let go"
     },
     {
       "controls" : [
 
       ],
-      "detail" : "If nothing happens, wait: this step moves on by itself after 10 s.",
+      "detail" : "",
       "expect" : {
         "noPressSeconds" : 10
       },
       "id" : "square",
       "kind" : "listen",
       "seconds" : 3,
+      "shows" : [
+        "x"
+      ],
       "title" : "Press □ (Square) once, then let go"
     },
     {
       "controls" : [
 
       ],
-      "detail" : "If nothing happens, wait: this step moves on by itself after 10 s.",
+      "detail" : "",
       "expect" : {
         "noPressSeconds" : 10
       },
       "id" : "triangle",
       "kind" : "listen",
       "seconds" : 3,
+      "shows" : [
+        "y"
+      ],
       "title" : "Press △ (Triangle) once, then let go"
     },
     {
       "controls" : [
 
       ],
-      "detail" : "If nothing happens, wait: this step moves on by itself after 10 s.",
+      "detail" : "",
       "expect" : {
         "noPressSeconds" : 10
       },
       "id" : "l1",
       "kind" : "listen",
       "seconds" : 3,
+      "shows" : [
+        "lb"
+      ],
       "title" : "Press L1 once, then let go"
     },
     {
       "controls" : [
 
       ],
-      "detail" : "If nothing happens, wait: this step moves on by itself after 10 s.",
+      "detail" : "",
       "expect" : {
         "noPressSeconds" : 10
       },
       "id" : "r1",
       "kind" : "listen",
       "seconds" : 3,
+      "shows" : [
+        "rb"
+      ],
       "title" : "Press R1 once, then let go"
     },
     {
       "controls" : [
 
       ],
-      "detail" : "If nothing happens, wait: this step moves on by itself after 10 s.",
+      "detail" : "",
       "expect" : {
         "noPressSeconds" : 10
       },
       "id" : "l2",
       "kind" : "listen",
       "seconds" : 3,
+      "shows" : [
+        "lt"
+      ],
       "title" : "Pull L2 all the way, then let go"
     },
     {
       "controls" : [
 
       ],
-      "detail" : "If nothing happens, wait: this step moves on by itself after 10 s.",
+      "detail" : "",
       "expect" : {
         "noPressSeconds" : 10
       },
       "id" : "r2",
       "kind" : "listen",
       "seconds" : 3,
+      "shows" : [
+        "rt"
+      ],
       "title" : "Pull R2 all the way, then let go"
     },
     {
       "controls" : [
 
       ],
-      "detail" : "Skip if your controller has no trigger stops or you answered No. If nothing happens, wait: this step moves on by itself after 10 s.",
+      "detail" : "Skip if your controller has no trigger stops or you answered No.",
       "expect" : {
         "noPressSeconds" : 10
       },
       "id" : "l2-stop",
       "kind" : "listen",
       "seconds" : 3,
+      "shows" : [
+        "lt"
+      ],
       "title" : "With the trigger stop switched on, pull L2 all the way, then let go"
     },
     {
       "controls" : [
 
       ],
-      "detail" : "Skip if your controller has no trigger stops or you answered No. If nothing happens, wait: this step moves on by itself after 10 s.",
+      "detail" : "Skip if your controller has no trigger stops or you answered No.",
       "expect" : {
         "noPressSeconds" : 10
       },
       "id" : "r2-stop",
       "kind" : "listen",
       "seconds" : 3,
+      "shows" : [
+        "rt"
+      ],
       "title" : "With the trigger stop switched on, pull R2 all the way, then let go"
     },
     {
       "controls" : [
 
       ],
-      "detail" : "If nothing happens, wait: this step moves on by itself after 10 s.",
+      "detail" : "",
       "expect" : {
         "noPressSeconds" : 10
       },
       "id" : "l3",
       "kind" : "listen",
       "seconds" : 3,
+      "shows" : [
+        "l3"
+      ],
       "title" : "Press the left stick in, then let go"
     },
     {
       "controls" : [
 
       ],
-      "detail" : "If nothing happens, wait: this step moves on by itself after 10 s.",
+      "detail" : "",
       "expect" : {
         "noPressSeconds" : 10
       },
       "id" : "r3",
       "kind" : "listen",
       "seconds" : 3,
+      "shows" : [
+        "r3"
+      ],
       "title" : "Press the right stick in, then let go"
     },
     {
       "controls" : [
 
       ],
-      "detail" : "If nothing happens, wait: this step moves on by itself after 10 s.",
+      "detail" : "",
       "expect" : {
         "noPressSeconds" : 10
       },
       "id" : "create",
       "kind" : "listen",
       "seconds" : 3,
+      "shows" : [
+        "view"
+      ],
       "title" : "Press Create once, then let go"
     },
     {
       "controls" : [
 
       ],
-      "detail" : "If nothing happens, wait: this step moves on by itself after 10 s.",
+      "detail" : "",
       "expect" : {
         "noPressSeconds" : 10
       },
       "id" : "options",
       "kind" : "listen",
       "seconds" : 3,
+      "shows" : [
+        "menu"
+      ],
       "title" : "Press Options once, then let go"
     },
     {
       "controls" : [
 
       ],
-      "detail" : "If nothing happens, wait: this step moves on by itself after 10 s.",
+      "detail" : "",
       "expect" : {
         "noPressSeconds" : 10
       },
       "id" : "ps",
       "kind" : "listen",
       "seconds" : 3,
+      "shows" : [
+        "start"
+      ],
       "title" : "Press PS once, briefly"
     },
     {
       "controls" : [
 
       ],
-      "detail" : "If nothing happens, wait: this step moves on by itself after 10 s.",
+      "detail" : "",
       "expect" : {
         "noPressSeconds" : 10
       },
-      "id" : "touchpad-click",
+      "id" : "touchpad-left",
       "kind" : "listen",
       "seconds" : 3,
-      "title" : "Press the touchpad down once"
+      "shows" : [
+        "touchpad_left"
+      ],
+      "title" : "Press the left side of the touchpad down once"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "",
+      "expect" : {
+        "noPressSeconds" : 10
+      },
+      "id" : "touchpad-right",
+      "kind" : "listen",
+      "seconds" : 3,
+      "shows" : [
+        "touchpad_right"
+      ],
+      "title" : "Press the right side of the touchpad down once"
     },
     {
       "controls" : [
@@ -367,13 +443,16 @@
       "controls" : [
 
       ],
-      "detail" : "Skip if it is removed. The paddles are named as seen from the back. If nothing happens, wait: this step moves on by itself after 10 s.",
+      "detail" : "Skip if it is removed. The paddles are named as seen from the back.",
       "expect" : {
         "noPressSeconds" : 10
       },
       "id" : "press-outer-left",
       "kind" : "listen",
       "seconds" : 3,
+      "shows" : [
+        "paddle_outer_left"
+      ],
       "title" : "Press the outer left paddle once"
     },
     {
@@ -397,13 +476,16 @@
       "controls" : [
 
       ],
-      "detail" : "Skip if it is removed. The paddles are named as seen from the back. If nothing happens, wait: this step moves on by itself after 10 s.",
+      "detail" : "Skip if it is removed. The paddles are named as seen from the back.",
       "expect" : {
         "noPressSeconds" : 10
       },
       "id" : "press-inner-left",
       "kind" : "listen",
       "seconds" : 3,
+      "shows" : [
+        "paddle_inner_left"
+      ],
       "title" : "Press the inner left paddle once"
     },
     {
@@ -427,13 +509,16 @@
       "controls" : [
 
       ],
-      "detail" : "Skip if it is removed. The paddles are named as seen from the back. If nothing happens, wait: this step moves on by itself after 10 s.",
+      "detail" : "Skip if it is removed. The paddles are named as seen from the back.",
       "expect" : {
         "noPressSeconds" : 10
       },
       "id" : "press-inner-right",
       "kind" : "listen",
       "seconds" : 3,
+      "shows" : [
+        "paddle_inner_right"
+      ],
       "title" : "Press the inner right paddle once"
     },
     {
@@ -457,13 +542,16 @@
       "controls" : [
 
       ],
-      "detail" : "Skip if it is removed. The paddles are named as seen from the back. If nothing happens, wait: this step moves on by itself after 10 s.",
+      "detail" : "Skip if it is removed. The paddles are named as seen from the back.",
       "expect" : {
         "noPressSeconds" : 10
       },
       "id" : "press-outer-right",
       "kind" : "listen",
       "seconds" : 3,
+      "shows" : [
+        "paddle_outer_right"
+      ],
       "title" : "Press the outer right paddle once"
     },
     {
@@ -487,13 +575,16 @@
       "controls" : [
 
       ],
-      "detail" : "Skip if it is removed. If nothing happens, wait: this step moves on by itself after 10 s.",
+      "detail" : "Skip if it is removed.",
       "expect" : {
         "noPressSeconds" : 10
       },
       "id" : "press-side-left",
       "kind" : "listen",
       "seconds" : 3,
+      "shows" : [
+        "sax_left"
+      ],
       "title" : "Press the left side button once"
     },
     {
@@ -517,26 +608,32 @@
       "controls" : [
 
       ],
-      "detail" : "Skip if it is removed. If nothing happens, wait: this step moves on by itself after 10 s.",
+      "detail" : "Skip if it is removed.",
       "expect" : {
         "noPressSeconds" : 10
       },
       "id" : "press-side-right",
       "kind" : "listen",
       "seconds" : 3,
+      "shows" : [
+        "sax_right"
+      ],
       "title" : "Press the right side button once"
     },
     {
       "controls" : [
 
       ],
-      "detail" : "If nothing happens, wait: this step moves on by itself after 10 s.",
+      "detail" : "",
       "expect" : {
         "noPressSeconds" : 10
       },
       "id" : "g1",
       "kind" : "listen",
       "seconds" : 3,
+      "shows" : [
+        "g1"
+      ],
       "title" : "Press G1 once"
     },
     {
@@ -569,13 +666,16 @@
       "controls" : [
 
       ],
-      "detail" : "If nothing happens, wait: this step moves on by itself after 10 s.",
+      "detail" : "",
       "expect" : {
         "noPressSeconds" : 10
       },
       "id" : "g2",
       "kind" : "listen",
       "seconds" : 3,
+      "shows" : [
+        "g2"
+      ],
       "title" : "Press G2 once"
     },
     {
@@ -608,13 +708,16 @@
       "controls" : [
 
       ],
-      "detail" : "If nothing happens, wait: this step moves on by itself after 10 s.",
+      "detail" : "",
       "expect" : {
         "noPressSeconds" : 10
       },
       "id" : "g3",
       "kind" : "listen",
       "seconds" : 3,
+      "shows" : [
+        "g3"
+      ],
       "title" : "Press G3 once"
     },
     {
@@ -647,13 +750,16 @@
       "controls" : [
 
       ],
-      "detail" : "If nothing happens, wait: this step moves on by itself after 10 s.",
+      "detail" : "",
       "expect" : {
         "noPressSeconds" : 10
       },
       "id" : "g4",
       "kind" : "listen",
       "seconds" : 3,
+      "shows" : [
+        "g4"
+      ],
       "title" : "Press G4 once"
     },
     {
@@ -686,13 +792,16 @@
       "controls" : [
 
       ],
-      "detail" : "If nothing happens, wait: this step moves on by itself after 10 s.",
+      "detail" : "",
       "expect" : {
         "noPressSeconds" : 10
       },
       "id" : "g5",
       "kind" : "listen",
       "seconds" : 3,
+      "shows" : [
+        "g5"
+      ],
       "title" : "Press G5 once"
     },
     {
@@ -742,7 +851,7 @@
       "controls" : [
 
       ],
-      "detail" : "Skip if there is no other button. If nothing happens, wait: this step moves on by itself after 10 s.",
+      "detail" : "Skip if there is no other button.",
       "expect" : {
         "noPressSeconds" : 10
       },
@@ -755,13 +864,16 @@
       "controls" : [
 
       ],
-      "detail" : "If nothing happens, wait: this step moves on by itself after 10 s.",
+      "detail" : "",
       "expect" : {
         "noPressSeconds" : 10
       },
       "id" : "profile",
       "kind" : "listen",
       "seconds" : 3,
+      "shows" : [
+        "profile"
+      ],
       "title" : "Press the Profile button once"
     },
     {
@@ -794,13 +906,16 @@
       "controls" : [
 
       ],
-      "detail" : "Press it as many times as it takes. If nothing happens, wait: this step moves on by itself after 30 s.",
+      "detail" : "Press it as many times as it takes.",
       "expect" : {
         "noPressSeconds" : 30
       },
       "id" : "profile-back",
       "kind" : "listen",
       "seconds" : 3,
+      "shows" : [
+        "profile"
+      ],
       "title" : "Press the Profile button until the light is the colour it was at the start"
     },
     {

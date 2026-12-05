@@ -94,18 +94,121 @@ final class OmegaTemplatesTests: XCTestCase {
         XCTAssertEqual(every.steps.first { $0.id == "cross" }?.expect?.noPressSeconds, 10)
     }
 
-    func testEveryWaitingStepSaysItsOwnTimeout() throws {
+    /// The template no longer says "If nothing happens, wait: this step moves on by itself after N s." (the run core adds its own sentence to
+    /// a listen step's detail, so the words were there twice). The real core is run on each waiting step and says it once, with that step's time.
+    func testNoWaitingStepSaysItsOwnTimeoutAndTheRunCoreSaysItOnceWithTheStepsTime() throws {
         var seen = Set<Double>()
         for t in omega {
             for s in t.steps where s.kind == "listen" {
+                XCTAssertFalse(s.detail.contains("moves on by itself"), "\(t.id) \(s.id): \(s.detail)")
+                XCTAssertFalse(s.detail.contains("wait:"), "\(t.id) \(s.id): \(s.detail)")
                 guard let wait = s.expect?.noPressSeconds, s.expect?.learnNoise != true else { continue }
-                let said = try XCTUnwrap(s.detail.range(of: #"after (\d+) s\."#, options: .regularExpression), "\(t.id) \(s.id): no timeout in the detail")
-                let n = Double(s.detail[said].dropFirst(6).prefix { $0.isNumber })
-                XCTAssertEqual(n, wait, "\(t.id) \(s.id): says \(String(describing: n)) s, waits \(wait) s")
+                let rig = ListenRig()
+                rig.start(ListenFixtures.template([s]))
+                rig.advance(2600, every: 20)
+                let detail = try XCTUnwrap(rig.instruction).detail
+                let sentence = "If nothing is pressed, this step moves on by itself when the ring runs out (\(Int(wait)) s)."
+                XCTAssertEqual(detail.components(separatedBy: sentence).count - 1, 1, "\(t.id) \(s.id): \(detail)")
+                XCTAssertEqual(detail.components(separatedBy: "moves on by itself").count - 1, 1, "\(t.id) \(s.id): \(detail)")
                 seen.insert(wait)
             }
         }
         XCTAssertEqual(seen, [10, 15, 30])
+    }
+
+    // MARK: shows (the drawing lights the control a step asks for)
+
+    private func shows(_ t: DevTemplate) -> [String: [String]] {
+        Dictionary(uniqueKeysWithValues: t.steps.compactMap { s in s.shows.map { (s.id, $0) } })
+    }
+
+    func testEveryPressStepOfEveryRowShowsItsControlExceptTheOtherButton() {
+        for t in omega {
+            for s in t.steps where s.kind == "listen" && s.expect?.noPressSeconds != nil && s.expect?.learnNoise != true {
+                if s.id == "other-press" { XCTAssertNil(s.shows, "an unknown button has nothing to light"); continue }
+                XCTAssertEqual(s.shows?.count, 1, "\(t.id) \(s.id) shows one control")
+            }
+            for s in t.steps where s.kind == "ask" { XCTAssertNil(s.shows, "\(t.id) \(s.id): a question lights nothing") }
+        }
+    }
+
+    func testOmega2ShowsTheRightControlOnEveryStepAndHasTwoTouchpadSteps() throws {
+        let t = omega[1]
+        XCTAssertEqual(t.steps.count, 54)
+        XCTAssertNil(t.steps.first { $0.id == "touchpad-click" }, "the one click step is two now")
+        let at = try XCTUnwrap(t.steps.firstIndex { $0.id == "touchpad-left" })
+        XCTAssertEqual(t.steps[at].title, "Press the left side of the touchpad down once")
+        XCTAssertEqual(t.steps[at + 1].id, "touchpad-right")
+        XCTAssertEqual(t.steps[at + 1].title, "Press the right side of the touchpad down once")
+        XCTAssertEqual(t.steps[at - 1].id, "ps")
+        XCTAssertEqual(t.steps[at + 2].id, "touch-one", "the slides follow the clicks")
+        let want: [String: [String]] = [
+            "dpad-up": ["dpad_up"], "dpad-right": ["dpad_right"], "dpad-down": ["dpad_down"], "dpad-left": ["dpad_left"],
+            "cross": ["a"], "circle": ["b"], "square": ["x"], "triangle": ["y"], "l1": ["lb"], "r1": ["rb"], "l2": ["lt"], "r2": ["rt"],
+            "l2-stop": ["lt"], "r2-stop": ["rt"], "l3": ["l3"], "r3": ["r3"], "create": ["view"], "options": ["menu"], "ps": ["start"],
+            "touchpad-left": ["touchpad_left"], "touchpad-right": ["touchpad_right"],
+            "press-outer-left": ["paddle_outer_left"], "press-inner-left": ["paddle_inner_left"],
+            "press-inner-right": ["paddle_inner_right"], "press-outer-right": ["paddle_outer_right"],
+            "press-side-left": ["sax_left"], "press-side-right": ["sax_right"],
+            "g1": ["g1"], "g2": ["g2"], "g3": ["g3"], "g4": ["g4"], "g5": ["g5"], "profile": ["profile"], "profile-back": ["profile"]]
+        XCTAssertEqual(shows(t), want)
+        XCTAssertNil(t.steps.first { $0.id == "touch-one" }?.shows)
+    }
+
+    func testOmega1And3And4And5ShowTheirControls() {
+        XCTAssertEqual(shows(omega[0]), ["ps-once": ["start"], "left-circle": ["left_stick"], "right-circle": ["right_stick"],
+                                         "l2-pull": ["lt"], "r2-pull": ["rt"]])
+        let three = shows(omega[2])
+        XCTAssertEqual(three["r1-outer-left"], ["paddle_outer_left"])
+        XCTAssertEqual(three["r1-outer-left-held"], ["a", "paddle_outer_left"], "hold ✕ and press the paddle shows both")
+        XCTAssertEqual(three["r3-side-right-held"], ["a", "sax_right"])
+        XCTAssertEqual(three["r2-profile"], ["profile"])
+        XCTAssertEqual(three["profile-back"], ["profile"])
+        XCTAssertEqual(three.count, 3 * 12 + 2 + 1)
+        XCTAssertEqual(shows(omega[3]), ["hold-l1": ["lb"]])
+        XCTAssertEqual(shows(omega[5]).count, 0)
+        XCTAssertEqual(shows(omega[4]), ["cross": ["a"], "l2": ["lt"], "paddle": ["paddle_outer_left"], "g1": ["g1"]])
+    }
+
+    func testEveryShownControlIsInTheOmegasBundledLayoutAndTheRowsValidateClean() throws {
+        let drawing = try XCTUnwrap(ControlLayout.loadBundled(forDevice: DevBuiltins.omegaID))
+        for t in omega {
+            for s in t.steps { for id in s.shows ?? [] { XCTAssertNotNil(drawing.control(id: id), "\(t.id) \(s.id): \(id)") } }
+            XCTAssertEqual(t.validation(layout: nil, hardware: .empty, lights: .empty).errors, [], t.id)
+        }
+    }
+
+    func testShowsIsValidatedAgainstTheDevicesBundledLayoutAndOnlyOnListeningRows() {
+        func template(_ shows: [String]?, listening: Bool = true) -> DevTemplate {
+            var step = DevStep(id: "s", kind: listening ? .listen : .digital, controls: listening ? [] : ["a"], title: "t", seconds: 3)
+            step.shows = shows
+            return DevTemplate(id: "x", title: "x", device: DevBuiltins.omegaID,
+                               match: listening ? DevMatch(vendorId: 0x1b1c, productIds: [0x3a29]) : nil, steps: [step])
+        }
+        func errors(_ t: DevTemplate) -> [String] { t.validation(layout: listening(t) ? nil : layout, hardware: .empty, lights: .empty).errors }
+        func listening(_ t: DevTemplate) -> Bool { t.isListening }
+        XCTAssertEqual(errors(template(["touchpad_left"])), [])
+        XCTAssertEqual(errors(template(nil)), [])
+        XCTAssertTrue(errors(template(["nope"])).contains { $0.contains("unknown control nope") }, "\(errors(template(["nope"])))")
+        XCTAssertTrue(errors(template(["a", "a"])).contains { $0.contains("twice") })
+        XCTAssertTrue(errors(template([])).contains { $0.contains("empty") })
+        // An ordinary template has no use for it.
+        var plain = template(["a"], listening: false)
+        plain.device = nil
+        XCTAssertTrue(errors(plain).contains { $0.contains("shows belongs to a listening template") }, "\(errors(plain))")
+    }
+
+    func testAStepWithoutShowsKeepsItsBytesAndOneWithShowsRoundTrips() throws {
+        let plain = DevStep(id: "a", kind: .listen, title: "t", seconds: 3)
+        let text = String(decoding: try JSONEncoder().encode(plain), as: UTF8.self)
+        XCTAssertFalse(text.contains("shows"), text)
+        var with = plain
+        with.shows = ["a", "b"]
+        let back = try JSONDecoder().decode(DevStep.self, from: JSONEncoder().encode(with))
+        XCTAssertEqual(back.shows, ["a", "b"])
+        XCTAssertNil(try JSONDecoder().decode(DevStep.self, from: JSONEncoder().encode(plain)).shows)
+        // No Envision row and no row of "Every controller" has one.
+        for t in DevBuiltins.generate(layout: layout) { XCTAssertFalse(t.steps.contains { $0.shows != nil }, t.id) }
     }
 
     func testOmega1HasTheBriefsStepsInOrder() {

@@ -50,10 +50,25 @@ final class ListedDevice: ObservableObject, Identifiable {
     /// How the session is made. nil = the real one; tests set it to give the session fakes for the raw tap and the USB watcher.
     var developerSessionFactory: (@MainActor (ListedDevice, DriverManager) -> DevSession)?
 
+    /// The device's drawing, when the app bundles one for it (`<id>-layout.json`, found by that name and nothing else), and one zone
+    /// geometry per control worked out once. Read-only: nothing on the page changes either of them.
+    let layout: ControlLayout?
+    let zoneGeometry: [String: ZoneGeometry]
+
     nonisolated var id: String { description.id }
     var displayName: String { description.displayName }
 
-    init(description: DeviceDescription) { self.description = description }
+    /// A listed device with the bundled drawing of its id, if there is one.
+    convenience init(description: DeviceDescription) {
+        self.init(description: description, layout: ControlLayout.loadBundled(forDevice: description.id))
+    }
+
+    /// A listed device with the given drawing (nil: none; the page says so in words). Tests use this one.
+    init(description: DeviceDescription, layout: ControlLayout?) {
+        self.description = description
+        self.layout = layout
+        self.zoneGeometry = ZoneGeometry.cache(for: layout)
+    }
 
     /// Switches Developer mode on for this device. Refused (false) while it is on or when there is no driver manager.
     @discardableResult

@@ -15,8 +15,8 @@ struct ListedDeviceRow: View {
     }
 }
 
-/// The page of a listed device that has no drawing and no decoding yet. It reads only the description and the status, so any
-/// registered device gets it.
+/// The page of a listed device that has no decoding yet. It reads the description, the status and, when the app bundles one for the device
+/// (`<id>-layout.json`), its drawing, read-only; so any registered device gets it.
 struct ListedDeviceScreen: View {
     @ObservedObject var device: ListedDevice
     /// GDHub ▸ Developer: while it is off nothing of Developer mode shows (hidden, not greyed).
@@ -33,7 +33,7 @@ struct ListedDeviceScreen: View {
                 DevPanel(session: dev, onDone: { device.endDeveloper() })
                     .layoutPriority(2)
             }
-            // No drawing yet: during a listening run the step's words take its place, otherwise the plain status text.
+            // The device's drawing when it has one; otherwise, during a listening run, the step's words take its place, else the plain status text.
             areaOfTheDrawing
                 .frame(minHeight: developer && device.dev != nil ? 140 : 0, maxHeight: .infinity, alignment: .topLeading)
             if developer, let dev = device.dev, dev.finishedWithResults || !dev.rows.isEmpty {
@@ -48,7 +48,11 @@ struct ListedDeviceScreen: View {
     }
 
     @ViewBuilder private var areaOfTheDrawing: some View {
-        if developer, let dev = device.dev, dev.isRunning, dev.isListeningRun {
+        if let layout = device.layout {
+            // The device's bundled drawing, read-only. During a listening run the step's words are the instruction box's above,
+            // so what is left of them here is one line of what was seen.
+            ListedDrawingArea(device: device, layout: layout)
+        } else if developer, let dev = device.dev, dev.isRunning, dev.isListeningRun {
             // Like the drawing's GeometryReader on the Envision's page, a scroll view has no minimum height of its own, so the area
             // is as high as the window leaves it (at least 140) and the words scroll when they do not fit, never the page.
             ScrollView(.vertical) { DevListenWords(session: dev) }
@@ -83,4 +87,46 @@ struct ListedDeviceScreen: View {
 extension ListedDeviceStatus {
     /// Grey while disconnected, orange (the Envision row's "receiver idle" colour) while plugged in.
     var dotColor: Color { isPluggedIn ? .orange : .gray }
+}
+
+/// The area of the drawing when the device has one: the view tabs, the drawing (marked by a Developer step), and in a listening run one
+/// line of what was seen. The tab is remembered per device.
+private struct ListedDrawingArea: View {
+    @ObservedObject var device: ListedDevice
+    let layout: ControlLayout
+    @AppStorage private var savedTab: String
+    @AppStorage(DeveloperSetting.key) private var developer = false
+
+    init(device: ListedDevice, layout: ControlLayout) {
+        self.device = device
+        self.layout = layout
+        _savedTab = AppStorage(wrappedValue: ViewTab.all.rawValue, "listedDrawingTab.\(device.id)")
+    }
+
+    var body: some View {
+        VStack(spacing: 6) {
+            DevObserved(session: developer ? device.dev : nil) { overlay in
+                VStack(spacing: 6) {
+                    ZStack {
+                        LayoutTabPicker(tab: SwiftUI.Binding<ViewTab>(get: { ViewTab(rawValue: savedTab) ?? .all },
+                                                                       set: { savedTab = $0.rawValue }),
+                                        runChoosesViews: overlay?.isRunning ?? false)
+                        HStack {
+                            Spacer(minLength: 0)
+                            if developer, device.dev == nil {
+                                Button("Developer") { device.beginDeveloper() }
+                                    .help("Developer mode for this controller: the template picker and the run panel")
+                                    .accessibilityIdentifier("listed.developer")
+                            }
+                        }
+                        .padding(.horizontal, 20)
+                    }
+                    LayoutDrawingView(layout: layout, zoneGeometry: device.zoneGeometry, overlay: overlay,
+                                      tab: ViewTab(rawValue: savedTab) ?? .all)
+                }
+            }
+            if developer, let dev = device.dev { DevSeenLine(session: dev) }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
 }

@@ -126,7 +126,7 @@ struct DevResolvedStep: Equatable {
     /// The steps of a listening template: no control, no expectation, no skip. A question's answers are its own list.
     static func listening(template: DevTemplate) -> [DevResolvedStep] {
         template.steps.map { step in
-            var r = DevResolvedStep(step: step, expected: DevExpectedItems(), wanted: [], linked: [])
+            var r = DevResolvedStep(step: step, expected: DevExpectedItems(), wanted: step.shows ?? [], linked: [])
             if step.devKind == .ask {
                 r.choices = step.isConsentAsk ? DevChoices.consentAnswers : (step.expect?.choices?.answers(lights: .empty) ?? [])
             }
@@ -2946,7 +2946,8 @@ struct DevRunCore {
             case .inconclusive, .invalid: h = .inconclusive
             case .recorded: h = Self.noPressRecorded(results[pass][i], kind: st.step.devKind) ? .inconclusive : .recorded
             }
-            for cid in st.step.controls { map[cid] = h }
+            // A listening step names the controls it asks for in `shows`; they keep the step's colour like any control does.
+            for cid in st.step.controls + (st.step.shows ?? []) { map[cid] = h }
         }
         var idx: Int?
         switch state {
