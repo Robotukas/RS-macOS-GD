@@ -129,13 +129,12 @@ li{margin:5px 0}
 <p class="lead">What changes on screen before the Omega has its own drawing. The left side lists the Omega as a second controller as soon as its receiver is plugged in. First GDHub only listens to it in a few Developer rows (it sends it nothing). Then the Omega drives GDHub's game pad. Its own drawing comes later, with mockup B. Everything is drawn from your own window and layout. The buttons in the dashed boxes change the example.</p>
 
 <h2 id="s1">1. The Developer picker, one list per controller</h2>
-<p>The picker shows the rows of the controller selected on the left. The Omega's list starts at 1. The Envision's list is as today: rows 1 to 24 and your own template at 25 keep their numbers. A row that has passed on both controllers moves to a group of its own, "Every controller", shown under each controller's rows. That group is empty at first, so it is not shown. In chat a row is named with its controller: "Omega 2. Every control, one by one (listen only)".</p>
+<p>The picker shows only the rows of the controller selected on the left. Developer mode has no controller switch of its own: the left side is the one place to choose, and the picker never lists the other controller's rows. Click a controller on the left to see. The Omega's list starts at 1. The Envision's list is as today: rows 1 to 24 and your own template at 25 keep their numbers. A row that has passed on both controllers moves to a group of its own, "Every controller", shown under each controller's rows. That group is empty at first, so it is not shown. In chat a row is named with its controller: "Omega 2. Every control, one by one (listen only)".</p>
 <div class="demo">
-  <div class="t">Try it</div>
-  <div class="row"><span class="lbl">Selected</span><span class="seg" id="pkSel"></span></div>
-  <div class="row"><span class="lbl">When</span><span class="seg" id="pkWhen"></span></div>
+  <div class="t">Try it (this switch is only in the mockup)</div>
+  <div class="row"><span class="lbl">Phase</span><span class="seg" id="pkWhen"></span></div>
 </div>
-<div class="scrollx"><div class="menu" id="picker"></div></div>
+<div class="win" id="win1"></div>
 <p class="small" id="pkNote"></p>
 
 <h2 id="s2">2. A listening row running</h2>
@@ -201,9 +200,9 @@ li{margin:5px 0}
   function winbar(t){return '<div class="winbar"><span class="dot"></span><span class="dot"></span><span class="dot"></span>&nbsp; '+esc(t)+'</div>';}
   var S={step:'cross',plug:'omega',last:'omega',pick:'last',sel:'omega',pk:'omega',when:'o1'};
 
-  function side(rows,sel){
+  function side(rows,sel,act){
     var h='<div class="side"><div class="sec">Devices</div>';
-    rows.forEach(function(r){h+='<div class="drow'+(r.id===sel?' sel':'')+'" data-a="sel" data-p="'+r.id+'"><span class="sd" style="background:'+r.col+'"></span><div><div class="nm">'+esc(r.name)+'</div><div class="st">'+esc(r.st)+'</div>'+(r.drives?'<div class="st" style="color:#8fe0ad">drives the game pad</div>':'')+'</div></div>';});
+    rows.forEach(function(r){h+='<div class="drow'+(r.id===sel?' sel':'')+'" data-a="'+(act||'sel')+'" data-p="'+r.id+'" style="cursor:pointer"><span class="sd" style="background:'+r.col+'"></span><div><div class="nm">'+esc(r.name)+'</div><div class="st">'+esc(r.st)+'</div>'+(r.drives?'<div class="st" style="color:#8fe0ad">drives the game pad</div>':'')+'</div></div>';});
     return h+'</div>';
   }
   // ---- 1. picker ----
@@ -213,22 +212,27 @@ li{margin:5px 0}
     if(S.pk==='omega'){
       var n=later?OMEGA.length:7;
       h+='<div class="hd">SCUF Omega</div>';
-      for(var i=0;i<n;i++) h+='<div class="it'+(i+1===S.cur?' on hl':'')+'">'+(i+1)+'. '+esc(OMEGA[i])+'<span class="tag new nw">new</span></div>';
+      for(var i=0;i<n;i++) h+='<div class="it'+(i+1===(S.cur||1)?' on hl':'')+'">'+(i+1)+'. '+esc(OMEGA[i])+'<span class="tag new nw">new</span></div>';
       if(later){ h+='<div class="hd">Every controller</div>'; GENERIC_EX.forEach(function(k,j){h+='<div class="it">'+(n+j+1)+'. '+esc(BUILTIN[k])+' <span class="tag ex nw">example</span></div>';}); }
       $('pkNote').innerHTML=later?'Later: the Omega’s playing rows (8 to 10) come in O3. The two rows under “Every controller” are examples of rows that have passed on both controllers.':'O1 and O2: only the Omega’s own seven listening rows. The Envision’s rows are not in this list.';
     } else {
       var own=[], k;
       for(k=0;k<BUILTIN.length;k++) if(!later||GENERIC_EX.indexOf(k)<0) own.push(BUILTIN[k]);
       h+='<div class="hd">SCUF Envision Pro</div>';
-      own.forEach(function(x,i){h+='<div class="it">'+(i+1)+'. '+esc(x)+'</div>';});
+      own.forEach(function(x,i){h+='<div class="it'+(i===0?' on hl':'')+'">'+(i+1)+'. '+esc(x)+'</div>';});
       var m=own.length;
       if(later){ h+='<div class="hd">Every controller</div>'; GENERIC_EX.forEach(function(k2,j){h+='<div class="it">'+(m+j+1)+'. '+esc(BUILTIN[k2])+' <span class="tag ex nw">example</span></div>';}); m+=GENERIC_EX.length; }
       h+='<div class="hd">Local</div><div class="it">'+(m+1)+'. '+esc(LOCAL)+'</div>';
       $('pkNote').innerHTML=later?'Later, as an example: when two rows have passed on both controllers they move to “Every controller”, and the Envision’s rows after them renumber once. HANDOFF records the old and new numbers.':'O1 and O2: exactly today’s list. Nothing moves.';
     }
-    $('picker').innerHTML=h;
-    var a=''; [['omega','SCUF Omega'],['envision','SCUF Envision Pro']].forEach(function(o){a+='<span class="tab'+(S.pk===o[0]?' on':'')+'" data-a="pk" data-p="'+o[0]+'">'+o[1]+'</span>';});
-    $('pkSel').innerHTML=a;
+    var rows=[{id:'envision',name:'SCUF Envision Pro',st:'Connected',col:'#39c16c'},{id:'omega',name:'SCUF Omega',st:later?'Connected':'Receiver plugged in',col:later?'#39c16c':'#ff9f40'}];
+    var w=winbar('GDHub')+'<div class="split">'+side(rows,S.pk,'pk')+'<div class="detail">';
+    w+='<div class="devbar"><div class="r1"><span class="lb">Driven by</span>';
+    if(S.pk==='omega') w+='<span class="pv">Listening only</span>';
+    else w+='<span class="seg"><span class="tab">App</span><span class="tab">App + driver check</span><span class="tab on">Driver</span></span>';
+    w+='<span style="width:1px;height:16px;background:#34343a"></span><span class="lb">Template</span><span class="pick" style="border-color:#3d6fd1">'+esc(S.pk==='omega'?(S.cur||1)+'. '+OMEGA[(S.cur||1)-1]:'1. '+BUILTIN[0])+' ▾</span><span class="sp"></span><span class="btn start">▶ Start</span><span class="btn">Developer ✓ Done</span></div></div>';
+    w+='<div class="scrollx" style="padding:0 10px"><div class="menu">'+h+'</div></div></div></div>';
+    $('win1').innerHTML=w;
     var b=''; [['o1','O1 and O2'],['later','Later (example)']].forEach(function(o){b+='<span class="tab'+(S.when===o[0]?' on':'')+'" data-a="when" data-p="'+o[0]+'">'+o[1]+'</span>';});
     $('pkWhen').innerHTML=b;
   }

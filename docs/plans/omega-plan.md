@@ -368,7 +368,7 @@ O1 adds a **generic listening tool**. No product id and no device name is in its
 - **Never the serial, never a write.** The tap and the watcher never read a serial number, and they contain none of the calls of safety rule 1. Source-scan tests pin both, the way `EngineIsolationTests` pins the engine. A test fails on any serial-like key in reports and fixtures.
 - **Template field `device`** (optional; nil = envision-pro and left out of the file, so rows 1–24 keep their bytes and rows 1–12 their SHA-256 pins; `"any"` = every controller). `DevTemplates.load` validates a template against its device's descriptions, or against none for the raw rows, which name controls in words.
 - **The picker per controller** (the owner, on mockup A v1, 12:48: "This split into generic which will be visible to all devices, and spesific to device which will be visible. Otherwise this lis is getting clunky"):
-  - the picker shows the rows of the controller selected in the sidebar, then the group "Every controller" (`device: "any"`), then that controller's local rows;
+  - the picker shows only the rows of the controller selected in the sidebar, then the group "Every controller" (`device: "any"`), then that controller's local rows. **Developer mode has no controller switch of its own** (the owner, 12:56: "If the current window is active, why do I see both in Developer? it will confuse"): the sidebar is the one place to choose, and the Developer bar never names or lists the other controller;
   - numbers run down the list as drawn, so each controller's list starts at 1. The Envision's rows 1–24 and the owner's local row 25 keep their numbers while "Every controller" is empty;
   - a row moves to "Every controller" only after it has passed on every registered controller. In O1 the group is empty, so it is hidden. A move renumbers the rows after it in the Envision's list; HANDOFF records the old and new numbers when that happens;
   - a group with no row the selected controller can run now is hidden, not greyed (the Omega's generic rows appear in O3, when GDHub can decode it);
@@ -783,6 +783,7 @@ Short answers are fine, and you can always just type your own. They are asked a 
 
 - **2026-12-05 12:46, on mockup A v1's sidebar:** "Isn't should second controller". The Omega is listed as a second controller from O1, with a page of its own (no drawing until O7). Applied in §7, §8, the ledger and mockup A v2.
 - **2026-12-05 12:48, on mockup A v1's picker:** "This split into generic which will be visible to all devices, and spesific to device which will be visible. Otherwise this lis is getting clunky". The picker shows the selected controller's rows, then "Every controller", then local rows; each controller's list is numbered from 1. This answers question 4. Applied in §8, "Templates" and mockup A v2.
+- **2026-12-05 12:56, on mockup A v2's picker section:** "If the current window is active, why do I see both in Developer? it will confuse". Developer mode gets no controller switch: the picker follows the controller selected on the left and lists only its rows. Mockup A v2 draws the picker inside the window, chosen from the left side (its "Selected" switch was a mockup-only control and is gone).
 
 ## Results
 
