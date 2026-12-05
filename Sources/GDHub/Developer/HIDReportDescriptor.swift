@@ -2,7 +2,8 @@ import Foundation
 
 // A small HID report-descriptor parser for the listening tool (docs/plans/omega-plan.md §8). Pure: bytes in, fields out. It names
 // no device and no id. From the input fields it classifies every bit of every input report:
-//   press   a one-bit data field of any usage page (buttons, a vendor page's bits) and the hat switch (usage page 1, usage 0x39);
+//   press   a one-bit data field of any usage page (buttons, a vendor page's bits), the hat switch (usage page 1, usage 0x39) and a
+//           list of usages (an array item: the key slots of a keyboard report, each holding the usage of a key that is down);
 //   analog  every other data field (sticks, triggers, vendor bytes);
 //   none    constant fields (padding) and bits the descriptor does not cover.
 // Bit and byte numbers count in the report as the callback delivers it: when the descriptor uses report ids, byte 0 is the id.
@@ -37,6 +38,51 @@ struct HIDField: Equatable {
     /// The hat switch: page 1, usage 0x39.
     var isHat: Bool { usagePage == 0x01 && usages.first == 0x39 }
 
+    /// A list of usages: an array item (data, not constant, not variable) of slots wider than one bit. Each slot holds the usage of a
+    /// control that is down (a keyboard's key slots, a consumer list), 0 for an empty slot.
+    var isList: Bool { !isConstant && !isVariable && bitSize > 1 }
+
+    /// The usage a slot of a list holds when it reads `v`: `usages[v - logicalMin]` for a value inside the logical range, nil for 0 (empty),
+    /// a value outside the range or one the usages do not reach.
+    func listUsage(ofValue v: Int) -> Int? {
+        guard v != 0, v >= logicalMin, v <= logicalMax, v - logicalMin < usages.count else { return nil }
+        return usages[v - logicalMin]
+    }
+
+    /// Keyboard page error codes (ErrorRollOver, POSTFail, ErrorUndefined): a slot that holds one says nothing about the keys.
+    func isListError(usage u: Int) -> Bool { usagePage == 0x07 && (1...3).contains(u) }
+
+    /// The usages down in a list in `bytes` (each once, in slot order), and whether any slot holds an error code. A slot whose set bits are
+    /// all in `noise` (a mask learned while hands were still) is left out, as a press bit in the noise is.
+    func listState(in bytes: [UInt8], noise: [UInt8]? = nil) -> (down: [Int], error: Bool) {
+        var down: [Int] = []
+        var error = false
+        for e in 0..<count {
+            let off = bitOffset + e * bitSize
+            let v = HIDReportDescriptor.value(of: bytes, bitOffset: off, bitSize: bitSize)
+            if let noise, v & ~HIDReportDescriptor.value(of: noise, bitOffset: off, bitSize: bitSize) == 0 { continue }
+            guard let u = listUsage(ofValue: v) else { continue }
+            if isListError(usage: u) { error = true; continue }
+            if !down.contains(u) { down.append(u) }
+        }
+        return (down, error)
+    }
+
+    /// "bytes 2–16" or "byte 2": where the list's slots are in the report.
+    var listBytesText: String {
+        let first = bitOffset / 8, last = max(first, (bitOffset + bitLength - 1) / 8)
+        return first == last ? "byte \(first)" : "bytes \(first)–\(last)"
+    }
+
+    /// "key list", "consumer list", "list": what the list is, from its usage page.
+    var listWord: String {
+        switch usagePage {
+        case 0x07: return "key list"
+        case 0x0C: return "consumer list"
+        default: return "list"
+        }
+    }
+
     /// The usage of element `i` (a variable item with one usage for all its elements repeats it; with fewer usages than elements the
     /// last repeats).
     func usage(ofElement i: Int) -> Int? {
@@ -63,7 +109,7 @@ struct HIDField: Equatable {
     /// How the field's bits are classified (padding and constants are `.none`).
     var bitClass: HIDBitClass {
         if isConstant { return .none }
-        if bitSize == 1 || (isHat && isVariable) { return .press }
+        if bitSize == 1 || (isHat && isVariable) || isList { return .press }
         return .analog
     }
 }
@@ -143,11 +189,16 @@ struct HIDChange: Equatable {
     var to: String
     /// The press went down (a button on, the hat left "none" or went to another direction).
     var down: Bool
+    /// For a change in a list of usages (the key slots): "key list" and "bytes 2–16"; `byte`, `bit` and `width` are then the first slot's.
+    var listWord: String? = nil
+    var listBytes: String? = nil
 
-    /// "byte 8 bit 5 (Button 2) on → off"; a multi-bit field says its nibble or bit range.
+    /// "byte 8 bit 5 (Button 2) on → off"; a multi-bit field says its nibble or bit range; a list says "key list bytes 2–16 (key 1) off → on".
     var text: String {
         let place: String
-        if width == 1 {
+        if let listWord, let listBytes {
+            place = "\(listWord) \(listBytes)"
+        } else if width == 1 {
             place = "byte \(byte) bit \(bit)"
         } else if width == 4, bit == 0 {
             place = "byte \(byte) low nibble"
@@ -400,13 +451,49 @@ struct HIDReportDescriptor: Equatable {
         switch field.usagePage {
         case 0x01: return desktopUsages[u] ?? "usage 0x\(String(u, radix: 16))"
         case 0x09: return "Button \(u)"
-        case 0x0C: return "consumer 0x\(String(u, radix: 16))"
+        default: return name(ofUsage: u, page: field.usagePage, bitIndex: field.bitSize == 1 ? i : nil)
+        }
+    }
+
+    /// The owner's word for a usage on a page ("key 1", "Button 2", "consumer 0xea"); `bitIndex` is the element's index in a one-bit
+    /// vendor field ("vendor 0x21 bit 5"). The words of a list's slots come from here too.
+    static func name(ofUsage u: Int, page: Int, bitIndex: Int? = nil) -> String {
+        func hex(_ n: Int) -> String { String(n, radix: 16) }
+        switch page {
+        case 0x01: return desktopUsages[u] ?? "usage 0x\(hex(u))"
+        case 0x07: return keyboardName(u)
+        case 0x09: return "Button \(u)"
+        case 0x0C: return "consumer 0x\(hex(u))"
         case let p where p >= 0xFF00:
-            let page = p == 0xFF00 ? "" : "0x\(String(p, radix: 16, uppercase: true)):"
-            let name = "vendor \(page)0x\(String(u, radix: 16))"
+            let pageText = p == 0xFF00 ? "" : "0x\(String(p, radix: 16, uppercase: true)):"
+            let name = "vendor \(pageText)0x\(hex(u))"
             // One-bit fields count their bits from 0; a field of bytes is named by its usage.
-            return field.bitSize == 1 ? "\(name) bit \(i)" : name
-        default: return "usage 0x\(String(field.usagePage, radix: 16)):0x\(String(u, radix: 16))"
+            return bitIndex.map { "\(name) bit \($0)" } ?? name
+        default: return "usage 0x\(hex(page)):0x\(hex(u))"
+        }
+    }
+
+    private static let keyboardModifiers = ["Left Control", "Left Shift", "Left Option", "Left Command",
+                                            "Right Control", "Right Shift", "Right Option", "Right Command"]
+
+    /// The word for a usage of the keyboard page (0x07): "key A", "key 1", "key Return", "key F5", "keypad 3", "key Left Shift"; any other
+    /// usage "keyboard 0x1f".
+    static func keyboardName(_ u: Int) -> String {
+        switch u {
+        case 0x04...0x1D: return "key " + String(UnicodeScalar(UInt8(0x41 + u - 0x04)))
+        case 0x1E...0x26: return "key \(u - 0x1E + 1)"
+        case 0x27: return "key 0"
+        case 0x28: return "key Return"
+        case 0x29: return "key Escape"
+        case 0x2A: return "key Delete"
+        case 0x2B: return "key Tab"
+        case 0x2C: return "key Space"
+        case 0x3A...0x45: return "key F\(u - 0x3A + 1)"
+        case 0x68...0x73: return "key F\(u - 0x68 + 13)"
+        case 0x59...0x61: return "keypad \(u - 0x59 + 1)"
+        case 0x62: return "keypad 0"
+        case 0xE0...0xE7: return "key " + keyboardModifiers[u - 0xE0]
+        default: return "keyboard 0x\(String(u, radix: 16))"
         }
     }
 
@@ -426,6 +513,10 @@ struct HIDReportDescriptor: Equatable {
         guard let layout = layout(forReport: id) else { return [] }
         var out: [HIDChange] = []
         for f in layout.fields where f.bitClass == .press {
+            if f.isList {
+                out += Self.listChanges(f, old: old, new: new, noise: noise)
+                continue
+            }
             for e in 0..<f.count {
                 let off = f.bitOffset + e * f.bitSize
                 let before = Self.value(of: old, bitOffset: off, bitSize: f.bitSize)
@@ -447,10 +538,29 @@ struct HIDReportDescriptor: Equatable {
         return out
     }
 
+    /// The changes of one list of usages: the set of usages down before against the set after (a key that moves to another slot is no
+    /// change), each that appeared down and each that went up, named from its usage. A report with an error code in the list (rollover) says
+    /// nothing about it, so nothing is reported for that list when either report holds one.
+    private static func listChanges(_ f: HIDField, old: [UInt8], new: [UInt8], noise: [UInt8]?) -> [HIDChange] {
+        let before = f.listState(in: old, noise: noise), after = f.listState(in: new, noise: noise)
+        guard !before.error, !after.error else { return [] }
+        func change(_ usage: Int, down: Bool) -> HIDChange {
+            HIDChange(byte: f.bitOffset / 8, bit: f.bitOffset % 8, width: f.bitSize,
+                      name: name(ofUsage: usage, page: f.usagePage), from: down ? "off" : "on", to: down ? "on" : "off", down: down,
+                      listWord: f.listWord, listBytes: f.listBytesText)
+        }
+        return before.down.filter { !after.down.contains($0) }.map { change($0, down: false) }
+            + after.down.filter { !before.down.contains($0) }.map { change($0, down: true) }
+    }
+
     /// Whether report `id` shows any press-class control held (a button on, a hat off centre) outside `noise`: the state, not a change.
     func holdsPress(reportID id: Int, bytes: [UInt8], noise: [UInt8]? = nil) -> Bool {
         guard let layout = layout(forReport: id) else { return false }
         for f in layout.fields where f.bitClass == .press {
+            if f.isList {
+                if !f.listState(in: bytes, noise: noise).down.isEmpty { return true }
+                continue
+            }
             for e in 0..<f.count {
                 let off = f.bitOffset + e * f.bitSize
                 let after = Self.value(of: bytes, bitOffset: off, bitSize: f.bitSize)

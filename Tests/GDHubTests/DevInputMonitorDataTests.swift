@@ -121,6 +121,9 @@ final class DevInputMonitorDataTests: XCTestCase {
                 for e in 0..<f.count {
                     if f.isHat, f.isVariable {
                         for v in f.logicalMin...f.logicalMax { out.insert("Hat 0 (\(HIDReportDescriptor.hatName(v, field: f)))") }
+                    } else if f.isList {
+                        // A list's slots hold usages: every one the descriptor declares is a word the decoder can say.
+                        for u in f.usages { out.insert(HIDReportDescriptor.name(ofUsage: u, page: f.usagePage)) }
                     } else if f.bitClass == .press {
                         out.insert(HIDReportDescriptor.name(of: f, element: e))
                     }
@@ -154,6 +157,14 @@ final class DevInputMonitorDataTests: XCTestCase {
                      "LT", "RT", "consumer 0xea", "consumer 0xe9"] {
             XCTAssertNotNil(rows[name], "\(name) has a row")
         }
+        for n in 1...5 {
+            XCTAssertEqual(rows["key \(n)"]?.control, "g\(n)", "the top-row digit \(n) is G\(n)")
+            XCTAssertEqual(rows["keypad \(n)"]?.control, "g\(n)", "so is the keypad digit")
+            XCTAssertNil(rows["key \(n)"]?.same)
+            XCTAssertTrue(produced.contains("key \(n)") && produced.contains("keypad \(n)"), "the keyboard descriptor can say both")
+        }
+        XCTAssertTrue(produced.contains("key Left Shift"), "the modifier bitmap is named in words")
+        XCTAssertTrue(try code("Sources/GDHub/Resources/omega-device.json").contains("owner's own setting in SCUF's app"))
     }
 
     func testTheKeyboardInterfacesDescriptorIsCommittedAndIsTheOneTheRunReportNamed() throws {

@@ -354,3 +354,100 @@ final class DevListenTriggerTests: XCTestCase {
         XCTAssertTrue(text.hasPrefix("1 press, "), text)
     }
 }
+
+// MARK: - A key list
+
+/// A listen step on the keyboard interface of the Omega receiver in the PC position (keys sent as a list of usages): a key down is a
+/// press, as a button is.
+final class DevListenKeyListTests: XCTestCase {
+    private typealias F = ListenFixtures
+
+    private func keys(_ slots: [UInt8] = []) -> [UInt8] {
+        var b = [UInt8](repeating: 0, count: 17)
+        b[0] = 1
+        for (i, v) in slots.enumerated() { b[2 + i] = v }
+        return b
+    }
+
+    private func rig(_ steps: [DevStep]) -> ListenRig {
+        let rig = ListenRig()
+        rig.src = 2
+        rig.id = 1
+        rig.current = keys()
+        rig.start(F.template(steps), attach: false)
+        rig.attach(F.interface(src: 2, product: F.otherProductId, descriptor: F.descriptor("scuf-omega/captures/desc_pc_if1_keyboard.hex"),
+                               name: "Keyboard", usagePage: 0x01, usage: 0x06))
+        return rig
+    }
+
+    func testKey1AfterGoOpensTheWindowAndIsNamed() throws {
+        let rig = rig([F.listen("g1", seconds: 1, noPress: 5, ready: 1)])
+        rig.advance(1300)
+        XCTAssertEqual(rig.phase, .ready)
+        rig.current = keys([0x1E])
+        rig.advance(8)
+        XCTAssertEqual(rig.phase, .window)
+        rig.advance(300)
+        XCTAssertEqual(rig.liveListen?.whatMoved.hasPrefix("key list bytes 2–16 (key 1) off → on"), true, rig.liveListen?.whatMoved ?? "")
+        rig.current = keys()
+        rig.advance(1200)
+        let a = try XCTUnwrap(rig.attempt(0))
+        XCTAssertNil(a.earlyPress)
+        guard case .recorded(let text) = a.verdict else { return XCTFail("not recorded") }
+        XCTAssertTrue(text.hasPrefix("1 press, "), text)
+        XCTAssertEqual(a.deviceSummary?.isEmpty, false)
+        XCTAssertFalse(DevRunCore.noPressRecorded(rig.core.results[0][0], kind: .listen))
+    }
+
+    func testAKeyDuringTheCountdownAfterRestCountsAndTheRecordNamesIt() throws {
+        let rig = rig([F.listen("g1", seconds: 1, noPress: 5, ready: 2)])
+        rig.advance(600)
+        XCTAssertEqual(rig.phase, .ready)
+        rig.current = keys([0x1E])
+        rig.advance(8)
+        XCTAssertEqual(rig.phase, .window, "the key opens the window although Go had not been said")
+        rig.advance(300)
+        rig.current = keys()
+        rig.advance(1200)
+        let a = try XCTUnwrap(rig.attempt(0))
+        XCTAssertEqual(a.earlyPress, true)
+        guard case .recorded(let text) = a.verdict else { return XCTFail("not recorded") }
+        XCTAssertTrue(text.hasPrefix("1 press, "), text)
+        let reports = try XCTUnwrap(a.deviceReports)
+        XCTAssertTrue(reports.contains { $0.t == 0 && $0.hex == DevRawReport.hex(keys([0x1E])) }, "the key down report is time zero")
+        XCTAssertTrue(reports.contains { $0.t > 0 && $0.hex == DevRawReport.hex(keys()) }, "and the release is kept")
+    }
+
+    func testTheRecordsPressedNamesKey1AndKeysSwappingSlotsAreNoPress() throws {
+        var r = DevListenRun()
+        r.apply(.attached(F.interface(src: 2, product: F.otherProductId, descriptor: F.descriptor("scuf-omega/captures/desc_pc_if1_keyboard.hex"),
+                                       name: "Keyboard", usagePage: 0x01, usage: 0x06)), tNs: 0)
+        r.beginStep(learning: false)
+        let ms: UInt64 = 1_000_000
+        r.report(src: 2, id: 1, bytes: keys(), tNs: 4 * ms)
+        let down = r.report(src: 2, id: 1, bytes: keys([0x1E]), tNs: 8 * ms)
+        XCTAssertEqual(down.presses.map(\.name), ["key 1"])
+        XCTAssertFalse(down.motion, "the key bytes are press bytes, not moving bytes")
+        XCTAssertTrue(r.pressHeld)
+        r.report(src: 2, id: 1, bytes: keys([0x1E, 0x1F]), tNs: 12 * ms)
+        let moved = r.report(src: 2, id: 1, bytes: keys([0x1F, 0x1E]), tNs: 16 * ms)
+        XCTAssertEqual(moved.presses, [], "the same keys in other slots")
+        r.report(src: 2, id: 1, bytes: keys(), tNs: 20 * ms)
+        XCTAssertFalse(r.pressHeld)
+        let rec = r.endStep(base: 4 * ms, endNs: 24 * ms)
+        XCTAssertEqual(rec.pressed.map(\.name), ["key 1", "key 2"])
+        XCTAssertEqual(rec.pressed[0].down, 1)
+        XCTAssertEqual(rec.pressed[0].up, 1)
+        XCTAssertEqual(rec.presses, 2)
+        XCTAssertTrue(rec.movingBytes.isEmpty, "\(rec.movingBytes)")
+    }
+
+    func testAKeyHeldOverFromTheStepBeforeNeverCounts() throws {
+        let rig = rig([F.listen("g1", seconds: 1, noPress: 2, ready: 1), F.ask("after")])
+        rig.current = keys([0x1E])
+        rig.advance(900)
+        rig.current = keys([0x1E, 0x1F])
+        rig.advance(300)
+        XCTAssertEqual(rig.phase, .ready, "no rest was seen in this step")
+    }
+}

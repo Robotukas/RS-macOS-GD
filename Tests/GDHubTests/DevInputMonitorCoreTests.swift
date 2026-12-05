@@ -117,6 +117,38 @@ final class DevInputMonitorCoreTests: XCTestCase {
         XCTAssertTrue(c.snapshot(nowNs: at(1510)).log.map(\.text).contains("consumer 0xe9 = G4 down"))
     }
 
+    /// A keyboard report of the PC-position keys interface: id 1, the modifier byte, fifteen key slots.
+    private func keyReport(_ slots: [UInt8] = []) -> [UInt8] {
+        var b = [UInt8](repeating: 0, count: 17)
+        b[0] = 1
+        for (i, v) in slots.enumerated() { b[2 + i] = v }
+        return b
+    }
+
+    func testKey1IsG1AndKeypad3IsG3AndAKeyThatMovesSlotsSaysNothing() throws {
+        var c = try ready(keys())
+        c.report(src: 2, id: 1, bytes: keyReport(), tNs: at(1501))
+        c.report(src: 2, id: 1, bytes: keyReport([0x1E]), tNs: at(1502))
+        var s = c.snapshot(nowNs: at(1510))
+        XCTAssertEqual(s.log.first?.text, "key 1 = G1 down")
+        XCTAssertEqual(s.log.first?.place, "bytes 2–16")
+        XCTAssertEqual(s.log.first?.source, "keys")
+        XCTAssertEqual(s.lit, ["g1": .pressed])
+        XCTAssertEqual(s.held.map(\.text), ["key 1 = G1"])
+        c.report(src: 2, id: 1, bytes: keyReport([0x5B, 0x1E]), tNs: at(1504))
+        s = c.snapshot(nowNs: at(1512))
+        XCTAssertEqual(s.log.first?.text, "keypad 3 = G3 down")
+        XCTAssertEqual(s.lit, ["g1": .pressed, "g3": .pressed])
+        c.report(src: 2, id: 1, bytes: keyReport([0x1E, 0x5B]), tNs: at(1506))
+        XCTAssertEqual(c.snapshot(nowNs: at(1514)).log.count, 2, "the same two keys in the other slots")
+        c.report(src: 2, id: 1, bytes: keyReport(), tNs: at(1508))
+        s = c.snapshot(nowNs: at(1516))
+        XCTAssertTrue(s.log.map(\.text).contains("key 1 = G1 up"))
+        XCTAssertTrue(s.log.map(\.text).contains("keypad 3 = G3 up"))
+        XCTAssertTrue(s.lit.isEmpty)
+        XCTAssertTrue(s.held.isEmpty)
+    }
+
     func testASignalWithNoRowIsLoggedAndHeldButNothingIsLit() throws {
         var c = try ready(xinput())
         c.report(src: 1000, id: 0, bytes: F.xinputPacket { $0[14] |= 0x01 }, tNs: at(1502))
