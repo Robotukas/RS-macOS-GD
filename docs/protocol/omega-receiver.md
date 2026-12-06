@@ -201,6 +201,36 @@ The owner's run of "Omega 2" with the receiver in the PC position (1B1C:3A2A), r
 The extra bytes 14 on never moved. So in the PC position too the extras have no identity of their own; what the
 paddles and side buttons copy depends on the controller's profile (the PlayStation run had the paddles on ✕ □ △ ○).
 
+## The PC position across the controller's own profiles, and the touchpad (Omega 3 and Omega 9, 2026-12-06 00:43 and 01:09)
+
+**Omega 3** (paddles, side buttons and G-keys in each of the controller's own profiles; the light started blue, was red
+after the first Profile press and was answered red again after the second; Profile itself sent nothing, as before):
+
+| Control | Round 1 (blue) | Round 2 (red) | Round 3 | Omega 2 at 20:29 (green) |
+|---|---|---|---|---|
+| Paddle outer left | A | A | A | D-pad left |
+| Paddle inner left | X | D-pad left | X | D-pad up |
+| Paddle inner right | Y | D-pad right | Y | D-pad down |
+| Paddle outer right | B | B | B | D-pad right |
+| Side button left | LB | X | LB | A |
+| Side button right | RB | Y | RB | B |
+| G1–G5 | keys 1–5 | keys 1–5 | keys 1–5 | (keys not set then) |
+
+- **The owner's G1–G5 = keys 1–5 setting holds in every own profile the run visited.** This answers plan v3's P5.
+- **What a paddle or side button copies depends on the controller's own profile**, which GDHub cannot see (Profile sends
+  nothing). Round 3 copied like round 1 although the light was answered red both times; the controller may have stepped
+  back to its first profile, or two profiles share a red-looking light.
+- One side-right press in round 2's "held" step arrived as RB, against Y alone a step before (likely a slip of the hand).
+
+**Omega 9** (the touchpad's touch, PC position): resting a finger on either half, sliding across the pad, and holding
+still changed nothing but the keyboard interface's report 0x02 bytes 11–12, which move by themselves at about 900 a
+second at rest too. A click on the left half and on the right half both arrive as **Back** (XInput byte 2 bit 5, the
+same bit as Create). The Mac's pointer did not move. **So in the PC position the touchpad is one button (Back); its two
+halves cannot be told apart** (they can in the PlayStation position, by the touch position). This answers plan v3's P6.
+
+Rates in these runs: the app measured about 1750–1950 reports a second over all interfaces, of which report 0x02 was
+about 780–950, so the Xbox channel ran at about 900–1000 a second (650 in the 20:23 run, 490 in the probe at rest).
+
 ## G1–G5 set to keys 1–5 in SCUF's app (Omega 8, 2026-12-05 23:22, complete)
 
 The owner's own setting in SCUF's phone app: G1–G5 = keyboard keys 1–5. In the PC position (receiver 3A2A) each G-key
