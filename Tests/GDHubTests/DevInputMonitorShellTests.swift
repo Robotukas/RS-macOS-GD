@@ -178,7 +178,7 @@ final class DevInputMonitorShellTests: XCTestCase {
         raw.onReport?(0, 1, F.report(F.button2), t + 1_504_000_000)
         world.now = t + 1_510_000_000
         m.flush()
-        XCTAssertEqual(m.snapshot.log.first?.text, "Button 2 = ✕ down · Paddle outer left sends the same")
+        XCTAssertEqual(m.snapshot.log.first?.text, "Button 2 = ✕ down · or Paddle outer left, by the controller's own profile")
         XCTAssertEqual(m.snapshot.held.map(\.text), ["Button 2 = ✕"])
         XCTAssertEqual(m.lights.lit, ["a": .pressed, "paddle_outer_left": .same])
         XCTAssertEqual(m.timeText(t + 1_504_000_000).count, 12)

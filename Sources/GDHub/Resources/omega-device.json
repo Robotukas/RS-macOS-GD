@@ -20,12 +20,12 @@
     {
       "roles": ["linked", "cablePlayStation"],
       "rows": {
-        "Button 1": {"control": "x", "same": ["paddle_inner_left"]},
-        "Button 2": {"control": "a", "same": ["paddle_outer_left"]},
-        "Button 3": {"control": "b", "same": ["paddle_outer_right"]},
-        "Button 4": {"control": "y", "same": ["paddle_inner_right"]},
-        "Button 5": {"control": "lb", "same": ["sax_left"]},
-        "Button 6": {"control": "rb", "same": ["sax_right"]},
+        "Button 1": {"control": "x", "maybe": ["paddle_inner_left"]},
+        "Button 2": {"control": "a", "maybe": ["paddle_outer_left"]},
+        "Button 3": {"control": "b", "maybe": ["paddle_outer_right"]},
+        "Button 4": {"control": "y", "maybe": ["paddle_inner_right"]},
+        "Button 5": {"control": "lb", "maybe": ["sax_left"]},
+        "Button 6": {"control": "rb", "maybe": ["sax_right"]},
         "Button 7": {"control": "lt"},
         "Button 8": {"control": "rt"},
         "Button 9": {"control": "view"},
@@ -49,20 +49,20 @@
     {
       "roles": ["pcMode", "cable"],
       "rows": {
-        "A": {"control": "a", "same": ["sax_left"]},
-        "B": {"control": "b", "same": ["sax_right"]},
-        "X": {"control": "x"},
-        "Y": {"control": "y"},
-        "D-pad up": {"control": "dpad_up", "same": ["paddle_inner_left"]},
-        "D-pad down": {"control": "dpad_down", "same": ["paddle_inner_right"]},
-        "D-pad left": {"control": "dpad_left", "same": ["paddle_outer_left"]},
-        "D-pad right": {"control": "dpad_right", "same": ["paddle_outer_right"]},
+        "A": {"control": "a", "maybe": ["paddle_outer_left", "sax_left"]},
+        "B": {"control": "b", "maybe": ["paddle_outer_right", "sax_right"]},
+        "X": {"control": "x", "maybe": ["paddle_inner_left", "sax_left"]},
+        "Y": {"control": "y", "maybe": ["paddle_inner_right", "sax_right"]},
+        "D-pad up": {"control": "dpad_up", "maybe": ["paddle_inner_left"]},
+        "D-pad down": {"control": "dpad_down", "maybe": ["paddle_inner_right"]},
+        "D-pad left": {"control": "dpad_left", "maybe": ["paddle_outer_left", "paddle_inner_left"]},
+        "D-pad right": {"control": "dpad_right", "maybe": ["paddle_outer_right", "paddle_inner_right"]},
         "Start": {"control": "menu"},
         "Back": {"control": "view", "same": ["touchpad_left", "touchpad_right"]},
         "LS": {"control": "l3"},
         "RS": {"control": "r3"},
-        "LB": {"control": "lb"},
-        "RB": {"control": "rb"},
+        "LB": {"control": "lb", "maybe": ["sax_left"]},
+        "RB": {"control": "rb", "maybe": ["sax_right"]},
         "Guide": {"control": "start"},
         "LT": {"control": "lt"},
         "RT": {"control": "rt"},
@@ -76,5 +76,5 @@
       }
     }
   ],
-  "note": "All four were measured on one Mac on 5 December 2026: 3a29 the receiver in the PlayStation position, 3a2a the receiver in the PC position, 3a28 the controller on a cable in the PC position, 3a27 on a cable in the PlayStation position. See docs/protocol/omega-receiver.md. `listen` is what the Developer input monitor reads besides the HID interfaces; `signals` names what each decoded signal is in each position: its control (the drawing's id) and the controls that send the same signal. G1 to G5 sending the keys 1 to 5 is the owner's own setting in SCUF's app (5 December 2026), not the controller's default; measured on 5 December 2026 (Omega 8, 23:22): the receiver sends the top-row digits (keyboard usages 0x1e to 0x22) in its keyboard interface's key list. With that setting G2 and G4 no longer send the volume keys; their consumer rows stay for the controller's default."
+  "note": "All four were measured on one Mac on 5 December 2026: 3a29 the receiver in the PlayStation position, 3a2a the receiver in the PC position, 3a28 the controller on a cable in the PC position, 3a27 on a cable in the PlayStation position. See docs/protocol/omega-receiver.md. `listen` is what the Developer input monitor reads besides the HID interfaces; `signals` names what each decoded signal is in each position: its control (the drawing's id) the controls that always send the same signal (`same`), and the controls that may send it depending on the controller's own onboard profile (`maybe`: the paddles and side buttons copy other buttons, and what they copy changes with that profile; measured in the blue, red and green profiles on 5-6 December 2026, PlayStation position in one profile). G1 to G5 sending the keys 1 to 5 is the owner's own setting in SCUF's app (5 December 2026), not the controller's default; measured on 5 December 2026 (Omega 8, 23:22): the receiver sends the top-row digits (keyboard usages 0x1e to 0x22) in its keyboard interface's key list. With that setting G2 and G4 no longer send the volume keys; their consumer rows stay for the controller's default."
 }

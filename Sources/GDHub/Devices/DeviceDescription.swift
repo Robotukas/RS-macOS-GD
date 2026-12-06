@@ -67,8 +67,12 @@ struct DeviceListen: Codable, Equatable, Sendable {
 /// it (a hat's diagonal is two directions). Control ids are those of the device's layout file.
 struct DeviceSignalRow: Codable, Equatable, Sendable {
     var control: String?
+    /// Controls that always send this same signal (the touchpad's two halves both click as one bit).
     var same: [String]?
     var also: [String]?
+    /// Controls that may send this signal, depending on the controller's own onboard profile, which GDHub cannot see (the Omega's
+    /// paddles and side buttons copy other buttons, and what they copy changes with that profile; measured 2026-12-05/06).
+    var maybe: [String]?
 }
 
 /// The rows of one or more roles: the name a decoded signal has in that connection (a HID usage's word such as "Button 2", "Hat 0 (N)",

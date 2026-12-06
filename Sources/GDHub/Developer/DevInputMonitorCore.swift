@@ -323,13 +323,16 @@ struct DevInputMonitorCore {
                place: c.placeText, tNs: tNs)
     }
 
-    /// "Button 2 = ✕ down · Paddle outer left sends the same", "LT = L2 pulled past half", "Button 14 down · Touchpad left, Touchpad right send the same".
+    /// "Button 2 = ✕ down · or Paddle outer left, by the controller's own profile", "LT = L2 pulled past half", "Button 14 down · Touchpad left, Touchpad right send the same".
     private func lineText(_ name: String, row: DeviceSignalRow?, down: Bool, isTrigger: Bool) -> String {
         var t = name
         if let what = equals(row) { t += " = " + what }
         if isTrigger { t += down ? " pulled past half" : " let go" } else { t += down ? " down" : " up" }
         if down, let same = row?.same, !same.isEmpty {
             t += " · " + same.map(profile.label).joined(separator: ", ") + (same.count == 1 ? " sends" : " send") + " the same"
+        }
+        if down, let maybe = row?.maybe, !maybe.isEmpty {
+            t += " · or " + maybe.map(profile.label).joined(separator: " or ") + ", by the controller's own profile"
         }
         return t
     }
@@ -460,7 +463,7 @@ struct DevInputMonitorCore {
             }
         }
         for h in held {
-            for id in h.row?.same ?? [] where lit[id] == nil { lit[id] = .same }
+            for id in (h.row?.same ?? []) + (h.row?.maybe ?? []) where lit[id] == nil { lit[id] = .same }
         }
         s.lit = lit
         s.raw = rawLine()
