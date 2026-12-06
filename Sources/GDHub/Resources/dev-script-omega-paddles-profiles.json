@@ -16,7 +16,7 @@
     ],
     "vendorId" : "0x1b1c"
   },
-  "notes" : "This row only listens. GDHub sends nothing to the controller. Nothing is programmed on the controller. You press each paddle and side button alone, then with ✕ held, in the controller's three own profiles, stepping from one to the next with the Profile button. You put it back to the first colour at the end. It is for finding out whether a paddle has a report of its own or only sends the button it is set to.",
+  "notes" : "This row only listens. GDHub sends nothing to the controller. Nothing is programmed on the controller. You press each paddle and side button alone, then with ✕ held, then G1 to G5 once each, in the controller's three own profiles, stepping from one to the next with the Profile button. You put it back to the first colour at the end. It is for finding out whether a paddle has a report of its own or only sends the button it is set to, and whether G1 to G5 still send the keys 1 to 5 in the controller's other two profiles (the PC position, with the switch on PC).",
   "schema" : 1,
   "steps" : [
     {
@@ -234,6 +234,86 @@
         "sax_right"
       ],
       "title" : "Round 1 of 3: hold ✕ (Cross) down, press the right side button once, then let go of both"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "",
+      "expect" : {
+        "noPressSeconds" : 10
+      },
+      "id" : "r1-g1",
+      "kind" : "listen",
+      "seconds" : 3,
+      "shows" : [
+        "g1"
+      ],
+      "title" : "Round 1 of 3: press G1 once"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "",
+      "expect" : {
+        "noPressSeconds" : 10
+      },
+      "id" : "r1-g2",
+      "kind" : "listen",
+      "seconds" : 3,
+      "shows" : [
+        "g2"
+      ],
+      "title" : "Round 1 of 3: press G2 once"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "",
+      "expect" : {
+        "noPressSeconds" : 10
+      },
+      "id" : "r1-g3",
+      "kind" : "listen",
+      "seconds" : 3,
+      "shows" : [
+        "g3"
+      ],
+      "title" : "Round 1 of 3: press G3 once"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "",
+      "expect" : {
+        "noPressSeconds" : 10
+      },
+      "id" : "r1-g4",
+      "kind" : "listen",
+      "seconds" : 3,
+      "shows" : [
+        "g4"
+      ],
+      "title" : "Round 1 of 3: press G4 once"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "",
+      "expect" : {
+        "noPressSeconds" : 10
+      },
+      "id" : "r1-g5",
+      "kind" : "listen",
+      "seconds" : 3,
+      "shows" : [
+        "g5"
+      ],
+      "title" : "Round 1 of 3: press G5 once"
     },
     {
       "controls" : [
@@ -458,6 +538,86 @@
       "controls" : [
 
       ],
+      "detail" : "",
+      "expect" : {
+        "noPressSeconds" : 10
+      },
+      "id" : "r2-g1",
+      "kind" : "listen",
+      "seconds" : 3,
+      "shows" : [
+        "g1"
+      ],
+      "title" : "Round 2 of 3: press G1 once"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "",
+      "expect" : {
+        "noPressSeconds" : 10
+      },
+      "id" : "r2-g2",
+      "kind" : "listen",
+      "seconds" : 3,
+      "shows" : [
+        "g2"
+      ],
+      "title" : "Round 2 of 3: press G2 once"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "",
+      "expect" : {
+        "noPressSeconds" : 10
+      },
+      "id" : "r2-g3",
+      "kind" : "listen",
+      "seconds" : 3,
+      "shows" : [
+        "g3"
+      ],
+      "title" : "Round 2 of 3: press G3 once"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "",
+      "expect" : {
+        "noPressSeconds" : 10
+      },
+      "id" : "r2-g4",
+      "kind" : "listen",
+      "seconds" : 3,
+      "shows" : [
+        "g4"
+      ],
+      "title" : "Round 2 of 3: press G4 once"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "",
+      "expect" : {
+        "noPressSeconds" : 10
+      },
+      "id" : "r2-g5",
+      "kind" : "listen",
+      "seconds" : 3,
+      "shows" : [
+        "g5"
+      ],
+      "title" : "Round 2 of 3: press G5 once"
+    },
+    {
+      "controls" : [
+
+      ],
       "detail" : "This moves the controller to its next own profile.",
       "expect" : {
         "noPressSeconds" : 10
@@ -677,6 +837,86 @@
       "controls" : [
 
       ],
+      "detail" : "",
+      "expect" : {
+        "noPressSeconds" : 10
+      },
+      "id" : "r3-g1",
+      "kind" : "listen",
+      "seconds" : 3,
+      "shows" : [
+        "g1"
+      ],
+      "title" : "Round 3 of 3: press G1 once"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "",
+      "expect" : {
+        "noPressSeconds" : 10
+      },
+      "id" : "r3-g2",
+      "kind" : "listen",
+      "seconds" : 3,
+      "shows" : [
+        "g2"
+      ],
+      "title" : "Round 3 of 3: press G2 once"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "",
+      "expect" : {
+        "noPressSeconds" : 10
+      },
+      "id" : "r3-g3",
+      "kind" : "listen",
+      "seconds" : 3,
+      "shows" : [
+        "g3"
+      ],
+      "title" : "Round 3 of 3: press G3 once"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "",
+      "expect" : {
+        "noPressSeconds" : 10
+      },
+      "id" : "r3-g4",
+      "kind" : "listen",
+      "seconds" : 3,
+      "shows" : [
+        "g4"
+      ],
+      "title" : "Round 3 of 3: press G4 once"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "",
+      "expect" : {
+        "noPressSeconds" : 10
+      },
+      "id" : "r3-g5",
+      "kind" : "listen",
+      "seconds" : 3,
+      "shows" : [
+        "g5"
+      ],
+      "title" : "Round 3 of 3: press G5 once"
+    },
+    {
+      "controls" : [
+
+      ],
       "detail" : "Press it as many times as it takes.",
       "expect" : {
         "noPressSeconds" : 30
@@ -709,6 +949,6 @@
       "title" : "The light at the end"
     }
   ],
-  "title" : "Paddles and side buttons in each of the controller's own profiles",
-  "version" : 1
+  "title" : "Paddles, side buttons and G-keys in each of the controller's own profiles",
+  "version" : 2
 }

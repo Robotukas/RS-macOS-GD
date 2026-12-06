@@ -13,6 +13,8 @@ final class ListeningSafetyTests: XCTestCase {
         "Sources/GDHub/Developer/DevUSBWatcher.swift",
         "Sources/GDHub/Developer/DevUSBInterfaceTap.swift",
         "Sources/GDHub/Developer/DevAudioWatcher.swift",
+        // Who holds a USB interface (V3.5 P4): registry properties only, nothing opened.
+        "Sources/GDHub/Developer/DevUSBHolders.swift",
         "Sources/GDHub/Developer/DevListening.swift",
         "Sources/GDHub/Developer/HIDReportDescriptor.swift",
         "Sources/GDHub/HID/USBPresenceWatcher.swift",
@@ -199,6 +201,27 @@ final class ListeningSafetyTests: XCTestCase {
         XCTAssertEqual(keys, ["vendor", "product", "productName", "release", "interfaceNumber", "interfaceClass", "interfaceSubClass", "interfaceProtocol"])
         XCTAssertFalse(text.contains("IORegistryEntrySetCFProperty"))
         XCTAssertFalse(text.contains("IOConnectCall"))
+    }
+
+    /// The holder reader (`watchUSBHolders`) reads the registry and nothing else: no service is opened, no property is set, and the only
+    /// property read by a name of its own is the user client's creator; the others are the watcher's keys. It has no pid in what it keeps.
+    func testTheHolderReaderOnlyReadsRegistryPropertiesAndOpensNothing() throws {
+        let file = "Sources/GDHub/Developer/DevUSBHolders.swift"
+        let text = try code(file)
+        for token in ["IOServiceOpen", "IOConnectCall", "IORegistryEntrySetCFProperty", "IOUSBHostInterface(", "IOUSBHostDevice(", "IOHIDManagerOpen",
+                      "IOHIDDeviceOpen", "enqueueIORequest", "sendDeviceRequest", "copyPipe", "destroy()", "IOServiceAddMatchingNotification"] {
+            XCTAssertFalse(text.contains(token), "\(file) contains \(token)")
+        }
+        for line in text.split(separator: "\n") where line.contains("IORegistryEntryCreateCFProperty") {
+            XCTAssertTrue(line.contains("key as CFString"), "only a named key is read: \(line)")
+        }
+        let keys = Set(text.components(separatedBy: "DevUSBWatcher.Keys.").dropFirst().map { String($0.prefix { $0.isLetter }) })
+        XCTAssertEqual(keys, ["product", "interfaceNumber", "interfaceClass", "interfaceSubClass", "interfaceProtocol"])
+        XCTAssertTrue(text.contains("\"IOUserClientCreator\""))
+        // The session reads it only through the factory-made sampler, and the core only calls that sampler.
+        let session = try code("Sources/GDHub/Developer/DevSession.swift")
+        XCTAssertEqual(session.components(separatedBy: "DevUSBHolders.sampler(").count - 1, 1)
+        XCTAssertFalse(try code("Sources/GDHub/Developer/DevRunCore.swift").contains("IOKit"))
     }
 
     func testTheSessionClosesTheUSBInterfaceListenerEverywhereItClosesTheTap() throws {

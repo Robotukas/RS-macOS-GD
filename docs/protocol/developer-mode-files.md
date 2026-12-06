@@ -532,6 +532,7 @@ words), and have no `controller` ops and no `paths`. The model is in `Sources/GD
 | `match.usagePages` | Optional: only HID interfaces with one of these usage pages are read. Absent = every interface of the listed products; an empty list is refused. |
 | `match.usbInterfaces` | Optional: USB interfaces of the listed products that the run may open and read, each `{ "class", "subclass", "protocol" }` (integers or hex strings, written as hex: `"0xff"`, `"0x5d"`, `"0x01"`). See "USB interfaces" below. Absent = HID interfaces only, as before; an empty list opens nothing. Left out of the file when absent. |
 | `watchAudio` | Optional, listening templates only (any other template with it is refused). `true` = the run also watches, read only, the Mac's sound devices and records every change (see "The sound watch" below). Left out of the file when absent, so every other template keeps its bytes. |
+| `watchUSBHolders` | Optional, listening templates only (any other template with it is refused; an empty list is refused). A list of USB interface class triples, each `{ "class", "subclass", "protocol" }` written like `match.usbInterfaces` (`"0xff"`, `"0x5d"`, `"0x01"`). The run records, at the start and at the end of every step, who holds each USB interface of the matched devices (the products in `match`) that has one of these triples (see "Who holds an interface" below). It reads the registry only: nothing is opened, so a template that wants to know who else opens an interface lists it here and **not** in `match.usbInterfaces` (a listed interface is held by GDHub's own tap). Left out of the file when absent, so every other template keeps its bytes. |
 
 Ids are written as hex strings of at least four digits (`0x3a29`) and must lie between 0 and 0xffff. No id is in the code: a listening
 row for a third controller is new data.
@@ -594,6 +595,15 @@ where a HID interface would have a report descriptor; `HIDReportDescriptor.xinpu
 
 The extra bytes are where a vendor's own keys would show. The noise mask of a `learnNoise` step still removes any of those bits that move by
 themselves. The bit names appear in the live line, in `deviceSummary` (byte numbers) and in `raw-survey.py`.
+
+**Who holds an interface (`watchUSBHolders`).** For a game pad that speaks the Xbox protocol (class 255, subclass 93, protocol 1) nothing
+in the Mac drives the interface, so the question is which program opens it. At the start and at the end of every step (an ask too) the
+run reads, from the registry, the user clients of each USB interface of the matched devices that has a listed class triple, and keeps
+the process name of each client's `IOUserClientCreator` (`pid 612, steam_osx` is kept as `steam_osx`: **no pid**, each name once). The
+registry read is the one `DevRawTap` and `DevUSBInterfaceTap` already make for the programs that hold a HID interface; nothing is opened,
+no service property of the unit is read, and the run never lists a serial. An interface nobody holds has an empty list. The records are in
+the step's `usbHolders` (in the table of a step's keys below), and `raw-survey.py` prints them ("interface 5 (255/93/1) of 3a2a held by: steam_osx" or
+"held by nobody").
 
 **The sound watch (`watchAudio`).** Some keys of a controller (a headset's volume and mute keys, say) never show in its HID reports and may
 act on the Mac's sound instead. A listening run of a template with `"watchAudio": true` therefore also listens, with CoreAudio property
@@ -950,6 +960,7 @@ unit; `index` is only the order the run met it.
 | `learnedNoise` | Only on a `learnNoise` step: `[{src, id, mask}]`, the run's noise mask for each stream as it stood when the step ended, as hex (a bit set = that bit moved by itself). |
 | `audioEvents` | Only in a run of a template with `watchAudio`, and only when something changed in the step: `[{t, device, scope, property, channel, value, from?}]`. `t` is milliseconds from the step's window start, like `deviceReports`. `device` is the sound device's name. `scope` is `output` or `input`. `property` is `volume` (a scalar 0 to 1), `mute` (0 or 1), `dataSource` (the device's number for its current source) or `default` (the system's default device for that `scope` is now `device`; `value` is 1). `channel` is 0 for the main element, otherwise the channel (1 and up). `value` is the new value and `from` the one before it (absent when it was not known). |
 | `audioEventsDropped` | How many changes did not fit under the 400 a step keeps. Absent when none. |
+| `usbHolders` | Only in a run of a template with `watchUSBHolders`, and only when a watched interface was there: `[{t, at, product, interfaceNumber, interface, holders}]`, two records for each watched interface, one with `at: "start"` and one with `at: "end"`. `t` is milliseconds from the step's window start (negative before it; for a question from when it opened). `product` is the USB product id of the device (`"0x3a2a"`), `interfaceNumber` the interface's number (5 for the Xbox-protocol interface of a receiver), `interface` its `class/subclass/protocol` in decimal (`"255/93/1"`), `holders` the process names (no pid) of the programs that had it open, empty when nobody did. |
 
 What the USB-interface listener says that is not an interface event goes into the report's `notes` (found under "Header"), each ending with the time
 into the run: an interface held by a driver or program and left alone, an open that failed (with the system's error text and code), an interface

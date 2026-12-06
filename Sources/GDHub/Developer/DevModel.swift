@@ -598,11 +598,16 @@ struct DevTemplate: Codable, Equatable {
     /// and input, and the ones named like the matched USB product) and records every change (`audioEvents`). Listening templates only.
     /// Left out of the file when nil, so every other template keeps its bytes.
     var watchAudio: Bool?
+    /// A listening run records, at the start and at the end of every step, who holds each USB interface of the matched devices that has one of
+    /// these class triples: the process names of the interface's user clients (no pid), read from the registry; nothing is opened. Listening
+    /// templates only. Left out of the file when nil, so every other template keeps its bytes (`DevAttempt.usbHolders`).
+    var watchUSBHolders: [DevUSBInterfaceMatch]?
     var steps: [DevStep] = []
 
     init(id: String, version: Int = 1, title: String, notes: String = "", paths: [String]? = nil,
          recordReceiver: Bool? = nil, underHold: Bool? = nil, requires: DevTemplateRequires? = nil,
-         device: String? = nil, match: DevMatch? = nil, watchAudio: Bool? = nil, steps: [DevStep]) {
+         device: String? = nil, match: DevMatch? = nil, watchAudio: Bool? = nil, watchUSBHolders: [DevUSBInterfaceMatch]? = nil,
+         steps: [DevStep]) {
         self.id = id
         self.version = version
         self.title = title
@@ -614,6 +619,7 @@ struct DevTemplate: Codable, Equatable {
         self.device = device
         self.match = match
         self.watchAudio = watchAudio
+        self.watchUSBHolders = watchUSBHolders
         self.steps = steps
     }
 
@@ -632,6 +638,7 @@ struct DevTemplate: Codable, Equatable {
         device = try c.decodeIfPresent(String.self, forKey: .device)
         match = try c.decodeIfPresent(DevMatch.self, forKey: .match)
         watchAudio = try c.decodeIfPresent(Bool.self, forKey: .watchAudio)
+        watchUSBHolders = try c.decodeIfPresent([DevUSBInterfaceMatch].self, forKey: .watchUSBHolders)
         steps = try c.value(.steps, [])
     }
 
@@ -895,6 +902,10 @@ struct DevTemplate: Codable, Equatable {
         }
         if watchAudio != nil, !isListening {
             v.errors.append("\(file): watchAudio belongs to a listening template (one with a match block)")
+        }
+        if let watch = watchUSBHolders {
+            if !isListening { v.errors.append("\(file): watchUSBHolders belongs to a listening template (one with a match block)") }
+            if watch.isEmpty { v.errors.append("\(file): watchUSBHolders is empty (leave it out, or list the interface classes to watch)") }
         }
         return v
     }
@@ -1249,6 +1260,9 @@ struct DevAttempt: Codable, Equatable {
     /// device) in the step, with their times (ms from the step's window start). `audioEventsDropped` says how many did not fit.
     var audioEvents: [DevAudioEvent]?
     var audioEventsDropped: Int?
+    /// A listening run of a template with `watchUSBHolders`: who held each watched USB interface at the step's start and at its end
+    /// (process names, no pid), with the time (ms from the step's window start).
+    var usbHolders: [DevUSBHolderRecord]?
 
     init() {}
 
@@ -1293,6 +1307,7 @@ struct DevAttempt: Codable, Equatable {
         learnedNoise = try? c.decodeIfPresent([DevNoiseEntry].self, forKey: .learnedNoise)
         audioEvents = try? c.decodeIfPresent([DevAudioEvent].self, forKey: .audioEvents)
         audioEventsDropped = try? c.decodeIfPresent(Int.self, forKey: .audioEventsDropped)
+        usbHolders = try? c.decodeIfPresent([DevUSBHolderRecord].self, forKey: .usbHolders)
     }
 }
 

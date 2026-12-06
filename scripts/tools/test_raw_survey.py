@@ -216,6 +216,67 @@ class AudioTests(unittest.TestCase):
         self.assertNotIn("sound", out.lower())
 
 
+class UsbHoldersTests(unittest.TestCase):
+    """`usbHolders` of a run of a template with `watchUSBHolders`: who held a USB interface at each step's start and end."""
+
+    def record(self, at, t, holders, product="0x3a2a", number=5, interface="255/93/1"):
+        return {"t": t, "at": at, "product": product, "interfaceNumber": number, "interface": interface, "holders": holders}
+
+    def report(self, *attempts):
+        header = {"usbDevice": {"vendorId": "0x1b1c", "productId": "0x3a2a", "interfaces": []}}
+        steps = []
+        for i, records in enumerate(attempts):
+            attempt = {"verdict": {"verdict": "recorded", "reason": "r"}}
+            if records is not None:
+                attempt["usbHolders"] = records
+            steps.append({"index": i, "stepId": "s%d" % i, "kind": "ask", "attempts": [attempt]})
+        return {"header": header, "steps": steps}
+
+    def printed(self, report):
+        path = write_tmp(report)
+        try:
+            code, out, err = run(path)
+        finally:
+            os.unlink(path)
+        self.assertEqual((code, err), (0, ""))
+        return out
+
+    def test_a_held_interface_and_a_free_one_are_printed_in_words(self):
+        out = self.printed(self.report(
+            [self.record("start", -2, ["steam_osx"]), self.record("end", 5000, ["steam_osx"])],
+            [self.record("start", 0, []), self.record("end", 100, [])]))
+        self.assertIn("interface 5 (255/93/1) of 3a2a held by: steam_osx", out)
+        self.assertIn("interface 5 (255/93/1) of 3a2a held by: nobody", out)
+
+    def test_two_programs_are_joined_and_a_change_between_the_ends_says_so(self):
+        out = self.printed(self.report([self.record("start", 0, []), self.record("end", 5000, ["steam_osx", "GeForceNOW"])]))
+        self.assertIn("interface 5 (255/93/1) of 3a2a held by: nobody at the start, steam_osx, GeForceNOW at the end", out)
+
+    def test_each_watched_interface_has_its_own_line_and_the_json_has_the_entries(self):
+        records = [self.record("start", 0, ["Shadow"], product="0x3a28"), self.record("start", 0, [], product="0x3a2a"),
+                   self.record("end", 9, ["Shadow"], product="0x3a28"), self.record("end", 9, [], product="0x3a2a")]
+        path = write_tmp(self.report(records))
+        try:
+            code, out, _ = run("--json", path)
+        finally:
+            os.unlink(path)
+        self.assertEqual(code, 0)
+        holders = json.loads(out)["steps"][0]["usbHolders"]
+        self.assertEqual([(h["product"], h["interfaceNumber"], h["interface"], h["start"], h["end"]) for h in holders],
+                         [("0x3a28", 5, "255/93/1", "Shadow", "Shadow"), ("0x3a2a", 5, "255/93/1", "nobody", "nobody")])
+
+    def test_a_run_without_the_watch_prints_nothing_about_holders_and_never_a_pid(self):
+        out = self.printed(self.report(None))
+        self.assertNotIn("held by", out)
+        out = self.printed(self.report([self.record("start", 0, ["steam_osx"]), self.record("end", 1, ["steam_osx"])]))
+        self.assertNotIn("pid", out)
+
+    def test_the_doc_names_the_field_and_the_record_keys(self):
+        doc = read(DOC)
+        for word in ["`watchUSBHolders`", "`usbHolders`", "`interfaceNumber`", "`holders`"]:
+            self.assertIn(word, doc, word)
+
+
 class RefusalTests(unittest.TestCase):
     def test_an_envision_run_is_refused_with_one_line(self):
         code, out, err = run(ENVISION)

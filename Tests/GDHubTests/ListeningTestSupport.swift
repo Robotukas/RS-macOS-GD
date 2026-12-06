@@ -120,9 +120,11 @@ final class ListenRig {
         return a
     }
 
-    func start(_ template: DevTemplate, header: DevRunHeader = DevRunHeader(), attach: Bool = true) {
-        let setup = DevRunSetup(target: .inApp, template: template, steps: DevResolvedStep.listening(template: template),
+    func start(_ template: DevTemplate, header: DevRunHeader = DevRunHeader(), attach: Bool = true,
+               usbHolders: DevUSBHolders.Sampler? = nil) {
+        var setup = DevRunSetup(target: .inApp, template: template, steps: DevResolvedStep.listening(template: template),
                                 mapping: ControlMapping(), allControlIDs: [], header: header, startedAt: Date(), t0Ns: now, nowNs: now)
+        setup.usbHolders = usbHolders
         send(.start(setup))
         if attach { self.attach(ListenFixtures.interface(src: src)) }
     }

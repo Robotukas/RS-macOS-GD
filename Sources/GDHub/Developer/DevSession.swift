@@ -214,6 +214,8 @@ final class DevSession: ObservableObject {
     private let usbInterfaceTapFactory: @MainActor (DevMatch, Int) -> DevUSBInterfaceTapping
     /// The sound-device watch of a run whose template has `watchAudio`: made and closed with the tap, nowhere else.
     private let audioWatcherFactory: @MainActor () -> DevAudioWatching
+    /// Where a run of a template with `watchUSBHolders` reads who holds a USB interface (registry only; the tests pass a fake).
+    private let usbHolderRegistry: DevUSBHolderRegistry
     private var rawTap: DevRawTapping?
     private var usbWatcher: DevUSBWatching?
     private var usbInterfaceTap: DevUSBInterfaceTapping?
@@ -238,6 +240,7 @@ final class DevSession: ObservableObject {
         self.usbWatcherFactory = { DevUSBWatcher(vendorId: $0) }
         self.usbInterfaceTapFactory = { DevUSBInterfaceTap(match: $0, backend: DevUSBHostBackend(), firstSource: $1) }
         self.audioWatcherFactory = { DevAudioWatcher(backend: CoreAudioReadOnlyBackend()) }
+        self.usbHolderRegistry = DevUSBRegistryHolders()
         reader.open()
         reloadTemplates()
         refreshTargets()
@@ -251,7 +254,8 @@ final class DevSession: ObservableObject {
          rawTapFactory: (@MainActor (DevMatch, Int) -> DevRawTapping)? = nil,
          usbWatcherFactory: (@MainActor (Int) -> DevUSBWatching)? = nil,
          usbInterfaceTapFactory: (@MainActor (DevMatch, Int) -> DevUSBInterfaceTapping)? = nil,
-         audioWatcherFactory: (@MainActor () -> DevAudioWatching)? = nil) {
+         audioWatcherFactory: (@MainActor () -> DevAudioWatching)? = nil,
+         usbHolderRegistry: DevUSBHolderRegistry? = nil) {
         self.listedHost = listed
         self.deviceID = listed.id
         self.deviceName = listed.displayName
@@ -266,6 +270,7 @@ final class DevSession: ObservableObject {
         self.usbWatcherFactory = usbWatcherFactory ?? { DevUSBWatcher(vendorId: $0) }
         self.usbInterfaceTapFactory = usbInterfaceTapFactory ?? { DevUSBInterfaceTap(match: $0, backend: DevUSBHostBackend(), firstSource: $1) }
         self.audioWatcherFactory = audioWatcherFactory ?? { DevAudioWatcher(backend: CoreAudioReadOnlyBackend()) }
+        self.usbHolderRegistry = usbHolderRegistry ?? DevUSBRegistryHolders()
         reloadTemplates()
     }
 
@@ -572,8 +577,11 @@ final class DevSession: ObservableObject {
         core = DevRunCore()
         let mapping = ControlMapping()
         let now = LatencyMeter.nowNs()
-        let s = DevRunSetup(target: .inApp, template: template, steps: DevResolvedStep.listening(template: template), mapping: mapping,
+        var s = DevRunSetup(target: .inApp, template: template, steps: DevResolvedStep.listening(template: template), mapping: mapping,
                             header: makeHeader(template: template, mapping: mapping), startedAt: Date(), t0Ns: now, nowNs: now)
+        if let match = template.match, let watch = template.watchUSBHolders, !watch.isEmpty {
+            s.usbHolders = DevUSBHolders.sampler(registry: usbHolderRegistry, match: match, watch: watch)
+        }
         setup = s
         send(.start(s))
         if !core.isRunning { hint = "The run did not start." }
