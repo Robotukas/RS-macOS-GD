@@ -48,7 +48,7 @@ final class DevInputMonitorCoreTests: XCTestCase {
         var c = try ready(pad())
         c.report(src: 0, id: 1, bytes: F.report(F.button2), tNs: at(1504))
         var s = c.snapshot(nowNs: at(1510))
-        XCTAssertEqual(s.log.first?.text, "Button 2 = ✕ down · Paddle outer left sends the same")
+        XCTAssertEqual(s.log.first?.text, "Button 2 = ✕ down · or Paddle outer left, by the controller's own profile")
         XCTAssertEqual(s.log.first?.place, "byte 8 bit 5")
         XCTAssertEqual(s.log.first?.source, "pad")
         XCTAssertEqual(s.lit, ["a": .pressed, "paddle_outer_left": .same])
@@ -65,10 +65,10 @@ final class DevInputMonitorCoreTests: XCTestCase {
         var c = try ready(xinput())
         c.report(src: 1000, id: 0, bytes: F.xinputPacket(buttons: 0x1000), tNs: at(1502))
         var s = c.snapshot(nowNs: at(1510))
-        XCTAssertEqual(s.log.first?.text, "A = ✕ down · Side button left sends the same")
+        XCTAssertEqual(s.log.first?.text, "A = ✕ down · or Paddle outer left or Side button left, by the controller's own profile")
         XCTAssertEqual(s.log.first?.place, "byte 3 bit 4")
         XCTAssertEqual(s.log.first?.source, "XInput")
-        XCTAssertEqual(s.lit, ["a": .pressed, "sax_left": .same])
+        XCTAssertEqual(s.lit, ["a": .pressed, "paddle_outer_left": .same, "sax_left": .same])
         XCTAssertEqual(s.held.map(\.text), ["A = ✕"])
         c.report(src: 1000, id: 0, bytes: F.xinputPacket(), tNs: at(1506))
         s = c.snapshot(nowNs: at(1512))
@@ -162,7 +162,7 @@ final class DevInputMonitorCoreTests: XCTestCase {
         // The same Button 2 on the receiver in the PC position's game pad descriptor would be another table: the role comes from the product.
         var c = try ready(pad(product: 0x3a27))
         c.report(src: 0, id: 1, bytes: F.report(F.button2), tNs: at(1504))
-        XCTAssertEqual(c.snapshot(nowNs: at(1510)).log.first?.text, "Button 2 = ✕ down · Paddle outer left sends the same",
+        XCTAssertEqual(c.snapshot(nowNs: at(1510)).log.first?.text, "Button 2 = ✕ down · or Paddle outer left, by the controller's own profile",
                        "the controller on a cable in the PlayStation position is read like the linked receiver")
         var d = try ready(pad(product: 0x3a2a))
         d.report(src: 0, id: 1, bytes: F.report(F.button2), tNs: at(1504))
@@ -183,7 +183,7 @@ final class DevInputMonitorCoreTests: XCTestCase {
         XCTAssertTrue(c.snapshot(nowNs: at(1510)).log.isEmpty, "the learnt bit stays out of the log")
         XCTAssertTrue(c.snapshot(nowNs: at(1510)).held.isEmpty)
         c.report(src: 0, id: 1, bytes: F.report(F.button2), tNs: at(1520))
-        XCTAssertEqual(c.snapshot(nowNs: at(1530)).log.map(\.text), ["Button 2 = ✕ down · Paddle outer left sends the same"])
+        XCTAssertEqual(c.snapshot(nowNs: at(1530)).log.map(\.text), ["Button 2 = ✕ down · or Paddle outer left, by the controller's own profile"])
     }
 
     func testPauseFreezesTheLogButNotHeldNowAndClearEmptiesTheLog() throws {

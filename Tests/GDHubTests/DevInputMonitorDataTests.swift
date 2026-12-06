@@ -100,9 +100,12 @@ final class DevInputMonitorDataTests: XCTestCase {
 
     func testTheMeasuredCopiesAreInTheTables() throws {
         let ps = omega.signalRows(forRole: "linked"), pc = omega.signalRows(forRole: "pcMode")
-        XCTAssertEqual(ps["Button 2"], DeviceSignalRow(control: "a", same: ["paddle_outer_left"], also: nil))
+        XCTAssertEqual(ps["Button 2"], DeviceSignalRow(control: "a", same: nil, also: nil, maybe: ["paddle_outer_left"]))
         XCTAssertEqual(ps["Button 14"], DeviceSignalRow(control: nil, same: ["touchpad_left", "touchpad_right"], also: nil))
-        XCTAssertEqual(pc["A"], DeviceSignalRow(control: "a", same: ["sax_left"], also: nil))
+        XCTAssertEqual(pc["A"], DeviceSignalRow(control: "a", same: nil, also: nil, maybe: ["paddle_outer_left", "sax_left"]),
+                       "A comes from the outer left paddle (blue, red profiles) or the left side button (green)")
+        XCTAssertEqual(pc["D-pad left"]?.maybe, ["paddle_outer_left", "paddle_inner_left"])
+        XCTAssertEqual(pc["LB"]?.maybe, ["sax_left"])
         XCTAssertEqual(pc["Back"], DeviceSignalRow(control: "view", same: ["touchpad_left", "touchpad_right"], also: nil))
         XCTAssertEqual(pc["consumer 0xea"]?.control, "g2")
         XCTAssertEqual(pc["consumer 0xe9"]?.control, "g4")
