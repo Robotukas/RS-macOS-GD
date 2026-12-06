@@ -1,7 +1,7 @@
 import XCTest
 @testable import GDHub
 
-/// O1e of docs/plans/omega-plan.md ("Templates", "Answer lists"): the Omega's eight listening rows, generated in code, bundled as
+/// O1e of docs/plans/omega-plan.md ("Templates", "Answer lists"): the Omega's nine listening rows, generated in code, bundled as
 /// `dev-script-omega-*.json`, and the checks that hold for every built-in of every device.
 /// `GDHUB_WRITE_DEV_TEMPLATES=1 swift test --filter OmegaTemplatesTests/testWriteBundledOmegaTemplates` rewrites the bundled files.
 @MainActor
@@ -15,9 +15,9 @@ final class OmegaTemplatesTests: XCTestCase {
     private func emptyFolder() -> URL { FileManager.default.temporaryDirectory.appendingPathComponent("none-\(UUID().uuidString)") }
 
     private let titles = ["Is the controller linked? (rest, hands, PS)", "Every control, one by one (listen only)",
-                          "Paddles and side buttons in each of the controller's own profiles", "Off, on, sleep and wake",
-                          "The PlayStation / PC switch", "Who else sees it (Mac, Steam, browser, Shadow, GeForce NOW)", "By USB-C cable",
-                          "G-keys and Profile: what each one does (listen only)"]
+                          "Paddles, side buttons and G-keys in each of the controller's own profiles", "Off, on, sleep and wake",
+                          "The PlayStation / PC switch", "Who else sees it or holds it (PC position: Mac, Steam, Shadow, GeForce NOW)",
+                          "By USB-C cable", "G-keys and Profile: what each one does (listen only)", "The touchpad's touch"]
 
     func testWriteBundledOmegaTemplates() throws {
         let writing = ProcessInfo.processInfo.environment["GDHUB_WRITE_DEV_TEMPLATES"] == "1"
@@ -42,7 +42,7 @@ final class OmegaTemplatesTests: XCTestCase {
         }
     }
 
-    func testThePickerListsTheEightTitlesNumberedOneToEightAndTheEnvisionsListIsUnchanged() throws {
+    func testThePickerListsTheNineTitlesNumberedOneToNineAndTheEnvisionsListIsUnchanged() throws {
         let list = DevTemplates.load(device: DevBuiltins.omegaID, folder: emptyFolder(), layout: layout)
         let numbers = DeveloperBar.numbers(list)
         XCTAssertEqual(list.map { DeveloperBar.rowLabel($0, number: numbers[$0.id]) }, titles.enumerated().map { "\($0.offset + 1). \($0.element)" })
@@ -57,13 +57,14 @@ final class OmegaTemplatesTests: XCTestCase {
     }
 
     func testEveryOmegaRowIsAListeningTemplateOfAskAndListenStepsWithNoControls() {
-        XCTAssertEqual(omega.count, 8)
+        XCTAssertEqual(omega.count, 9)
         for t in omega {
             XCTAssertEqual(t.device, "omega", t.id)
             // Row 7 (the cable) also reads 3A27, the identity reported for PlayStation mode, probably by cable.
             let ids = t.id == "omega-cable" ? [0x3a29, 0x3a2a, 0x3a28, 0x3a27] : [0x3a29, 0x3a2a, 0x3a28]
-            XCTAssertEqual(t.match, DevMatch(vendorId: 0x1b1c, productIds: ids,
-                                             usbInterfaces: [DevUSBInterfaceMatch(interfaceClass: 255, subClass: 93, interfaceProtocol: 1)]), t.id)
+            // Row 6 lists no USB interface: GDHub's own tap must not hold interface 5 while it records who else does.
+            let usb = t.id == "omega-who-sees" ? nil : [DevUSBInterfaceMatch(interfaceClass: 255, subClass: 93, interfaceProtocol: 1)]
+            XCTAssertEqual(t.match, DevMatch(vendorId: 0x1b1c, productIds: ids, usbInterfaces: usb), t.id)
             XCTAssertNil(t.match?.usagePages, "every HID interface")
             XCTAssertTrue(t.isListening)
             XCTAssertNil(t.paths); XCTAssertNil(t.underHold); XCTAssertNil(t.requires)
@@ -130,6 +131,7 @@ final class OmegaTemplatesTests: XCTestCase {
         for t in omega {
             for s in t.steps where s.kind == "listen" && s.expect?.noPressSeconds != nil && s.expect?.learnNoise != true {
                 if s.id == "other-press" { XCTAssertNil(s.shows, "an unknown button has nothing to light"); continue }
+                if s.id == "hold-l1-g1" { XCTAssertEqual(s.shows, ["lb", "g1"], "L1 and G1 are held together"); continue }
                 XCTAssertEqual(s.shows?.count, 1, "\(t.id) \(s.id) shows one control")
             }
             for s in t.steps where s.kind == "ask" { XCTAssertNil(s.shows, "\(t.id) \(s.id): a question lights nothing") }
@@ -168,8 +170,8 @@ final class OmegaTemplatesTests: XCTestCase {
         XCTAssertEqual(three["r3-side-right-held"], ["a", "sax_right"])
         XCTAssertEqual(three["r2-profile"], ["profile"])
         XCTAssertEqual(three["profile-back"], ["profile"])
-        XCTAssertEqual(three.count, 3 * 12 + 2 + 1)
-        XCTAssertEqual(shows(omega[3]), ["hold-l1": ["lb"]])
+        XCTAssertEqual(three.count, 3 * (12 + 5) + 2 + 1)
+        XCTAssertEqual(shows(omega[3]), ["hold-l1-g1": ["lb", "g1"], "cable-presses": ["a", "g1"]])
         XCTAssertEqual(shows(omega[5]).count, 0)
         XCTAssertEqual(shows(omega[4]), ["cross": ["a"], "l2": ["lt"], "paddle": ["paddle_outer_left"], "g1": ["g1"]])
     }
@@ -252,7 +254,7 @@ final class OmegaTemplatesTests: XCTestCase {
         for device in DeviceRegistry.all.map(\.id) where device != DeviceRegistry.envisionID {
             rows += DevBuiltins.generate(device: device, layout: layout)
         }
-        XCTAssertEqual(rows.count, 24 + 8)
+        XCTAssertEqual(rows.count, 24 + 9)
         var asks = 0
         for t in rows {
             for s in t.steps where s.kind == "ask" {
@@ -291,6 +293,138 @@ final class OmegaTemplatesTests: XCTestCase {
             XCTAssertEqual(rig.core.state, .finished, t.id)
             XCTAssertTrue(sawBack, "\(t.id): Back is there")
         }
+    }
+
+    // MARK: V3.5 P3 to P6 (docs/plans/omega-plan.md)
+
+    private func row(_ id: String) throws -> DevTemplate { try XCTUnwrap(omega.first { $0.id == id }, id) }
+
+    /// P3: Omega 4 holds L1 and G1 at power-off, and presses ✕ and G1 with the cable in.
+    func testP3Omega4HoldsL1AndG1AtPowerOffAndPressesCrossAndG1WithTheCableIn() throws {
+        let t = try row("omega-power")
+        XCTAssertEqual(t.version, 2)
+        let hold = try XCTUnwrap(t.steps.first { $0.id == "hold-l1-g1" })
+        XCTAssertEqual(hold.title, "Press and hold L1 and G1 together. Keep holding them.")
+        XCTAssertEqual(hold.shows, ["lb", "g1"])
+        XCTAssertNil(t.steps.first { $0.id == "hold-l1" })
+        let off = try XCTUnwrap(t.steps.first { $0.id == "off" })
+        XCTAssertEqual(off.title, "Keep holding L1 and G1 and switch the controller off now. Let go of both when it is off.")
+        XCTAssertEqual(off.seconds, 20)
+        let ids = t.steps.map(\.id)
+        XCTAssertLessThan(try XCTUnwrap(ids.firstIndex(of: "hold-l1-g1")), try XCTUnwrap(ids.firstIndex(of: "off")))
+        // After "cable-in" comes the press window, then "cable-out".
+        let cableIn = try XCTUnwrap(ids.firstIndex(of: "cable-in"))
+        XCTAssertEqual(ids[cableIn + 1], "cable-presses")
+        XCTAssertEqual(ids[cableIn + 2], "cable-out")
+        XCTAssertNil(t.steps.first { $0.id == "cable-still" })
+        let presses = t.steps[cableIn + 1]
+        XCTAssertEqual(presses.kind, "listen")
+        XCTAssertEqual(presses.seconds, 10)
+        XCTAssertEqual(presses.shows, ["a", "g1"])
+        XCTAssertTrue(presses.title.contains("✕ and G1"))
+        XCTAssertTrue(t.notes.contains("PC position"))
+        for id in ["still-on", "sleep", "wake", "replug", "mac-sleep"] { XCTAssertTrue(ids.contains(id), id) }
+    }
+
+    /// P4: Omega 6 lists no USB interface (so GDHub's own tap holds none) and watches who holds the Xbox-protocol interface.
+    func testP4Omega6ListsNoUSBInterfaceAndWatchesWhoHoldsTheXboxInterface() throws {
+        let t = try row("omega-who-sees")
+        XCTAssertEqual(t.version, 2)
+        XCTAssertEqual(t.title, "Who else sees it or holds it (PC position: Mac, Steam, Shadow, GeForce NOW)")
+        XCTAssertNil(t.match?.usbInterfaces)
+        XCTAssertNil(t.match?.usagePages, "every HID interface")
+        XCTAssertEqual(t.match?.vendorId, 0x1b1c)
+        XCTAssertEqual(t.match?.productIds, [0x3a29, 0x3a2a, 0x3a28])
+        XCTAssertEqual(t.watchUSBHolders, [DevUSBInterfaceMatch(interfaceClass: 255, subClass: 93, interfaceProtocol: 1)])
+        XCTAssertTrue(t.steps[0].isConsentAsk)
+        XCTAssertTrue(t.steps[0].title.contains("Steam") && t.steps[0].title.contains("Shadow") && t.steps[0].title.contains("GeForce NOW"))
+        XCTAssertTrue(t.steps[0].detail.contains("GDHub only listens"))
+        XCTAssertEqual(t.steps[1].id, "light-start")
+        XCTAssertEqual(t.steps.last?.id, "light-end")
+        let settings = try XCTUnwrap(t.steps.first { $0.id == "system-settings" })
+        XCTAssertEqual(try XCTUnwrap(settings.expect?.choices?.answers(lights: .bundled)).dropLast(2).map { $0 },
+                       ["Nothing listed", "SCUF Omega listed", "GDHub's pad listed", "Both SCUF Omega and GDHub's pad listed",
+                        "Another controller listed"])
+        let ids = t.steps.map(\.id)
+        XCTAssertLessThan(try XCTUnwrap(ids.firstIndex(of: "system-settings")), try XCTUnwrap(ids.firstIndex(of: "start-steam")))
+        var previous = -1
+        for (id, name) in [("steam", "Steam"), ("shadow", "Shadow"), ("geforce-now", "GeForce NOW")] {
+            let at = try XCTUnwrap(ids.firstIndex(of: "start-\(id)"))
+            XCTAssertGreaterThan(at, previous)
+            XCTAssertEqual(Array(ids[at...].prefix(4)), ["start-\(id)", "open-\(id)", "press-\(id)", "quit-\(id)"])
+            previous = at
+            func answers(_ step: String) throws -> [String] {
+                Array(try XCTUnwrap(t.steps.first { $0.id == step }?.expect?.choices?.answers(lights: .bundled)).dropLast(2))
+            }
+            XCTAssertEqual(t.steps[at].title, "Start \(name) now and wait until it has opened")
+            XCTAssertEqual(try answers("start-\(id)"), ["Started", "Not installed", "It would not start"])
+            let open = t.steps[at + 1]
+            XCTAssertEqual(open.kind, "listen"); XCTAssertEqual(open.seconds, 5)
+            XCTAssertEqual(open.title, "Leave \(name) open and hold the controller still")
+            XCTAssertEqual(t.steps[at + 2].title, "Press ✕ and G1 a few times while you look at \(name)")
+            XCTAssertTrue(try answers("press-\(id)").contains("A digit 1 was typed in it"))
+            for a in ["Nothing reacted", "Only GDHub's pad reacted", "Only the Omega reacted", "Both reacted (two controllers)"] {
+                XCTAssertTrue(try answers("press-\(id)").contains(a), a)
+            }
+            XCTAssertEqual(t.steps[at + 3].title, "Quit \(name)")
+            XCTAssertEqual(try answers("quit-\(id)"), ["Quit", "It would not quit", "I left it open"])
+        }
+        XCTAssertTrue(t.notes.contains("PC position"))
+    }
+
+    /// P5: Omega 3 presses G1 to G5 once each in each of the three rounds, after the paddles and side buttons.
+    func testP5Omega3PressesG1ToG5InEachRoundAfterThePaddlesAndSideButtons() throws {
+        let t = try row("omega-paddles-profiles")
+        XCTAssertEqual(t.version, 2)
+        XCTAssertEqual(t.title, "Paddles, side buttons and G-keys in each of the controller's own profiles")
+        let ids = t.steps.map(\.id)
+        for round in 1...3 {
+            let lastSide = try XCTUnwrap(ids.firstIndex(of: "r\(round)-side-right-held"))
+            for n in 1...5 {
+                let s = try XCTUnwrap(t.steps.first { $0.id == "r\(round)-g\(n)" })
+                XCTAssertEqual(s.shows, ["g\(n)"])
+                XCTAssertEqual(s.title, "Round \(round) of 3: press G\(n) once")
+                XCTAssertEqual(s.expect?.noPressSeconds, 10, "a press step")
+                XCTAssertEqual(ids.firstIndex(of: "r\(round)-g\(n)"), lastSide + n)
+            }
+            if round < 3 { XCTAssertEqual(ids[lastSide + 6], "r\(round)-profile") }
+        }
+        XCTAssertEqual(t.steps.last?.id, "light-end")
+        XCTAssertEqual(ids[ids.count - 2], "profile-back", "the light is put back at the end")
+        XCTAssertTrue(t.notes.contains("G1 to G5"))
+    }
+
+    /// P6: the new last row, with the touchpad's windows and the pointer question.
+    func testP6Omega9IsTheTouchpadRowAppendedLastAndNeedsNoConsent() throws {
+        XCTAssertEqual(DevBuiltins.omegaRowIDs.last, "omega-touchpad")
+        XCTAssertEqual(omega.last?.id, "omega-touchpad")
+        let t = try row("omega-touchpad")
+        XCTAssertEqual(t.title, "The touchpad's touch")
+        XCTAssertFalse(t.steps.contains(where: \.isConsentAsk))
+        XCTAssertEqual(t.steps[0].expect?.learnNoise, true)
+        let windows = t.steps.filter { $0.kind == "listen" && $0.expect == nil }
+        XCTAssertEqual(windows.map(\.id), ["touch-left", "touch-right", "click-left", "click-right", "slide"])
+        XCTAssertEqual(windows.map(\.seconds), [5, 5, 5, 5, 5])
+        XCTAssertEqual(windows.map { $0.shows ?? [] }, [["touchpad_left"], ["touchpad_right"], ["touchpad_left"], ["touchpad_right"],
+                                                         ["touchpad_left", "touchpad_right"]])
+        XCTAssertEqual(windows[0].title, "Rest one finger on the left half of the touchpad without pressing, slide it a little, lift it")
+        XCTAssertEqual(windows[2].title, "Press the left half of the touchpad down once")
+        XCTAssertEqual(windows[4].title, "Slide one finger from left to right across the pad")
+        let ask = try XCTUnwrap(t.steps.last)
+        XCTAssertEqual(ask.kind, "ask")
+        XCTAssertEqual(ask.title, "Did the Mac's pointer move while you touched the pad?")
+        XCTAssertEqual(try XCTUnwrap(ask.expect?.choices?.answers(lights: .bundled)),
+                       ["It did not move", "It moved with my finger", "It jumped", "It clicked something", "Something else", "Not sure"])
+        XCTAssertTrue(t.notes.contains("digitizer report 0x02"))
+        let list = DevTemplates.load(device: DevBuiltins.omegaID, folder: emptyFolder(), layout: layout)
+        let numbers = DeveloperBar.numbers(list)
+        XCTAssertEqual(DeveloperBar.rowLabel(try XCTUnwrap(list.last), number: numbers[list.last!.id]), "9. The touchpad's touch")
+    }
+
+    /// The holder watch is on Omega 6 only; no other built-in row of any device has the field.
+    func testOnlyOmega6WatchesWhoHoldsAnInterface() {
+        for t in omega where t.id != "omega-who-sees" { XCTAssertNil(t.watchUSBHolders, t.id) }
+        for t in DevBuiltins.generate(layout: layout) { XCTAssertNil(t.watchUSBHolders, t.id) }
     }
 
     func testTheWordsAreShortAndPlain() {

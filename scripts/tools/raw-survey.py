@@ -16,6 +16,9 @@ changes, which bytes moved while the controller was held still (`learnedNoise`),
 departures with product id, product string and bcdDevice, the changes of the Mac's sound devices (`audioEvents`: "sound: DEVICE output volume 0.40 → 0.46
 at 1.204 s", also mute, data source and a change of the default device), and for an ask the answer. Times are seconds from the step's window start.
 
+A run of a template with `watchUSBHolders` also records, at the start and at the end of every step, which programs have a USB interface open
+(`usbHolders`, process names only, never a pid): "interface 5 (255/93/1) of 3a2a held by: steam_osx".
+
 A run of a template whose `match` lists `usbInterfaces` may also have read a USB interface that has no HID side (the Xbox protocol,
 class 255 / subclass 93 / protocol 1) through its interrupt IN endpoint: the header says which interface and endpoint, its bits are named from
 the published packet layout ("A", "LB", "Guide", "D-pad up", and "extra byte 17 bit 5" for a bit after byte 13, where a vendor's own keys
@@ -338,6 +341,40 @@ def stream_data(attempt, ifaces, primary, noise):
     return out
 
 
+def holder_names(record):
+    names = [n for n in (record.get("holders") or []) if isinstance(n, str)]
+    return ", ".join(names) if names else "nobody"
+
+
+def usb_holders(attempt):
+    """The step's `usbHolders` as one entry per watched interface: product, interface number and class triple, and who held it at the
+    start and at the end of the step."""
+    entries = {}
+    order = []
+    for r in sorted((x for x in attempt.get("usbHolders") or [] if isinstance(x, dict)), key=lambda x: x.get("t", 0)):
+        key = (r.get("product"), r.get("interfaceNumber"), r.get("interface"))
+        if key not in entries:
+            entries[key] = {"product": r.get("product"), "interfaceNumber": r.get("interfaceNumber"), "interface": r.get("interface"),
+                            "start": None, "end": None}
+            order.append(key)
+        if r.get("at") in ("start", "end"):
+            entries[key][r["at"]] = holder_names(r)
+    return [entries[k] for k in order]
+
+
+def holders_text(h):
+    """"interface 5 (255/93/1) of 3a2a held by: steam_osx"; when the two ends differ: "held by: nobody at the start, steam_osx at the end"."""
+    product = h.get("product") or "-"
+    product = product[2:] if product.startswith("0x") else product
+    number = h.get("interfaceNumber")
+    start, end = h.get("start"), h.get("end")
+    if start is not None and end is not None and start != end:
+        who = "%s at the start, %s at the end" % (start, end)
+    else:
+        who = start if start is not None else end
+    return "interface %s (%s) of %s held by: %s" % ("?" if number is None else number, h.get("interface") or "-", product, who)
+
+
 def step_data(report, step, ifaces, primary):
     a = last_attempt(step)
     d = {"number": step.get("index", 0) + 1, "stepId": step.get("stepId"), "kind": step.get("kind")}
@@ -362,6 +399,7 @@ def step_data(report, step, ifaces, primary):
     d["interfaceEvents"] = a.get("interfaceEvents") or []
     d["audioEvents"] = audio_events(a)
     d["audioEventsDropped"] = a.get("audioEventsDropped") or 0
+    d["usbHolders"] = usb_holders(a)
     d["reportsDropped"] = a.get("deviceReportsDropped") or 0
     return d
 
@@ -479,6 +517,8 @@ def render_step(s):
         lines.append("  sound: %s at %s" % (e["text"], seconds(e["t"] or 0)))
     if s.get("audioEventsDropped"):
         lines.append("  %s more sound changes did not fit and were left out" % s["audioEventsDropped"])
+    for h in s.get("usbHolders", []):
+        lines.append("  " + holders_text(h))
     if s.get("reportsDropped"):
         lines.append("  %s reports did not fit and were left out" % s["reportsDropped"])
     return lines

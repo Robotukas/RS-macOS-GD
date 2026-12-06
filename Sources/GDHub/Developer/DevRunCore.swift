@@ -310,6 +310,9 @@ struct DevRunSetup {
     var keyTableIndexes: [String: Int]
     /// The engine's hold status when the run began (the app's mirror); only read for a template with `underHold`.
     var holdAtStart: DevHoldStatus?
+    /// A listening run of a template with `watchUSBHolders`: reads who holds the watched USB interfaces now (registry only). The core calls
+    /// it at the start and at the end of every step. nil for every other run.
+    var usbHolders: DevUSBHolders.Sampler?
 
     init(target: DevTarget, template: DevTemplate, steps: [DevResolvedStep], mapping: ControlMapping,
          allControlIDs: [String] = [], header: DevRunHeader = DevRunHeader(), startedAt: Date = Date(),
@@ -651,6 +654,9 @@ struct DevRunCore {
         var wantedRises = 0
         /// The engine's hold status when the step began (a template with `underHold` only).
         var holdAtStart: DevHoldStatus?
+        /// A listening step of a template with `watchUSBHolders`: who held the watched interfaces when the step began, and when that was.
+        var holdersAtStart: [DevUSBHolderRead]?
+        var holdersAtStartNs: UInt64 = 0
         /// The profile slot when Go was said; when the last press of the step came down; and the time of the first reading of
         /// the run's start slot after that press (a `profileBack` step ends on it; nil until then).
         var profileAtGo: Int?
@@ -1157,7 +1163,13 @@ struct DevRunCore {
             c.echoBefore = (echoCounters, echoState.flags & EchoState.valid != 0)
             cur = c
             pauseReason = nil
-            if isListening { listen.beginStep(learning: false) }
+            if isListening {
+                listen.beginStep(learning: false)
+                if let reads = sampleUSBHolders() {
+                    cur!.holdersAtStart = reads
+                    cur!.holdersAtStartNs = clock
+                }
+            }
             beginStep(a: &a)
             return
         }
@@ -1570,6 +1582,12 @@ struct DevRunCore {
         att.interfaceEvents = rec.interfaceEvents.isEmpty ? nil : rec.interfaceEvents
         att.audioEvents = rec.audioEvents.isEmpty ? nil : rec.audioEvents
         att.audioEventsDropped = rec.audioDropped > 0 ? rec.audioDropped : nil
+        if let start = c.holdersAtStart, let endReads = sampleUSBHolders() {
+            func ms(_ t: UInt64) -> Double { (t >= base ? Double(t - base) : -Double(base - t)) / 1e6 }
+            let all = DevUSBHolders.records(start, at: "start", t: ms(c.holdersAtStartNs))
+                + DevUSBHolders.records(endReads, at: "end", t: ms(clock))
+            att.usbHolders = all.isEmpty ? nil : all
+        }
         att.learnedNoise = rec.noise.isEmpty ? nil : rec.noise
         att.metrics.framesSeen = rec.reportCount
         att.metrics.framesPerSecond = rec.reportsPerSecond
@@ -2047,6 +2065,12 @@ struct DevRunCore {
     }
 
     private var watchesAudio: Bool { isListening && setup?.template.watchAudio == true }
+
+    /// Who holds the watched USB interfaces now; nil when the template watches none. Registry only.
+    private func sampleUSBHolders() -> [DevUSBHolderRead]? {
+        guard setup?.template.watchUSBHolders?.isEmpty == false else { return nil }
+        return setup?.usbHolders?()
+    }
 
     private mutating func onAudioDevices(_ blocks: [DevAudioDeviceBlock], tNs: UInt64) {
         guard watchesAudio, let s = setup else { return }

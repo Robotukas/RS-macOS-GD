@@ -16,7 +16,7 @@
     ],
     "vendorId" : "0x1b1c"
   },
-  "notes" : "This row only listens. GDHub sends nothing to the controller. It asks you to switch the controller off and on, let it sleep for up to 12 minutes, plug in the charging cable, unplug the receiver and plug it back in, and put the Mac to sleep. It opens by asking whether you agree, and Stop ends it with nothing lost. It is for finding out how GDHub can tell that the controller is there, whether a held button stays in the reports when it goes off, whether charging shows, and what makes the receiver reappear. About 20 minutes.",
+  "notes" : "This row only listens. GDHub sends nothing to the controller. It asks you to hold L1 and G1 while you switch the controller off, switch it on, let it sleep for up to 12 minutes, plug in the charging cable and press ✕ and G1 with the cable in, unplug the receiver and plug it back in, and put the Mac to sleep. It opens by asking whether you agree, and Stop ends it with nothing lost. It is for finding out how GDHub can tell that the controller is there, whether a held button, and G1's key (1, with your SCUF-app setting), stays in the reports when it goes off, whether charging shows, which stream carries the presses when the cable is in, and what makes the receiver reappear. It is for the PC position too (the switch on PC). About 20 minutes.",
   "schema" : 1,
   "steps" : [
     {
@@ -24,7 +24,7 @@
       "controls" : [
 
       ],
-      "detail" : "It will ask you to: switch the controller off and on, leave it until it goes to sleep (up to 12 minutes), plug in the charging cable, unplug the receiver and plug it back in, and put the Mac to sleep. GDHub only listens. Stop ends the row with nothing lost.",
+      "detail" : "It will ask you to: hold L1 and G1 while you switch the controller off, switch it on, leave it until it goes to sleep (up to 12 minutes), plug in the charging cable, unplug the receiver and plug it back in, and put the Mac to sleep. GDHub only listens. Stop ends the row with nothing lost.",
       "id" : "consent",
       "kind" : "ask",
       "title" : "This row will ask you to switch the controller off and on, and more"
@@ -68,13 +68,14 @@
       "expect" : {
         "noPressSeconds" : 10
       },
-      "id" : "hold-l1",
+      "id" : "hold-l1-g1",
       "kind" : "listen",
       "seconds" : 4,
       "shows" : [
-        "lb"
+        "lb",
+        "g1"
       ],
-      "title" : "Press and hold L1. Keep holding it."
+      "title" : "Press and hold L1 and G1 together. Keep holding them."
     },
     {
       "controls" : [
@@ -96,7 +97,7 @@
       "id" : "off",
       "kind" : "ask",
       "seconds" : 20,
-      "title" : "Keep holding L1 and switch the controller off now. Let go of L1 when it is off."
+      "title" : "Keep holding L1 and G1 and switch the controller off now. Let go of both when it is off."
     },
     {
       "controls" : [
@@ -196,11 +197,15 @@
       "controls" : [
 
       ],
-      "detail" : "",
-      "id" : "cable-still",
+      "detail" : "Take your time. The record shows which stream carries the presses: the receiver's or the cable's.",
+      "id" : "cable-presses",
       "kind" : "listen",
       "seconds" : 10,
-      "title" : "Leave the cable in and hold the controller still"
+      "shows" : [
+        "a",
+        "g1"
+      ],
+      "title" : "Leave the cable in. Press ✕ and G1 a few times"
     },
     {
       "controls" : [
@@ -261,5 +266,5 @@
     }
   ],
   "title" : "Off, on, sleep and wake",
-  "version" : 1
+  "version" : 2
 }

@@ -31,11 +31,13 @@ final class DevUSBInterfaceMatchTests: XCTestCase {
         XCTAssertThrowsError(try decode(#"{"vendorId":1,"productIds":[2],"usbInterfaces":[{"class":255,"subclass":1}]}"#))
     }
 
+    /// Every Omega row but "who else sees it" (which must not hold the interface itself, so lists none) reads the Xbox-protocol interface.
     func testEveryOmegaRowListensToTheXboxProtocolInterfaceAndTheEnvisionsRowsAreUntouched() throws {
         let layout = try XCTUnwrap(ControlLayout.loadFromBundle())
         let omega = DevBuiltins.generate(device: DevBuiltins.omegaID, layout: layout)
-        XCTAssertEqual(omega.count, 8)
+        XCTAssertEqual(omega.count, 9)
         for t in omega {
+            if t.id == "omega-who-sees" { XCTAssertNil(t.match?.usbInterfaces, "GDHub's own tap must not hold interface 5 in this row"); continue }
             XCTAssertEqual(t.match?.usbInterfaces, [DevUSBInterfaceMatch(interfaceClass: 255, subClass: 93, interfaceProtocol: 1)], t.id)
         }
         let envision = DevBuiltins.generate(layout: layout)
@@ -47,10 +49,10 @@ final class DevUSBInterfaceMatchTests: XCTestCase {
         let resources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Sources/GDHub/Resources")
         let files = try FileManager.default.contentsOfDirectory(atPath: resources.path).filter { $0.hasPrefix("dev-script-omega-") }
-        XCTAssertEqual(files.count, 8)
+        XCTAssertEqual(files.count, 9)
         for f in files {
             let text = try String(contentsOf: resources.appendingPathComponent(f), encoding: .utf8)
-            XCTAssertTrue(text.contains("\"usbInterfaces\""), f)
+            if f == "dev-script-omega-who-sees.json" { XCTAssertFalse(text.contains("\"usbInterfaces\""), f) } else { XCTAssertTrue(text.contains("\"usbInterfaces\""), f) }
             XCTAssertTrue(text.contains("\"0xff\"") && text.contains("\"0x5d\"") && text.contains("\"0x01\""), f)
         }
     }

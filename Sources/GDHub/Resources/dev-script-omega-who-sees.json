@@ -7,16 +7,9 @@
       "0x3a2a",
       "0x3a28"
     ],
-    "usbInterfaces" : [
-      {
-        "class" : "0xff",
-        "protocol" : "0x01",
-        "subclass" : "0x5d"
-      }
-    ],
     "vendorId" : "0x1b1c"
   },
-  "notes" : "This row only listens. GDHub sends nothing to the controller. You press ✕ while you look at five places and say which ones react: System Settings, Steam, a web page that tests game pads, Shadow and GeForce NOW. It opens by saying that Steam may change the controller's light by itself. It is for finding out whether input arrives twice, and whether other software writes to the controller.",
+  "notes" : "This row only listens. GDHub sends nothing to the controller. It is for the PC position (the switch on PC). You start Steam, Shadow and GeForce NOW one after the other, press ✕ and G1 in each and say which places react, then quit it. It also opens by saying that Steam may change the controller's light by itself. GDHub does not open the Omega's Xbox channel in this row, and writes down at the start and at the end of every step which programs have it open. It is for finding out which program takes the Xbox channel, whether input arrives twice, and whether a digit 1 reaches a program when G1 is pressed.",
   "schema" : 1,
   "steps" : [
     {
@@ -24,10 +17,10 @@
       "controls" : [
 
       ],
-      "detail" : "Steam can change the light when it treats the Omega as a PlayStation pad. GDHub only listens. Stop ends the row with nothing lost.",
+      "detail" : "It will ask you to start Steam, Shadow and GeForce NOW one after the other, and to quit each when you are done. Steam can change the Omega's light by itself. GDHub only listens. Stop ends the row with nothing lost.",
       "id" : "consent",
       "kind" : "ask",
-      "title" : "Steam may change the Omega's light by itself during this row"
+      "title" : "Steam, Shadow and GeForce NOW may be started during this row"
     },
     {
       "controls" : [
@@ -56,19 +49,49 @@
       "controls" : [
 
       ],
-      "detail" : "It is in Steam ▸ Settings ▸ Controller.",
+      "detail" : "Press ✕ and G1 a few times while you look. Choose what is listed.",
       "expect" : {
         "choices" : [
-          "On",
-          "Off",
-          "Steam is not installed",
+          "Nothing listed",
+          "SCUF Omega listed",
+          "GDHub's pad listed",
+          "Both SCUF Omega and GDHub's pad listed",
+          "Another controller listed",
           "Something else",
           "Not sure"
         ]
       },
-      "id" : "steam-support",
+      "id" : "system-settings",
       "kind" : "ask",
-      "title" : "Is Steam's PlayStation controller support on?"
+      "title" : "Open System Settings ▸ Game Controllers. Is anything listed?"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Press the answer when it is open.",
+      "expect" : {
+        "choices" : [
+          "Started",
+          "Not installed",
+          "It would not start",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "start-steam",
+      "kind" : "ask",
+      "title" : "Start Steam now and wait until it has opened"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "GDHub writes down which programs have the Omega's Xbox channel open now.",
+      "id" : "open-steam",
+      "kind" : "listen",
+      "seconds" : 5,
+      "title" : "Leave Steam open and hold the controller still"
     },
     {
       "controls" : [
@@ -81,57 +104,62 @@
           "Only GDHub's pad reacted",
           "Only the Omega reacted",
           "Both reacted (two controllers)",
+          "A digit 1 was typed in it",
           "Not installed or not tried",
           "The Omega stopped working on the Mac",
           "Something else",
           "Not sure"
         ]
       },
-      "id" : "press-system-settings",
+      "id" : "press-steam",
       "kind" : "ask",
-      "title" : "Press ✕ a few times while you look at System Settings ▸ Game Controllers"
+      "title" : "Press ✕ and G1 a few times while you look at Steam"
     },
     {
       "controls" : [
 
       ],
-      "detail" : "Choose what reacted. GDHub's pad is the one GDHub itself makes.",
+      "detail" : "Press the answer when it has closed.",
       "expect" : {
         "choices" : [
-          "Nothing reacted",
-          "Only GDHub's pad reacted",
-          "Only the Omega reacted",
-          "Both reacted (two controllers)",
-          "Not installed or not tried",
-          "The Omega stopped working on the Mac",
+          "Quit",
+          "It would not quit",
+          "I left it open",
           "Something else",
           "Not sure"
         ]
       },
-      "id" : "press-steam-list",
+      "id" : "quit-steam",
       "kind" : "ask",
-      "title" : "Press ✕ a few times while you look at Steam's controller list (Steam ▸ Settings ▸ Controller)"
+      "title" : "Quit Steam"
     },
     {
       "controls" : [
 
       ],
-      "detail" : "Choose what reacted. GDHub's pad is the one GDHub itself makes.",
+      "detail" : "Press the answer when it is open.",
       "expect" : {
         "choices" : [
-          "Nothing reacted",
-          "Only GDHub's pad reacted",
-          "Only the Omega reacted",
-          "Both reacted (two controllers)",
-          "Not installed or not tried",
-          "The Omega stopped working on the Mac",
+          "Started",
+          "Not installed",
+          "It would not start",
           "Something else",
           "Not sure"
         ]
       },
-      "id" : "press-browser",
+      "id" : "start-shadow",
       "kind" : "ask",
-      "title" : "Press ✕ a few times while you look at the web page hardwaretester.com/gamepad in your browser"
+      "title" : "Start Shadow now and wait until it has opened"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "GDHub writes down which programs have the Omega's Xbox channel open now.",
+      "id" : "open-shadow",
+      "kind" : "listen",
+      "seconds" : 5,
+      "title" : "Leave Shadow open and hold the controller still"
     },
     {
       "controls" : [
@@ -144,6 +172,7 @@
           "Only GDHub's pad reacted",
           "Only the Omega reacted",
           "Both reacted (two controllers)",
+          "A digit 1 was typed in it",
           "Not installed or not tried",
           "The Omega stopped working on the Mac",
           "Something else",
@@ -152,7 +181,53 @@
       },
       "id" : "press-shadow",
       "kind" : "ask",
-      "title" : "Press ✕ a few times while you look at Shadow"
+      "title" : "Press ✕ and G1 a few times while you look at Shadow"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Press the answer when it has closed.",
+      "expect" : {
+        "choices" : [
+          "Quit",
+          "It would not quit",
+          "I left it open",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "quit-shadow",
+      "kind" : "ask",
+      "title" : "Quit Shadow"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Press the answer when it is open.",
+      "expect" : {
+        "choices" : [
+          "Started",
+          "Not installed",
+          "It would not start",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "start-geforce-now",
+      "kind" : "ask",
+      "title" : "Start GeForce NOW now and wait until it has opened"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "GDHub writes down which programs have the Omega's Xbox channel open now.",
+      "id" : "open-geforce-now",
+      "kind" : "listen",
+      "seconds" : 5,
+      "title" : "Leave GeForce NOW open and hold the controller still"
     },
     {
       "controls" : [
@@ -165,6 +240,7 @@
           "Only GDHub's pad reacted",
           "Only the Omega reacted",
           "Both reacted (two controllers)",
+          "A digit 1 was typed in it",
           "Not installed or not tried",
           "The Omega stopped working on the Mac",
           "Something else",
@@ -173,7 +249,25 @@
       },
       "id" : "press-geforce-now",
       "kind" : "ask",
-      "title" : "Press ✕ a few times while you look at GeForce NOW"
+      "title" : "Press ✕ and G1 a few times while you look at GeForce NOW"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Press the answer when it has closed.",
+      "expect" : {
+        "choices" : [
+          "Quit",
+          "It would not quit",
+          "I left it open",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "quit-geforce-now",
+      "kind" : "ask",
+      "title" : "Quit GeForce NOW"
     },
     {
       "controls" : [
@@ -195,6 +289,13 @@
       "title" : "The light at the end"
     }
   ],
-  "title" : "Who else sees it (Mac, Steam, browser, Shadow, GeForce NOW)",
-  "version" : 1
+  "title" : "Who else sees it or holds it (PC position: Mac, Steam, Shadow, GeForce NOW)",
+  "version" : 2,
+  "watchUSBHolders" : [
+    {
+      "class" : "0xff",
+      "protocol" : "0x01",
+      "subclass" : "0x5d"
+    }
+  ]
 }

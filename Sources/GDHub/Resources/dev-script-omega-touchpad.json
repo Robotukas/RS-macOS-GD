@@ -1,0 +1,123 @@
+{
+  "device" : "omega",
+  "id" : "omega-touchpad",
+  "match" : {
+    "productIds" : [
+      "0x3a29",
+      "0x3a2a",
+      "0x3a28"
+    ],
+    "usbInterfaces" : [
+      {
+        "class" : "0xff",
+        "protocol" : "0x01",
+        "subclass" : "0x5d"
+      }
+    ],
+    "vendorId" : "0x1b1c"
+  },
+  "notes" : "This row only listens. GDHub sends nothing to the controller. You touch the touchpad's left half, its right half, press each half down, and slide one finger across, and say whether the Mac's pointer moved. It is for finding out whether the PC position (the switch on PC) reports where the finger is (the keyboard interface's digitizer report 0x02), so that the two halves can be told apart, and whether the pad moves the Mac's pointer.",
+  "schema" : 1,
+  "steps" : [
+    {
+      "controls" : [
+
+      ],
+      "detail" : "GDHub learns what moves by itself, so it can tell it from a press.",
+      "expect" : {
+        "learnNoise" : true
+      },
+      "id" : "still",
+      "kind" : "listen",
+      "seconds" : 5,
+      "title" : "Hold the controller still in your hands. Do not press anything."
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "",
+      "id" : "touch-left",
+      "kind" : "listen",
+      "seconds" : 5,
+      "shows" : [
+        "touchpad_left"
+      ],
+      "title" : "Rest one finger on the left half of the touchpad without pressing, slide it a little, lift it"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "",
+      "id" : "touch-right",
+      "kind" : "listen",
+      "seconds" : 5,
+      "shows" : [
+        "touchpad_right"
+      ],
+      "title" : "Rest one finger on the right half of the touchpad without pressing, slide it a little, lift it"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "",
+      "id" : "click-left",
+      "kind" : "listen",
+      "seconds" : 5,
+      "shows" : [
+        "touchpad_left"
+      ],
+      "title" : "Press the left half of the touchpad down once"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "",
+      "id" : "click-right",
+      "kind" : "listen",
+      "seconds" : 5,
+      "shows" : [
+        "touchpad_right"
+      ],
+      "title" : "Press the right half of the touchpad down once"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "",
+      "id" : "slide",
+      "kind" : "listen",
+      "seconds" : 5,
+      "shows" : [
+        "touchpad_left",
+        "touchpad_right"
+      ],
+      "title" : "Slide one finger from left to right across the pad"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Look at the pointer on the Mac's screen.",
+      "expect" : {
+        "choices" : [
+          "It did not move",
+          "It moved with my finger",
+          "It jumped",
+          "It clicked something",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "pointer",
+      "kind" : "ask",
+      "title" : "Did the Mac's pointer move while you touched the pad?"
+    }
+  ],
+  "title" : "The touchpad's touch",
+  "version" : 1
+}

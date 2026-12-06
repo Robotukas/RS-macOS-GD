@@ -1,6 +1,6 @@
 import Foundation
 
-// The Omega's own list in the Developer picker, rows 1 to 8 (docs/plans/omega-plan.md, "Templates" and "Answer lists"). Every row is a
+// The Omega's own list in the Developer picker, rows 1 to 9 (docs/plans/omega-plan.md, "Templates" and "Answer lists"). Every row is a
 // listening template: only `ask` and `listen` steps, no control, and nothing is ever sent to the controller. The owner names rows by
 // number and title, so the titles are exact. The words are plain on purpose: the owner reads every title, detail and answer.
 
@@ -8,9 +8,9 @@ extension DevBuiltins {
     /// The Omega's id in the device list (`omega-device.json`). No code reads it as anything but a name.
     static let omegaID = "omega"
 
-    /// The rows in picker order: the numbers 1 to 8 (row 8 is the G-keys and Profile, with the sound-device watch).
+    /// The rows in picker order: the numbers 1 to 9 (row 8 is the G-keys and Profile, with the sound-device watch; row 9 the touchpad's touch).
     static let omegaRowIDs = ["omega-linked", "omega-every-control", "omega-paddles-profiles", "omega-power", "omega-platform-switch",
-                              "omega-who-sees", "omega-cable", "omega-gkeys"]
+                              "omega-who-sees", "omega-cable", "omega-gkeys", "omega-touchpad"]
 
     /// Each listed controller's built-in rows, by device id, in picker order.
     static let listedRowOrders: [String: [String]] = [omegaID: omegaRowIDs]
@@ -20,7 +20,7 @@ extension DevBuiltins {
 
     static func omegaTemplates() -> [DevTemplate] {
         [omegaLinked(), omegaEveryControl(), omegaPaddlesProfiles(), omegaPower(), omegaPlatformSwitch(), omegaWhoSees(), omegaCable(),
-         omegaGKeys()]
+         omegaGKeys(), omegaTouchpad()]
     }
 
     // MARK: The listening scope
@@ -33,13 +33,17 @@ extension DevBuiltins {
 
     private static let omegaMatch = DevMatch(vendorId: 0x1b1c, productIds: [0x3a29, 0x3a2a, 0x3a28], usbInterfaces: [xinputInterface])
 
+    /// The "who else sees it" row (Omega 6) lists no `usbInterfaces`: GDHub's own tap would hold interface 5 and the row would find nobody
+    /// else holding it by its own doing. It reads the HID interfaces only and records who holds the Xbox-protocol interface from the registry.
+    private static let omegaHoldersMatch = DevMatch(vendorId: 0x1b1c, productIds: [0x3a29, 0x3a2a, 0x3a28])
+
     /// The cable row also reads 3A27, the identity another person reports for a controller in PlayStation mode, probably by cable.
     private static let omegaCableMatch = DevMatch(vendorId: 0x1b1c, productIds: [0x3a29, 0x3a2a, 0x3a28, 0x3a27], usbInterfaces: [xinputInterface])
 
-    private static func omegaRow(_ id: String, _ title: String, notes: String, watchAudio: Bool = false, match: DevMatch? = nil,
-                          steps: [DevStep]) -> DevTemplate {
-        DevTemplate(id: id, version: 1, title: title, notes: notes, device: omegaID, match: match ?? omegaMatch,
-                    watchAudio: watchAudio ? true : nil, steps: steps)
+    private static func omegaRow(_ id: String, _ title: String, version: Int = 1, notes: String, watchAudio: Bool = false,
+                                 watchUSBHolders: [DevUSBInterfaceMatch]? = nil, match: DevMatch? = nil, steps: [DevStep]) -> DevTemplate {
+        DevTemplate(id: id, version: version, title: title, notes: notes, device: omegaID, match: match ?? omegaMatch,
+                    watchAudio: watchAudio ? true : nil, watchUSBHolders: watchUSBHolders, steps: steps)
     }
 
     private static let listenOnly = "This row only listens. GDHub sends nothing to the controller."
@@ -122,8 +126,9 @@ extension DevBuiltins {
     private static let fitted = ["Fitted", "Removed"]
     private static let endCheck = ["Back as it was", "Still the other identity", "Nothing appears on the Mac", "The controller turned off"]
     private static let afterReplug = ["It worked again at once", "After pressing PS", "Only after switching off and on", "It did not work again"]
-    private static let eachPlace = ["Nothing reacted", "Only GDHub's pad reacted", "Only the Omega reacted", "Both reacted (two controllers)",
-                                    "Not installed or not tried", "The Omega stopped working on the Mac"]
+    /// The PC position's version of the places list: a digit 1 typed in a program is G1's key reaching it.
+    private static let whoSeesPlace = ["Nothing reacted", "Only GDHub's pad reacted", "Only the Omega reacted", "Both reacted (two controllers)",
+                                       "A digit 1 was typed in it", "Not installed or not tried", "The Omega stopped working on the Mac"]
     private static let startLightDetail = "Look at the light on the controller now. The row ends by asking you to put it back."
     private static let afterKeyTitle = "what did the Mac, the headset or the light do?"
 
@@ -243,6 +248,10 @@ extension DevBuiltins {
                 steps.append(omegaWindow("r\(round)-\(id)-held", "Round \(round) of 3: hold ✕ (Cross) down, press \(name) once, then let go of both",
                                          "\(skipRemoved) \(backNote)", seconds: 6, shows: ["a", control]))
             }
+            // G1 to G5 once each: with the owner's SCUF-app setting they send the keys 1 to 5; do they in this profile too?
+            for n in 1...5 {
+                steps.append(omegaPress("r\(round)-g\(n)", "Round \(round) of 3: press G\(n) once", "", shows: ["g\(n)"]))
+            }
             if round < 3 {
                 steps.append(omegaPress("r\(round)-profile", "Press the Profile button once", "This moves the controller to its next own profile.", shows: ["profile"]))
                 steps.append(omegaAsk("r\(round)-light", "What colour is the light now?", "Look at the light on the controller.", lightColour))
@@ -251,11 +260,12 @@ extension DevBuiltins {
         steps.append(omegaPress("profile-back", "Press the Profile button until the light is the colour it was at the start",
                                 "Press it as many times as it takes.", waitSeconds: 30, shows: ["profile"]))
         steps.append(omegaAsk("light-end", "The light at the end", "Look at the light now.", lightAtEnd))
-        return omegaRow("omega-paddles-profiles", "Paddles and side buttons in each of the controller's own profiles",
+        return omegaRow("omega-paddles-profiles", "Paddles, side buttons and G-keys in each of the controller's own profiles", version: 2,
                         notes: "\(listenOnly) Nothing is programmed on the controller. You press each paddle and side button alone, then with ✕ held, "
-                            + "in the controller's three own profiles, stepping from one to the next with the Profile button. You put it back "
-                            + "to the first colour at the end. It is for finding out whether a paddle has a report of its own or only sends the "
-                            + "button it is set to.",
+                            + "then G1 to G5 once each, in the controller's three own profiles, stepping from one to the next with the Profile "
+                            + "button. You put it back to the first colour at the end. It is for finding out whether a paddle has a report of "
+                            + "its own or only sends the button it is set to, and whether G1 to G5 still send the keys 1 to 5 in the controller's "
+                            + "other two profiles (the PC position, with the switch on PC).",
                         steps: steps)
     }
 
@@ -264,14 +274,15 @@ extension DevBuiltins {
     static func omegaPower() -> DevTemplate {
         var steps: [DevStep] = []
         steps.append(omegaConsent("This row will ask you to switch the controller off and on, and more",
-                                  "It will ask you to: switch the controller off and on, leave it until it goes to sleep (up to 12 minutes), "
+                                  "It will ask you to: hold L1 and G1 while you switch the controller off, switch it on, leave it until it goes to sleep (up to 12 minutes), "
                                       + "plug in the charging cable, unplug the receiver and plug it back in, and put the Mac to sleep. GDHub only listens. "
                                       + "Stop ends the row with nothing lost."))
         steps.append(omegaAsk("how-off", "How do you switch it off?", "Choose the way you usually do it.",
                               ["Hold PS", "A power switch or button", "It only turns off by itself"]))
         steps.append(omegaStill())
-        steps.append(omegaPress("hold-l1", "Press and hold L1. Keep holding it.", "", waitSeconds: 10, shows: ["lb"]).withSeconds(4))
-        steps.append(omegaAsk("off", "Keep holding L1 and switch the controller off now. Let go of L1 when it is off.",
+        steps.append(omegaPress("hold-l1-g1", "Press and hold L1 and G1 together. Keep holding them.", "", waitSeconds: 10,
+                                shows: ["lb", "g1"]).withSeconds(4))
+        steps.append(omegaAsk("off", "Keep holding L1 and G1 and switch the controller off now. Let go of both when it is off.",
                               "Press the answer when it happens. If nothing changes, the question moves on by itself after 20 s.",
                               ["Nothing changed", "The light went off", "The light blinked, then went off", "The light changed colour",
                                "The light stayed on", "It was already off when the step began"], seconds: 20))
@@ -290,18 +301,22 @@ extension DevBuiltins {
                               "Press the answer when it happens. The question moves on by itself after 60 s.",
                               ["Nothing changed", "A charging light came on", "The light changed colour",
                                "The controller stopped working until unplugged", "The Mac showed a new device"], seconds: 60))
-        steps.append(omegaWindow("cable-still", "Leave the cable in and hold the controller still", seconds: 10))
+        steps.append(omegaWindow("cable-presses", "Leave the cable in. Press ✕ and G1 a few times",
+                                 "Take your time. The record shows which stream carries the presses: the receiver's or the cable's.",
+                                 seconds: 10, shows: ["a", "g1"]))
         steps.append(omegaAsk("cable-out", "Unplug the charging cable.", "Press the answer when it is out.",
                               ["Done", "The controller turned off"]))
         steps.append(omegaAsk("replug", "Unplug the receiver, wait 5 seconds, plug it back in, then press PS.",
                               "Press the answer when you have done it. The question moves on by itself after 60 s.", afterReplug, seconds: 60))
         steps.append(omegaAsk("mac-sleep", "Put the Mac to sleep (Apple menu ▸ Sleep), wait 10 seconds, wake it, then press PS.",
                               "Press the answer when you have done it. The question moves on by itself after 2 minutes.", afterReplug, seconds: 120))
-        return omegaRow("omega-power", "Off, on, sleep and wake",
-                        notes: "\(listenOnly) It asks you to switch the controller off and on, let it sleep for up to 12 minutes, plug in the charging "
-                            + "cable, unplug the receiver and plug it back in, and put the Mac to sleep. It opens by asking whether you agree, and "
-                            + "Stop ends it with nothing lost. It is for finding out how GDHub can tell that the controller is there, whether a "
-                            + "held button stays in the reports when it goes off, whether charging shows, and what makes the receiver reappear. "
+        return omegaRow("omega-power", "Off, on, sleep and wake", version: 2,
+                        notes: "\(listenOnly) It asks you to hold L1 and G1 while you switch the controller off, switch it on, let it sleep for up "
+                            + "to 12 minutes, plug in the charging cable and press ✕ and G1 with the cable in, unplug the receiver and plug it back "
+                            + "in, and put the Mac to sleep. It opens by asking whether you agree, and Stop ends it with nothing lost. It is for "
+                            + "finding out how GDHub can tell that the controller is there, whether a held button, and G1's key (1, with your "
+                            + "SCUF-app setting), stays in the reports when it goes off, whether charging shows, which stream carries the presses "
+                            + "when the cable is in, and what makes the receiver reappear. It is for the PC position too (the switch on PC). "
                             + "About 20 minutes.",
                         steps: steps)
     }
@@ -338,28 +353,36 @@ extension DevBuiltins {
 
     // MARK: Omega 6
 
+    /// The PC position's check of who else opens the Omega's Xbox channel (interface 5 of the receiver). `omegaHoldersMatch` has no
+    /// `usbInterfaces`, so GDHub's own tap does not hold the interface during the row, and `watchUSBHolders` makes the run write down,
+    /// at the start and at the end of every step, the programs that have it open (registry only).
     static func omegaWhoSees() -> DevTemplate {
         var steps: [DevStep] = []
-        steps.append(omegaConsent("Steam may change the Omega's light by itself during this row",
-                                  "Steam can change the light when it treats the Omega as a PlayStation pad. GDHub only listens. "
-                                      + "Stop ends the row with nothing lost."))
+        steps.append(omegaConsent("Steam, Shadow and GeForce NOW may be started during this row",
+                                  "It will ask you to start Steam, Shadow and GeForce NOW one after the other, and to quit each when you are done. "
+                                      + "Steam can change the Omega's light by itself. GDHub only listens. Stop ends the row with nothing lost."))
         steps.append(omegaAsk("light-start", "What colour is the light now?", startLightDetail, lightColour))
-        steps.append(omegaAsk("steam-support", "Is Steam's PlayStation controller support on?",
-                              "It is in Steam ▸ Settings ▸ Controller.", ["On", "Off", "Steam is not installed"]))
-        let places = [("system-settings", "System Settings ▸ Game Controllers"),
-                      ("steam-list", "Steam's controller list (Steam ▸ Settings ▸ Controller)"),
-                      ("browser", "the web page hardwaretester.com/gamepad in your browser"),
-                      ("shadow", "Shadow"), ("geforce-now", "GeForce NOW")]
-        for (id, place) in places {
-            steps.append(omegaAsk("press-\(id)", "Press ✕ a few times while you look at \(place)",
-                                  "Choose what reacted. GDHub's pad is the one GDHub itself makes.", eachPlace))
+        steps.append(omegaAsk("system-settings", "Open System Settings ▸ Game Controllers. Is anything listed?",
+                              "Press ✕ and G1 a few times while you look. Choose what is listed.",
+                              ["Nothing listed", "SCUF Omega listed", "GDHub's pad listed", "Both SCUF Omega and GDHub's pad listed", "Another controller listed"]))
+        for (id, name) in [("steam", "Steam"), ("shadow", "Shadow"), ("geforce-now", "GeForce NOW")] {
+            steps.append(omegaAsk("start-\(id)", "Start \(name) now and wait until it has opened", "Press the answer when it is open.",
+                                  ["Started", "Not installed", "It would not start"]))
+            steps.append(omegaWindow("open-\(id)", "Leave \(name) open and hold the controller still",
+                                     "GDHub writes down which programs have the Omega's Xbox channel open now.", seconds: 5))
+            steps.append(omegaAsk("press-\(id)", "Press ✕ and G1 a few times while you look at \(name)",
+                                  "Choose what reacted. GDHub's pad is the one GDHub itself makes.", whoSeesPlace))
+            steps.append(omegaAsk("quit-\(id)", "Quit \(name)", "Press the answer when it has closed.",
+                                  ["Quit", "It would not quit", "I left it open"]))
         }
         steps.append(omegaAsk("light-end", "The light at the end", "Look at the light now.", lightAtEnd))
-        return omegaRow("omega-who-sees", "Who else sees it (Mac, Steam, browser, Shadow, GeForce NOW)",
-                        notes: "\(listenOnly) You press ✕ while you look at five places and say which ones react: System Settings, Steam, a web page "
-                            + "that tests game pads, Shadow and GeForce NOW. It opens by saying that Steam may change the controller's light by "
-                            + "itself. It is for finding out whether input arrives twice, and whether other software writes to the controller.",
-                        steps: steps)
+        return omegaRow("omega-who-sees", "Who else sees it or holds it (PC position: Mac, Steam, Shadow, GeForce NOW)", version: 2,
+                        notes: "\(listenOnly) It is for the PC position (the switch on PC). You start Steam, Shadow and GeForce NOW one after the "
+                            + "other, press ✕ and G1 in each and say which places react, then quit it. It also opens by saying that Steam may "
+                            + "change the controller's light by itself. GDHub does not open the Omega's Xbox channel in this row, and writes down at "
+                            + "the start and at the end of every step which programs have it open. It is for finding out which program takes the "
+                            + "Xbox channel, whether input arrives twice, and whether a digit 1 reaches a program when G1 is pressed.",
+                        watchUSBHolders: [xinputInterface], match: omegaHoldersMatch, steps: steps)
     }
 
     // MARK: Omega 7
@@ -442,6 +465,31 @@ extension DevBuiltins {
                             + "steps the controller's own profile: at the end you press it until the light is the colour it was at the start. "
                             + "A headset plugged into the controller's 3.5 mm jack is what G2 to G4 act on.",
                         watchAudio: true, steps: steps)
+    }
+
+    // MARK: Omega 9
+
+    /// The touchpad's touch in the PC position: does the keyboard interface's digitizer report (0x02) carry the touch position, and does the
+    /// pad move the Mac's pointer? Only touching; the press windows are plain windows that run out by themselves.
+    static func omegaTouchpad() -> DevTemplate {
+        var steps: [DevStep] = []
+        steps.append(omegaStill())
+        steps.append(omegaWindow("touch-left", "Rest one finger on the left half of the touchpad without pressing, slide it a little, lift it",
+                                 seconds: 5, shows: ["touchpad_left"]))
+        steps.append(omegaWindow("touch-right", "Rest one finger on the right half of the touchpad without pressing, slide it a little, lift it",
+                                 seconds: 5, shows: ["touchpad_right"]))
+        steps.append(omegaWindow("click-left", "Press the left half of the touchpad down once", seconds: 5, shows: ["touchpad_left"]))
+        steps.append(omegaWindow("click-right", "Press the right half of the touchpad down once", seconds: 5, shows: ["touchpad_right"]))
+        steps.append(omegaWindow("slide", "Slide one finger from left to right across the pad", seconds: 5,
+                                 shows: ["touchpad_left", "touchpad_right"]))
+        steps.append(omegaAsk("pointer", "Did the Mac's pointer move while you touched the pad?", "Look at the pointer on the Mac's screen.",
+                              ["It did not move", "It moved with my finger", "It jumped", "It clicked something"]))
+        return omegaRow("omega-touchpad", "The touchpad's touch",
+                        notes: "\(listenOnly) You touch the touchpad's left half, its right half, press each half down, and slide one finger "
+                            + "across, and say whether the Mac's pointer moved. It is for finding out whether the PC position (the switch on PC) "
+                            + "reports where the finger is (the keyboard interface's digitizer report 0x02), so that the two halves can be told "
+                            + "apart, and whether the pad moves the Mac's pointer.",
+                        steps: steps)
     }
 }
 
