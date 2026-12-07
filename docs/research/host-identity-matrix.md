@@ -61,3 +61,8 @@ Note: during the mapping session on 2026-11-08 the paddles echoed as D-pad direc
 - **Second pad:** controller 2 is "Xbox 360 Controller" (wired). That is Razer's virtual pad (045E:028E), not ours.
 - **USB forwarding conflict:** at session start ShadowUSB auto-forwarded the SCUF receiver (`onDeviceForwarded`, IORegistry `UsbExclusiveOwner = "pid 808, ShadowUSB"`). While forwarded, macOS loses the receiver's HID interfaces, so GDHub gets no input and the virtual pad stays neutral. Fix: Shadow quick menu › Control › USB › untick "SCUF Envision Pro Wireless USB Receiver V2". After unticking, the log shows `Successfully unforwarded` and the HID interfaces return. Whether Shadow remembers this for the next session is not yet confirmed.
 - **Pending (needs the user in a game):** every input in Windows, latency compared with the USB-forwarded path, Guide button, rumble (D5 not built).
+
+## DualSense identity, PS1 no-hands check (2026-12-07)
+
+`dualsense-usb` (054C:0CE6, Transport "USB") published idle by a foreground engine (`--engine-foreground --publish-pad dualsense-usb`): engine CPU 2.9 %, about 41 idle wake-ups a second, against 0.1 % and about 2 for `xbox-bt16-02e0` idle. The keep-alive's reports produced a `UserIsActive` power assertion ("GDHubVirtualPad:kIOHIDSystemActivityTickle"), so a PlayStation pad published idle keeps the display awake (finding PS1-F1, `docs/plans/ps-pad-identity-plan.md`). The host rows (H2–H5) come from PS2.
+
