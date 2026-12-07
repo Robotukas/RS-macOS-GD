@@ -49,7 +49,10 @@ final class VirtualPadReader: ObservableObject, @unchecked Sendable {
     private let queue = DispatchQueue(label: "com.interlinked.gdhub.padreader", qos: .userInteractive)
     private let capacity: Int
     private let identityProvider: () -> PadIdentity
-    private let decoder: PadReportDecoder
+    /// nil: the decoder follows the identity the reader opened for (`PadDecoders`); a test may fix one.
+    private let fixedDecoder: PadReportDecoding?
+    /// The decoder of the identity the manager was opened for (queue-confined).
+    private var decoder: PadReportDecoding = PadReportDecoder.xboxBT16
 
     // Queue-confined.
     private var manager: IOHIDManager?
@@ -62,18 +65,18 @@ final class VirtualPadReader: ObservableObject, @unchecked Sendable {
 
     /// - Parameter identityProvider: which pad to read; production follows the identity the sink publishes.
     init(capacity: Int = VirtualPadReader.defaultCapacity,
-         decoder: PadReportDecoder = .xboxBT16,
+         decoder: PadReportDecoding? = nil,
          identityProvider: @escaping () -> PadIdentity = VirtualPadReader.activeIdentity) {
         self.capacity = max(capacity, 64)
-        self.decoder = decoder
+        self.fixedDecoder = decoder
+        if let decoder { self.decoder = decoder }
         self.identityProvider = identityProvider
         ring = Array(repeating: nil, count: max(capacity, 64))
     }
 
-    /// The identity the sink would publish now (`VirtualPadSink.identityKey`, default 02E0).
-    static func activeIdentity() -> PadIdentity {
-        PadIdentity.named(UserDefaults.standard.string(forKey: VirtualPadSink.identityKey) ?? "") ?? .default
-    }
+    /// The identity to read now: the one the engine says it published (engine mode: `PadIdentityFollow`), else the one the app's own sink saved
+    /// (`VirtualPadSink.identityKey`, default 02E0). A trial never writes the key, so the engine's word is the only source in engine mode.
+    static func activeIdentity() -> PadIdentity { PadIdentityFollow.shared.current() }
 
     // MARK: Lifecycle
 
@@ -102,6 +105,9 @@ final class VirtualPadReader: ObservableObject, @unchecked Sendable {
     private func startLocked(_ identity: PadIdentity) {
         dispatchPrecondition(condition: .onQueue(queue))
         generation += 1
+        decoder = fixedDecoder ?? PadDecoders.decoder(for: identity)
+        held = nil
+        everSeen = false
         let mgr = IOHIDManagerCreate(kCFAllocatorDefault, IOOptionBits(kIOHIDOptionsTypeNone))
         IOHIDManagerSetDeviceMatching(mgr, [kIOHIDVendorIDKey: Int(identity.vendorID),
                                             kIOHIDProductIDKey: Int(identity.productID),
@@ -174,10 +180,13 @@ final class VirtualPadReader: ObservableObject, @unchecked Sendable {
     }
 
     private func recordLocked(id: UInt8, bytes: [UInt8], tNs: UInt64) {
+        var s = held ?? .neutral
+        let changed = decoder.apply(reportID: id, bytes: bytes, to: &s)
+        // A PlayStation pad repeats its last report as a keep-alive (and stamps a counter into it): a report that changed nothing is not kept, so
+        // the repeat neither fills the ring nor counts as a pad report. The first report seen is always kept.
+        if decoder.countsOnlyChanges, everSeen, !changed { return }
         writeSeq &+= 1
         ring[Int(writeSeq % UInt64(capacity))] = Entry(seq: writeSeq, tNs: tNs, id: id, bytes: bytes)
-        var s = held ?? .neutral
-        decoder.apply(reportID: id, bytes: bytes, to: &s)
         held = s
         everSeen = true
     }
@@ -190,7 +199,7 @@ final class VirtualPadReader: ObservableObject, @unchecked Sendable {
     /// One read of the pad's current input reports, off the reader queue because a device that does not implement
     /// `GetReport` can make the call wait for its timeout. Applied only if no real report arrived in the meantime.
     private func seedFromDevice(_ device: IOHIDDevice, generation gen: Int) {
-        let reports = decoder.reports.map { (id: UInt8($0.id), length: Int($0.length)) }
+        let reports = decoder.seedReports
         DispatchQueue.global(qos: .utility).async { [weak self] in
             var got: [(UInt8, [UInt8])] = []
             for r in reports {

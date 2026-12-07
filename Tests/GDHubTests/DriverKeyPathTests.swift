@@ -267,7 +267,7 @@ final class DriverSleepReleaseTests: XCTestCase {
         let t = try String(contentsOf: url, encoding: .utf8)
         let release = try XCTUnwrap(t.range(of: "self?.poster.releaseAll(.sleep, wait: true)"))
         let drain = try XCTUnwrap(t.range(of: "self?.driverSink.drainPending()"))
-        let neutral = try XCTUnwrap(t.range(of: "self?.core.neutral()"))
+        let neutral = try XCTUnwrap(t.range(of: "self?.core.macWillSleep()"))      // the neutral, then a PlayStation pad's keep-alive stops
         XCTAssertTrue(release.lowerBound < drain.lowerBound && drain.lowerBound < neutral.lowerBound)
         XCTAssertTrue(t.contains("DriverHIDSink(queue: vhidQueue, transport: client)"), "the sink's calls are on the driver queue")
         XCTAssertTrue(t.contains("OutputPoster(sink: CGEventSink(), driverSink: keySink"))

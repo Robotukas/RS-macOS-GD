@@ -122,6 +122,13 @@ protocol ProfileSelecting: AnyObject, Sendable {
     func selectProfile(id: String) -> String?
 }
 
+/// What the engine does for a PlayStation pad trial (`EngineCommand.padTrial`, docs/plans/ps-pad-identity-plan.md, D4): the trial belongs to the
+/// connection in `context` and is undone when that ends. `PadTrialController` is the real one.
+protocol PadTrialing: AnyObject, Sendable {
+    /// `reply` is called once, from any thread: ok with the published identity, or the refusal in words.
+    func padTrial(identity: String?, pattern: PadTrialPattern, context: EngineCallContext, reply: @escaping (EngineReply) -> Void)
+}
+
 /// What the engine does with Developer mode's test profiles (`EngineCommand.setTestProfiles`): the set is held for the connection in `context` and
 /// ends with it. `EngineProfiles` is the real one.
 protocol TestProfileSetting: AnyObject, Sendable {
@@ -154,10 +161,12 @@ final class EngineControllerHandler: EngineCommandHandler {
     private let input: InputTesting?
     private let testProfiles: TestProfileSetting?
     private let selecting: ProfileSelecting?
+    private let padTrials: PadTrialing?
 
     init(status: @escaping () -> EngineControllerStatus, commands: ControllerCommanding? = nil, leases: ControllerLeasing? = nil,
          editing: EditingLevelSetting? = nil, input: InputTesting? = nil, testProfiles: TestProfileSetting? = nil,
-         selecting: ProfileSelecting? = nil) {
+         selecting: ProfileSelecting? = nil, padTrials: PadTrialing? = nil) {
+        self.padTrials = padTrials
         self.status = status
         self.commands = commands
         self.leases = leases
@@ -185,6 +194,9 @@ final class EngineControllerHandler: EngineCommandHandler {
         case .selectProfile(let id):
             guard let selecting else { return reply(.failure("this engine does not switch profiles")) }
             reply(Self.answer(selecting.selectProfile(id: id)))
+        case .padTrial(let identity, let pattern):
+            guard let padTrials else { return reply(.failure("this engine has no pad trial")) }
+            padTrials.padTrial(identity: identity, pattern: pattern, context: context, reply: reply)
         case .holdTestKey(let seconds):
             guard let input else { return reply(.failure("this engine does not send keys or mouse")) }
             reply(Self.answer(input.holdTestKey(seconds: seconds)))

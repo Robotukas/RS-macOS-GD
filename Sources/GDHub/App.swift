@@ -170,6 +170,9 @@ final class AppModel: ObservableObject {
                     else { remote?.noteOperationFinished(opID: opID, ok: ok, detail: detail) }
                 case .operationResult, .restoredEarly:
                     leases?.handle(event)
+                case .padIdentity(let id, let note):
+                    // The pad the engine publishes (a trial's too): the Developer reader, run core and judge follow it, never the defaults key.
+                    PadIdentityFollow.shared.engineSays(id: id, note: note)
                 case .profileSlot(let slot, let tNs):
                     // Developer mode: every reading, with the engine's own time (CLOCK_UPTIME_RAW, the same clock here).
                     DispatchQueue.main.async { MainActor.assumeIsolated { envision.noteProfileSlot(slot, tNs: tNs) } }

@@ -26,6 +26,9 @@ final class EngineService: @unchecked Sendable {
     private let keyDevices: KeyDevices
     private let keySnapshot = Locked(KeyDevicesSnapshot())
     private let core: EngineCore
+    /// The PlayStation pad trial (`EngineCommand.padTrial`), and what the status says of the published pad.
+    private let padTrial: PadTrialController
+    private let padReadout = Locked<(id: String?, note: String?)>((nil, nil))
     private let presence: ControllerPresence
     /// K: keys and mouse from the controls (docs/plans/app-profiles-plan.md): the poster (its own queue) and the router the frame path calls.
     private let poster: OutputPoster
@@ -91,8 +94,11 @@ final class EngineService: @unchecked Sendable {
         let keys = KeyDevices(queue: vhidQueue, transport: client, sink: keySink, scheduler: DispatchSinkScheduler(queue: vhidQueue),
                               capabilities: { client.capabilities })
         keyDevices = keys
-        core = EngineCore(queue: vhidQueue, dext: client, sink: padSink, scheduler: DispatchSinkScheduler(queue: vhidQueue),
-                          mapping: profiles.composed(holdEngaged: false), options: options, keyDevices: keys)
+        let engineCore = EngineCore(queue: vhidQueue, dext: client, sink: padSink, scheduler: DispatchSinkScheduler(queue: vhidQueue),
+                                    mapping: profiles.composed(holdEngaged: false), options: options, keyDevices: keys,
+                                    conflictWatcher: PadConflictWatcher())
+        core = engineCore
+        padTrial = PadTrialController(core: engineCore, scheduler: DispatchSinkScheduler(queue: vhidQueue))
         presence = ControllerPresence(queue: vhidQueue)
         let outputPoster = OutputPoster(sink: CGEventSink(), driverSink: keySink, journal: HeldJournalFile())
         poster = outputPoster
@@ -121,6 +127,7 @@ final class EngineService: @unchecked Sendable {
         let up = linkUp
         let connections = Locked(0)
         let snapshot = keySnapshot
+        let padReadout = padReadout
         let statusNow: () -> EngineControllerStatus = {
             var r = EngineControllerStatus()
             r.pid = instance.pid
@@ -137,6 +144,9 @@ final class EngineService: @unchecked Sendable {
             r.mouseDevice = devices.mouse
             r.interfaceFour = if4.snapshot()
             controllerHost?.statusFill(&r)                      // C3: the control channel's part (holds it, on, console user, battery ...)
+            let pad = padReadout.get()
+            r.padIdentity = pad.id
+            r.padNote = pad.note
             return r
         }
         let ctlPublisher = EngineControllerStatusPublisher(queue: controllerStatusQueue, build: statusNow)
@@ -152,7 +162,8 @@ final class EngineService: @unchecked Sendable {
         // The frame edges (`ControllerFrameEdges`) are wired in `start()`: software mode, the hold's silence of G2-G4's media keys and the switching.
         let host = EngineLinkHost(instance: instance, handler: EngineControllerHandler(status: statusNow, commands: controllerHost, leases: controllerHost,
                                                                                       editing: switcher.editing, input: outputPoster,
-                                                                                      testProfiles: profiles, selecting: switcher))
+                                                                                      testProfiles: profiles, selecting: switcher,
+                                                                                      padTrials: padTrial))
         outputPoster.onStatusChange = { ctlPublisher.changed() }
         // The devices came up or went (on `vhidQueue`): the poster is told which way keys go out, and the status says it.
         keys.onChange = { [weak keys, weak outputPoster] in
@@ -201,6 +212,13 @@ final class EngineService: @unchecked Sendable {
             case .blob(let b): return .blob(b, spec: pad.spec)
             case .unsupported(let why): return .unsupported(why)
             }
+        }
+        // D4 (PlayStation pad): the published identity and the note go to the app as an event and into the status, on every change.
+        core.onPadIdentity = { [weak self] id, note in
+            guard let self else { return }
+            self.padReadout.update { $0 = (id, note) }
+            self.controllerStatus.changed()
+            self.linkHost.broadcast(.padIdentity(id: id, note: note))
         }
         core.onPadState = { [weak self] state in
             if case .published = state {
@@ -304,9 +322,10 @@ final class EngineService: @unchecked Sendable {
                               willSleep: { [weak self] in
                                   self?.router.reset(); self?.poster.releaseAll(.sleep, wait: true)       // K: key-ups before the Mac sleeps
                                   self?.driverSink.drainPending()      // D8: the poster handed them over with async; this is vhidQueue, so they go now
-                                  self?.core.neutral()
+                                  self?.core.macWillSleep()            // the neutral, then a PlayStation pad's keep-alive stops
                               },
                               didWake: { [weak self] in
+                                  self?.core.macDidWake()               // a PlayStation pad's keep-alive starts again
                                   self?.presence.didWake(); self?.tapSupervisor.didWake()
                                   self?.controllerHost?.macDidWake()
                               },

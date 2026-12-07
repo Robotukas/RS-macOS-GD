@@ -169,15 +169,16 @@ final class DevPerDeviceTests: XCTestCase {
 
     func testTheEnvisionsListIsUnchanged() throws {
         let entries = DevTemplates.load(folder: try folder([]), layout: layout)
-        XCTAssertEqual(entries.map(\.id), DevTemplates.builtInOrder)
-        XCTAssertEqual(entries.count, 24)
+        XCTAssertEqual(entries.map(\.id), DevTemplates.builtInOrder + DevBuiltins.everyControllerRowIDs, "its 24 own rows, then Every controller's")
+        XCTAssertEqual(entries.count, 25)
+        XCTAssertEqual(entries.prefix(24).map(\.id), DevTemplates.builtInOrder, "rows 1-24 are unchanged")
         XCTAssertTrue(entries.allSatisfy { $0.source == .builtIn && $0.isRunnable })
         XCTAssertEqual(DevTemplates.load(device: DeviceRegistry.envisionID, folder: try folder([]), layout: layout), entries, "the default is the Envision")
         XCTAssertEqual(DevTemplates.builtInOrder(for: DeviceRegistry.envisionID), DevTemplates.builtInOrder)
         XCTAssertEqual(DevTemplates.builtInOrder(for: otherID), DevBuiltins.omegaRowIDs, "the other controller's own seven rows")
-        XCTAssertEqual(DevTemplates.builtInOrder(for: DevTemplate.anyDevice), [])
+        XCTAssertEqual(DevTemplates.builtInOrder(for: DevTemplate.anyDevice), DevBuiltins.everyControllerRowIDs, "the PlayStation pad row")
         XCTAssertEqual(DevBuiltins.generate(device: otherID, layout: layout).map(\.id), DevBuiltins.omegaRowIDs)
-        XCTAssertEqual(DevBuiltins.generate(device: DevTemplate.anyDevice, layout: layout), [])
+        XCTAssertEqual(DevBuiltins.generate(device: DevTemplate.anyDevice, layout: layout).map(\.id), DevBuiltins.everyControllerRowIDs)
         XCTAssertEqual(DevBuiltins.generate(device: DeviceRegistry.envisionID, layout: layout), DevBuiltins.generate(layout: layout))
     }
 
@@ -188,7 +189,7 @@ final class DevPerDeviceTests: XCTestCase {
         let dir = try folder([envisionLocal, otherLocal, everyone])
 
         let envision = DevTemplates.load(folder: dir, layout: layout)
-        XCTAssertEqual(envision.map(\.id), DevTemplates.builtInOrder + ["all", "mine"], "own rows, Every controller, then local")
+        XCTAssertEqual(envision.map(\.id), DevTemplates.builtInOrder + DevBuiltins.everyControllerRowIDs + ["all", "mine"], "own rows, Every controller (the built-in first), then local")
         XCTAssertFalse(envision.contains { $0.id == "hear" }, "another controller's local file is not in the Envision's list")
 
         let list = DevTemplates.load(device: otherID, folder: dir, layout: layout)
@@ -204,7 +205,7 @@ final class DevPerDeviceTests: XCTestCase {
         let dir = try folder([sameID])
         let envision = DevTemplates.load(folder: dir, layout: layout)
         XCTAssertEqual(envision.first { $0.id == "full" }?.source, .builtIn, "the Envision's Full check is not replaced")
-        XCTAssertEqual(envision.count, 24)
+        XCTAssertEqual(envision.count, 25)
         let list = DevTemplates.load(device: otherID, folder: dir, layout: layout)
         XCTAssertEqual(list.map(\.id), DevBuiltins.omegaRowIDs + ["full"])
         XCTAssertEqual(list.last?.source, .local, "not an override: the other controller has no such built-in")
@@ -264,7 +265,7 @@ final class DevPerDeviceTests: XCTestCase {
         let entries = DevTemplates.load(folder: try folder([local]), layout: layout)
         let numbers = DeveloperBar.numbers(entries)
         let sections = DeveloperBar.sections(entries, controllerName: DeviceRegistry.envision.displayName)
-        XCTAssertEqual(sections.map(\.title), ["SCUF Envision Pro", "Local"])
+        XCTAssertEqual(sections.map(\.title), ["SCUF Envision Pro", "Every controller", "Local"])
         let drawn = sections.flatMap(\.entries).map { DeveloperBar.rowLabel($0, number: numbers[$0.id]) }
         XCTAssertEqual(drawn, [
             "1. Full check",
@@ -291,7 +292,8 @@ final class DevPerDeviceTests: XCTestCase {
             "22. Profiles: Profile and Profile + G1…G5 (P7)",
             "23. Profiles: the app in front (P7)",
             "24. Keyboard and mouse: where they reach (K)",
-            "25. My own check",
+            "25. PlayStation pad: what each program shows",
+            "26. My own check",
         ])
     }
 

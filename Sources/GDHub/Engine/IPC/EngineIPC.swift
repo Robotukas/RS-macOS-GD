@@ -60,6 +60,18 @@ struct EngineHello: Codable, Equatable, Sendable {
     var mayChangeController: Bool
 }
 
+/// What a pad trial does with the pad's test pattern (`EngineCommand.padTrial`).
+enum PadTrialPattern: String, Codable, Equatable, Sendable, CaseIterable {
+    /// Stops a pattern that runs.
+    case off
+    /// The pattern once, without Guide.
+    case once
+    /// The pattern again and again (3 s apart), without Guide.
+    case loop
+    /// One press of Guide (about 300 ms).
+    case guideOnce
+}
+
 enum EngineCommand: Codable, Equatable, Sendable {
     /// First message of a connection (and again after an interruption). A version that differs is answered `ok:false`.
     case hello(ipcVersion: Int)
@@ -113,6 +125,13 @@ enum EngineCommand: Codable, Equatable, Sendable {
     /// words when nothing can be sent. Only from the installed app. Additive: an older engine answers "unsupported command" and the protocol
     /// version stays 1.
     case holdTestKey(seconds: Double)
+    /// Developer's PlayStation pad trial (docs/plans/ps-pad-identity-plan.md, D4). `identity` non-nil publishes that pad identity for this connection
+    /// WITHOUT saving it (`vhid.pad.identity` and `vhid.pad.enabled` are never written, so an engine restart publishes the stored identity),
+    /// after noting what was published before (an identity or no pad); `identity` nil puts that earlier state back. `pattern` starts or stops the
+    /// pad's test pattern (without Guide) once the pad is published, or presses Guide once. Everything the trial set is undone when this
+    /// connection ends. Answered when the pad is up (within `padTrialDeadline`), with the published identity in the reply. Only from the installed
+    /// app. Additive: an older engine answers "unsupported command" and the protocol version stays 1.
+    case padTrial(identity: String?, pattern: PadTrialPattern)
 
     // Developer mode's controller lease (C3b). The lease lives in the engine, on `ControlActor`, bound to the connection that began it;
     // every command below changes (or may change) the controller, so only the installed app is let through (`EnginePeerPolicy`).
@@ -135,7 +154,7 @@ enum EngineCommand: Codable, Equatable, Sendable {
     var kind: Kind {
         switch self {
         case .hello: return .hello
-        case .readStatus, .refreshProfile, .setEditing, .setTestProfiles, .selectProfile, .holdTestKey: return .read
+        case .readStatus, .refreshProfile, .setEditing, .setTestProfiles, .selectProfile, .holdTestKey, .padTrial: return .read
         case .controllerOp, .applySleep, .giveBack, .holdSetting, .leaseOp, .leaseRestore, .postTestInput, .postTestKeys, .postTestWheel: return .operation
         case .leaseBegin, .leaseConsent, .leasePowerStepSuspend, .leaseEnd: return .lease
         }
@@ -150,10 +169,13 @@ enum EngineCommand: Codable, Equatable, Sendable {
     /// A lease for a Developer run that changes the controller waits while the controller-hold gives the controller back (a restore of
     /// up to 10 s), so its answer gets longer than a read's.
     static let leaseBeginDeadline: TimeInterval = 15
+    /// A pad trial waits for the pad to be up (an identity switch is a destroy, a 0.3 s gap and a create, up to about 2.3 s with the driver's retries).
+    static let padTrialDeadline: TimeInterval = 8
 
     /// How long the answer to this command may take, on both ends of the link.
     var replyDeadline: TimeInterval {
         if case .leaseBegin = self { return Self.leaseBeginDeadline }
+        if case .padTrial = self { return Self.padTrialDeadline }
         return EngineIPC.readDeadline
     }
     /// The run's own deadlines (`DevRunCore.Timing`): an op 60 s, the run's restore 10 s.
@@ -169,9 +191,15 @@ struct EngineReply: Codable, Equatable, Sendable {
     var opID: String?
     var hello: EngineHello?
     var status: EngineControllerStatus?
+    /// The pad identity published when a pad trial answered (nil: none is up), and the sentence about the pad if there is one (a refused
+    /// PlayStation pad that the Xbox pad replaced, another pad with its IDs).
+    var padIdentity: String?
+    var padNote: String?
 
     init(ok: Bool, error: String? = nil, accepted: Bool = false, opID: String? = nil, hello: EngineHello? = nil,
-         status: EngineControllerStatus? = nil) {
+         status: EngineControllerStatus? = nil, padIdentity: String? = nil, padNote: String? = nil) {
+        self.padIdentity = padIdentity
+        self.padNote = padNote
         self.ok = ok
         self.error = error
         self.accepted = accepted
@@ -188,6 +216,8 @@ struct EngineReply: Codable, Equatable, Sendable {
         opID = try c.decodeIfPresent(String.self, forKey: .opID)
         hello = try c.decodeIfPresent(EngineHello.self, forKey: .hello)
         status = try c.decodeIfPresent(EngineControllerStatus.self, forKey: .status)
+        padIdentity = try c.decodeIfPresent(String.self, forKey: .padIdentity)
+        padNote = try c.decodeIfPresent(String.self, forKey: .padNote)
     }
 
     static func failure(_ message: String) -> EngineReply { EngineReply(ok: false, error: message) }
@@ -208,4 +238,8 @@ enum EngineEvent: Codable, Equatable, Sendable {
     /// The engine read the controller's profile slot (nil = cleared), with the time on `CLOCK_UPTIME_RAW` ns. Every reading, also one
     /// that repeats the value: Developer mode is told each one. Sent to every connection.
     case profileSlot(slot: Int?, tNs: UInt64)
+    /// The published pad identity changed (docs/plans/ps-pad-identity-plan.md, D4): `id` is the identity now published (nil: no pad), `note` the
+    /// sentence about the pad if there is one. Sent to every connection; the app's Developer reader and judge follow it, never the defaults
+    /// key. An app that does not know it never sees it from an older engine.
+    case padIdentity(id: String?, note: String?)
 }

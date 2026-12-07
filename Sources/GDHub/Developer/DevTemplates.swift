@@ -45,7 +45,7 @@ enum DevTemplates {
 
     /// The picker order of each other controller's built-ins (by device id); anything else follows in id order, local files last.
     /// Each listed controller's own rows (O1e), from the generator. "any" (Every controller) has an order of its own, empty for now.
-    static let otherBuiltInOrders: [String: [String]] = DevBuiltins.listedRowOrders
+    static let otherBuiltInOrders: [String: [String]] = DevBuiltins.listedRowOrders.merging([DevTemplate.anyDevice: DevBuiltins.everyControllerRowIDs]) { a, _ in a }
 
     /// The built-in order of `device`'s list: the Envision's `builtInOrder` (24 rows, unchanged), another controller's own table, or
     /// `DevTemplate.anyDevice`'s for "Every controller".
@@ -166,6 +166,7 @@ enum DevBuiltins {
     /// only, which `DevTemplates.load` reads as well).
     static func generate(device: String, layout: ControlLayout, lights: LightsDescription = .bundled) -> [DevTemplate] {
         if let listed = listedTemplates(device: device) { return listed }
+        if device == DevTemplate.anyDevice { return everyControllerTemplates() }
         return device == DeviceRegistry.envisionID ? generate(layout: layout, lights: lights) : []
     }
 

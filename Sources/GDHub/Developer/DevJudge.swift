@@ -181,7 +181,7 @@ enum DevJudge {
         var echoItem: String?
     }
 
-    static func judge(_ input: Input, rules base: Rules = Rules(), decoder: PadReportDecoder = .xboxBT16) -> Outcome {
+    static func judge(_ input: Input, rules base: Rules = Rules(), decoder: PadReportDecoding = PadReportDecoder.xboxBT16) -> Outcome {
         let step = input.step
         var metrics = DevMetrics()
         func done(_ v: DevVerdict, _ detail: String) -> Outcome {
@@ -326,7 +326,7 @@ enum DevJudge {
         var changed: [Bool] = []
         let endNs: UInt64
 
-        init(input: Input, entry: PadDecodedState, decoder: PadReportDecoder) {
+        init(input: Input, entry: PadDecodedState, decoder: PadReportDecoding) {
             endNs = max(input.endNs, input.windowStartNs)
             var held = entry
             let ordered = input.reports.enumerated().sorted { ($0.element.tNs, $0.offset) < ($1.element.tNs, $1.offset) }.map(\.element)
@@ -334,6 +334,8 @@ enum DevJudge {
             times = [input.windowStartNs]; states = [held]; changed = [false]
             for r in ordered where r.tNs >= input.windowStartNs && r.tNs <= endNs {
                 let did = decoder.apply(reportID: r.id, bytes: r.bytes, to: &held)
+                // A pad that repeats its last report (a PlayStation pad's keep-alive) says nothing new: only a report that changed the state counts.
+                if decoder.countsOnlyChanges, !did { continue }
                 times.append(r.tNs); states.append(held); changed.append(did)
             }
         }

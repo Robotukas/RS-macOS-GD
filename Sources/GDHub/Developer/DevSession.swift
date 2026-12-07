@@ -203,6 +203,8 @@ final class DevSession: ObservableObject {
     private var opsCutOff = false
     /// The run began the engine's test profiles (`testSet`) and has not ended them (`testSetEnd`, the run's end).
     private var testSetOn = false
+    /// The run published a trial pad (`padTrial`) and has not put the earlier one back (`padTrialEnd`, Back past the publish step, the run's end).
+    private var padTrialOn = false
     /// Where templates are read from and reports go; nil = the support folder (tests pass their own).
     private let templateFolder: URL?
     private let reportDirectory: URL?
@@ -214,6 +216,8 @@ final class DevSession: ObservableObject {
     private let usbInterfaceTapFactory: @MainActor (DevMatch, Int) -> DevUSBInterfaceTapping
     /// The sound-device watch of a run whose template has `watchAudio`: made and closed with the tap, nowhere else.
     private let audioWatcherFactory: @MainActor () -> DevAudioWatching
+    /// Where a run of a template with `watchPad` reads what the registry says about GDHub's pad (registry only; the tests pass a fake).
+    var padRegistryReader: DevPadRegistryReading = DevPadRegistryReader()
     /// Where a run of a template with `watchUSBHolders` reads who holds a USB interface (registry only; the tests pass a fake).
     private let usbHolderRegistry: DevUSBHolderRegistry
     private var rawTap: DevRawTapping?
@@ -319,6 +323,7 @@ final class DevSession: ObservableObject {
     func shutDown() {
         if core.isRunning { send(.stop) }
         endTestSetIfHeld()
+        endPadTrialIfHeld()
         closed = true
         pumpTask?.cancel()
         matchedTask?.cancel()
@@ -555,6 +560,7 @@ final class DevSession: ObservableObject {
         setup = s
         lease = newLease
         testSetOn = false
+        padTrialOn = false
         newLease?.markRunStart(atNs: now)               // engine mode: an op's tMs counts from the run's t0
         opsCutOff = false
         feedCurrentInputs()
@@ -579,6 +585,7 @@ final class DevSession: ObservableObject {
         let now = LatencyMeter.nowNs()
         var s = DevRunSetup(target: .inApp, template: template, steps: DevResolvedStep.listening(template: template), mapping: mapping,
                             header: makeHeader(template: template, mapping: mapping), startedAt: Date(), t0Ns: now, nowNs: now)
+        if template.watchPad == true { s.padRegistry = DevPadRegistry.sampler(padRegistryReader) }
         if let match = template.match, let watch = template.watchUSBHolders, !watch.isEmpty {
             s.usbHolders = DevUSBHolders.sampler(registry: usbHolderRegistry, match: match, watch: watch)
         }
@@ -946,6 +953,11 @@ final class DevSession: ObservableObject {
                             if self?.isRunning == false { self?.endTestSetIfHeld() }
                         } else if spec.op == "testSetEnd" {
                             self?.testSetOn = false
+                        } else if spec.op == "padTrial" {
+                            self?.padTrialOn = true
+                            if self?.isRunning == false { self?.endPadTrialIfHeld() }
+                        } else if spec.op == "padTrialEnd" {
+                            self?.padTrialOn = false
                         }
                     }
                 } else if let lease {
@@ -974,6 +986,14 @@ final class DevSession: ObservableObject {
         guard testSetOn else { return }
         testSetOn = false
         engineOps?.setTestProfiles(on: false, app: nil) { _, _ in }
+    }
+
+    /// The run is over (or the mode is closed): the engine puts the earlier pad back now if the run published a trial pad. It also does so when the
+    /// connection ends and, after a crash, an engine restart publishes the stored identity (a trial saves nothing), so this is the prompt end.
+    private func endPadTrialIfHeld() {
+        guard padTrialOn else { return }
+        padTrialOn = false
+        engineOps?.padTrial(identity: nil, pattern: .off) { _, _ in }
     }
 
     /// The run is over: give the controller back its own settings, then tell the core what the read-back found.
@@ -1037,6 +1057,7 @@ final class DevSession: ObservableObject {
 
     private func runEnded() {
         endTestSetIfHeld()
+        endPadTrialIfHeld()
         pumpTask?.cancel()
         generation += 1
         device?.frameTap = nil

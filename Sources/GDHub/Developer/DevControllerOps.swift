@@ -70,6 +70,10 @@ struct DevControllerOpSpec: Codable, Equatable {
     var keepLights: Bool?
     /// `testSet`: a bundle id; that app has its own list of the test profiles (the rest use Red alone). Left out of the file when nil.
     var app: String?
+    /// `padTrial`: the pad identity the engine publishes for the run (a `PadIdentity` id), and what its test pattern does (`PadTrialPattern`: off,
+    /// once, loop, guideOnce; off when left out). Left out of the file when nil.
+    var pad: String?
+    var pattern: String?
 
     static let writeOps: Set<String> = ["softwareMode", "lights", "keysToApp", "keysToController", "lightRewrite"]
     static let readOps: Set<String> = ["readKeyTable", "readMode", "readProfile"]
@@ -77,15 +81,19 @@ struct DevControllerOpSpec: Codable, Equatable {
     /// (`testSet` begins them, `testSetEnd` puts the owner's back; they also end with the run and with the connection) and the keys and mouse
     /// test (`postTestInput`: after 5 s the engine types `gdhub`, moves the pointer in a square and right-clicks). They take no lease and ask the
     /// controller for nothing, so a template with only these runs under the hold.
-    static let engineOps: Set<String> = ["testSet", "testSetEnd", "postTestInput", "postTestKeys", "postTestWheel"]
+    /// The pad trial (docs/plans/ps-pad-identity-plan.md, D4, PS2): `padTrial` publishes an identity for the run without saving it and sets the
+    /// pad's test pattern; `padTrialEnd` puts the earlier pad back. They also end with the run and with the connection.
+    static let engineOps: Set<String> = ["testSet", "testSetEnd", "postTestInput", "postTestKeys", "postTestWheel", "padTrial", "padTrialEnd"]
+    static let padTrialOps: Set<String> = ["padTrial", "padTrialEnd"]
     /// The engine's keys and mouse tests: a refusal of one is an answer to the question that follows, not a failure.
     static let keysTestOps: Set<String> = ["postTestInput", "postTestKeys", "postTestWheel"]
     static let knownOps = ["softwareMode", "lights", "keysToApp", "keysToController", "heartbeat", "quiet", "readKeyTable", "readMode", "readProfile", "restore", "lightRewrite",
-                           "testSet", "testSetEnd", "postTestInput", "postTestKeys", "postTestWheel"]
+                           "testSet", "testSetEnd", "postTestInput", "postTestKeys", "postTestWheel", "padTrial", "padTrialEnd"]
 
     init(op: String, led: Int? = nil, color: String? = nil, others: String? = nil, all: String? = nil,
          controls: [String]? = nil, on: Bool? = nil, expectRefusal: Bool? = nil, seconds: Double? = nil, keepLights: Bool? = nil,
-         app: String? = nil) {
+         app: String? = nil, pad: String? = nil, pattern: String? = nil) {
+        self.pad = pad; self.pattern = pattern
         self.op = op; self.led = led; self.color = color; self.others = others; self.all = all
         self.controls = controls; self.on = on; self.expectRefusal = expectRefusal
         self.seconds = seconds; self.keepLights = keepLights; self.app = app
@@ -104,6 +112,8 @@ struct DevControllerOpSpec: Codable, Equatable {
         seconds = try c.decodeIfPresent(Double.self, forKey: .seconds)
         keepLights = try c.decodeIfPresent(Bool.self, forKey: .keepLights)
         app = try c.decodeIfPresent(String.self, forKey: .app)
+        pad = try c.decodeIfPresent(String.self, forKey: .pad)
+        pattern = try c.decodeIfPresent(String.self, forKey: .pattern)
     }
 
     /// The op changes the controller (software mode, the lights, the key table): it needs the owner's yes first (rule 3).
@@ -367,9 +377,20 @@ extension DevTemplate {
                 if let app = spec.app, app.isEmpty || app.contains(where: \.isWhitespace) {
                     v.errors.append("\(op): testSet app must be a bundle id (no spaces), such as com.apple.finder")
                 }
+            case "padTrial":
+                if let id = spec.pad, PadIdentity.named(id) != nil {
+                    // fine
+                } else {
+                    v.errors.append("\(op): padTrial needs pad, the id of a pad identity (\(PadIdentity.all.map(\.id).joined(separator: ", ")))")
+                }
+                if let pattern = spec.pattern, PadTrialPattern(rawValue: pattern) == nil {
+                    v.errors.append("\(op): padTrial pattern must be one of \(PadTrialPattern.allCases.map(\.rawValue).joined(separator: ", "))")
+                }
             default:
                 break
             }
+            if spec.pad != nil, spec.op != "padTrial" { v.errors.append("\(op): pad only applies to padTrial") }
+            if spec.pattern != nil, spec.op != "padTrial" { v.errors.append("\(op): pattern only applies to padTrial") }
             if spec.seconds != nil, spec.op != "lightRewrite" { v.errors.append("\(op): seconds only applies to lightRewrite") }
             if spec.keepLights != nil, spec.op != "restore" { v.errors.append("\(op): keepLights only applies to restore") }
             if spec.app != nil, spec.op != "testSet" { v.errors.append("\(op): app only applies to testSet") }

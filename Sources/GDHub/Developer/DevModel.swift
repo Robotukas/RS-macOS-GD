@@ -602,12 +602,17 @@ struct DevTemplate: Codable, Equatable {
     /// these class triples: the process names of the interface's user clients (no pid), read from the registry; nothing is opened. Listening
     /// templates only. Left out of the file when nil, so every other template keeps its bytes (`DevAttempt.usbHolders`).
     var watchUSBHolders: [DevUSBInterfaceMatch]?
+    /// true = the run records, at the start and at the end of every step, what the registry says about GDHub's published pad (`DevPadRegistry`):
+    /// its properties, the classes bound below it, every HID device with the PlayStation pad's IDs and whose it is, and the synthetic copies.
+    /// Registry only. Left out of the file when nil, so every other template keeps its bytes (`DevAttempt.padRegistry`).
+    var watchPad: Bool?
     var steps: [DevStep] = []
 
     init(id: String, version: Int = 1, title: String, notes: String = "", paths: [String]? = nil,
          recordReceiver: Bool? = nil, underHold: Bool? = nil, requires: DevTemplateRequires? = nil,
          device: String? = nil, match: DevMatch? = nil, watchAudio: Bool? = nil, watchUSBHolders: [DevUSBInterfaceMatch]? = nil,
-         steps: [DevStep]) {
+         watchPad: Bool? = nil, steps: [DevStep]) {
+        self.watchPad = watchPad
         self.id = id
         self.version = version
         self.title = title
@@ -639,6 +644,7 @@ struct DevTemplate: Codable, Equatable {
         match = try c.decodeIfPresent(DevMatch.self, forKey: .match)
         watchAudio = try c.decodeIfPresent(Bool.self, forKey: .watchAudio)
         watchUSBHolders = try c.decodeIfPresent([DevUSBInterfaceMatch].self, forKey: .watchUSBHolders)
+        watchPad = try c.decodeIfPresent(Bool.self, forKey: .watchPad)
         steps = try c.value(.steps, [])
     }
 
@@ -1263,6 +1269,8 @@ struct DevAttempt: Codable, Equatable {
     /// A listening run of a template with `watchUSBHolders`: who held each watched USB interface at the step's start and at its end
     /// (process names, no pid), with the time (ms from the step's window start).
     var usbHolders: [DevUSBHolderRecord]?
+    /// A run of a template with `watchPad`: what the registry said about GDHub's pad at the step's start and at its end (ms from the run's start).
+    var padRegistry: [DevPadRegistryRecord]?
 
     init() {}
 
@@ -1308,6 +1316,7 @@ struct DevAttempt: Codable, Equatable {
         audioEvents = try? c.decodeIfPresent([DevAudioEvent].self, forKey: .audioEvents)
         audioEventsDropped = try? c.decodeIfPresent(Int.self, forKey: .audioEventsDropped)
         usbHolders = try? c.decodeIfPresent([DevUSBHolderRecord].self, forKey: .usbHolders)
+        padRegistry = try? c.decodeIfPresent([DevPadRegistryRecord].self, forKey: .padRegistry)
     }
 }
 
@@ -1400,9 +1409,12 @@ struct DevPathEvent: Codable, Equatable {
     /// Set on an event that records a path write the run made during a step (a hand-over): the value written. `armed`
     /// and the rest are what the engine reported at that moment.
     var wrote: String?
+    /// Set on an event that records what a pad trial did (the PlayStation pad row): the op, and what the engine answered. Left out of the file when nil.
+    var padTrial: String?
 
     init(tMs: Double = 0, armed: String = "", fallback: String? = nil, latched: String? = nil,
-         liveUnavailable: Bool = false, mappingNote: String? = nil, wrote: String? = nil) {
+         liveUnavailable: Bool = false, mappingNote: String? = nil, wrote: String? = nil, padTrial: String? = nil) {
+        self.padTrial = padTrial
         self.tMs = tMs; self.armed = armed; self.fallback = fallback; self.latched = latched
         self.liveUnavailable = liveUnavailable; self.mappingNote = mappingNote; self.wrote = wrote
     }
@@ -1416,6 +1428,7 @@ struct DevPathEvent: Codable, Equatable {
         liveUnavailable = try c.value(.liveUnavailable, false)
         mappingNote = try c.decodeIfPresent(String.self, forKey: .mappingNote)
         wrote = try c.decodeIfPresent(String.self, forKey: .wrote)
+        padTrial = try c.decodeIfPresent(String.self, forKey: .padTrial)
     }
 }
 

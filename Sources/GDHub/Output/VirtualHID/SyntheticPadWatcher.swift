@@ -4,7 +4,8 @@ import os
 
 /// Watches for the synthetic pad macOS GameController creates from our virtual pad (latency plan fix #2).
 ///
-/// When GameController adopts the pad it adds an `AppleGCSyntheticDevice` (an Xbox 360 pad, 045E:028E) whose
+/// When GameController adopts the pad it adds an `AppleGCSyntheticDevice` (for the Xbox identities an Xbox 360 pad, 045E:028E; the log names
+/// the copy's own VID:PID, so a PlayStation pad's copy is called what it is) whose
 /// `_GCSyntheticDeviceIdentifier` is `LOGICAL_DEVICE(<our serial>)`. Shadow forwards both pads to the VM, so a game
 /// that reads "any pad" may see the later copy too. This only reports the copy; adoption itself is intended.
 ///
@@ -24,6 +25,7 @@ final class SyntheticPadWatcher: @unchecked Sendable {
     private var matchedIter: io_iterator_t = 0
     private var terminatedIter: io_iterator_t = 0
     private var ids = Set<UInt64>()                 // registry entry IDs of our synthetic devices (queue-confined)
+    private var labels: [UInt64: String] = [:]      // "VVVV:PPPP" of each copy, when the registry says
     private var reported = -1
 
     /// Called on the watcher's queue whenever the number of synthetic copies changes (and once after arming).
@@ -66,6 +68,7 @@ final class SyntheticPadWatcher: @unchecked Sendable {
         if terminatedIter != 0 { IOObjectRelease(terminatedIter); terminatedIter = 0 }
         if let p = port { IONotificationPortSetDispatchQueue(p, nil); IONotificationPortDestroy(p); port = nil }
         ids.removeAll()
+        labels.removeAll()
     }
 
     /// Queue-confined. Always drains the iterator completely (an undrained iterator stops notifying).
@@ -74,15 +77,20 @@ final class SyntheticPadWatcher: @unchecked Sendable {
             defer { IOObjectRelease(svc) }
             var entryID: UInt64 = 0
             guard IORegistryEntryGetRegistryEntryID(svc, &entryID) == KERN_SUCCESS else { continue }
-            if terminated { ids.remove(entryID); continue }
+            if terminated { ids.remove(entryID); labels[entryID] = nil; continue }
             let prop = IORegistryEntryCreateCFProperty(svc, Self.identifierKey as CFString, kCFAllocatorDefault, 0)?
                 .takeRetainedValue() as? String
-            if let prop, Self.identifier(prop, belongsTo: serial) { ids.insert(entryID) }
+            if let prop, Self.identifier(prop, belongsTo: serial) {
+                ids.insert(entryID)
+                func int(_ key: String) -> Int? { (IORegistryEntryCreateCFProperty(svc, key as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? NSNumber)?.intValue }
+                if let v = int("VendorID"), let p = int("ProductID") { labels[entryID] = String(format: "%04X:%04X", v, p) }
+            }
         }
         if ids.count != reported {
             reported = ids.count
             if reported > 0 {
-                Self.log.info("macOS made \(self.reported) synthetic pad (Xbox 360, 045E:028E) from \(self.serial, privacy: .public): Shadow forwards both")
+                let who = Set(labels.values).sorted().joined(separator: ", ")
+                Self.log.info("macOS made \(self.reported) synthetic pad (\(who.isEmpty ? "identity unread" : who, privacy: .public)) from \(self.serial, privacy: .public): Shadow forwards both")
             } else {
                 Self.log.info("no synthetic pad copy of \(self.serial, privacy: .public)")
             }

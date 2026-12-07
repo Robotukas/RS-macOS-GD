@@ -47,13 +47,14 @@ final class OmegaTemplatesTests: XCTestCase {
         let numbers = DeveloperBar.numbers(list)
         XCTAssertEqual(list.map { DeveloperBar.rowLabel($0, number: numbers[$0.id]) }, titles.enumerated().map { "\($0.offset + 1). \($0.element)" })
         let envision = DevTemplates.load(folder: emptyFolder(), layout: layout)
-        XCTAssertEqual(envision.map(\.id), DevTemplates.builtInOrder)
-        XCTAssertEqual(envision.count, 24)
+        XCTAssertEqual(envision.map(\.id), DevTemplates.builtInOrder + DevBuiltins.everyControllerRowIDs)
+        XCTAssertEqual(envision.count, 25, "24 own rows and the Every controller row")
         XCTAssertFalse(envision.contains { $0.id.hasPrefix("omega-") }, "no Omega row in the Envision's list")
         let numbered = DeveloperBar.numbers(envision)
-        XCTAssertEqual(envision.map { numbered[$0.id] }, Array(1...24).map { Optional($0) })
+        XCTAssertEqual(envision.map { numbered[$0.id] }, Array(1...25).map { Optional($0) })
         // Rows 1-24 of the Envision are the same files as before: none of them names a device.
-        for e in envision { XCTAssertNil(e.template?.device); XCTAssertNil(e.template?.match) }
+        for e in envision.prefix(24) { XCTAssertNil(e.template?.device); XCTAssertNil(e.template?.match) }
+        XCTAssertEqual(envision.last?.template?.device, "any")
     }
 
     func testEveryOmegaRowIsAListeningTemplateOfAskAndListenStepsWithNoControls() {

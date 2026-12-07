@@ -23,6 +23,14 @@ final class EngineCore: @unchecked Sendable {
     private(set) var connection: DextClient.State = .stopped
     private(set) var padState: PadPublishState = .off
     private(set) var testPatternRunning = false
+    /// The identity that is published now (nil: none, or one is being made), and a sentence the Developer status shows about the pad: why a
+    /// PlayStation pad was replaced by the Xbox one, or that another pad with its IDs appeared (docs/plans/ps-pad-identity-plan.md, D4).
+    private(set) var publishedIdentityID: String?
+    private(set) var padNote: String?
+    /// Called (on `queue`) when the published identity or the note changed: the engine tells the app and the status file.
+    var onPadIdentity: ((_ id: String?, _ note: String?) -> Void)?
+    /// Called (on `queue`) with each pad state, for the trial controller.
+    var onPadStateForTrial: ((PadPublishState) -> Void)?
     private(set) var controllerActive = false
     private(set) var autoPublishHeldOff = false
     private(set) var autoPublish: Bool
@@ -45,6 +53,8 @@ final class EngineCore: @unchecked Sendable {
     // Dev aids
     private var pendingTestPattern: Bool
     private let options: EngineOptions
+    /// After a PlayStation pad is published: watches for another pad with its IDs (logs it and sets `padNote`; never unpublishes).
+    private let conflictWatcher: PadConflictWatching?
 
     var onConnection: ((DextClient.State) -> Void)?
     var onPadState: ((PadPublishState) -> Void)?
@@ -52,8 +62,10 @@ final class EngineCore: @unchecked Sendable {
 
     init(queue: DispatchQueue, dext: DextControlling, sink: VirtualPadSink, scheduler: SinkScheduler,
          defaults: UserDefaults = .standard, mapping: ControlMapping, options: EngineOptions = EngineOptions(),
-         keyDevices: KeyDevices? = nil, clock: @escaping () -> UInt64 = VirtualPadSink.realClock) {
+         keyDevices: KeyDevices? = nil, clock: @escaping () -> UInt64 = VirtualPadSink.realClock,
+         conflictWatcher: PadConflictWatching? = nil) {
         self.queue = queue
+        self.conflictWatcher = conflictWatcher
         self.dext = dext
         self.sink = sink
         self.keyDevices = keyDevices
@@ -112,10 +124,22 @@ final class EngineCore: @unchecked Sendable {
         dext.stop()
     }
 
-    /// Neutral pad now (system sleep).
+    /// Neutral pad now.
     func neutral() {
         dispatchPrecondition(condition: .onQueue(queue))
         sink.neutral()
+    }
+
+    /// The Mac is going to sleep: the pad goes neutral, then a PlayStation pad's keep-alive stops.
+    func macWillSleep() {
+        dispatchPrecondition(condition: .onQueue(queue))
+        sink.systemWillSleep()
+    }
+
+    /// The Mac woke: the keep-alive starts again.
+    func macDidWake() {
+        dispatchPrecondition(condition: .onQueue(queue))
+        sink.systemDidWake()
     }
 
     // MARK: Dext connection
@@ -223,9 +247,60 @@ final class EngineCore: @unchecked Sendable {
         let old = padState
         if new != old { Self.log.notice("pad: \(String(describing: new), privacy: .public)") }
         padState = new
+        if case .blockedDuplicate(let other) = new, let wanted = sink.desiredIdentity, wanted.fallsBackToDefault, wanted != PadIdentity.default {
+            // Another pad has the PlayStation identity's IDs: publish the Xbox pad instead and say why (never two pads with one identity).
+            let note = "\(wanted.familyName) pad not published: another device has \(String(format: "%04X:%04X", wanted.vendorID, wanted.productID)) (\(other)). The Xbox pad runs instead."
+            Self.log.error("\(note, privacy: .public)")
+            setPadNote(note)
+            onPadState?(new)
+            sink.publish(PadIdentity.default, persist: false)
+            return
+        }
         onPadState?(new)
+        updateIdentity(for: new)
+        onPadStateForTrial?(new)
         startPatternIfRequested(new)
         if new == .off, old != .off { evaluateAutoPublish() }
+    }
+
+    private func setPadNote(_ note: String?) {
+        guard note != padNote else { return }
+        padNote = note
+        onPadIdentity?(publishedIdentityID, padNote)
+    }
+
+    /// The published identity follows the pad's state: `.published(id)` names it; off, a block and an error mean none; `.publishing` (a
+    /// switch in progress) changes nothing. An engine event and the status carry it.
+    private func updateIdentity(for state: PadPublishState) {
+        var id = publishedIdentityID
+        switch state {
+        case .published(let published): id = published
+        case .off, .blockedDuplicate, .error: id = nil
+        case .publishing: return
+        }
+        // The note stays while the Xbox pad stands in for a refused PlayStation pad; the next explicit publish, a put-back or an unpublish clears it.
+        if id != publishedIdentityID {
+            publishedIdentityID = id
+            watchForConflicts(identityID: id)
+            onPadIdentity?(id, padNote)
+        }
+    }
+
+    private func watchForConflicts(identityID: String?) {
+        guard let conflictWatcher else { return }
+        if let id = identityID, let identity = PadIdentity.named(id), identity.fallsBackToDefault {
+            conflictWatcher.watch(identity: identity) { [weak self] description in
+                guard let self else { return }
+                self.queue.async {
+                    guard self.publishedIdentityID == identity.id else { return }
+                    let note = "Another device with \(String(format: "%04X:%04X", identity.vendorID, identity.productID)) appeared (\(description)): the pad stays published; hosts may see two controllers."
+                    Self.log.error("\(note, privacy: .public)")
+                    self.setPadNote(note)
+                }
+            }
+        } else {
+            conflictWatcher.watch(identity: nil) { _ in }
+        }
     }
 
     private func startPatternIfRequested(_ s: PadPublishState) {
@@ -255,12 +330,33 @@ final class EngineCore: @unchecked Sendable {
     func publish(_ identity: PadIdentity) {
         dispatchPrecondition(condition: .onQueue(queue))
         autoPublishHeldOff = false
+        setPadNote(nil)
         sink.publish(identity)
+    }
+
+    /// A trial's publish (docs/plans/ps-pad-identity-plan.md, D4): like `publish`, but nothing is saved, so an engine restart publishes the
+    /// stored identity again.
+    func publishTrial(_ identity: PadIdentity) {
+        dispatchPrecondition(condition: .onQueue(queue))
+        autoPublishHeldOff = false
+        setPadNote(nil)
+        sink.publish(identity, persist: false)
+    }
+
+    /// A trial's "no pad" (it was none before): unpublishes without saving, and holds auto-publish off as `held` says.
+    func unpublishTrial(heldOff: Bool) {
+        dispatchPrecondition(condition: .onQueue(queue))
+        setPadNote(nil)
+        autoPublishHeldOff = true
+        sink.unpublish(persist: false)
+        autoPublishHeldOff = heldOff
+        if !heldOff { evaluateAutoPublish() }
     }
 
     /// An explicit unpublish holds auto-publish off until the next `publish` or an engine restart.
     func unpublish() {
         dispatchPrecondition(condition: .onQueue(queue))
+        setPadNote(nil)
         autoPublishHeldOff = true
         sink.unpublish()
     }

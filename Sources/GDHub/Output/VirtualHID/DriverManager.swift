@@ -603,6 +603,10 @@ extension DriverManager {
     /// C2: the one plain line about the engine's link and interface 4 (the engine-mode menu).
     var controllerLinkText: String { EngineControllerStatusMenu.text(mode: mode, engineRunningPid: runningEnginePid, report: engineControllerStatus) }
 
+    /// The engine's sentence about the pad (a refused PlayStation pad that the Xbox pad replaced, another pad with its IDs), for the Developer-only
+    /// Driver menu; nil when there is none.
+    var padNoteText: String? { engineControllerStatus?.padNote.map { "Pad: \($0)" } }
+
     var inputPathStatusText: String { InputPathMenu.status(mode: mode, engineRunningPid: runningEnginePid, report: tapStatus) }
 
     /// Which radio item is on.

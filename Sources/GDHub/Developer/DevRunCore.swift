@@ -313,6 +313,9 @@ struct DevRunSetup {
     /// A listening run of a template with `watchUSBHolders`: reads who holds the watched USB interfaces now (registry only). The core calls
     /// it at the start and at the end of every step. nil for every other run.
     var usbHolders: DevUSBHolders.Sampler?
+    /// A run of a template with `watchPad`: reads what the registry says about GDHub's published pad now (registry only). The core calls it at the
+    /// start and at the end of every step. nil for every other run.
+    var padRegistry: DevPadRegistry.Sampler?
 
     init(target: DevTarget, template: DevTemplate, steps: [DevResolvedStep], mapping: ControlMapping,
          allControlIDs: [String] = [], header: DevRunHeader = DevRunHeader(), startedAt: Date = Date(),
@@ -488,6 +491,8 @@ struct DevRunCore {
     var isGo: Bool { cur?.goNs != nil }
 
     private var setup: DevRunSetup?
+    /// The decoder of the pad identity the run reads back: the identity the engine said it published (`header.padIdentity`), never the saved key.
+    private var padDecoder: PadReportDecoding { PadDecoders.decoder(forIdentityID: setup?.header.padIdentity) }
     private var order: [Int] = []
     private var pos = 0
     private var isRerun = false
@@ -565,6 +570,8 @@ struct DevRunCore {
     private var stopAfterOps = false
     /// The position of the step whose `restore` op was accepted (the controller is back in its own mode from there on).
     private var restoredAtPos: Int?
+    /// Ops that go in front of the next step's own ops: a Back past a published trial pad puts the earlier pad back (`padTrialBackPrefix`).
+    private var backPrefix: [DevControllerOpSpec] = []
     /// An op that changes the controller has been handed out since the start or since the last `restore` (a restore op in the
     /// same list, after it, clears it): what a Back has to undo.
     private var dirtySinceRestore = false
@@ -657,6 +664,9 @@ struct DevRunCore {
         /// A listening step of a template with `watchUSBHolders`: who held the watched interfaces when the step began, and when that was.
         var holdersAtStart: [DevUSBHolderRead]?
         var holdersAtStartNs: UInt64 = 0
+        /// A step of a template with `watchPad`: what the registry said about the pad when the step began, and when that was.
+        var padAtStart: DevPadRegistryRead?
+        var padAtStartNs: UInt64 = 0
         /// The profile slot when Go was said; when the last press of the step came down; and the time of the first reading of
         /// the run's start slot after that press (a `profileBack` step ends on it; nil until then).
         var profileAtGo: Int?
@@ -910,6 +920,7 @@ struct DevRunCore {
         controllerTouched = false
         opsRecords = [:]
         restoredAtPos = nil
+        backPrefix = []
         dirtySinceRestore = false
         opsRewound = []
         rewindOnResume = false
@@ -1170,6 +1181,10 @@ struct DevRunCore {
                     cur!.holdersAtStartNs = clock
                 }
             }
+            if let read = samplePadRegistry() {
+                cur!.padAtStart = read
+                cur!.padAtStartNs = clock
+            }
             beginStep(a: &a)
             return
         }
@@ -1185,6 +1200,12 @@ struct DevRunCore {
         if c.rewound, let prefix = rewindPrefix(at: pos) {
             offset = prefix.count
             ops = prefix + ops
+        }
+        // A Back past the step that published a trial pad puts the earlier pad back before this step's own ops (docs/plans/ps-pad-identity-plan.md, PS2).
+        if !backPrefix.isEmpty {
+            ops = backPrefix + ops
+            offset += backPrefix.count
+            backPrefix = []
         }
         cur!.ops = ops
         cur!.ownOffset = offset
@@ -1485,7 +1506,7 @@ struct DevRunCore {
         guard let c = cur, let r = rs, let ws = c.windowStartNs, let we = c.windowEndNs else { return }
         let end = c.releaseEndNs ?? we
         let input = judgeInput(c, r, ws: ws, we: we, end: end)
-        let o = DevJudge.judge(input)
+        let o = DevJudge.judge(input, decoder: padDecoder)
         var att = makeAttempt(c, raw: input.rawReports())
         att.verdict = o.verdict
         att.metrics = o.metrics
@@ -1562,6 +1583,10 @@ struct DevRunCore {
             if c.consumerDropped > 0 { att.consumerDropped = c.consumerDropped }
         }
         if !c.controllerRecords.isEmpty { att.controller = c.controllerRecords }
+        if let start = c.padAtStart, let end = samplePadRegistry() {
+            func ms(_ t: UInt64) -> Double { (t >= (setup?.t0Ns ?? 0) ? Double(t - (setup?.t0Ns ?? 0)) : 0) / 1e6 }
+            att.padRegistry = [DevPadRegistry.records(start, at: "start", t: ms(c.padAtStartNs)), DevPadRegistry.records(end, at: "end", t: ms(clock))]
+        }
         if c.rewound { att.afterBackRestore = true }
         if c.openedBySoftwareEvent { att.pressSource = "softwareEvent" }
         if isListening { takeListenRecord(c, into: &att) }
@@ -2066,6 +2091,12 @@ struct DevRunCore {
 
     private var watchesAudio: Bool { isListening && setup?.template.watchAudio == true }
 
+    /// What the registry says about GDHub's pad now; nil when the template does not watch it. Registry only.
+    private func samplePadRegistry() -> DevPadRegistryRead? {
+        guard setup?.template.watchPad == true else { return nil }
+        return setup?.padRegistry?()
+    }
+
     /// Who holds the watched USB interfaces now; nil when the template watches none. Registry only.
     private func sampleUSBHolders() -> [DevUSBHolderRead]? {
         guard setup?.template.watchUSBHolders?.isEmpty == false else { return nil }
@@ -2221,13 +2252,15 @@ struct DevRunCore {
     // MARK: Pad reports
 
     private mutating func onReports(_ list: [DevJudge.TimedReport], a: inout [Action]) {
-        let dec = PadReportDecoder.xboxBT16
+        let dec = padDecoder
         for r in list {
             var held = lastSeen ?? .neutral
             let didChange = dec.apply(reportID: r.id, bytes: r.bytes, to: &held)
             lastSeen = held
-            lastRaw[r.id] = r.bytes
             clock = max(clock, r.tNs)
+            // A PlayStation pad's keep-alive repeats the last report: it changes nothing and is not a pad report.
+            if dec.countsOnlyChanges, !didChange { continue }
+            lastRaw[r.id] = r.bytes
             guard cur != nil else { continue }
             if r.tNs < cur!.startedNs {
                 // Late delivery of a report that happened before this attempt: it belongs to the entry state.
@@ -2324,7 +2357,7 @@ struct DevRunCore {
         cur!.lastEvalNs = now
         cur!.lastEvalVersion = c.evalVersion
         let input = judgeInput(c, r, ws: ws, we: now, end: now)
-        if DevJudge.judge(input).verdict == .pass {
+        if DevJudge.judge(input, decoder: padDecoder).verdict == .pass {
             endWindow(at: now, a: &a)
             finalizeIfDue(now: now, a: &a)
         }
@@ -2336,7 +2369,7 @@ struct DevRunCore {
         guard isRunning, let s = liveStatus, setup != nil else { return }
         let ev = DevPathEvent(tMs: pathEventMs(), armed: s.armed, fallback: s.fallback,
                               latched: s.latched, liveUnavailable: s.liveUnavailable, mappingNote: s.mappingNote)
-        if let last = pathEvents.last(where: { $0.wrote == nil }),
+        if let last = pathEvents.last(where: { $0.wrote == nil && $0.padTrial == nil }),
            (last.armed, last.fallback, last.latched, last.liveUnavailable, last.mappingNote)
             == (ev.armed, ev.fallback, ev.latched, ev.liveUnavailable, ev.mappingNote) { return }
         pathEvents.append(ev)
@@ -2450,6 +2483,13 @@ struct DevRunCore {
         // Only the step's own restore marks the point Back does not cross; the one that opens a rewound entry does not.
         if zip(specs, results).enumerated().contains(where: { $0.offset >= own && $0.element.0.op == "restore" && $0.element.1.status == 0 }) {
             restoredAtPos = pos
+        }
+        // A pad trial's ops are recorded in `pathEvents`: what was asked and what the engine answered.
+        for (i, record) in results.enumerated() where i < specs.count && DevControllerOpSpec.padTrialOps.contains(specs[i].op) {
+            let spec = specs[i]
+            let asked = spec.op == "padTrial" ? "padTrial \(spec.pad ?? "") pattern \(spec.pattern ?? "off")" : spec.op
+            let answer = record.status == 0 ? (record.note ?? "done") : "refused: \(record.statusWords)"
+            pathEvents.append(DevPathEvent(tMs: pathEventMs(), armed: liveStatus?.armed ?? "", padTrial: "\(asked): \(answer)"))
         }
         for (i, record) in results.enumerated() where i < specs.count && specs[i].failed(record) {
             let who = specs[i].isEngineOp ? "the engine" : "the controller"
@@ -2726,10 +2766,12 @@ struct DevRunCore {
                 supersedeLast(of: order[p])
                 let rewind = rewindApplies(at: p)
                 noteBackAfterChange(to: order[p], rewind: rewind)
+                backPrefix = padTrialBackPrefix(from: pos, to: p)
                 forgetOps(from: p)
                 enterStep(at: p, rewind: rewind, a: &a)
             } else {
                 closeOpen(.invalid("restarted"), superseded: true, detail: "The owner restarted the step.")
+                backPrefix = []
                 forgetOps(from: pos)
                 enterStep(at: pos, a: &a)
             }
@@ -2738,6 +2780,7 @@ struct DevRunCore {
                 supersedeLast(of: order[p])
                 let rewind = rewindApplies(at: p)
                 noteBackAfterChange(to: order[p], rewind: rewind)
+                backPrefix = padTrialBackPrefix(from: at, to: p)
                 forgetOps(from: p)
                 rewindOnResume = rewind
                 pos = p
@@ -2746,6 +2789,31 @@ struct DevRunCore {
         default:
             break
         }
+    }
+
+    /// The pad a trial has published when the step at position `p` begins, by the ops of the earlier steps (not skipped): the pad of the last
+    /// `padTrial` that no `padTrialEnd` undid; nil when none. With `includingOwn`, the step at `p`'s own ops count too.
+    private func padTrialPad(before p: Int, includingOwn: Bool = false) -> String? {
+        guard let s = setup else { return nil }
+        var pad: String?
+        for q in 0..<min(includingOwn ? p + 1 : p, order.count) where s.steps[order[q]].skipReason == nil {
+            for op in s.steps[order[q]].step.controller ?? [] {
+                if op.op == "padTrial" { pad = op.pad } else if op.op == "padTrialEnd" { pad = nil }
+            }
+        }
+        return pad
+    }
+
+    /// A Back from position `from` to `p` leaves the trial pad as the steps in between set it, which is not what the step it lands on expects: a Back
+    /// past the step that published puts the earlier pad back first; a Back from the step that put it back (the last) publishes it again. A step
+    /// that sets the pad by its own ops needs neither ("Back into it publishes again"; the engine does nothing when the pad is already as asked).
+    private func padTrialBackPrefix(from: Int, to p: Int) -> [DevControllerOpSpec] {
+        guard let s = setup, p < order.count else { return [] }
+        let now = padTrialPad(before: from, includingOwn: true), entering = padTrialPad(before: p)
+        guard now != entering else { return [] }
+        if (s.steps[order[p]].step.controller ?? []).contains(where: { DevControllerOpSpec.padTrialOps.contains($0.op) }) { return [] }
+        if let pad = entering { return [DevControllerOpSpec(op: "padTrial", pad: pad, pattern: PadTrialPattern.off.rawValue)] }
+        return [DevControllerOpSpec(op: "padTrialEnd")]
     }
 
     /// The ops of the step at `p` and of every later step are done again when they are entered: the controller is no longer as
@@ -3140,6 +3208,12 @@ struct DevRunCore {
             return ("Go to the place now: GDHub types, moves the pointer and right-clicks in 5 seconds",
                     "Click into the place you opened, then leave the keyboard and the mouse alone. GDHub types gdhub, moves the pointer in a square and "
                         + "right-clicks. It sends nothing while its own window is in front. The question comes when it is done.")
+        }
+        if ops.contains(where: { $0.op == "padTrial" }) {
+            return ("Setting the PlayStation pad…", "GDHub publishes the pad for this run only, nothing is saved, and your own pad comes back at the end.")
+        }
+        if ops.contains(where: { $0.op == "padTrialEnd" }) {
+            return ("Putting your own pad back…", "")
         }
         if ops.contains(where: { $0.op == "testSet" }) {
             return ("Putting the test profiles in…", "Your own profiles are kept aside and come back at the end of the run.")

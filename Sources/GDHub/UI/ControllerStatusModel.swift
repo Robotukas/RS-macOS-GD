@@ -235,6 +235,7 @@ final class EngineControllerFeed {
         // Too old to trust: the engine stopped writing, or it is an old file of a dead one.
         guard now() - r.updatedAt <= Self.staleAfter else { return clear() }
         showing = true
+        PadIdentityFollow.shared.engineSays(id: r.padIdentity, note: r.padNote)      // the pad the engine publishes, for the Developer reader
         model.receive(r.controller)
         model.receive(keysNeeded: r.keysNeeded, allowed: r.keysAllowed, path: r.keysPath, keyboard: r.keyboardDevice, mouse: r.mouseDevice)
     }
@@ -247,6 +248,7 @@ final class EngineControllerFeed {
 
     private func clear() {
         showing = false
+        PadIdentityFollow.shared.engineGone()
         model.receive(EngineControllerReadout())
         model.receive(keysNeeded: false, allowed: false)
     }

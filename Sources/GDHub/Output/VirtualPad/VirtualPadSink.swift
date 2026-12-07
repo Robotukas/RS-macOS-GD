@@ -159,6 +159,7 @@ final class VirtualPadSink: @unchecked Sendable {
         var statesChanged = 0       // states that passed the deadband test
         var flushes = 0             // flushes that posted at least one report
         var posts = 0               // reports posted to the transport
+        var keepAlives = 0          // keep-alive re-sends of a PlayStation pad (not in `posts`)
     }
 
     private static let log = Logger(subsystem: "com.interlinked.gdhub", category: "vhid")
@@ -235,10 +236,24 @@ final class VirtualPadSink: @unchecked Sendable {
     private var lastHeartbeatTickAt: UInt64 = 0
     private var lastPostErrorLogAt: UInt64 = 0
 
+    // Keep-alive and stamping (docs/plans/ps-pad-identity-plan.md, D3). Queue-confined; used only for an identity that asks for them.
+    private var keepAliveTimer: SinkTimer?
+    private var keepAliveGeneration = 0
+    private var keepAliveDueAt: UInt64 = 0
+    private var lastAnyPostAt: UInt64?                  // the last post of ANY kind (change or keep-alive): the silence is measured from it
+    private var systemAsleep = false
+    private var stampSequence: UInt8 = 0
+    private var stampTimestamp: UInt32 = 0
+    private var stampStartedAt: UInt64 = 0
+    /// A keep-alive that fires later than this was late for a stall, not a tick: it sends the neutral instead.
+    static let keepAliveStallNs: UInt64 = 2_000_000_000
+
     // Test pattern
     private var patternTimer: SinkTimer?
     private var patternStartNs: UInt64 = 0
     private var patternLoop = false
+    private var patternGuide = true
+    private var guideTimer: SinkTimer?
 
     static func realClock() -> UInt64 { LatencyMeter.nowNs() }
 
@@ -301,6 +316,7 @@ final class VirtualPadSink: @unchecked Sendable {
         pending = nil; pendingCore = nil; pendingStamp = nil
         flushTimer?.cancel(); flushTimer = nil
         if on {
+            stopKeepAlive()                         // the driver drives: the engine posts nothing, a keep-alive included
             stopPattern(neutral: false)             // the test pattern needs source UC; NO neutral here: the driver posted its own at the switch, and a forced one would set its hold
         } else {
             resetDeliveryState()                    // also clears the mailbox's last frame; the heartbeat is restarted below
@@ -314,6 +330,8 @@ final class VirtualPadSink: @unchecked Sendable {
     var xlateStatus: String { xlateNote }
 
     var isPatternRunning: Bool { patternTimer != nil }
+    /// The identity the sink wants published (requested, whether or not it exists yet), or nil when no pad is wanted. Queue-confined.
+    var desiredIdentity: PadIdentity? { desired }
     var isPublished: Bool { created }
 
     private var intervalNs: UInt64 { UInt64(1e9 / max(config.maxRateHz, 1)) }
@@ -427,6 +445,7 @@ final class VirtualPadSink: @unchecked Sendable {
             createRetries = 0
             created = true; createdIdentity = id
             createdSpecBytes = try? spec.encoded()
+            stampSequence = 0; stampTimestamp = 0; stampStartedAt = clock()      // one counter per created pad
             createdAdopted = c.adopted
             createdPadSource = c.padSource
             resetDeliveryState()
@@ -468,8 +487,10 @@ final class VirtualPadSink: @unchecked Sendable {
         lastSentState = nil
         lastSentBytes = [:]
         lastPostAt = nil
+        lastAnyPostAt = nil
         flushTimer?.cancel(); flushTimer = nil
-        stopHeartbeat()
+        guideTimer?.cancel(); guideTimer = nil
+        stopHeartbeat()                             // also stops the keep-alive
     }
 
     private func neutralBytes(_ id: PadIdentity) -> [UInt8: [UInt8]] {
@@ -501,6 +522,7 @@ final class VirtualPadSink: @unchecked Sendable {
 
     private func startHeartbeat() {
         stopHeartbeat()
+        startKeepAliveIfWanted()
         if externalHeartbeat { onHeartbeatWanted?(true); return }
         lastHeartbeatTickAt = clock()
         let interval = heartbeatPeriodNs
@@ -508,8 +530,110 @@ final class VirtualPadSink: @unchecked Sendable {
     }
 
     private func stopHeartbeat() {
+        stopKeepAlive()
         heartbeatTimer?.cancel(); heartbeatTimer = nil
         if externalHeartbeat { onHeartbeatWanted?(false) }
+    }
+
+    // MARK: Keep-alive and stamping (docs/plans/ps-pad-identity-plan.md, D3)
+
+    /// True while a keep-alive timer is armed (for the tests).
+    var keepAliveRunning: Bool { keepAliveTimer != nil }
+
+    /// Whether the keep-alive may run now: a created pad whose identity asks for one, the driver not driving it (the posting gate is open) and
+    /// the Mac awake.
+    private var keepAliveWanted: Bool {
+        created && createdIdentity?.keepAlive != nil && !driverDrives && !systemAsleep
+    }
+
+    private func startKeepAliveIfWanted() {
+        guard keepAliveTimer == nil, keepAliveWanted, let silence = createdIdentity?.keepAlive?.silenceNs else { return }
+        scheduleKeepAlive(after: silence)
+    }
+
+    private func scheduleKeepAlive(after ns: UInt64) {
+        keepAliveGeneration += 1
+        let gen = keepAliveGeneration
+        keepAliveDueAt = clock() &+ ns
+        keepAliveTimer = scheduler.after(ns, strict: true) { [weak self] in self?.keepAliveFired(gen) }
+    }
+
+    private func stopKeepAlive() {
+        keepAliveGeneration += 1
+        keepAliveTimer?.cancel(); keepAliveTimer = nil
+    }
+
+    /// One timer, re-armed after each fire: it wakes at most once per silence period (125 times a second at 8 ms), and only posts when nothing
+    /// else did. It calls the transport's post directly: the rate cap, the equal-frame drop and `lastPostAt` (the cap's clock) are untouched.
+    private func keepAliveFired(_ gen: Int) {
+        guard gen == keepAliveGeneration else { return }
+        keepAliveTimer = nil
+        guard keepAliveWanted, let id = createdIdentity, let ka = id.keepAlive else { return }
+        let now = clock()
+        let late = now > keepAliveDueAt ? now &- keepAliveDueAt : 0
+        if late > Self.keepAliveStallNs {
+            // The process was stalled: the driver's watchdog may have neutralised the pad meanwhile, so what was last sent is not what it shows.
+            // Send the neutral (never a stale held state) and forget what was sent, so the next controller frame goes out in full.
+            Self.log.info("keep-alive fired \(late / 1_000_000) ms late: sending the neutral")
+            if let neutral = id.reports(for: .neutral).first(where: { $0.id == ka.reportID }) {
+                guard postStamped(neutral.bytes, reportID: neutral.id, identity: id) else { return }
+                stats.keepAlives += 1
+            }
+            lastSentState = nil
+            lastSentBytes = [:]
+            mailbox.withLock { $0.last = nil }
+            scheduleKeepAlive(after: ka.silenceNs)
+            return
+        }
+        if let last = lastAnyPostAt, now &- last < ka.silenceNs {
+            scheduleKeepAlive(after: ka.silenceNs &- (now &- last))
+            return
+        }
+        let bytes = lastSentBytes[ka.reportID] ?? neutralBytes(id)[ka.reportID]
+        if let bytes {
+            guard postStamped(bytes, reportID: ka.reportID, identity: id) else { return }
+            stats.keepAlives += 1
+        }
+        scheduleKeepAlive(after: ka.silenceNs)
+    }
+
+    /// Posts a copy of `bytes` with the identity's stamped fields filled in (sequence +1, timestamps from the post time), and notes the post for
+    /// the keep-alive's silence. The caller's bytes (the kept last report, the dedupe) stay unstamped. False: the post failed.
+    private func postStamped(_ bytes: [UInt8], reportID: UInt8, identity id: PadIdentity) -> Bool {
+        var out = bytes
+        let now = clock()
+        if let st = id.stamping, st.reportID == reportID {
+            stampSequence &+= 1
+            var ts = UInt32(truncatingIfNeeded: Int64((Double(now &- stampStartedAt) / 1e6 * st.unitsPerMs).rounded(.down)))
+            if ts <= stampTimestamp, stampSequence > 1 { ts = stampTimestamp &+ 1 }       // only ever grows
+            stampTimestamp = ts
+            if st.sequenceOffset < out.count { out[st.sequenceOffset] = stampSequence }
+            for at in st.timestampOffsets where at + 4 <= out.count {
+                out[at] = UInt8(ts & 0xFF); out[at + 1] = UInt8((ts >> 8) & 0xFF)
+                out[at + 2] = UInt8((ts >> 16) & 0xFF); out[at + 3] = UInt8((ts >> 24) & 0xFF)
+            }
+        }
+        let kr = transport.post(slot: Self.slot, report: out)
+        lastAnyPostAt = now
+        guard kr == KERN_SUCCESS else { postFailed(kr, reportID: reportID); return false }
+        return true
+    }
+
+    /// The Mac is going to sleep: the pad goes neutral, then the keep-alive stops (it must not post into a sleeping system).
+    func systemWillSleep() {
+        dispatchPrecondition(condition: .onQueue(queue))
+        // Only a PlayStation pad (an identity with a keep-alive) goes neutral here, and only while the engine posts. The Xbox pad keeps its
+        // behaviour at sleep exactly, and a forced neutral while the driver drives would set the driver's hold (see `setDriverDrives`).
+        if createdIdentity?.keepAlive != nil && !driverDrives { neutral(force: false) }
+        systemAsleep = true
+        stopKeepAlive()
+    }
+
+    /// The Mac woke: the keep-alive starts again where it was wanted.
+    func systemDidWake() {
+        dispatchPrecondition(condition: .onQueue(queue))
+        systemAsleep = false
+        startKeepAliveIfWanted()
     }
 
     private func heartbeatTick(interval: UInt64) {
@@ -701,10 +825,14 @@ final class VirtualPadSink: @unchecked Sendable {
         var posted = false
         let reports = core.map { $0.reports(XlateCore.pad(from: s)) } ?? id.reports(for: s)
         for r in reports where lastSentBytes[r.id] != r.bytes {
-            let kr = transport.post(slot: Self.slot, report: r.bytes)
-            guard kr == KERN_SUCCESS else {
-                postFailed(kr, reportID: r.id)
-                return
+            if id.stamping != nil {
+                guard postStamped(r.bytes, reportID: r.id, identity: id) else { return }
+            } else {
+                let kr = transport.post(slot: Self.slot, report: r.bytes)
+                guard kr == KERN_SUCCESS else {
+                    postFailed(kr, reportID: r.id)
+                    return
+                }
             }
             lastSentBytes[r.id] = r.bytes
             stats.posts += 1
@@ -813,22 +941,28 @@ final class VirtualPadSink: @unchecked Sendable {
     // MARK: Test pattern
 
     /// Pattern segments in order: each button 300 ms (A B X Y LB RB View Menu LS RS Guide), D-pad N E S W 250 ms,
-    /// LT ramp, RT ramp, left-stick circle, right-stick circle, then neutral.
+    /// LT ramp, RT ramp, left-stick circle, right-stick circle, then neutral. Without Guide (a PlayStation trial: the PS button reaches the
+    /// programs) the Guide segment is left out.
     private static let buttonOrder: [PadButtons] = [.a, .b, .x, .y, .lb, .rb, .view, .menu, .ls, .rs, .guide]
     private static let dpadOrder: [PadButtons] = [.dpadUp, .dpadRight, .dpadDown, .dpadLeft]
     private static let buttonMs = 300, dpadMs = 250, rampMs = 700, circleMs = 1000
 
-    static var testPatternDurationMs: Int {
-        buttonOrder.count * buttonMs + dpadOrder.count * dpadMs + 2 * rampMs + 2 * circleMs
+    private static func buttons(guide: Bool) -> [PadButtons] { guide ? buttonOrder : buttonOrder.filter { $0 != .guide } }
+
+    static var testPatternDurationMs: Int { testPatternDurationMs(guide: true) }
+
+    static func testPatternDurationMs(guide: Bool) -> Int {
+        buttons(guide: guide).count * buttonMs + dpadOrder.count * dpadMs + 2 * rampMs + 2 * circleMs
     }
 
     /// The pad state `ms` milliseconds into the pattern; nil once it has finished.
-    static func testPatternState(atMs ms: Int) -> PadState? {
-        guard ms >= 0, ms < testPatternDurationMs else { return nil }
+    static func testPatternState(atMs ms: Int, guide: Bool = true) -> PadState? {
+        guard ms >= 0, ms < testPatternDurationMs(guide: guide) else { return nil }
+        let order = buttons(guide: guide)
         var t = ms
         var s = PadState()
-        if t < buttonOrder.count * buttonMs { s.buttons = buttonOrder[t / buttonMs]; return s }
-        t -= buttonOrder.count * buttonMs
+        if t < order.count * buttonMs { s.buttons = order[t / buttonMs]; return s }
+        t -= order.count * buttonMs
         if t < dpadOrder.count * dpadMs { s.buttons = dpadOrder[t / dpadMs]; return s }
         t -= dpadOrder.count * dpadMs
         if t < rampMs { s.lt = Double(t) / Double(rampMs - 1); return s }
@@ -842,13 +976,14 @@ final class VirtualPadSink: @unchecked Sendable {
     }
 
     /// Feeds the pattern at 100 Hz. `loop` repeats it with a 3 s pause until stopped. Neutral on stop.
-    func runTestPattern(loop: Bool = false) {
+    func runTestPattern(loop: Bool = false, guide: Bool = true) {
         dispatchPrecondition(condition: .onQueue(queue))
         guard created, patternTimer == nil, !driverDrives else { return }      // the pattern needs source UC; refused while the driver drives
         patternLoop = loop
+        patternGuide = guide
         patternStartNs = clock()
         patternTimer = scheduler.every(10_000_000) { [weak self] in self?.patternTick() }
-        Self.log.info("test pattern started (\(Self.testPatternDurationMs) ms, loop=\(loop))")
+        Self.log.info("test pattern started (\(Self.testPatternDurationMs(guide: guide)) ms, loop=\(loop), guide=\(guide))")
         onTestPattern?(true)
     }
 
@@ -860,16 +995,33 @@ final class VirtualPadSink: @unchecked Sendable {
     private func patternTick() {
         let elapsed = Int((clock() &- patternStartNs) / 1_000_000)
         if patternLoop {
-            let e = elapsed % (Self.testPatternDurationMs + 3000)      // 3 s of neutral between loops
-            submit(state: Self.testPatternState(atMs: e) ?? .neutral)
-        } else if let s = Self.testPatternState(atMs: elapsed) {
+            let e = elapsed % (Self.testPatternDurationMs(guide: patternGuide) + 3000)      // 3 s of neutral between loops
+            submit(state: Self.testPatternState(atMs: e, guide: patternGuide) ?? .neutral)
+        } else if let s = Self.testPatternState(atMs: elapsed, guide: patternGuide) {
             submit(state: s)
         } else {
             stopPattern()
         }
     }
 
+    /// One press of Guide (the PS button) of about 300 ms, then neutral: a PlayStation trial's separate step. Refused while the driver drives
+    /// the pad, while a pattern runs, or without a pad.
+    @discardableResult
+    func pressGuideOnce() -> Bool {
+        dispatchPrecondition(condition: .onQueue(queue))
+        guard created, patternTimer == nil, guideTimer == nil, !driverDrives else { return false }
+        submit(state: PadState(buttons: .guide))
+        guideTimer = scheduler.after(Self.guidePressNs) { [weak self] in
+            guard let self else { return }
+            self.guideTimer = nil
+            self.submit(state: .neutral)
+        }
+        return true
+    }
+    static let guidePressNs: UInt64 = 300_000_000
+
     private func stopPattern(neutral sendNeutral: Bool = true) {
+        if let g = guideTimer { g.cancel(); guideTimer = nil; if sendNeutral { neutral() } }
         guard let t = patternTimer else { return }
         t.cancel()
         patternTimer = nil

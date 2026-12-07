@@ -66,4 +66,52 @@ enum PadReportBuilders {
         r[15] = b15
         return [PadReport(id: 0x01, bytes: r), PadReport(id: 0x02, bytes: [0x02, b.contains(.guide) ? 0x01 : 0x00])]
     }
+
+    /// Stick axis → u8, centre 0x80: 0 → 128, -1 → 0, 1 → 255.
+    static func axis8(_ v: Double) -> UInt8 {
+        UInt8(((clamp(v, -1, 1) + 1) * 127.5).rounded(.toNearestOrAwayFromZero))
+    }
+
+    /// Trigger 0...1 → 8 bits.
+    static func trigger8(_ t: Double) -> UInt8 {
+        UInt8((clamp(t, 0, 1) * 255).rounded(.toNearestOrAwayFromZero))
+    }
+
+    /// The Sony hat: 0 N, 1 NE … 7 NW, 8 none (`hat` counts 0 none, 1 N … 8 NW).
+    static func sonyHat(_ b: PadButtons) -> UInt8 {
+        let h = hat(b)
+        return h == 0 ? 8 : h - 1
+    }
+
+    /// `dualsense-usb` (docs/plans/ps-pad-identity-plan.md, D2): report 0x01, 64 bytes, as a wired DualSense sends it. The sequence byte (7) and
+    /// the timestamps (12-15, 28-31) are left 0: the sink stamps them when it posts. Touch bytes 33 and 37 read "no finger"; 53 and 54 say
+    /// battery full on USB power; motion is 0.
+    static func dualSenseUSB(_ s: PadState) -> [PadReport] {
+        var r = [UInt8](repeating: 0, count: 64)
+        let b = s.buttons
+        r[0] = 0x01
+        r[1] = axis8(s.lx); r[2] = axis8(-s.ly)
+        r[3] = axis8(s.rx); r[4] = axis8(-s.ry)
+        r[5] = trigger8(s.lt); r[6] = trigger8(s.rt)
+        var b8 = sonyHat(b)
+        if b.contains(.x) { b8 |= 0x10 }                  // square
+        if b.contains(.a) { b8 |= 0x20 }                  // cross
+        if b.contains(.b) { b8 |= 0x40 }                  // circle
+        if b.contains(.y) { b8 |= 0x80 }                  // triangle
+        r[8] = b8
+        var b9: UInt8 = 0
+        if b.contains(.lb) { b9 |= 0x01 }
+        if b.contains(.rb) { b9 |= 0x02 }
+        if r[5] > 0 { b9 |= 0x04 }                        // L2 digital
+        if r[6] > 0 { b9 |= 0x08 }                        // R2 digital
+        if b.contains(.view) { b9 |= 0x10 }               // Create
+        if b.contains(.menu) { b9 |= 0x20 }               // Options
+        if b.contains(.ls) { b9 |= 0x40 }                 // L3
+        if b.contains(.rs) { b9 |= 0x80 }                 // R3
+        r[9] = b9
+        r[10] = b.contains(.guide) ? 0x01 : 0x00          // PS; touchpad click (bit 1) and mute (bit 2) stay 0
+        r[33] = 0x80; r[37] = 0x80
+        r[53] = 0x2A; r[54] = 0x08
+        return [PadReport(id: 0x01, bytes: r)]
+    }
 }

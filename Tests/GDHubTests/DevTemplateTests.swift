@@ -203,7 +203,7 @@ final class DevTemplateTests: XCTestCase {
     }
 
     func testBundledFilesAreTheGeneratorsOutputAndValidate() throws {
-        let entries = DevTemplates.load(folder: fresh(), layout: layout)
+        let entries = DevTemplates.load(folder: fresh(), layout: layout).filter { !($0.template?.isForEveryController ?? false) }
         let generated = DevBuiltins.generate(layout: layout)
         XCTAssertEqual(entries.map(\.id), generated.map(\.id), "full, sticks, gkeys, paddles-sax-echo, remap-g1-as-y, remap-swap-a-b, gkeys-volume, t7-rt-hold-toggle, t8-latency, echo-survey, remap-paddles, remap-triggers, hw-read, hw-lights, hw-software-mode, hw-profile-to-app, hw-gkeys-to-app, hw-after-power-off, hw-light-rewrite, hw-every-control, hold-check, profiles-switch, profiles-front-app, keys-mouse-reach, in that order")
         for (entry, want) in zip(entries, generated) {
@@ -539,7 +539,7 @@ final class DevTemplateTests: XCTestCase {
 
     func testAMissingFolderIsFine() {
         let entries = DevTemplates.load(folder: fresh().appendingPathComponent("nope"), layout: layout)
-        XCTAssertEqual(entries.count, 24)
+        XCTAssertEqual(entries.count, 25, "24 own rows and the PlayStation pad row of Every controller")
     }
 
     func testWarningsKeepATemplateRunnable() throws {
@@ -676,7 +676,7 @@ final class DevTemplateTests: XCTestCase {
         let ids = DevTemplates.load(folder: dir, layout: layout).map(\.id)
         XCTAssertEqual(ids.firstIndex(of: "echo-survey"), 9)
         XCTAssertEqual(ids.firstIndex(of: "remap-triggers"), 11)
-        XCTAssertEqual(ids.firstIndex(of: "volume-spike"), 24)
+        XCTAssertEqual(ids.firstIndex(of: "volume-spike"), 25, "after the Envision's 24 rows and the Every controller row")
     }
 
     /// Review of S4, finding 6: the bar shows the checklist part of the notes on one line (the picks, the Profile warning,

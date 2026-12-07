@@ -1408,6 +1408,49 @@ final class TapSupervisorTests: XCTestCase {
         XCTAssertEqual(tap.mapCalls.count, 1, "nothing more was pushed")
     }
 
+    /// docs/plans/ps-pad-identity-plan.md, PS1: with the input path on the driver, publishing the PlayStation identity ends INERT within one push (the
+    /// encoder cannot say its layout), never asks for LIVE, adds no fallback or limiter entry; publishing the Xbox identity again releases the hold and
+    /// arms SHADOW.
+    func testThePlayStationIdentityStandsTheDriverPathDownAndTheXboxIdentityBringsItBack() {
+        let tap = FakeTap(); let s = make(path: "driver", tap: tap)
+        let identity = ValueBox(PadIdentity.xboxBT16_02E0)
+        s.mappingOffer = { rev in
+            guard let id = identity.value as? PadIdentity else { return .none }
+            switch MapBlobEncoder.encode(XlateFixtures.liveShaped, identity: id, spec: XlateFixtures.spec, revision: rev) {
+            case .blob(let b): return .blob(b, spec: XlateFixtures.spec)
+            case .unsupported(let why): return .unsupported(why)
+            }
+        }
+        queue.sync { s.connection(up: true) }
+        XCTAssertEqual(s.makeReport().armed, "shadow", "the Xbox pad: the driver path arms")
+        let live = DextProtocol.Forwarding.live
+        let before = tap.calls
+        let (mapsBefore, pushesBefore) = (tap.mapCalls.count, s.pushes)
+        XCTAssertEqual(mapsBefore, 1, "the Xbox mapping was pushed once")
+
+        identity.value = PadIdentity.dualSenseUSB                          // the engine: a new pad was published
+        queue.sync { s.invalidateMapping(); s.padPublished() }
+        XCTAssertTrue(s.unsupportedHold)
+        XCTAssertEqual(s.makeReport().armed, "inert")
+        XCTAssertEqual(tap.calls.last, DextProtocol.Forwarding.inert, "INERT within one push")
+        XCTAssertEqual(Array(tap.calls.dropFirst(before.count)), [DextProtocol.Forwarding.inert], "one call, not a dance")
+        XCTAssertFalse(tap.calls.contains(live), "never asked for LIVE")
+        XCTAssertNil(s.makeReport().fallback, "no fallback"); XCTAssertNil(s.fallback); XCTAssertNil(s.latched)
+        XCTAssertEqual(s.pushes, pushesBefore, "no push, no failed push, no limiter entry")
+        XCTAssertEqual(tap.mapCalls.count, mapsBefore, "nothing was offered to the driver")
+        XCTAssertNotNil(s.unsupportedNote)
+        ticks(s, 60)
+        XCTAssertEqual(Array(tap.calls.dropFirst(before.count)), [DextProtocol.Forwarding.inert], "and it stays so")
+        XCTAssertNil(s.latched); XCTAssertEqual(s.pushes, pushesBefore)
+
+        identity.value = PadIdentity.xboxBT16_02E0                         // the Xbox pad is published again
+        queue.sync { s.invalidateMapping(); s.padPublished() }
+        XCTAssertFalse(s.unsupportedHold); XCTAssertNil(s.unsupportedNote)
+        XCTAssertEqual(s.makeReport().armed, "shadow", "the hold is released and SHADOW is armed")
+        XCTAssertEqual(tap.calls.last, DextProtocol.Forwarding.shadow)
+        XCTAssertEqual(tap.mapCalls.count, mapsBefore + 1, "and the blob is pushed")
+    }
+
     func testABlobTheLocalCheckRejectsIsNeverPushedAndIsNotAFault() {
         let tap = FakeTap(); let s = make(path: "shadow", tap: tap)
         let good = offer(1)

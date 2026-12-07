@@ -169,6 +169,10 @@ struct EngineControllerStatus: Codable, Equatable, Sendable {
     var mouseDevice = KeyDeviceState.off
     /// What the app shows of the controller (battery, slot, sleep setting, who changed it).
     var controller = EngineControllerReadout()
+    /// The pad identity published now (nil: none, or one is being made) and a sentence about the pad (a refused PlayStation pad replaced by the
+    /// Xbox pad, another pad with its IDs). The app's Developer reader and judge follow `padIdentity`; Developer shows `padNote`.
+    var padIdentity: String?
+    var padNote: String?
     /// Seconds since 1970 at the write; the publisher sets it. Not part of "did it change".
     var updatedAt: Double = 0
 
@@ -192,6 +196,8 @@ struct EngineControllerStatus: Codable, Equatable, Sendable {
         keysPath = try? c.decodeIfPresent(KeysPath.self, forKey: .keysPath)
         keyboardDevice = (try? c.decodeIfPresent(KeyDeviceState.self, forKey: .keyboardDevice)) ?? .off
         mouseDevice = (try? c.decodeIfPresent(KeyDeviceState.self, forKey: .mouseDevice)) ?? .off
+        padIdentity = try? c.decodeIfPresent(String.self, forKey: .padIdentity)
+        padNote = try? c.decodeIfPresent(String.self, forKey: .padNote)
         updatedAt = try c.decodeIfPresent(Double.self, forKey: .updatedAt) ?? 0
     }
 

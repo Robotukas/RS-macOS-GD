@@ -55,10 +55,16 @@ struct DriverCommands: View {
         return "Posts: \(s.totalPosts) total, \(rate)/s (controller frames in: \(Int(s.framesPerSecond.rounded()))/s)"
     }
 
-    /// Warning shown while macOS GameController has made its own Xbox 360 copy of the published pad.
+    /// Warning shown while macOS GameController has made its own copy of the published pad; it names the published pad's identity.
     var syntheticWarning: String? {
         guard isPublished, driver.syntheticPadCount > 0 else { return nil }
-        return "macOS made a 2nd pad (Xbox 360) from GDHub — Shadow forwards both"
+        return "macOS made a 2nd pad (\(publishedFamily)) from GDHub — Shadow forwards both"
+    }
+
+    /// What the published identity is called in words (`PadIdentity.familyName`).
+    var publishedFamily: String {
+        if case .published(let id) = driver.padState, let identity = PadIdentity.named(id) { return identity.familyName }
+        return PadIdentity.default.familyName
     }
 
     /// Latency meter lines (latency plan §3), shown while the pad is published.
@@ -93,6 +99,7 @@ struct DriverCommands: View {
         Text(driver.engineStatus.menuText)
         Text(driver.inputPathStatusText)
         Text(driver.controllerLinkText)
+        if let note = driver.padNoteText { Text(note) }
         if let keys { KeyDeviceLines(status: keys) }
         if let device {
             DevRunWatcher(device: device) { inputPathMenu(devRunActive: $0) }
@@ -169,7 +176,7 @@ struct DriverCommands: View {
         Divider()
         Toggle("Publish virtual pad when the controller is connected", isOn: $driver.autoPublish)
         Menu("Publish virtual pad") {
-            ForEach(PadIdentity.all, id: \.id) { identity in
+            ForEach(PadIdentity.all.filter(\.inDriverMenu), id: \.id) { identity in
                 Button(identity.id) { driver.publishPad(identity) }
             }
         }

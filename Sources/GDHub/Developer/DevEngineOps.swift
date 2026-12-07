@@ -18,12 +18,17 @@ protocol DevEngineOps: AnyObject, Sendable {
     /// Developer ▸ "Hold a test key for 10 s": the engine holds F18 for `seconds`, then lets go. `completion` is called once, when the key is down
     /// (or at once with the reason).
     func holdTestKey(seconds: Double, completion: @escaping @Sendable (Bool, String?) -> Void)
+    /// The PlayStation pad trial (`EngineCommand.padTrial`): `identity` non-nil publishes that pad for this connection without saving it and sets the
+    /// test pattern; nil puts the earlier pad back. `completion(true, words)` says what the engine answered (the pad now published, and its note);
+    /// `(false, why)` when it refused or did not answer (an older engine: "unsupported command").
+    func padTrial(identity: String?, pattern: PadTrialPattern, completion: @escaping @Sendable (Bool, String?) -> Void)
 }
 
 extension DevEngineOps {
     func postTestKeys(completion: @escaping @Sendable (Bool, String?) -> Void) { completion(false, "not supported") }
     func postTestWheel(completion: @escaping @Sendable (Bool, String?) -> Void) { completion(false, "not supported") }
     func holdTestKey(seconds: Double, completion: @escaping @Sendable (Bool, String?) -> Void) { completion(false, "not supported") }
+    func padTrial(identity: String?, pattern: PadTrialPattern, completion: @escaping @Sendable (Bool, String?) -> Void) { completion(false, "not supported") }
 }
 
 extension EngineControllerRemote: DevEngineOps {}
@@ -52,6 +57,9 @@ enum DevEngineRunner {
             case "postTestInput": engine.postTestInput(completion: finish)
             case "postTestKeys": engine.postTestKeys(completion: finish)
             case "postTestWheel": engine.postTestWheel(completion: finish)
+            case "padTrial":
+                engine.padTrial(identity: spec.pad, pattern: spec.pattern.flatMap(PadTrialPattern.init(rawValue:)) ?? .off, completion: finish)
+            case "padTrialEnd": engine.padTrial(identity: nil, pattern: .off, completion: finish)
             default: finish(false, "unknown engine op \(spec.op)")
             }
             DispatchQueue.global().asyncAfter(deadline: .now() + deadline) { finish(false, "the engine did not answer in \(Int(deadline)) s") }

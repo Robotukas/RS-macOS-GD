@@ -104,6 +104,27 @@ final class EngineControllerRemote: ControllerRemote, @unchecked Sendable {
         }
     }
 
+    /// Developer's PlayStation pad trial (docs/plans/ps-pad-identity-plan.md, D4): publishes `identity` for this connection without saving it, or (nil)
+    /// puts the earlier pad back, and sets the pad's test pattern. `completion(ok, words)` is called once from the link's queue: the pad the engine
+    /// now publishes and its note, or the refusal ("unsupported command" from an older engine). The answer also tells the app which pad to read.
+    func padTrial(identity: String?, pattern: PadTrialPattern, completion: @escaping @Sendable (Bool, String?) -> Void) {
+        link.send(.padTrial(identity: identity, pattern: pattern)) { reply in
+            guard reply.ok else {
+                let why = reply.error ?? "no answer"
+                Self.log.notice("link: pad trial refused: \(why, privacy: .public)")
+                return completion(false, why)
+            }
+            PadIdentityFollow.shared.engineSays(id: reply.padIdentity, note: reply.padNote)
+            completion(true, Self.padTrialWords(reply))
+        }
+    }
+
+    /// What a pad trial's answer says, in words for the run report: "published dualsense-usb" or "no pad published", then the note.
+    static func padTrialWords(_ reply: EngineReply) -> String {
+        let pad = reply.padIdentity.map { "published \($0)" } ?? "no pad published"
+        return [pad, reply.padNote].compactMap { $0 }.joined(separator: "; ")
+    }
+
     private let testInputs = Locked<[String: @Sendable (Bool, String?) -> Void]>([:])
 
     private func finishTestInput(opID: String, ok: Bool, detail: String?) {

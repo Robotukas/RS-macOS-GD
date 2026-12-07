@@ -15,6 +15,8 @@ final class ListeningSafetyTests: XCTestCase {
         "Sources/GDHub/Developer/DevAudioWatcher.swift",
         // Who holds a USB interface (V3.5 P4): registry properties only, nothing opened.
         "Sources/GDHub/Developer/DevUSBHolders.swift",
+        // What the registry says about GDHub's own pad, recorded by the PlayStation pad row (PS2): registry properties only, nothing opened or sent.
+        "Sources/GDHub/Developer/DevPadRegistry.swift",
         "Sources/GDHub/Developer/DevListening.swift",
         "Sources/GDHub/Developer/HIDReportDescriptor.swift",
         "Sources/GDHub/HID/USBPresenceWatcher.swift",

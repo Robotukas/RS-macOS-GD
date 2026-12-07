@@ -66,6 +66,8 @@ final class EngineIsolationTests: XCTestCase {
                   "FrontAppWatcher.swift", "ProfileSwitching.swift", "ProfileSwitcher.swift",
                   // Developer mode's test profiles (rows 22-24): the set and its marker file
                   "TestProfileSet.swift",
+                  // The PlayStation pad (docs/plans/ps-pad-identity-plan.md): the trial, the conflict watch and the app's follow of the engine's identity
+                  "PadTrial.swift", "PadConflictWatcher.swift", "PadIdentityFollow.swift",
                   // K: keys and mouse from the controls (Engine/Keys/, scanned with the rest of Engine/) and the chord model they share
                   "KeyChord.swift", "KeyCodes.swift", "OutputEventSink.swift", "CGEventSink.swift", "StickMath.swift", "HeldJournal.swift",
                   "OutputPoster.swift", "OutputRouter.swift",
