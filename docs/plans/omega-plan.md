@@ -17,7 +17,7 @@ The owner, 2026-12-05: "We need to ensure all G1-G5 works and profile, same like
 
 ### V3.0 What changes for you (replaces "Then you play with the Omega (O3, O4)" for the PC position)
 
-- **You play with the controller's switch in the PC position.** In that position the Omega works on the Mac **only through GDHub**: macOS has no driver for its game pad, so with GDHub's engine off (or `disabledDevices` set) it is not a game pad at all. Games see GDHub's pad only (an Xbox pad, A B X Y), never the Omega itself: no double input from the pad.
+- **You play with the controller's switch in the PC position.** In that position the Omega works on the Mac **only through GDHub**: macOS has no driver for its game pad, so with GDHub's engine off (or `disabledDevices` set) it is not a game pad at all. Games see GDHub's pad only, never the Omega itself: no double input from the pad. Today that pad is an Xbox pad (A B X Y); the owner asked for PlayStation buttons (2026-12-07), which `docs/plans/ps-pad-identity-plan.md` adds (a DualSense identity).
 - **G1–G5:** with your SCUF-app setting (G1–G5 = keys 1–5), GDHub reads them and puts them where the Envision's G1–G5 are. Profiles are per controller (V3-Q2): the Omega starts with its own Default, so its G-keys do what you bind them to in the Omega's own profiles once its Mapping mode exists (O7); until then they keep typing their digits (V3-Q6: a digit is silenced only while GDHub maps that G-key). The digits 1–5 stop reaching games (V3-Q6 says when exactly), except in programs that read the keyboard device themselves (V3.3, "What the silence cannot do").
 - **What is not like the Envision** (said plainly):
   - **Profile** sends nothing GDHub can see, in any position. So no profile stepping, no Profile + G1–G5, no light per profile, no Profile-held silence. V3-Q8 asks what should switch GDHub's profiles on the Omega instead.
@@ -137,11 +137,11 @@ Listening only, **in O2** (saved templates with every answer, Back, "Something e
 - **V3-Q2 (answered 2026-12-07 18:43: one library, but each profile belongs to one controller and a controller shows only its own; see "Answers"). One profile library for both controllers** (v2 question 6)? — One library / Separate libraries / One now, maybe separate later / Something else / Not sure.
 - **V3-Q3. Both receivers plugged in: who drives the pad** (v2 question 5)? — The one I last pressed / I plug in one at a time / The Envision always while it is on / The Omega always while it is on / I pick in GDHub / Two players at once (needs a second pad and a driver change; not in this plan) / Something else / Not sure (then: last pressed).
 - **V3-Q5. The input monitor while the engine reads the Omega** — It gets a mirror from the engine; the pad keeps working / It pauses the pad while it reads / It leaves the Xbox channel out then / Something else / Not sure (then: mirror).
-- v2's **question 10** (Xbox button names in games) is due here too, as v2 placed it.
+- v2's **question 10** (Xbox button names in games) is answered (2026-12-07 17:37: PlayStation buttons); its own plan is `docs/plans/ps-pad-identity-plan.md`.
 
 **When you have SCUF's app to hand:** **V3-Q4. Give the paddles and side buttons keys in SCUF's app,** as you did for G1–G5, then a listening row shows what arrives? Choose keys macOS does not act on (not F11, F12, F14, F15). The paddles then stop sending the D-pad to games unless GDHub maps them back. — Yes, I'll try / No, leave them as copies / Something else / Not sure.
 
-**With mockup B:** **V3-Q7. Names in the PC position** — PlayStation names on the drawing, and the Mapping menu says what games receive / PlayStation names everywhere / Xbox names (the PC position's own) / Something else / Not sure (then: PlayStation names on the drawing).
+**With mockup B:** **V3-Q7. Names in the PC position** — PlayStation names on the drawing, and the Mapping menu says what games receive / PlayStation names everywhere / Xbox names (the PC position's own) / Something else / Not sure (then: PlayStation names on the drawing). The names follow the controller's pad identity (`docs/plans/ps-pad-identity-plan.md` D4): with a PlayStation pad the Mapping menu says ✕ for A and Create for View.
 
 **v2's questions:** 1 is asked inside P3; 2 and 3 are answered by the sittings (the owner moved the switch and used the cable); 8 is V3-Q1; 11 is answered for the PC position by measurement (no HID game pad there, so games cannot see the Omega itself) and asked again only for the PlayStation position; 12 is replaced by V3-Q8; 13's source is answered (15:13: SCUF's pictures) and only "which Omega you have" stays; 16 waits for P6; 18 is answered by the owner's setting (with keys set, G2/G4 send no volume); 7, 9 (now V3-Q7), 14, 15, 17, 19 and 20 stand where v2 put them.
 
@@ -1016,7 +1016,7 @@ Short answers are fine, and you can always just type your own. They are asked a 
 
 - Motion sensors and touch positions as inputs (unless question 16 asks for touch).
 - A second virtual pad (two players).
-- A PlayStation-style virtual pad (question 10 decides whether it gets its own plan).
+- A PlayStation-style virtual pad: its own plan, `docs/plans/ps-pad-identity-plan.md` (question 10 answered 2026-12-07: PlayStation buttons).
 - Rumble (the Omega has no motors).
 - Bluetooth (SCUF: for phones).
 - The receiver's audio interfaces: left alone.

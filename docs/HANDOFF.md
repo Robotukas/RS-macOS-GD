@@ -49,6 +49,7 @@ the old chat. Read in this order:
   monitor on a listed controller's page (mockup C `docs/mockups/omega-input-monitor.html`, owner's OK 21:07, XInput read
   included) is committed and waits for its install after the owner's Omega 8 run in the PC position (G1–G5 set to keys 1–5
   in the SCUF app).
+- **PlayStation pad identity (planning, 2026-12-07):** the owner wants games to show PlayStation buttons for the Omega ("you should make to PS buttons, because this is certified PS controller"). Plan `docs/plans/ps-pad-identity-plan.md` (v1, reviewed by three reviewers, waiting for the owner's OK): a wired DualSense identity (054C:0CE6, Transport "USB", 64-byte report 0x01) on the App path first, app-only; feature reports and a PlayStation pad on the Driver path are driver steps on the owner's word. While the pad is a PlayStation pad the Envision's Driver path stands down to the App path. Nothing built yet.
 - **Controller tests (K0–K6, `docs/plans/controller-tests-plan.md`)**: can the app drive the controller's own lights and take
   keys from it (the owner's "hardware has defaults and limits, the app has no limits"; research in
   `docs/research/controller-hardware-vs-app.md`). K1–K3 built and installed app-only on 2026-11-29 (driver 24): the takeover
