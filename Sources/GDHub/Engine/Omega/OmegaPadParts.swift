@@ -1,0 +1,84 @@
+import Foundation
+import os
+
+/// Everything the engine builds for one controller whose pad it reads itself (docs/plans/omega-plan.md V3.3): the device, its two readers,
+/// the leases a listening row takes and the mapping it drives. The Omega is the one today. It is made from the device's description alone
+/// (`engineRead`, the identity of its role, the G-key rows of `signals`): nothing here names it.
+final class OmegaPadParts: @unchecked Sendable {
+    private static let log = Logger(subsystem: "com.interlinked.gdhub", category: "engine")
+    /// The defaults key whose list of device ids switches those devices' readers off (read once, at engine start): `["omega"]`.
+    static let disabledDevicesKey = "disabledDevices"
+
+    let description: DeviceDescription
+    let pad: OmegaPad
+    let reader: XInputInterfaceReader
+    let keys: KeyListReader
+    let leases: EngineInterfaceLeases
+    /// The mapping this device runs: its factory one (its own Default, `ControlMapping.default` as a whole).
+    let mapping: ControlMapping
+    private let queue: DispatchQueue
+
+    /// The first described device the engine reads that `disabled` does not name, and has what reading needs; nil when there is none.
+    static func plan(descriptions: [DeviceDescription] = DeviceRegistry.all, disabled: Set<String>) -> DeviceDescription? {
+        for d in descriptions where d.id != DeviceRegistry.envisionID {
+            guard let read = d.engineRead else { continue }
+            if disabled.contains(d.id) { log.notice("\(d.id, privacy: .public): disabled by \(disabledDevicesKey, privacy: .public); neither of its interfaces is opened"); continue }
+            guard d.identities.contains(where: { $0.role == read.role }), !GKeySources.derive(from: d).isEmpty else {
+                log.error("\(d.id, privacy: .public): described for the engine but without an identity or G-key rows; not read")
+                continue
+            }
+            return d
+        }
+        return nil
+    }
+
+    static func disabledDevices(defaults: UserDefaults = .standard) -> Set<String> {
+        Set(defaults.stringArray(forKey: disabledDevicesKey) ?? [])
+    }
+
+    /// `description` must have passed `plan`.
+    init(description: DeviceDescription, queue: DispatchQueue, arbiter: PadArbiter, scheduler: SinkScheduler,
+         backend: XInputUSBBackend, mapping: ControlMapping) {
+        let read = description.engineRead!
+        let identity = description.identities.first { $0.role == read.role }!
+        self.description = description
+        self.queue = queue
+        self.mapping = mapping
+        let pad = OmegaPad(id: description.id, displayName: description.displayName, queue: queue, arbiter: arbiter)
+        self.pad = pad
+        let reader = XInputInterfaceReader(queue: queue, backend: backend, scheduler: scheduler, match: read.xinputInterface,
+                                           vendorId: identity.vendorId, productId: identity.productId, packetBytes: read.xinputPacketBytes)
+        self.reader = reader
+        reader.onFrame = { [unowned pad] frame, t, fingerprint in pad.xinput(frame: frame, atNs: t, fingerprint: fingerprint) }
+        reader.onOpenChanged = { [unowned pad, unowned reader] open in
+            pad.xinputLayoutKnown(reader.layoutKnown)
+            pad.xinputOpenChanged(open)
+        }
+        let keys = KeyListReader(queue: queue, config: KeyListReader.Config(
+            vendorId: identity.vendorId, productId: identity.productId, usagePage: read.keyList.usagePage, usage: read.keyList.usage,
+            keyListReportID: read.keyList.reportID, descriptorSHA256: read.keyList.descriptorSHA256, sources: GKeySources.derive(from: description)))
+        self.keys = keys
+        keys.onKeys = { [unowned pad] reportID, bits in pad.keys(reportID: reportID, bits: bits) }
+        keys.onOpenChanged = { [unowned pad, unowned keys] open in
+            pad.keyboardLayoutKnown(keys.layoutKnown)
+            pad.keyboardOpenChanged(open)
+        }
+        leases = EngineInterfaceLeases(queue: queue, targets: [description.id: EngineInterfaceLeases.Target(reader: reader)])
+    }
+
+    /// On the queue. Opens nothing until the receiver is there.
+    func start() {
+        dispatchPrecondition(condition: .onQueue(queue))
+        Self.log.notice("\(self.description.displayName, privacy: .public): reading its game pad (Xbox-protocol interface, IN endpoint only) and its keyboard interface (G-keys), non-exclusive")
+        reader.start()
+        keys.start()
+    }
+
+    /// On the queue. Closes both readers (the interface is destroyed once).
+    func stop() {
+        dispatchPrecondition(condition: .onQueue(queue))
+        reader.stop()
+        keys.stop()
+        pad.shutdown()
+    }
+}

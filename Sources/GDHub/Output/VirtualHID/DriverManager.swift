@@ -607,6 +607,9 @@ extension DriverManager {
     /// Driver menu; nil when there is none.
     var padNoteText: String? { engineControllerStatus?.padNote.map { "Pad: \($0)" } }
 
+    /// The Developer-only Driver menu's line "Game pad driven by: SCUF Omega (App)" (docs/plans/omega-plan.md §4, status `devices`), or nil.
+    var gamePadDrivenByText: String? { EngineControllerStatusMenu.gamePadDrivenBy(report: engineControllerStatus) }
+
     var inputPathStatusText: String { InputPathMenu.status(mode: mode, engineRunningPid: runningEnginePid, report: tapStatus) }
 
     /// Which radio item is on.

@@ -132,6 +132,19 @@ struct EngineControllerReadout: Codable, Equatable, Sendable {
     }
 }
 
+/// One controller the engine reads for the pad, as the status file says it (docs/plans/omega-plan.md §4). Present only while more than one
+/// controller is registered.
+struct EngineDeviceStatus: Codable, Equatable, Sendable {
+    /// A `DeviceRegistry` id.
+    var id: String
+    /// `ControllerStatus.rawValue`.
+    var status: String
+    /// This controller drives GDHub's game pad now.
+    var driving: Bool
+    /// False after a layout guard said no ("unknown layout"): the device is not decoded.
+    var layoutKnown: Bool
+}
+
 /// What the engine publishes about the controller's connection: `state/engine-controller-status.json`, next to the tap
 /// status (`TapStatusReport`), written the same way (atomic rename, only when it changed, and every 30 s), and pushed to the app
 /// as a link event on every significant change. From C3 the engine holds the control channel (`holdsControlChannel`) and the file
@@ -173,6 +186,8 @@ struct EngineControllerStatus: Codable, Equatable, Sendable {
     /// Xbox pad, another pad with its IDs). The app's Developer reader and judge follow `padIdentity`; Developer shows `padNote`.
     var padIdentity: String?
     var padNote: String?
+    /// Every controller the engine reads for the pad, with who drives it (additive; nil while the Envision is the only one registered).
+    var devices: [EngineDeviceStatus]?
     /// Seconds since 1970 at the write; the publisher sets it. Not part of "did it change".
     var updatedAt: Double = 0
 
@@ -198,6 +213,7 @@ struct EngineControllerStatus: Codable, Equatable, Sendable {
         mouseDevice = (try? c.decodeIfPresent(KeyDeviceState.self, forKey: .mouseDevice)) ?? .off
         padIdentity = try? c.decodeIfPresent(String.self, forKey: .padIdentity)
         padNote = try? c.decodeIfPresent(String.self, forKey: .padNote)
+        devices = try? c.decodeIfPresent([EngineDeviceStatus].self, forKey: .devices)
         updatedAt = try c.decodeIfPresent(Double.self, forKey: .updatedAt) ?? 0
     }
 

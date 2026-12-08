@@ -16,6 +16,13 @@
       "cablePlayStation": "PlayStation position, by cable"
     }
   },
+  "engineRead": {
+    "role": "pcMode",
+    "xinputInterface": { "class": 255, "subclass": 93, "protocol": 1 },
+    "xinputPacketBytes": 32,
+    "xinputInterfaceNumber": 5,
+    "keyList": { "usagePage": 1, "usage": 6, "reportID": 1, "descriptorSHA256": "025aa60fd931e9a847a8cc0bd091136e55a541eda4f93cae7c956a811251ae20" }
+  },
   "signals": [
     {
       "roles": ["linked", "cablePlayStation"],

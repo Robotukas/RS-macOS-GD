@@ -1,0 +1,193 @@
+import Foundation
+import CryptoKit
+import IOKit
+import IOKit.hid
+import os
+
+/// The engine's reader of a receiver's HID keyboard interface, where a controller's G-keys arrive as keys (docs/plans/omega-plan.md V3.3).
+/// It never sends: input reports only. Matching always carries vendor, product and the usage pair (page 1, usage 6), all from the device's
+/// description, so the owner's own keyboard (or a second device of the same maker) can never be opened by it.
+///
+/// - Opened non-exclusively (`kIOHIDOptionsTypeNone`, never seized) and scheduled on the engine's `vhidQueue`, on a reference of its own
+///   (`IOHIDDeviceCreate`), as `InterfaceFourReader` does: a callback registered on the manager's activated reference crashes the engine
+///   (the C2 install of 2026-11-30).
+/// - Its callback returns at once for any report that cannot carry a G-key (`KeyListDecoder.watchedMask`: the key list, and the report with
+///   the factory Consumer usages; the touch pad's report runs at about 900 a second), before any decode, log or allocation.
+/// - The key list is decoded only when the interface's report descriptor hashes to the one the description names; otherwise the device is
+///   not decoded and `layoutKnown` is false ("unknown layout").
+/// - macOS gates a HID keyboard behind Input Monitoring; the engine logs `IOHIDCheckAccess` and the open result at its start (P1). A
+///   refused open keeps this reader closed and nothing else is affected.
+final class KeyListReader: @unchecked Sendable {
+    private static let log = Logger(subsystem: GDHubID.subsystem, category: "engine")
+
+    struct Config: Equatable {
+        var vendorId: Int
+        var productId: Int
+        var usagePage: Int
+        var usage: Int
+        var keyListReportID: Int
+        var descriptorSHA256: String
+        var sources: [GKeySource]
+    }
+
+    private let queue: DispatchQueue
+    private let config: Config
+    private var manager: IOHIDManager?
+    private var context: DeviceContext?
+    /// The manager's reference of the device that was opened (its own reference is `context.device`).
+    private var matchedKey: ObjectIdentifier?
+    private var stopped = false
+    private var decoder: KeyListDecoder?
+    /// The decoder's own mask, read first by the callback (no struct copy, no allocation).
+    private var watchedMask: UInt64 = 0
+    private(set) var layoutKnown = true
+    private(set) var isOpen = false
+    /// Report counts, for the log: the callback counts only what it decoded.
+    private(set) var decodedReports: UInt64 = 0
+
+    /// Called on `queue` with the G-keys down in one report: its id and the mask (bit 0 = G1).
+    var onKeys: ((Int, UInt8) -> Void)?
+    /// Called on `queue` with true when the keyboard interface is open for input, false when it is gone or refused.
+    var onOpenChanged: ((Bool) -> Void)?
+
+    init(queue: DispatchQueue, config: Config) {
+        self.queue = queue
+        self.config = config
+    }
+
+    /// SHA-256 as lowercase hex.
+    static func sha256Hex(_ data: Data) -> String {
+        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// On `queue`.
+    func start() {
+        dispatchPrecondition(condition: .onQueue(queue))
+        guard manager == nil, !stopped else { return }
+        let mgr = IOHIDManagerCreate(kCFAllocatorDefault, IOOptionBits(kIOHIDOptionsTypeNone))
+        IOHIDManagerSetDeviceMatching(mgr, [kIOHIDVendorIDKey: config.vendorId, kIOHIDProductIDKey: config.productId,
+                                            kIOHIDPrimaryUsagePageKey: config.usagePage, kIOHIDPrimaryUsageKey: config.usage] as CFDictionary)
+        let ctx = Unmanaged.passRetained(self).toOpaque()              // released by the manager's cancel handler
+        IOHIDManagerRegisterDeviceMatchingCallback(mgr, { ctx, _, _, device in
+            guard let ctx else { return }
+            Unmanaged<KeyListReader>.fromOpaque(ctx).takeUnretainedValue().deviceMatched(device)
+        }, ctx)
+        IOHIDManagerRegisterDeviceRemovalCallback(mgr, { ctx, _, _, device in
+            guard let ctx else { return }
+            Unmanaged<KeyListReader>.fromOpaque(ctx).takeUnretainedValue().deviceRemoved(device)
+        }, ctx)
+        IOHIDManagerSetDispatchQueue(mgr, queue)
+        IOHIDManagerSetCancelHandler(mgr) { Unmanaged<KeyListReader>.fromOpaque(ctx).release() }
+        IOHIDManagerActivate(mgr)
+        manager = mgr
+        Self.log.notice("omega: key list reader started (page 0x\(String(self.config.usagePage, radix: 16), privacy: .public) usage \(self.config.usage), non-exclusive); input monitoring: \(InterfaceFourReader.inputMonitoringAccess(), privacy: .public)")
+    }
+
+    /// On `queue`. Cancels the device and the manager; no callback runs after the cancel handlers.
+    func stop() {
+        dispatchPrecondition(condition: .onQueue(queue))
+        guard !stopped else { return }
+        stopped = true
+        closeDevice()
+        if let mgr = manager { IOHIDManagerCancel(mgr); manager = nil }
+    }
+
+    private func closeDevice() {
+        context?.cancel()
+        context = nil
+        matchedKey = nil
+        if isOpen {
+            isOpen = false
+            onOpenChanged?(false)
+        }
+    }
+
+    private func deviceMatched(_ device: IOHIDDevice) {
+        dispatchPrecondition(condition: .onQueue(queue))
+        guard !stopped, context == nil else { return }
+        guard let own = IOHIDDeviceCreate(kCFAllocatorDefault, IOHIDDeviceGetService(device)) else {
+            Self.log.error("omega: keyboard interface: IOHIDDeviceCreate failed")
+            return
+        }
+        // The layout guard: the key list is decoded only for the descriptor the description names.
+        let descriptor = IOHIDDeviceGetProperty(own, kIOHIDReportDescriptorKey as CFString) as? Data
+        guard let descriptor, Self.sha256Hex(descriptor) == config.descriptorSHA256.lowercased() else {
+            layoutKnown = false
+            Self.log.error("omega: keyboard interface: report descriptor is not the one described: unknown layout, key list not decoded")
+            return
+        }
+        guard let d = KeyListDecoder(descriptor: HIDReportDescriptor.parse([UInt8](descriptor)), sources: config.sources,
+                                     keyListReportID: config.keyListReportID) else {
+            layoutKnown = false
+            Self.log.error("omega: keyboard interface: no report carries the G-key usages: unknown layout, key list not decoded")
+            return
+        }
+        layoutKnown = true
+        matchedKey = ObjectIdentifier(device)
+        let r = IOHIDDeviceOpen(own, IOOptionBits(kIOHIDOptionsTypeNone))
+        let text = InterfaceFourReader.describe(r)
+        guard r == kIOReturnSuccess else {
+            Self.log.error("omega: keyboard interface: open failed: \(text, privacy: .public) (input monitoring: \(InterfaceFourReader.inputMonitoringAccess(), privacy: .public)); the G-keys are not read")
+            matchedKey = nil
+            return
+        }
+        decoder = d
+        watchedMask = d.watchedMask
+        let c = DeviceContext(owner: self, device: own)
+        context = c
+        // Retained until the device's cancel handler has run; the buffer lives as long as the context. Register, queue, cancel handler,
+        // then activate, in that order, on the reader's own reference.
+        let raw = Unmanaged.passRetained(c).toOpaque()
+        IOHIDDeviceRegisterInputReportCallback(own, c.buffer, DeviceContext.bufferSize, { ctx, _, _, _, reportID, report, length in
+            guard let ctx else { return }
+            Unmanaged<DeviceContext>.fromOpaque(ctx).takeUnretainedValue().owner?.handle(reportID: reportID, report: report, length: length)
+        }, raw)
+        IOHIDDeviceSetDispatchQueue(own, queue)
+        IOHIDDeviceSetCancelHandler(own) { Unmanaged<DeviceContext>.fromOpaque(raw).release() }
+        IOHIDDeviceActivate(own)
+        isOpen = true
+        Self.log.notice("omega: keyboard interface open for input (\(text, privacy: .public)); input monitoring: \(InterfaceFourReader.inputMonitoringAccess(), privacy: .public); watching reports \(d.watchedReportIDs.map(String.init).joined(separator: ","), privacy: .public)")
+        onOpenChanged?(true)
+    }
+
+    private func deviceRemoved(_ device: IOHIDDevice) {
+        dispatchPrecondition(condition: .onQueue(queue))
+        guard context != nil, matchedKey == ObjectIdentifier(device) else { return }
+        Self.log.notice("omega: keyboard interface removed")
+        closeDevice()
+    }
+
+    /// An input report. The first test is the mask: every report that cannot carry a G-key is dropped before anything else.
+    private func handle(reportID: UInt32, report: UnsafeMutablePointer<UInt8>, length: CFIndex) {
+        guard reportID < 64, watchedMask & (1 << UInt64(reportID)) != 0, let decoder else { return }
+        let bytes = Array(UnsafeBufferPointer(start: report, count: Int(length)))
+        guard let bits = decoder.gBits(reportID: Int(reportID), bytes: bytes) else { return }
+        decodedReports &+= 1
+        onKeys?(Int(reportID), bits)
+    }
+
+    /// Keeps the report buffer and the device alive for the callbacks; cancelled once.
+    private final class DeviceContext {
+        static let bufferSize = 256
+        weak var owner: KeyListReader?
+        let device: IOHIDDevice
+        let buffer: UnsafeMutablePointer<UInt8>
+        private var cancelled = false
+
+        init(owner: KeyListReader, device: IOHIDDevice) {
+            self.owner = owner
+            self.device = device
+            buffer = .allocate(capacity: Self.bufferSize)
+            buffer.initialize(repeating: 0, count: Self.bufferSize)
+        }
+
+        func cancel() {
+            guard !cancelled else { return }
+            cancelled = true
+            owner = nil
+            IOHIDDeviceCancel(device)
+        }
+
+        deinit { buffer.deallocate() }
+    }
+}

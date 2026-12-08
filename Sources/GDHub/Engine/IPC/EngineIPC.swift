@@ -132,6 +132,15 @@ enum EngineCommand: Codable, Equatable, Sendable {
     /// connection ends. Answered when the pad is up (within `padTrialDeadline`), with the published identity in the reply. Only from the installed
     /// app. Additive: an older engine answers "unsupported command" and the protocol version stays 1.
     case padTrial(identity: String?, pattern: PadTrialPattern)
+    /// A listening row's read-only interface lease (docs/plans/omega-plan.md V3.3): "let go of interface `interface` of device `device`" (a
+    /// `DeviceRegistry` id). The engine's reader of that USB interface destroys it and answers only after that returned, so the row's own tap
+    /// can open it; the reader opens it again under its retry rule when the lease is taken back or its connection ends. It is separate from the
+    /// controller lease and from `DevInputPathControl`: no controller operation, no consent, nothing of the takeover or the hold. A listening
+    /// row asks for it for every template whose match lists `usbInterfaces`. Answered like a read, for any peer. Additive: an older engine
+    /// answers "unsupported command" and the protocol version stays 1.
+    case releaseInterface(device: String, interface: Int)
+    /// The row is over (Stop, the run's end, Back past the first step): the engine takes the interface back. Also answered like a read.
+    case takeInterfaceBack(device: String, interface: Int)
 
     // Developer mode's controller lease (C3b). The lease lives in the engine, on `ControlActor`, bound to the connection that began it;
     // every command below changes (or may change) the controller, so only the installed app is let through (`EnginePeerPolicy`).
@@ -154,7 +163,8 @@ enum EngineCommand: Codable, Equatable, Sendable {
     var kind: Kind {
         switch self {
         case .hello: return .hello
-        case .readStatus, .refreshProfile, .setEditing, .setTestProfiles, .selectProfile, .holdTestKey, .padTrial: return .read
+        case .readStatus, .refreshProfile, .setEditing, .setTestProfiles, .selectProfile, .holdTestKey, .padTrial, .releaseInterface,
+             .takeInterfaceBack: return .read
         case .controllerOp, .applySleep, .giveBack, .holdSetting, .leaseOp, .leaseRestore, .postTestInput, .postTestKeys, .postTestWheel: return .operation
         case .leaseBegin, .leaseConsent, .leasePowerStepSuspend, .leaseEnd: return .lease
         }

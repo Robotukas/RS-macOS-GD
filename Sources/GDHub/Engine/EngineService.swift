@@ -34,6 +34,12 @@ final class EngineService: @unchecked Sendable {
     private let poster: OutputPoster
     private let router: OutputRouter
     private let reader: GamepadHIDReader
+    /// docs/plans/omega-plan.md §4: which controller drives the one pad, and what it does to the engine when that changes. With only the
+    /// Envision registered (no controller that the engine reads besides it, or `disabledDevices` names it) it never stands in the way.
+    private let arbiter: PadArbiter
+    private let padEffects: EnginePadEffects
+    private let omega: OmegaPadParts?
+    private let deviceStatus = Locked<[EngineDeviceStatus]?>(nil)
     private let poller: DextStatusPoller
     private let tapSupervisor: TapSupervisor
     private let statusPublisher: TapStatusPublisher
@@ -111,6 +117,36 @@ final class EngineService: @unchecked Sendable {
         let watch = LiveWatch()                                  // T7: the engine's shadow of the driver's output (F6)
         reader.liveWatch = watch
         tapSupervisor.liveWatch = watch
+        // docs/plans/omega-plan.md §4: the arbiter decides which controller drives the one pad. A controller the engine reads itself besides the
+        // Envision (the Omega, unless `disabledDevices` names it) is registered here; with none, the arbiter has the Envision alone and never
+        // stands in the way: its gate and its activity check are not even installed.
+        let omegaPlan = OmegaPadParts.plan(disabled: OmegaPadParts.disabledDevices())
+        let effects = EnginePadEffects(router: router, poster: outputPoster, core: engineCore, supervisor: tapSupervisor)
+        padEffects = effects
+        var padDevices = [PadArbiter.Device(id: DeviceRegistry.envisionID, displayName: DeviceRegistry.envision.displayName, hasDriverPath: true)]
+        if let omegaPlan { padDevices.append(PadArbiter.Device(id: omegaPlan.id, displayName: omegaPlan.displayName, hasDriverPath: false)) }
+        let padArbiter = PadArbiter(devices: padDevices, scheduler: DispatchSinkScheduler(queue: vhidQueue), effects: effects)
+        arbiter = padArbiter
+        if padArbiter.hasRivals {
+            let envisionID = DeviceRegistry.envisionID
+            reader.driveGate = padArbiter.gate(for: envisionID)
+            reader.activity = ControllerActivityDetector()
+            reader.onActivity = { [weak padArbiter] in padArbiter?.activity(envisionID) }
+        }
+        if let omegaPlan {
+            let cable = omegaPlan.identities.filter { $0.role.hasPrefix("cable") }.map(\.productId)
+            let parts = OmegaPadParts(description: omegaPlan, queue: vhidQueue, arbiter: padArbiter,
+                                      scheduler: DispatchSinkScheduler(queue: vhidQueue),
+                                      backend: XInputUSBHostBackend(queue: vhidQueue, seenNotRead: cable),
+                                      mapping: profiles.composed(bindings: .default))
+            parts.pad.deliver = { [router, engineCore] frame, t in
+                if router.isActive { router.step(frame) }
+                engineCore.sink.submit(frame: frame, mapping: engineCore.mapping, revision: engineCore.mappingRevision, tK: t, tC: t)
+            }
+            omega = parts
+        } else {
+            omega = nil
+        }
         // The Driver menu (a separate process) reads this file; the write is off vhidQueue, and only when the report changed.
         let publisher = TapStatusPublisher(queue: controlQueue)
         statusPublisher = publisher
@@ -128,6 +164,7 @@ final class EngineService: @unchecked Sendable {
         let connections = Locked(0)
         let snapshot = keySnapshot
         let padReadout = padReadout
+        let devicesSnapshot = deviceStatus
         let statusNow: () -> EngineControllerStatus = {
             var r = EngineControllerStatus()
             r.pid = instance.pid
@@ -147,6 +184,7 @@ final class EngineService: @unchecked Sendable {
             let pad = padReadout.get()
             r.padIdentity = pad.id
             r.padNote = pad.note
+            r.devices = devicesSnapshot.get()
             return r
         }
         let ctlPublisher = EngineControllerStatusPublisher(queue: controllerStatusQueue, build: statusNow)
@@ -163,7 +201,7 @@ final class EngineService: @unchecked Sendable {
         let host = EngineLinkHost(instance: instance, handler: EngineControllerHandler(status: statusNow, commands: controllerHost, leases: controllerHost,
                                                                                       editing: switcher.editing, input: outputPoster,
                                                                                       testProfiles: profiles, selecting: switcher,
-                                                                                      padTrials: padTrial))
+                                                                                      padTrials: padTrial, interfaces: omega?.leases))
         outputPoster.onStatusChange = { ctlPublisher.changed() }
         // The devices came up or went (on `vhidQueue`): the poster is told which way keys go out, and the status says it.
         keys.onChange = { [weak keys, weak outputPoster] in
@@ -206,11 +244,16 @@ final class EngineService: @unchecked Sendable {
         }
         // T5: what the engine can offer the driver as a mapping (encoded for the pad that exists now), and when it changed.
         tapSupervisor.mappingOffer = { [weak self] revision in
-            guard let self, let pad = self.sink.createdPad else { return .none }
-            switch MapBlobEncoder.encode(self.core.mapping, identity: pad.identity, spec: pad.spec, revision: revision,
-                                         axisDeadband: self.sink.axisDeadband, triggerDeadband: self.sink.triggerDeadband) {
-            case .blob(let b): return .blob(b, spec: pad.spec)
-            case .unsupported(let why): return .unsupported(why)
+            // docs/plans/omega-plan.md §4: the driver is never offered the mapping of a controller without a driver path, and comes back
+            // only after one with a driver path has driven for 2 s (`PadArbiter.offer`). With only the Envision registered it is never set.
+            guard let self else { return .none }
+            return self.arbiter.offer {
+                guard let pad = self.sink.createdPad else { return .none }
+                switch MapBlobEncoder.encode(self.core.mapping, identity: pad.identity, spec: pad.spec, revision: revision,
+                                             axisDeadband: self.sink.axisDeadband, triggerDeadband: self.sink.triggerDeadband) {
+                case .blob(let b): return .blob(b, spec: pad.spec)
+                case .unsupported(let why): return .unsupported(why)
+                }
             }
         }
         // D4 (PlayStation pad): the published identity and the note go to the app as an event and into the status, on every change.
@@ -229,10 +272,22 @@ final class EngineService: @unchecked Sendable {
         presence.onChange = { [weak self] status in
             Self.log.notice("controller: \(status.rawValue, privacy: .public)")
             if status == .active { self?.tapSupervisor.controllerActive() }
-            if status != .active { self?.router.reset(); self?.poster.releaseAll(.controllerGone, wait: false) }      // K: a key is not held by a controller that is gone
-            self?.core.controllerStatus(status)
+            // K: a key is not held by a controller that is gone, and the core is told the status: for the controller that drives the pad only
+            // (the arbiter does both; with the Envision alone this is exactly what was here).
+            self?.arbiter.presence(DeviceRegistry.envisionID, status)
             self?.controllerHost?.presenceChanged(status)          // the control is on while the receiver is active (and interface 4 is there)
+            self?.refreshDeviceStatus()
         }
+        padEffects.mappingFor = { [weak self] id in
+            guard let self else { return .default }
+            if id == DeviceRegistry.envisionID { return self.profiles.composed(holdEngaged: self.holdEngaged) }
+            return self.omega?.mapping ?? .default
+        }
+        padEffects.onDriverChanged = { [weak self] from, to in
+            self?.omega?.pad.driverChanged(from: from, to: to)
+            self?.refreshDeviceStatus()
+        }
+        omega?.pad.onStatusChange = { [weak self] in self?.refreshDeviceStatus() }
         poller.onLatency = { [weak self] snapshot in
             // utility queue (the poller's own); keep the newest snapshot for the combined meter line
             self?.meterQueue.async { if let snapshot { self?.lastSnapshot = snapshot } }
@@ -258,9 +313,12 @@ final class EngineService: @unchecked Sendable {
                 if change.contains(.softwareModeOn) { host.softwareModeChanged(on: true) }
                 else if change.contains(.softwareModeOff) { host.softwareModeChanged(on: false) }
             }
-            if change.contains(.mute) { self.volumeKeys.setTemporary(edges.muteWanted ? ConsumerKeyMute.holdSilenced : []) }
-            if change.contains(.profileNext) { self.switcher.profileStep() }
-            if change.contains(.profileJump) { self.switcher.profileJump(position: edges.jumpPosition) }
+            // The switching outputs are acted on only while the Envision drives the pad (another controller's game never changes its profile);
+            // letting go of the silence always goes through.
+            let drives = !self.arbiter.hasRivals || self.arbiter.drives(DeviceRegistry.envisionID)
+            if change.contains(.mute), drives || !edges.muteWanted { self.volumeKeys.setTemporary(edges.muteWanted ? ConsumerKeyMute.holdSilenced : []) }
+            if change.contains(.profileNext), drives { self.switcher.profileStep() }
+            if change.contains(.profileJump), drives { self.switcher.profileJump(position: edges.jumpPosition) }
         }
 
         // K: the poster reads the permission and lets go of what the last run left held; GDHub in front and the editing level stop it.
@@ -270,6 +328,7 @@ final class EngineService: @unchecked Sendable {
             router.setMapping(core.mapping)
             core.start()
             reader.start()
+            omega?.start()                                 // docs/plans/omega-plan.md V3.3: both readers on this queue; nothing opens until the receiver is there
             presence.startTimer()
             tapSupervisor.start()
             statusPublisher.start()                        // rewrites the report file every 30 s on controlQueue
@@ -327,6 +386,7 @@ final class EngineService: @unchecked Sendable {
                               didWake: { [weak self] in
                                   self?.core.macDidWake()               // a PlayStation pad's keep-alive starts again
                                   self?.presence.didWake(); self?.tapSupervisor.didWake()
+                                  self?.omega?.pad.didWake()               // every controller's presence starts asleep until real reports arrive
                                   self?.controllerHost?.macDidWake()
                               },
                               wakeOffFrame: { [weak self] in self?.volumeKeys.didWake() },
@@ -342,9 +402,28 @@ final class EngineService: @unchecked Sendable {
     /// engaged) that with the paddle and SAX keys composed (`ProfileComposer.forHold`); the driver is told it changed either way, so it stands
     /// down or takes over again. The files are never touched.
     private func applyMapping() {
+        // Another controller's mapping is its own (V3-Q2: the Envision's profiles never act on it); the Envision's is set when it drives again.
+        if arbiter.hasRivals, arbiter.mappingOwner != DeviceRegistry.envisionID { return }
         core.setMapping(profiles.composed(holdEngaged: holdEngaged))
         router.setMapping(core.mapping)                  // K: lets go of what the old mapping held
         tapSupervisor.invalidateMapping()
+    }
+
+    /// On `vhidQueue`: what the status file says of each controller the engine reads (only while there is more than one).
+    private func refreshDeviceStatus() {
+        guard arbiter.hasRivals else { return }
+        var list = [EngineDeviceStatus(id: DeviceRegistry.envisionID, status: presence.status.rawValue,
+                                       driving: arbiter.drives(DeviceRegistry.envisionID), layoutKnown: true)]
+        if let omega {
+            list.append(EngineDeviceStatus(id: omega.pad.id, status: omega.pad.presence.status.rawValue,
+                                           driving: arbiter.drives(omega.pad.id), layoutKnown: omega.pad.layoutKnown))
+        }
+        let changed = deviceStatus.update { current -> Bool in
+            guard current != list else { return false }
+            current = list
+            return true
+        }
+        if changed { controllerStatus.changed() }
     }
 
     // MARK: Meter (all-frames callback delay)
@@ -361,6 +440,10 @@ final class EngineService: @unchecked Sendable {
             // T3: the dext's own `hop` (user client stamp to pad entry) and `hr` (handleReport) of its last 10 s window.
             // status2 is a call on the dext connection, so it is made here on vhidQueue; nil on a dext without it.
             let shadowText = self.tapSupervisor.shadowText.map { " | " + $0 } ?? ""
+            if let o = self.omega {
+                let c = o.reader.counters
+                Self.log.notice("omega: \(o.pad.presence.status.rawValue, privacy: .public) driving=\(o.pad.isDriving ? "yes" : "no", privacy: .public) packets=\(c.packets) refused=\(c.refused) keys=\(o.pad.keyChanges) keys-dropped=\(o.pad.droppedKeyChanges)")
+            }
             let dextText = (self.dext.status2()?.meterLogText.map { " | " + $0 } ?? "") + shadowText
             self.meterQueue.async {
                 let s = CallbackStat.summary(of: window)
@@ -409,6 +492,7 @@ final class EngineService: @unchecked Sendable {
             },
             stopEndpoints: { [self] in
                 frontApp?.stop()
+                if let omega { vhidQueue.sync { omega.stop() } }     // the Xbox-protocol interface is destroyed (once), the keyboard interface cancelled
                 interfaceFour.stop()                       // closes interface 4; its own queue
                 linkListener?.stop()
                 linkUp.update { $0 = false }

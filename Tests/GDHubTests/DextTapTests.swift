@@ -2390,4 +2390,157 @@ final class TapSupervisorTests: XCTestCase {
         XCTAssertFalse(t.expire(atNs: TapAttachTiming.limitNs)); XCTAssertTrue(t.expire(atNs: TapAttachTiming.limitNs + 1))
         XCTAssertFalse(t.expire(atNs: TapAttachTiming.limitNs + 2), "once")
     }
+
+    // MARK: O3a: the pad arbiter, the stand-down and the driver (docs/plans/omega-plan.md §4, V3.8)
+
+    private final class RecordingPoster: OutputPosting {
+        let pointerInput = PointerInput()
+        var releases: [ReleaseReason] = []
+        func press(source: String, output: PostedOutput, down: Bool) {}
+        func pointerWake() {}
+        func releaseAll(_ reason: ReleaseReason, wait: Bool) { releases.append(reason) }
+        func setNeeded(_ needed: Bool) {}
+    }
+
+    /// An engine core with a pad, a router, the real effects, an arbiter over the Envision (a driver path) and a controller without one, and
+    /// a LIVE-capable supervisor whose offer goes through the arbiter exactly as the engine's does.
+    private struct O3aRig {
+        let s: TapSupervisor, tap: FakeTap, clock: Clock, frames: Counter, drives: Drives
+        let env: ManualScheduler, sink: VirtualPadSink, core: EngineCore, poster: RecordingPoster, arbiter: PadArbiter
+        let transport: FakeTransport, effects: EnginePadEffects
+    }
+
+    private let envisionID = "envision-pro", omegaID = "omega"
+
+    private func o3aRig(withOmega: Bool = true) -> O3aRig {
+        let clock = Clock(), frames = Counter(), drives = Drives()
+        let (s, tap, _) = liveSupervisor(clock: clock, frames: frames, drives: drives)
+        let env = ManualScheduler(), transport = FakeTransport(env: env)
+        let defaults = UserDefaults(suiteName: "gdhub.tests.o3a.\(UUID().uuidString)")!
+        let sink = VirtualPadSink(queue: queue, transport: transport, clock: { env.now }, scheduler: env, defaults: defaults, duplicateCheck: { _ in nil })
+        let core = EngineCore(queue: queue, dext: FakeDext(), sink: sink, scheduler: env, defaults: defaults, mapping: .default)
+        let poster = RecordingPoster()
+        let effects = EnginePadEffects(router: OutputRouter(poster: poster), poster: poster, core: core, supervisor: s)
+        var devices = [PadArbiter.Device(id: envisionID, displayName: "SCUF Envision Pro", hasDriverPath: true)]
+        if withOmega { devices.append(PadArbiter.Device(id: omegaID, displayName: "SCUF Omega", hasDriverPath: false)) }
+        let arbiter = PadArbiter(devices: devices, scheduler: env, effects: effects)
+        s.mappingOffer = { [unowned self] rev in arbiter.offer { self.offer(rev) } }
+        s.onDrive = { drives.events.append($0); sink.setDriverDrives($0) }
+        queue.sync { core.handleDextState(.connected(dextBuild: 17)) }
+        return O3aRig(s: s, tap: tap, clock: clock, frames: frames, drives: drives, env: env, sink: sink, core: core, poster: poster,
+                      arbiter: arbiter, transport: transport, effects: effects)
+    }
+
+    /// The Envision drives and the driver path is LIVE.
+    private func envisionOnLive(_ r: O3aRig) {
+        queue.sync { r.arbiter.presence(envisionID, .active) }
+        goLive(r.s, r.clock, r.tap, r.frames)
+        XCTAssertEqual(r.drives.events, [true]); XCTAssertTrue(r.sink.driverDrives)
+    }
+
+    func testStandDownFromLiveOpensTheGateWithTheDriversNeutralBeforeTheFirstOmegaFrame() {
+        let r = o3aRig()
+        envisionOnLive(r)
+        queue.sync { r.arbiter.presence(omegaID, .active) }
+        XCTAssertEqual(r.tap.calls, [2, 3], "an Omega that is only there changes nothing")
+        queue.sync { r.arbiter.activity(omegaID) }
+        XCTAssertEqual(r.tap.calls, [2, 3, 0], "INERT: the driver's own neutral and the end of LIVE are inside this call")
+        XCTAssertEqual(r.drives.events, [true, false], "onDrive(false) before any Omega frame can be submitted")
+        XCTAssertFalse(r.sink.driverDrives)
+        XCTAssertNil(r.s.fallback); XCTAssertNil(r.s.latched); XCTAssertFalse(r.s.tripped)
+        XCTAssertTrue(r.s.unsupportedHold)
+        XCTAssertEqual(r.s.unsupportedNote, "the SCUF Omega drives the game pad; it has no driver path")
+        XCTAssertEqual(r.poster.releases, [.controllerGone], "everything the Envision held was let go")
+        XCTAssertTrue(r.tap.mapCalls.count >= 1)
+        let blobs = r.tap.mapCalls.count
+        ticks(r.s, 50)
+        XCTAssertEqual(r.tap.mapCalls.count, blobs, "no mapping of the Omega is ever pushed to the driver")
+    }
+
+    func testTheEnvisionRearmsThroughShadowOnlyAfterDrivingForTwoSeconds() {
+        let r = o3aRig()
+        envisionOnLive(r)
+        queue.sync { r.arbiter.presence(omegaID, .active); r.arbiter.activity(omegaID) }
+        queue.sync { r.arbiter.activity(envisionID) }
+        XCTAssertEqual(r.tap.calls, [2, 3, 0])
+        queue.sync { r.env.advance(by: 1_900_000_000 as UInt64) }
+        ticks(r.s, 5)
+        XCTAssertEqual(r.tap.calls, [2, 3, 0], "still stood down 1.9 s after the Envision took the pad back")
+        queue.sync { r.env.advance(by: 200_000_000 as UInt64) }
+        XCTAssertEqual(r.tap.calls, [2, 3, 0, 2], "one invalidateMapping, and the driver path starts again through SHADOW")
+        XCTAssertFalse(r.s.unsupportedHold)
+        XCTAssertNil(r.s.fallback)
+    }
+
+    func testFiftyQuickSwitchesMakeNoFallbackNoLimiterEntryAndBoundedForwardingCalls() {
+        let r = o3aRig()
+        envisionOnLive(r)
+        queue.sync { r.arbiter.presence(omegaID, .active) }
+        for i in 0..<50 {
+            queue.sync { r.arbiter.activity(i % 2 == 0 ? omegaID : envisionID) }
+            r.clock.ns += 20_000_000
+            ticks(r.s, 1)
+        }
+        XCTAssertEqual(r.tap.calls, [2, 3, 0], "one INERT for the whole run of switches")
+        XCTAssertNil(r.s.fallback); XCTAssertNil(r.s.latched); XCTAssertNil(keys.breaker)
+        XCTAssertEqual(r.drives.events, [true, false])
+        XCTAssertEqual(r.arbiter.driverChanges, 51)
+    }
+
+    func testWithOnlyTheEnvisionRegisteredTheArbiterNeverStandsDownAndTheOfferIsTheSame() {
+        let r = o3aRig(withOmega: false)
+        envisionOnLive(r)
+        for _ in 0..<5 {
+            queue.sync { r.arbiter.presence(envisionID, .asleep); r.arbiter.presence(envisionID, .active) }
+            ticks(r.s, 3)
+        }
+        XCTAssertEqual(r.tap.calls, [2, 3])
+        XCTAssertNil(r.arbiter.standDownReason)
+        switch (r.arbiter.offer { offer(9) }, offer(9)) {
+        case (.blob(let a, _), .blob(let b, _)): XCTAssertEqual(a, b, "byte for byte what the engine offered before")
+        default: XCTFail("a blob either way")
+        }
+        XCTAssertFalse(r.arbiter.standDown)
+        XCTAssertEqual(r.arbiter.mappingOwner, envisionID)
+    }
+
+    func testAnOrphanedPinnedLivePadIsAdoptedCorrectlyWhileTheOmegaDrives() {
+        let r = o3aRig()
+        queue.sync { r.arbiter.presence(omegaID, .active) }
+        XCTAssertEqual(r.arbiter.driver, omegaID)
+        // A second supervisor, as at engine start: the driver's tap drives a pinned pad this process adopts.
+        let clock = Clock(), drives = Drives()
+        let tap = FakeTap(nonce: 5000); tap.hasLive = true; tap.autoApply = true
+        tap.status.tapPresent = true; tap.status.padLive = true; tap.status.ownerPresent = true; tap.status.selfTest = DextProtocol.SelfTest.pass
+        tap.status.desiredState = 3; tap.status.appliedState = 3; tap.status.padSource = 2; tap.status.padSpecCRC = 0x77
+        let s = shadowSupervisor(tap, path: "driver", clock: clock)
+        s.mappingOffer = { [unowned self] rev in r.arbiter.offer { self.offer(rev) } }
+        s.onDrive = { drives.events.append($0) }; s.padAdopted = { true }; s.liveWatch = LiveWatch()
+        queue.sync { s.controllerInterface(up: true); s.connection(up: true) }
+        XCTAssertEqual(drives.events, [true, false], "adopted LIVE, then stood down at once: the Omega's mapping is never offered")
+        XCTAssertEqual(tap.calls, [0])
+        XCTAssertTrue(tap.mapCalls.isEmpty)
+        XCTAssertNil(s.fallback); XCTAssertNil(s.latched)
+    }
+
+    func testAChangeOfDriverResetsTheEchoStateAndGoesNeutralWhenTheEngineIsPosting() {
+        let r = o3aRig()
+        queue.sync { r.arbiter.presence(envisionID, .active); r.arbiter.presence(omegaID, .active) }
+        r.env.advance(by: 100_000_000 as UInt64)
+        r.transport.clear()
+        queue.sync { r.arbiter.activity(omegaID) }
+        XCTAssertEqual(r.transport.neutrals, 1, "the sink's own neutral, the engine being the one that posts")
+        XCTAssertEqual(r.poster.releases, [.controllerGone])
+        XCTAssertTrue(r.core.controllerActive)
+    }
+
+    func testTheOtherControllerGoingQuietWhileTheOmegaDrivesLetsGoOfNothingAndSendsNoNeutral() {
+        let r = o3aRig()
+        queue.sync { r.arbiter.presence(envisionID, .active); r.arbiter.presence(omegaID, .active); r.arbiter.activity(omegaID) }
+        r.env.advance(by: 100_000_000 as UInt64)
+        r.transport.clear(); r.poster.releases = []
+        queue.sync { r.arbiter.presence(envisionID, .asleep); r.arbiter.presence(envisionID, .disconnected) }
+        XCTAssertEqual(r.transport.neutrals, 0); XCTAssertTrue(r.poster.releases.isEmpty)
+        XCTAssertTrue(r.core.controllerActive, "no change to controllerActive")
+    }
 }

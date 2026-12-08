@@ -638,8 +638,50 @@ final class DevSession: ObservableObject {
         }
     }
 
-    /// Closes the tap and the watcher (the end of the run, Stop, termination). Safe to call when they are closed.
+    /// Where the interface lease comes from: the listed controller's page in engine mode (the engine reads the controller's Xbox-protocol
+    /// interface itself and holds it). Set by the app in engine mode only; nil in the other modes, where nothing holds it.
+    private var interfaceLeaseSource: DevInterfaceLeasing? { listedHost?.developerInterfaceLease }
+    private var interfaceLeased = false
+    private var interfaceLeaseGeneration = 0
+    /// What the lease names: the listed controller's id and the number of its Xbox-protocol interface (-1: the one the engine reads).
+    private var interfaceLeaseTarget: (device: String, interface: Int) { (deviceID, listedHost?.description.engineRead?.xinputInterfaceNumber ?? -1) }
+
+    /// The start of a listening run's capture. A template whose match lists `usbInterfaces` first asks the engine, over the link, to let go of
+    /// that interface (a read-only interface lease: no controller operation, no consent); the taps open only after the answer. A run that
+    /// ends, is stopped or goes Back before the answer gives the interface back when it comes.
+    private func beginListeningCapture() {
+        guard let source = interfaceLeaseSource, setup?.template.match?.usbInterfaces?.isEmpty == false, !interfaceLeased else {
+            startListening()
+            return
+        }
+        interfaceLeaseGeneration += 1
+        let generation = interfaceLeaseGeneration
+        let target = interfaceLeaseTarget
+        Task { @MainActor [weak self] in
+            let refusal = await source.release(device: target.device, interface: target.interface)
+            guard let self, self.interfaceLeaseGeneration == generation, !self.closed else {
+                if refusal == nil { source.takeBack(device: target.device, interface: target.interface) }
+                return
+            }
+            if refusal == nil {
+                self.interfaceLeased = true
+            } else {
+                self.send(.deviceNote("The engine did not let go of the Xbox-protocol interface (\(refusal ?? "")); the row reads it only if nothing holds it.", tNs: LatencyMeter.nowNs()))
+            }
+            self.startListening()
+        }
+    }
+
+    /// Closes the tap and the watcher (the end of the run, Stop, termination). Safe to call when they are closed. The interface the engine let
+    /// go of is given back after the taps are closed.
     private func stopListening() {
+        interfaceLeaseGeneration += 1                      // an answer that has not come yet is for a run that is over
+        defer {
+            if interfaceLeased, let source = interfaceLeaseSource {
+                interfaceLeased = false
+                source.takeBack(device: interfaceLeaseTarget.device, interface: interfaceLeaseTarget.interface)
+            }
+        }
         if let tap = rawTap {
             tap.stop()
             tap.onInterface = nil
@@ -841,7 +883,7 @@ final class DevSession: ObservableObject {
             case .setCapture(let on):
                 if setup?.template.isListening == true {
                     // A listening run reads the raw tap; there is no pad, no frame tap and no volume watch.
-                    if on { startListening() } else { stopListening() }
+                    if on { beginListeningCapture() } else { stopListening() }
                 } else if on {
                     device?.frameTap = { [weak self] f, t in MainActor.assumeIsolated { self?.onFrame(f, t) } }
                     device?.profileSlotTap = { [weak self] slot, t in MainActor.assumeIsolated { self?.send(.profileSlot(slot, tNs: t)) } }

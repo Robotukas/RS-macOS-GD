@@ -67,6 +67,15 @@ final class EngineControllerStatusWatcher: @unchecked Sendable {
 /// The Driver menu's one line about the engine's link and interface 4, as a pure function of what the GUI knows. Plain words,
 /// one line; the details are in the log and in the file.
 enum EngineControllerStatusMenu {
+    /// "Game pad driven by: SCUF Omega (App)" when the report says a controller other than the Envision drives the pad (the engine posts the
+    /// pad itself then; the driver's tap is never offered that controller's mapping); nil while the Envision drives, nobody does, or the engine
+    /// reads no other controller.
+    static func gamePadDrivenBy(report: EngineControllerStatus?) -> String? {
+        guard let d = report?.devices?.first(where: { $0.driving && $0.id != DeviceRegistry.envisionID }) else { return nil }
+        let name = DeviceRegistry.all.first { $0.id == d.id }?.displayName ?? d.id
+        return "Game pad driven by: \(name) (App)"
+    }
+
     /// - Parameters:
     ///   - mode: only `.engine` has an engine to ask.
     ///   - engineRunningPid: the pid launchd reports for the running engine, nil when it is not running.

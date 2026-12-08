@@ -29,6 +29,10 @@ final class EngineIsolationTests: XCTestCase {
                     "Mapping/Profiles.swift", "Mapping/ProfilesStore.swift", "Mapping/ProfileComposer.swift", "Mapping/ProfileSwitching.swift",
                     "HID/ConsumerKeyMute.swift", "Mapping/MapBlobEncoder.swift", "Mapping/EchoFilter.swift", "Mapping/KeyChord.swift",
                     "Devices/EnvisionPro/EnvisionProReport.swift", "Shared/ControllerStatus.swift", "Shared/GDHubID.swift",
+                    // docs/plans/omega-plan.md V3.2-V3.3: the Xbox-protocol decoder, the G-key sources, the descriptor parser the key list is
+                    // decoded with, and the description the engine reads (Engine/Omega/ is scanned with the rest of Engine/)
+                    "Devices/Input/XInputPadDecoder.swift", "Devices/Input/GKeySources.swift", "Developer/HIDReportDescriptor.swift",
+                    "Devices/DeviceDescription.swift",
                 ] + Self.controllerFiles {
             urls.append(root.appendingPathComponent(rel))
         }
@@ -72,7 +76,11 @@ final class EngineIsolationTests: XCTestCase {
                   "KeyChord.swift", "KeyCodes.swift", "OutputEventSink.swift", "CGEventSink.swift", "StickMath.swift", "HeldJournal.swift",
                   "OutputPoster.swift", "OutputRouter.swift",
                   // D8: the driver's keyboard and mouse (identities and reports, the sink, the devices; Engine/Keys/)
-                  "DriverHIDIdentities.swift", "DriverHIDSink.swift", "KeyDevices.swift"] {
+                  "DriverHIDIdentities.swift", "DriverHIDSink.swift", "KeyDevices.swift",
+                  // O3a (docs/plans/omega-plan.md V3.10): the arbiter, the Omega's pad, its two readers, their backend, presence and the leases
+                  "PadArbiter.swift", "OmegaPad.swift", "OmegaPadParts.swift", "XInputPresence.swift", "XInputInterfaceReader.swift",
+                  "XInputUSBHostBackend.swift", "KeyListReader.swift", "EnginePadEffects.swift", "EngineInterfaceLeases.swift",
+                  "XInputPadDecoder.swift", "GKeySources.swift", "HIDReportDescriptor.swift", "DeviceDescription.swift"] {
             XCTAssertTrue(names.contains(n), "\(n) is not in the scanned set")
         }
     }

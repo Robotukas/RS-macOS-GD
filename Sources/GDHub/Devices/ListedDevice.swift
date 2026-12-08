@@ -50,6 +50,9 @@ final class ListedDevice: ObservableObject, Identifiable {
     var developerTemplateFolder: URL?
     var developerReportDirectory: URL?
     var developerDefaults: UserDefaults = .standard
+    /// The listening rows' read-only interface lease on the engine link (engine mode only; nil elsewhere): a row whose template lists USB
+    /// interfaces asks the engine to let go of the one it reads before its own tap opens it.
+    var developerInterfaceLease: DevInterfaceLeasing?
     /// How the session is made. nil = the real one; tests set it to give the session fakes for the raw tap and the USB watcher.
     var developerSessionFactory: (@MainActor (ListedDevice, DriverManager) -> DevSession)?
 

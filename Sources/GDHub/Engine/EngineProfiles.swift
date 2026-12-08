@@ -79,6 +79,14 @@ final class EngineProfiles: @unchecked Sendable {
     /// keys composed.
     func composed(holdEngaged: Bool) -> ControlMapping { box.get().composed(holdEngaged: holdEngaged) }
 
+    /// The mapping another controller drives (docs/plans/omega-plan.md §4, V3-Q2): that device's own bindings under that device's own Default
+    /// profile, whose outputs are the bindings' own. Profiles belong to the controller they were made for, so the Envision's active profile
+    /// (and the hold's composition) never act on it. The engine reads and writes no file of that device in O3; `bindings` come from its
+    /// description (`ControlMapping.default` for the Omega).
+    func composed(bindings: ControlMapping) -> ControlMapping {
+        ProfileComposer.compose(shared: bindings, profile: Profile(id: "device-default", name: "Default", outputs: bindings.outputs))
+    }
+
     /// The active profile: id, name, colour.
     var activeProfile: ProfileReadout { box.get().active.readout }
 

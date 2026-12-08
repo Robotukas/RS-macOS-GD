@@ -72,6 +72,8 @@ final class AppModel: ObservableObject {
             let leases = EngineLeaseSource(link: link)
             engineLeases = leases
             envision.developerLeaseSource = leases
+            let interfaceLease = EngineInterfaceLease(link: link)
+            listed.forEach { $0.developerInterfaceLease = interfaceLease }
             envision.developerEngine = engineRemote
         }
         controllerStatus = ControllerStatusModel(lights: .bundled, remote: engineRemote)

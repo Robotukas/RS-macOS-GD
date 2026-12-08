@@ -228,7 +228,7 @@ final class DevUSBInterfaceTap: DevUSBInterfaceTapping {
             let where_ = "USB interface \(DevUSBInterfaceSelect.words(c.usb)) of \(DevRunCore.idText(d.vendorId, d.productId))"
             switch DevUSBInterfaceSelect.decide(c) {
             case .skipHeld(let by):
-                note("\(where_) is held by another driver or program (\(by.joined(separator: ", "))); it was not opened.")
+                note("\(where_) is held by another driver or program (\(by.joined(separator: ", "))), most likely GDHub's own engine, which reads it to run the game pad; it was not opened.")
             case .open:
                 open(c, of: d, where_)
             }

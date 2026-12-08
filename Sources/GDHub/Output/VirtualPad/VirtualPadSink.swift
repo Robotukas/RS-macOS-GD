@@ -882,6 +882,12 @@ final class VirtualPadSink: @unchecked Sendable {
         onGateForcedOpen?()
     }
 
+    /// Resets the echo filter's state explicitly (docs/plans/omega-plan.md §4, a change of driver): the sink resets it by itself only when the
+    /// mapping's echo parameters differ, and two controllers under one profile library can have equal ones. Any thread.
+    func resetEchoState() {
+        mailbox.withLock { $0.echo.reset() }
+    }
+
     /// Neutral pad now: used when the controller sleeps or disconnects, on system sleep, on app termination and when
     /// the test pattern stops. Anything waiting for a trailing flush is discarded.
     ///

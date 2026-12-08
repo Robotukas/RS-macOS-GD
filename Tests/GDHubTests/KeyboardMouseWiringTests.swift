@@ -63,7 +63,10 @@ final class KeyboardMouseWiringTests: XCTestCase {
     func testTheEngineLetsGoOnEveryStopReason() throws {
         let t = try source("Engine/EngineService.swift")
         // the controller goes away
-        XCTAssertTrue(t.contains("if status != .active { self?.router.reset(); self?.poster.releaseAll(.controllerGone, wait: false) }"))
+        // (O3a: that moved behind the pad arbiter, for the driving controller only; its effect is the same two calls in the same order.)
+        XCTAssertTrue(t.contains("self?.arbiter.presence(DeviceRegistry.envisionID, status)"))
+        let effects = try source("Engine/Omega/EnginePadEffects.swift")
+        XCTAssertTrue(effects.contains("router.reset()\n        poster.releaseAll(.controllerGone, wait: false)"))
         // the Mac sleeps (and waits for the key-ups)
         XCTAssertTrue(t.contains("self?.router.reset(); self?.poster.releaseAll(.sleep, wait: true)"))
         // the hold ends

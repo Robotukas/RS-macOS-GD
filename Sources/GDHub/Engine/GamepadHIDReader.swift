@@ -37,6 +37,12 @@ final class GamepadHIDReader: @unchecked Sendable {
     /// K: keys and mouse (docs/plans/app-profiles-plan.md). Set before `start()`; read and stepped on `queue`. The frame the pad gets also goes to
     /// the router, which does nothing (one bool test) while no control sends a key, a mouse button or the pointer.
     var outputRouter: OutputRouter?
+    /// Docs/plans/omega-plan.md §4: with another controller registered, the arbiter's gate (this reader's frames reach the router, the pad and the
+    /// frame edges' switching only while it says this controller drives) and the activity check that lets the last controller pressed
+    /// drive. Both nil with only this controller registered: the path is then what it always was. Set before `start()`; read on `queue`.
+    var driveGate: PadDriveGate?
+    var activity: ControllerActivityDetector?
+    var onActivity: (() -> Void)?
 
     init(queue: DispatchQueue, presence: ControllerPresence, core: EngineCore, stat: CallbackStat) {
         self.queue = queue
@@ -100,6 +106,7 @@ final class GamepadHIDReader: @unchecked Sendable {
         Self.log.notice("controller interface down")
         let silenced = frameEdges.muteWanted
         frameEdges.reset()
+        activity?.reset()
         if silenced { onFrameEdges?(.mute, frameEdges) }            // the temporary silence ends with the controller
         presence.interfaceDown()
     }
@@ -125,6 +132,8 @@ final class GamepadHIDReader: @unchecked Sendable {
         let tK = LatencyMeter.nanos(fromMach: timeStamp)
         stat.record(tK: tK, tC: tC)
         presence.report(atNs: tC)
+        if activity != nil, activity!.step(frame) { onActivity?() }
+        if let gate = driveGate, !gate.drives { return }                // another controller drives the pad: nothing of this one reaches it
         if let router = outputRouter, router.isActive { router.step(padFrame) }
         core.sink.submit(frame: padFrame, mapping: core.mapping, revision: core.mappingRevision, tK: tK, tC: tC)
     }

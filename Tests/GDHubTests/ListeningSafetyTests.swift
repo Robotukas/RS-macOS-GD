@@ -24,6 +24,8 @@ final class ListeningSafetyTests: XCTestCase {
         "Sources/GDHub/Developer/DevInputMonitorCore.swift",
         "Sources/GDHub/Developer/DevInputMonitor.swift",
         "Sources/GDHub/UI/DevInputMonitorView.swift",
+        // The read-only interface lease a row asks the engine for (O3a): two requests on the link, nothing else.
+        "Sources/GDHub/Output/VirtualHID/EngineInterfaceLease.swift",
     ]
 
     /// Safety rule 1's list, and the keys that would read a serial number, plus the neighbours that would change or open the device another way.
@@ -126,9 +128,16 @@ final class ListeningSafetyTests: XCTestCase {
         let body = String(text[from.lowerBound..<to.lowerBound])
         XCTAssertTrue(body.contains("startListening"))
         XCTAssertTrue(body.contains("stopListening"))
-        for word in ["pathControl", "DevInputPathControl", "snapshot", "writePath", "restorePath", "reader", "lease", "Lease", "takeover", "device?", "frameTap"] {
+        // Amended for O3a's one request by name (docs/plans/omega-plan.md V3.3): the read-only INTERFACE lease (`interfaceLease...`) is allowed;
+        // every word of the controller lease, the takeover and the input path stays banned.
+        for word in ["pathControl", "DevInputPathControl", "snapshot", "writePath", "restorePath", "reader", "takeover", "device?", "frameTap",
+                     "DevControllerLeasing", "DevLeaseSource", "EngineLeaseSource", "ControllerOp", "leaseBegin", "leaseConsent", "leaseOp",
+                     "leaseRestore", "leaseEnd", "leaseJob", "grantConsent", "endLease", "engineLeases", "developerLeaseSource"] {
             XCTAssertFalse(body.contains(word), "the listening functions mention \(word)")
         }
+        // The one lease they may ask for is the interface lease: its name is what they use, and it is asked for in one place.
+        XCTAssertTrue(body.contains("interfaceLeaseSource"))
+        XCTAssertEqual(body.components(separatedBy: ".release(device:").count - 1, 1)
     }
 
     func testTheRunCoreHandsAListeningRunNoPathLeaseOrControllerAction() throws {
@@ -142,10 +151,13 @@ final class ListeningSafetyTests: XCTestCase {
     // MARK: The USB-interface listener (the owner's one exception, 2026-12-05): it reads one IN endpoint and sends nothing
 
     private let usbTapFile = "Sources/GDHub/Developer/DevUSBInterfaceTap.swift"
+    /// The engine's own reader of the same interface (O3a, V3.3): the other file with IOUSBHost calls. Its logic (presence, retries, the
+    /// lease) is in `XInputInterfaceReader.swift`, which makes no IOKit call, so this scan's token list stays honest.
+    private let engineUSBFile = "Sources/GDHub/Engine/Omega/XInputUSBHostBackend.swift"
+    private var usbFiles: [String] { [usbTapFile, engineUSBFile] }
 
     /// Everything that would send, write, reconfigure, restart, seize or capture. A comment may not name them either.
     func testTheUSBInterfaceListenerNeverSendsConfiguresRestartsSeizesOrAbortsAnything() throws {
-        let whole = try source(usbTapFile)
         let tokens = [
             // Requests to the device, in every spelling the framework has.
             "sendDeviceRequest", "enqueueDeviceRequest", "DeviceRequest", "sendControlRequest", "enqueueControlRequest", "IOUSBDeviceRequest",
@@ -163,11 +175,23 @@ final class ListeningSafetyTests: XCTestCase {
             // A unit's number.
             "serial", "Serial",
         ]
-        for t in tokens { XCTAssertFalse(whole.contains(t), "\(usbTapFile) contains \(t)") }
+        for file in usbFiles {
+            let whole = try source(file)
+            for t in tokens { XCTAssertFalse(whole.contains(t), "\(file) contains \(t)") }
+        }
+        // The reader's logic file is held to the same list: it names no IOUSBHost call at all.
+        let logic = try code("Sources/GDHub/Engine/Omega/XInputInterfaceReader.swift")
+        for t in ["IOUSBHost", "copyPipe", "enqueueIORequest", "IOServiceOpen", "IOConnectCall", "interface.destroy"] {
+            XCTAssertFalse(logic.contains(t), "XInputInterfaceReader.swift contains \(t)")
+        }
     }
 
     func testTheUSBInterfaceListenerOpensWithNoOptionsAndAsksForOnePipeFromTheCheckedEndpoint() throws {
-        let text = try code(usbTapFile)
+        for file in usbFiles { try checkOneInterfaceListener(file) }
+    }
+
+    private func checkOneInterfaceListener(_ file: String) throws {
+        let text = try code(file)
         let lines = text.split(separator: "\n").map(String.init)
         // The interface is opened in one place, with no options.
         let opens = lines.filter { $0.contains("IOUSBHostInterface(") }
@@ -179,10 +203,15 @@ final class ListeningSafetyTests: XCTestCase {
         XCTAssertTrue(pipes[0].contains("withAddress: endpoint.address"), pipes[0])
         let readFunction = try XCTUnwrap(lines.first { $0.contains("func read(_ endpoint: DevUSBReadableEndpoint") })
         XCTAssertTrue(readFunction.contains("DevUSBReadableEndpoint"))
-        // The one constructor of that value is private to the file and is called once, after the IN and interrupt check.
-        XCTAssertEqual(lines.filter { $0.contains("DevUSBReadableEndpoint(address:") }.count, 1, "its one use")
-        let make = try XCTUnwrap(lines.firstIndex { $0.contains("return DevUSBReadableEndpoint(address:") })
-        XCTAssertTrue(lines[make - 1].contains("isIn && $0.isInterrupt"), lines[make - 1])
+        // The one constructor of that value is private to the tap's file and is called once, after the IN and interrupt check; the
+        // engine's file can only be given one made there.
+        if file == usbTapFile {
+            XCTAssertEqual(lines.filter { $0.contains("DevUSBReadableEndpoint(address:") }.count, 1, "its one use")
+            let make = try XCTUnwrap(lines.firstIndex { $0.contains("return DevUSBReadableEndpoint(address:") })
+            XCTAssertTrue(lines[make - 1].contains("isIn && $0.isInterrupt"), lines[make - 1])
+        } else {
+            XCTAssertEqual(lines.filter { $0.contains("DevUSBReadableEndpoint(address:") }.count, 0, "it makes none: `readableEndpoint` does")
+        }
         // Reads only: every enqueue is a read request on the pipe with the interface's own buffer and no timeout.
         let enqueues = lines.filter { $0.contains("enqueueIORequest(") }
         XCTAssertEqual(enqueues.count, 1)
@@ -203,6 +232,36 @@ final class ListeningSafetyTests: XCTestCase {
         XCTAssertEqual(keys, ["vendor", "product", "productName", "release", "interfaceNumber", "interfaceClass", "interfaceSubClass", "interfaceProtocol"])
         XCTAssertFalse(text.contains("IORegistryEntrySetCFProperty"))
         XCTAssertFalse(text.contains("IOConnectCall"))
+        // The engine's backend reads registry properties by named keys of its own, the same ones, and sets none.
+        let engine = try code(engineUSBFile)
+        for line in engine.split(separator: "\n") where line.contains("IORegistryEntryCreateCFProperty") {
+            XCTAssertTrue(line.contains("key as CFString"), "only a named key is read: \(line)")
+        }
+        XCTAssertEqual(XInputUSBHostBackend.Keys.vendor, DevUSBWatcher.Keys.vendor)
+        XCTAssertEqual([XInputUSBHostBackend.Keys.product, XInputUSBHostBackend.Keys.interfaceNumber, XInputUSBHostBackend.Keys.interfaceClass,
+                        XInputUSBHostBackend.Keys.interfaceSubClass, XInputUSBHostBackend.Keys.interfaceProtocol],
+                       [DevUSBWatcher.Keys.product, DevUSBWatcher.Keys.interfaceNumber, DevUSBWatcher.Keys.interfaceClass,
+                        DevUSBWatcher.Keys.interfaceSubClass, DevUSBWatcher.Keys.interfaceProtocol])
+        XCTAssertFalse(engine.contains("IORegistryEntrySetCFProperty"))
+        XCTAssertFalse(engine.contains("IOConnectCall"))
+        XCTAssertFalse(engine.contains("OUT endpoint"), "no OUT endpoint is ever named in the code")
+    }
+
+    /// A listening row never reaches the controller lease, its source or its operations; the one lease it asks for is the interface's.
+    func testListeningRowsNeverReferenceTheControllerLease() throws {
+        for file in listeningFiles {
+            let text = try code(file)
+            for word in ["DevControllerLeasing", "EngineLeaseSource", "ControllerOp"] {
+                XCTAssertFalse(text.contains(word), "\(file) references \(word)")
+            }
+        }
+        // And the interface lease does not reach the controller's side: its two files name none of the controller guard's words.
+        for file in ["Sources/GDHub/Output/VirtualHID/EngineInterfaceLease.swift", "Sources/GDHub/Engine/Omega/EngineInterfaceLeases.swift"] {
+            let text = try code(file)
+            for word in ["ControllerTakeover", "ControllerHold", "DevInputPathControl", "ControlActor", "controllerHost", "EngineLeaseSource"] {
+                XCTAssertFalse(text.contains(word), "\(file) references \(word)")
+            }
+        }
     }
 
     /// The holder reader (`watchUSBHolders`) reads the registry and nothing else: no service is opened, no property is set, and the only

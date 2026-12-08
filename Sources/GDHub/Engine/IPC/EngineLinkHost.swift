@@ -129,6 +129,15 @@ protocol PadTrialing: AnyObject, Sendable {
     func padTrial(identity: String?, pattern: PadTrialPattern, context: EngineCallContext, reply: @escaping (EngineReply) -> Void)
 }
 
+/// What the engine does for a listening row's read-only interface lease (`EngineCommand.releaseInterface`, `.takeInterfaceBack`). The lease
+/// belongs to the connection in `context` and ends with it. It touches no controller: it is not `ControllerLeasing`.
+protocol InterfaceLeasing: AnyObject, Sendable {
+    /// `reply` is called once, from any thread, after the engine's reader has destroyed the interface (ok), or with the refusal in words.
+    func releaseInterface(device: String, interface: Int, context: EngineCallContext, reply: @escaping (EngineReply) -> Void)
+    /// The row is over: the interface is taken back (the reader opens it again under its retry rule). `reply` once.
+    func takeInterfaceBack(device: String, interface: Int, context: EngineCallContext, reply: @escaping (EngineReply) -> Void)
+}
+
 /// What the engine does with Developer mode's test profiles (`EngineCommand.setTestProfiles`): the set is held for the connection in `context` and
 /// ends with it. `EngineProfiles` is the real one.
 protocol TestProfileSetting: AnyObject, Sendable {
@@ -162,11 +171,13 @@ final class EngineControllerHandler: EngineCommandHandler {
     private let testProfiles: TestProfileSetting?
     private let selecting: ProfileSelecting?
     private let padTrials: PadTrialing?
+    private let interfaces: InterfaceLeasing?
 
     init(status: @escaping () -> EngineControllerStatus, commands: ControllerCommanding? = nil, leases: ControllerLeasing? = nil,
          editing: EditingLevelSetting? = nil, input: InputTesting? = nil, testProfiles: TestProfileSetting? = nil,
-         selecting: ProfileSelecting? = nil, padTrials: PadTrialing? = nil) {
+         selecting: ProfileSelecting? = nil, padTrials: PadTrialing? = nil, interfaces: InterfaceLeasing? = nil) {
         self.padTrials = padTrials
+        self.interfaces = interfaces
         self.status = status
         self.commands = commands
         self.leases = leases
@@ -197,6 +208,12 @@ final class EngineControllerHandler: EngineCommandHandler {
         case .padTrial(let identity, let pattern):
             guard let padTrials else { return reply(.failure("this engine has no pad trial")) }
             padTrials.padTrial(identity: identity, pattern: pattern, context: context, reply: reply)
+        case .releaseInterface(let device, let interface):
+            guard let interfaces else { return reply(.failure("this engine does not read an interface that could be released")) }
+            interfaces.releaseInterface(device: device, interface: interface, context: context, reply: reply)
+        case .takeInterfaceBack(let device, let interface):
+            guard let interfaces else { return reply(.failure("this engine does not read an interface that could be released")) }
+            interfaces.takeInterfaceBack(device: device, interface: interface, context: context, reply: reply)
         case .holdTestKey(let seconds):
             guard let input else { return reply(.failure("this engine does not send keys or mouse")) }
             reply(Self.answer(input.holdTestKey(seconds: seconds)))

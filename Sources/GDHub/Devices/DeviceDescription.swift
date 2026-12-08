@@ -62,6 +62,32 @@ struct DeviceListen: Codable, Equatable, Sendable {
     var roleWords: [String: String]?
 }
 
+/// What the engine reads of a device so that it can drive GDHub's game pad (docs/plans/omega-plan.md V3.2, V3.3), as data: the identity's role
+/// whose receiver is read, the USB interface that carries the game pad (class triple and the IN endpoint's packet size, the layout guard)
+/// and the HID keyboard interface whose key list carries the G-keys (page and usage pair, the report id of the key list, and the SHA-256
+/// of that interface's report descriptor). Nothing about a device is named in the engine's code: it reads this.
+struct DeviceEngineRead: Codable, Equatable, Sendable {
+    /// The role of the identity that is read ("pcMode").
+    var role: String
+    /// The class triple of the game pad's USB interface.
+    var xinputInterface: DevUSBInterfaceMatch
+    /// The size of that interface's IN endpoint packets; another size means the layout is not the one decoded.
+    var xinputPacketBytes: Int
+    /// The number of that interface on the device (5 for the Omega's receiver), what a listening row names when it asks the engine to let go
+    /// of it (`EngineCommand.releaseInterface`); nil: the row names none and the engine lets go of the one it reads.
+    var xinputInterfaceNumber: Int?
+    var keyList: KeyList
+
+    struct KeyList: Codable, Equatable, Sendable {
+        var usagePage: Int
+        var usage: Int
+        /// The input report that holds the key list.
+        var reportID: Int
+        /// Lowercase hex SHA-256 of the keyboard interface's report descriptor: the key list is decoded only when it matches.
+        var descriptorSHA256: String
+    }
+}
+
 /// What one decoded signal is on the device (a row of `signals`): the drawing's control it belongs to (nil when it has none of its own),
 /// the controls that send the very same signal in this connection (GDHub cannot tell them apart), and further controls that light with
 /// it (a hat's diagonal is two directions). Control ids are those of the device's layout file.
@@ -92,9 +118,14 @@ struct DeviceDescription: Codable, Equatable, Sendable {
     var listen: DeviceListen?
     /// The names and lighting of the monitor's signals, per role; nil with `listen`.
     var signals: [DeviceSignalGroup]?
+    /// What the engine reads of the device to drive GDHub's pad with it; nil for a device the engine does not read (the Envision's own
+    /// reader is compiled in).
+    var engineRead: DeviceEngineRead?
 
-    init(id: String, displayName: String, identities: [DeviceIdentity], listen: DeviceListen? = nil, signals: [DeviceSignalGroup]? = nil) {
+    init(id: String, displayName: String, identities: [DeviceIdentity], listen: DeviceListen? = nil, signals: [DeviceSignalGroup]? = nil,
+         engineRead: DeviceEngineRead? = nil) {
         self.id = id; self.displayName = displayName; self.identities = identities; self.listen = listen; self.signals = signals
+        self.engineRead = engineRead
     }
 
     /// The signal rows of an identity's role (every group that names it, later groups over earlier ones); empty when there are none.
@@ -117,6 +148,7 @@ struct DeviceDescription: Codable, Equatable, Sendable {
         }
         let roles = Set(identities.map(\.role))
         for g in signals ?? [] where !g.roles.allSatisfy(roles.contains) { return "a signals group names a role no identity has" }
+        if let e = engineRead, !roles.contains(e.role) { return "engineRead names a role no identity has" }
         return nil
     }
 }
