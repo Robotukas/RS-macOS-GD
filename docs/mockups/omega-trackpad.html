@@ -3,13 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>GDHub SCUF Omega Trackpad Mockup E v1</title>
+<title>GDHub SCUF Omega Trackpad Mockup E v2</title>
 <!-- data-source: the Omega's front picture and the touchpad's zones are mockup D's (docs/mockups/omega-mapping.html, the owner's layout);
      the touch facts are the owner's Omega 9 run, 2026-12-08 18:48 (docs/protocol/omega-receiver.md: report 0x02, two fingers, X 0-1919,
      Y 0-1079, its own click, "Mobile Settings" on). GDHub already moves the Mac's pointer from a stick (ControlMapping `.pointer`) and sends
      wheel steps up/down/left/right through its own virtual mouse (DriverHIDIdentities.mouse: wheel and pan). The owner, 2026-12-08 20:11 and
      20:13: "The touchpad should work as a mouse if I am touching it with one finger" / "Touchpad is supposed to work like a trackpad with
-     having trackpad functions. This a reason why bought this controller because very helpfull to navaigate in games". -->
+     having trackpad functions. This a reason why bought this controller because very helpfull to navaigate in games".
+     v2 (2026-12-08 20:30): the owner, 20:21/20:23: "Create touching zones. User can add zones. You need to add shifter. Example I press and hold
+     side button it would activate those zones which I can touch with finger. Those zones acts like virtual buttons" / "We can call trackpad
+     zones TrackPad Shifters. TrackPad Sifter can assigne to any button expcept trakpad buttons or zones". -->
 <style>
 :root{--bg:#141416;--panel:#1c1c1f;--line:#34343a;--text:#ececf0;--muted:#9a9aa6;--chip:#2a2a2f;--new:#4c9dff;--map:#ff9f40;--menu:#2a2a30;--hl:#2f5bd8;--ok:#39c16c}
 *{box-sizing:border-box}html{-webkit-text-size-adjust:100%}
@@ -61,9 +64,10 @@ table{border-collapse:collapse;width:100%;font-size:.86rem;margin:8px 0}td,th{bo
 </head>
 <body>
 <main>
-<p class="small">GDHub · mockup E · version 1 · 8 December 2026 · the Omega's touchpad as a trackpad · you, 20:11: "The touchpad should work as a mouse if I am touching it with one finger" · 20:13: "Touchpad is supposed to work like a trackpad with having trackpad functions" · nothing here is built yet</p>
-<h1>The Omega's touchpad works like a Mac trackpad</h1>
+<p class="small">GDHub · mockup E · version 2 · 8 December 2026 · the Omega's touchpad as a trackpad, and <b>TrackPad Shifters</b> · you, 20:13: "Touchpad is supposed to work like a trackpad with having trackpad functions" · 20:21: "Create touching zones. User can add zones. You need to add shifter" · 20:23: "We can call trackpad zones TrackPad Shifters" · nothing here is built yet</p>
+<h1>The Omega's touchpad: a Mac trackpad, and TrackPad Shifters</h1>
 <p class="lead">One finger moves the Mac's pointer, a click clicks, two fingers scroll in every direction, and a two-finger click or tap is a right click. It works in games and on the desktop. It needs <b>"Mobile Settings" on in SCUF's app</b> (that is what makes the touchpad report your finger). Each profile chooses what touch does, so a game that reads the PlayStation touchpad can have that instead.</p>
+<p class="lead"><b>New in v2 — TrackPad Shifters:</b> give any button (a side button, a paddle, a G key, L1…) the role <b>TrackPad Shifter</b>. While you hold it, the touchpad stops moving the pointer and becomes <b>your own zones</b>: touch a zone and it acts as a button (a key, a click, a controller button, a media key — anything a button can send). Let go of the shifter and the touchpad is a trackpad again. Each shifter has its own zones, and you draw them yourself. Sections 4 and 5.</p>
 
 <h2 id="s1">1. Try it</h2>
 <div class="demo"><div class="t">Try it</div><span class="small">Drag on the touchpad below with your mouse or finger: the pointer on the "Mac screen" moves. Hold <b>Shift</b> while you drag (or switch "Fingers" to 2) to scroll the list with two fingers. Click the pad without moving for a click; with "Fingers" on 2 it is a right click. Change the settings on the right and try again.</span></div>
@@ -108,14 +112,50 @@ table{border-collapse:collapse;width:100%;font-size:.86rem;margin:8px 0}td,th{bo
 <li>The Touch label shows its mode as a symbol (a pointer for Trackpad, ▭ for PlayStation touchpad, ⊘ for Off); the words are in the tooltip.</li>
 </ul>
 
-<h2 id="s4">4. Choices to check</h2>
+<h2 id="s5">4. TrackPad Shifters — try it</h2>
+<div class="demo"><div class="t">Try it</div><span class="small">Press and hold <b>Hold Side button left</b> (the shifter) and, while you hold it, drag on the touchpad: the zone under your finger presses its button. Slide into another zone: the first lets go and the next presses. Let go of the shifter: the pad moves the pointer again.</span></div>
+<div class="win"><div class="winbar"><span class="dot"></span><span class="dot"></span><span class="dot"></span>&nbsp; A TrackPad Shifter on Side button left, with six zones (a simulation)</div>
+<div class="sim">
+  <div><div class="pad" id="spad"><div class="f" id="sf"></div></div><div class="small">The Omega's touchpad</div>
+    <div style="margin-top:8px"><span class="tab" id="hold" style="border:1px solid #555;display:inline-block;padding:6px 12px;user-select:none;touch-action:none">Hold Side button left</span></div></div>
+  <div class="controls" style="min-width:260px"><div class="out" id="sout">Hold the shifter, then touch a zone.</div>
+  <div class="small">While the shifter is held, a small strip on the Mac's screen shows the zones and the one under your finger (if you choose so, question 3), so you can find them without looking down.</div></div>
+</div></div>
+
+<h2 id="s6">5. Making shifters and zones</h2>
+<ul>
+<li><b>Any button's menu</b> on the Omega's page (Mapping) gets <b>TrackPad Shifter</b> under Nothing — every button except Touchpad left, Touchpad right and the zones themselves. Choosing it makes that button a shifter in this profile; its label shows <b>⇧▭</b> in orange, and the words are in the tooltip ("Side button left: TrackPad Shifter, 6 zones").</li>
+<li>A shifter's menu then has <b>Edit its zones…</b>, which opens the zone editor below (in the app it fills the drawing's place, with Done at the top).</li>
+<li><b>Each shifter has its own zones</b> (Side button left: six zones for spells; G5: four zones for media). Zones are saved in the profile with the shifter.</li>
+<li>Two shifters held at once: the one pressed last decides the zones.</li>
+</ul>
+<div class="win"><div class="winbar"><span class="dot"></span><span class="dot"></span><span class="dot"></span>&nbsp; Zone editor · Side button left · profile WoW</div>
+<div style="padding:12px">
+  <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px">
+    <span class="small">Start from:</span><span class="seg" id="presets"><span class="tab" data-p="2x1">2</span><span class="tab" data-p="3x1">3</span><span class="tab" data-p="2x2">4</span><span class="tab on" data-p="3x2">6</span><span class="tab" data-p="4x2">8</span><span class="tab" data-p="3x3">9</span></span>
+    <span class="tab" id="addz" style="border:1px solid #555">＋ Add zone (drag on the pad)</span>
+    <span class="tab" id="delz" style="border:1px solid #555">Delete zone</span>
+    <span class="tab" style="border:1px solid #4c9dff;margin-left:auto">Done</span>
+  </div>
+  <div class="pad" id="epad" style="width:min(520px,100%);height:260px"></div>
+  <div class="small" style="margin-top:6px">Click a zone for its menu (Controller ▸, Keyboard ▸, Mouse ▸, Media ▸, Nothing), as any button's. Drag a zone's edge to resize it. Zones may not overlap.</div>
+  <div class="out" id="eout" style="margin-top:6px;min-height:40px">Zone editor.</div>
+</div></div>
+
+<h2 id="s4">6. Choices to check</h2>
 <ul>
 <li>Trackpad is the default for every Omega profile (including your WoW profile), unless you choose otherwise.</li>
 <li>While Touch is Trackpad, games do not also get your fingers on the PlayStation touchpad (one or the other, so nothing happens twice).</li>
 <li>If "Mobile Settings" is off in SCUF's app the pad sends no finger, and the Touch menu says so.</li>
+<li>A TrackPad Shifter sends nothing by itself while held; it only switches the pad to its zones.</li>
+<li>A zone presses when your finger <b>touches</b> it and lets go when you lift or slide out of it (question 2).</li>
+<li>Shifters work whatever Touch is set to (Trackpad, PlayStation touchpad or Off): while one is held, the pad is its zones.</li>
 </ul>
-<div class="q"><b>Is this how the touchpad should work?</b><div class="opts"><span>Yes, build it</span><span>Change something (say what)</span><span>Something else</span><span>Not sure</span></div></div>
-<div class="q"><b>Tap to click: on or off to start with?</b><div class="opts"><span>On (a light tap clicks)</span><span>Off (only pressing the pad clicks, as a Mac's trackpad starts)</span><span>Something else</span><span>Not sure</span></div></div>
+<div class="q"><b>Is this how the touchpad and TrackPad Shifters should work?</b><div class="opts"><span>Yes, build it</span><span>Change something (say what)</span><span>Something else</span><span>Not sure</span></div></div>
+<div class="q"><b>1. Tap to click: on or off to start with?</b><div class="opts"><span>On (a light tap clicks)</span><span>Off (only pressing the pad clicks, as a Mac's trackpad starts)</span><span>Something else</span><span>Not sure</span></div></div>
+<div class="q"><b>2. A zone acts when…</b><div class="opts"><span>My finger touches it (lets go when I lift or slide out)</span><span>I press the pad down on it (a click)</span><span>Something else</span><span>Not sure</span></div></div>
+<div class="q"><b>3. While a shifter is held, show its zones on the Mac's screen (a small strip, also over a full-screen game)?</b><div class="opts"><span>Yes</span><span>No, only on GDHub's drawing</span><span>Something else</span><span>Not sure</span></div></div>
+<div class="q"><b>4. The shifter button by itself (held, no touch)…</b><div class="opts"><span>Sends nothing</span><span>Still sends its own pick too</span><span>Something else</span><span>Not sure</span></div></div>
 </main>
 <script>
 (function(){
@@ -137,7 +177,7 @@ table{border-collapse:collapse;width:100%;font-size:.86rem;margin:8px 0}td,th{bo
     if(right){ctx.style.display='block';ctx.style.left=(S.px+8)+'px';ctx.style.top=(S.py+8)+'px';setTimeout(function(){ctx.style.display='none';},1200);}
     else if(inBtn){b.classList.add('hit');setTimeout(function(){b.classList.remove('hit');},500);}
     return inBtn;}
-  pad.addEventListener('pointerdown',function(e){pad.setPointerCapture(e.pointerId);down=rel(e);last=down;moved=0;var n=(e.shiftKey?2:S.fingers);down.n=n;showF(down,n);});
+  pad.addEventListener('pointerdown',function(e){try{pad.setPointerCapture(e.pointerId);}catch(_){}down=rel(e);last=down;moved=0;var n=(e.shiftKey?2:S.fingers);down.n=n;showF(down,n);});
   pad.addEventListener('pointermove',function(e){if(!down)return;var p=rel(e),dx=p.x-last.x,dy=p.y-last.y;moved+=Math.abs(dx)+Math.abs(dy);last=p;showF(p,down.n);
     if(S.mode!=='trackpad'){if(S.mode==='ps')log('PlayStation touchpad: finger '+(down.n===2?'1 and 2':'1')+' at '+Math.round(p.x/p.w*1919)+', '+Math.round(p.y/150*1079)+' (the game reads it)');return;}
     if(down.n===2){if(!S.scroll){log('Two-finger scroll is off: nothing.');return;}var dir=S.natural?-1:1;S.scrollY=Math.max(0,Math.min(30*26-220,S.scrollY+dir*-dy*1.2));draw();log('Scroll '+(Math.abs(dy)>=Math.abs(dx)?(dy*(S.natural?1:-1)<0?'up':'down'):(dx<0?'left':'right'))+' (two fingers)');return;}
@@ -178,6 +218,42 @@ table{border-collapse:collapse;width:100%;font-size:.86rem;margin:8px 0}td,th{bo
     e.stopPropagation();});
   document.addEventListener('click',function(e){if(!e.target.closest('#pic'))closeMenu();});
   draw();
+  // ---- TrackPad Shifters ----
+  var ZONES=[];
+  var PICKS=['Q','E','R','F','1','2','3','4','Esc','Tab','Space','Left click','Right click','✕ Cross','○ Circle','□ Square','△ Triangle','Volume up','Volume down','Play / Pause','Nothing'];
+  function preset(p){var c=+p[0],r=+p[2];ZONES=[];var names=['Q','E','R','F','1','2','3','4','Esc'];for(var j=0;j<r;j++)for(var i=0;i<c;i++){var k=ZONES.length;ZONES.push({x:i/c,y:j/r,w:1/c,h:1/r,out:names[k%names.length]});}renderZones();}
+  function zoneHTML(z,k,hot){return '<div class="zn" data-z="'+k+'" style="position:absolute;left:'+(z.x*100)+'%;top:'+(z.y*100)+'%;width:'+(z.w*100)+'%;height:'+(z.h*100)+'%;border:1px solid '+(hot?'#ff9f40':'#4c9dff')+';background:'+(hot?'rgba(255,159,64,.35)':'rgba(76,157,255,.10)')+';border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:.8rem;color:#e8eefc;box-sizing:border-box">'+(k+1)+' · '+z.out+'</div>';}
+  var held=false,hot=-1;
+  function renderZones(){var e=$('epad');e.innerHTML=ZONES.map(function(z,k){return zoneHTML(z,k,false);}).join('');var s=$('spad');s.innerHTML='<div class="f" id="sf"></div>'+(held?ZONES.map(function(z,k){return zoneHTML(z,k,k===hot);}).join(''):'<div class="mid"></div>');}
+  preset('3x2');
+  var hb=$('hold');
+  hb.addEventListener('pointerdown',function(e){try{hb.setPointerCapture(e.pointerId);}catch(_){}held=true;hb.classList.add('on');renderZones();$('sout').textContent='Side button left held: the pad is your 6 zones (the pointer stays still).';});
+  function release(){if(!held)return;held=false;hb.classList.remove('on');if(hot>=0)$('sout').textContent='Zone '+(hot+1)+' ('+ZONES[hot].out+') up · shifter let go: the pad moves the pointer again.';else $('sout').textContent='Shifter let go: the pad moves the pointer again.';hot=-1;renderZones();}
+  hb.addEventListener('pointerup',release);hb.addEventListener('pointercancel',release);
+  var sp=$('spad'),sdown=false;
+  function zoneAt(px,py){for(var k=0;k<ZONES.length;k++){var z=ZONES[k];if(px>=z.x&&px<z.x+z.w&&py>=z.y&&py<z.y+z.h)return k;}return -1;}
+  function spos(e){var r=sp.getBoundingClientRect();return {x:(e.clientX-r.left)/r.width,y:(e.clientY-r.top)/r.height};}
+  function touch(e){var p=spos(e);if(!held){$('sout').textContent='No shifter held: this would move the pointer (Trackpad).';return;}var k=zoneAt(p.x,p.y);if(k!==hot){var t=[];if(hot>=0)t.push('Zone '+(hot+1)+' ('+ZONES[hot].out+') up');if(k>=0)t.push('Zone '+(k+1)+' ('+ZONES[k].out+') down');hot=k;renderZones();if(t.length)$('sout').textContent=t.join(' · ');}}
+  sp.addEventListener('pointerdown',function(e){try{sp.setPointerCapture(e.pointerId);}catch(_){}sdown=true;touch(e);});
+  sp.addEventListener('pointermove',function(e){if(sdown)touch(e);});
+  sp.addEventListener('pointerup',function(){sdown=false;if(held&&hot>=0){$('sout').textContent='Zone '+(hot+1)+' ('+ZONES[hot].out+') up (finger lifted)';hot=-1;renderZones();}});
+  // editor
+  $('presets').addEventListener('click',function(e){var t=e.target.closest('.tab');if(!t)return;[].forEach.call($('presets').children,function(c){c.classList.toggle('on',c===t);});preset(t.getAttribute('data-p'));$('eout').textContent=ZONES.length+' zones, in a grid. Click one to choose what it sends.';});
+  var mode='pick',ep=$('epad'),drag=null,menu=null;
+  $('addz').addEventListener('click',function(){mode='add';$('eout').textContent='Drag on the pad to draw a new zone (where no zone is).';});
+  $('delz').addEventListener('click',function(){mode='del';$('eout').textContent='Click the zone to delete.';});
+  function epos(e){var r=ep.getBoundingClientRect();return {x:Math.max(0,Math.min(1,(e.clientX-r.left)/r.width)),y:Math.max(0,Math.min(1,(e.clientY-r.top)/r.height))};}
+  ep.addEventListener('pointerdown',function(e){if(menu){menu.remove();menu=null;}var p=epos(e),k=zoneAt(p.x,p.y);
+    if(mode==='del'&&k>=0){ZONES.splice(k,1);renderZones();mode='pick';$('eout').textContent='Zone deleted.';return;}
+    if(mode==='add'){if(k>=0){$('eout').textContent='There is a zone there already: start where no zone is.';return;}try{ep.setPointerCapture(e.pointerId);}catch(_){}drag={x0:p.x,y0:p.y};return;}
+    if(k>=0){var r=ep.getBoundingClientRect();menu=document.createElement('div');menu.className='menu';menu.style.position='fixed';menu.style.left=(e.clientX)+'px';menu.style.top=(e.clientY+6)+'px';
+      menu.innerHTML='<div class="hd">Zone '+(k+1)+' (sends '+ZONES[k].out+')</div>'+PICKS.map(function(n){return '<div class="it" data-n="'+n+'"><span>'+n+'</span><span class="g">'+(n===ZONES[k].out?'✓':'')+'</span></div>';}).join('');
+      document.body.appendChild(menu);menu.addEventListener('pointerdown',function(ev){ev.stopPropagation();var it=ev.target.closest('.it');if(!it)return;ZONES[k].out=it.getAttribute('data-n');menu.remove();menu=null;renderZones();$('eout').textContent='Zone '+(k+1)+' sends '+ZONES[k].out+'.';});}});
+  ep.addEventListener('pointerup',function(e){if(!drag)return;var p=epos(e);var z={x:Math.min(drag.x0,p.x),y:Math.min(drag.y0,p.y),w:Math.abs(p.x-drag.x0),h:Math.abs(p.y-drag.y0),out:'Nothing'};drag=null;mode='pick';
+    if(z.w<0.06||z.h<0.08){$('eout').textContent='Too small: drag a bigger zone.';return;}
+    var clash=ZONES.some(function(o){return z.x<o.x+o.w&&z.x+z.w>o.x&&z.y<o.y+o.h&&z.y+z.h>o.y;});if(clash){$('eout').textContent='Zones may not overlap: draw it where no zone is (delete one first).';return;}
+    ZONES.push(z);renderZones();$('eout').textContent='Zone '+ZONES.length+' added. Click it to choose what it sends.';});
+  document.addEventListener('pointerdown',function(e){if(menu&&!e.target.closest('.menu')&&!e.target.closest('#epad')){menu.remove();menu=null;}});
 })();
 </script>
 </body>
