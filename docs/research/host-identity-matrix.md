@@ -66,3 +66,9 @@ Note: during the mapping session on 2026-11-08 the paddles echoed as D-pad direc
 
 `dualsense-usb` (054C:0CE6, Transport "USB") published idle by a foreground engine (`--engine-foreground --publish-pad dualsense-usb`): engine CPU 2.9 %, about 41 idle wake-ups a second, against 0.1 % and about 2 for `xbox-bt16-02e0` idle. The keep-alive's reports produced a `UserIsActive` power assertion ("GDHubVirtualPad:kIOHIDSystemActivityTickle"), so a PlayStation pad published idle keeps the display awake (finding PS1-F1, `docs/plans/ps-pad-identity-plan.md`). The host rows (H2–H5) come from PS2.
 
+## DualSense identity with the Omega driving (PS5a, 2026-12-08 13:00)
+
+| Identity | VID:PID | H1 ioreg | Bound driver | H2 GameController |
+|---|---|---|---|---|
+| `dualsense-usb` | 054C:0CE6 | pass: ProductID 3302, VendorID 1356, Transport "USB", 1 pad, no `isVirtual` property | `AppleGCHIDUserEventDriver`, `GameControllerSupport = Yes`, `GameControllerCategory = "ps5"` | pass: System Settings lists "DualSense Wireless Controller"; its page shows the PlayStation logo and PlayStation button names (the list icon kept the Xbox logo at first: a cached icon for the same device) |
+

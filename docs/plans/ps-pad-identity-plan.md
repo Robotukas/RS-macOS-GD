@@ -158,6 +158,12 @@ Steps (each question lists every answer, then "Something else" and "Not sure"; B
 - the status and the Driver menu say which identity runs.
 PS2 (the host check) then runs with the Omega as planned. PS5's menu choice (with its mockup) comes later.
 
+## PS5a results (2026-12-08)
+
+- **Installed 2026-12-08 12:58** (commit d9d5d51; app-only, driver build 25; rollback `~/GDHub-rollback/pre-ps5a-1208-1257/`). Engine steady for 30 s, the owner's files equal to their copies.
+- **First light with the Omega (13:00:11):** the Omega woke, "pad driven by: omega", the engine published `dualsense-usb` at once (the Omega was the first controller on). Registry: VendorID 1356 (054C), ProductID 3302 (0CE6), Transport "USB", bound to `AppleGCHIDUserEventDriver` with `GameControllerSupport = Yes` and `GameControllerCategory = "ps5"`; no `isVirtual` property seen.
+- **The owner's System Settings ▸ Game Controllers:** "DualSense Wireless Controller — Connected"; the controller's page shows the PlayStation logo, Cross / Circle / Square / Triangle, L1, R1, the light-bar colours and haptic feedback. The list's icon showed the Xbox logo at first (macOS keeps the icon it drew for the same device); the owner, 13:03: "it all good".
+
 ## Working beside the other plans
 
 - **PS phases install only between Omega phases**, never with half-done Omega code on `main` (the Omega plan's install rules); Remap-step2's S5–S6 stay on their branch while any PS phase needs `--same-build`.
