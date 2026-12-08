@@ -34,6 +34,12 @@ struct DevInputMonitorProfile: Equatable {
     var rows: [String: [String: DeviceSignalRow]]
     /// Control id to the label the drawing shows for it.
     var labels: [String: String]
+    /// The touchpad the controller's keyboard interface reports (docs/plans/omega-plan.md, O7c), and the pinned descriptor hash of that interface (lowercase hex):
+    /// its touch report is decoded as touch, not as raw usages, only on an interface whose descriptor is that one. nil: none.
+    var touch: TouchLayout?
+    var touchDescriptorSHA256: String?
+    /// The bytes of a touch report that can change what it says (`TouchLayout.significantBytes`), worked out once.
+    var touchSignificant: [Int] = []
 
     /// nil when the description has no `listen` (the device has no monitor of this kind) or no identity.
     init?(description: DeviceDescription, layout: ControlLayout?) {
@@ -48,6 +54,9 @@ struct DevInputMonitorProfile: Equatable {
         for i in own { rows[i.role] = description.signalRows(forRole: i.role) }
         self.rows = rows
         labels = Dictionary((layout?.controls ?? []).map { ($0.id, $0.label) }, uniquingKeysWith: { first, _ in first })
+        touch = description.touchLayout
+        touchDescriptorSHA256 = description.touchLayout == nil ? nil : description.engineRead?.keyList.descriptorSHA256.lowercased()
+        touchSignificant = description.touchLayout?.significantBytes ?? []
     }
 
     /// The match the taps are given: every HID interface of the listed products, and the listed USB interfaces.
@@ -149,10 +158,19 @@ struct DevInputMonitorCore {
     private var volumes: [String: Double] = [:]
     private var volumeChannel: [String: Int] = [:]
     private var soundSeen = false
+    private var touchWatch: [Int: TouchWatch] = [:]
+
+    /// A finger has to move this far (of 1919 by 1079) from where it was last told to be worth a line, and lines about movement come at most a few
+    /// a second: a change of direction after `moveGapNs`, the same direction again after `sameDirectionGapNs`.
+    static let moveBand = 40
+    static let moveGapNs: UInt64 = 150_000_000
+    static let sameDirectionGapNs: UInt64 = 300_000_000
 
     init(profile: DevInputMonitorProfile) { self.profile = profile }
 
     private struct SourceInfo {
+        /// The interface's report descriptor is the pinned one, so its touch report is decoded as touch.
+        var touch = false
         var title: String
         var detail: String
         var short: String
@@ -161,6 +179,21 @@ struct DevInputMonitorCore {
         var role: String?
         var reportIDs: Bool
         var isUSB: Bool
+    }
+
+    /// What the monitor follows of one finger to say it in words: where it was last told, which way it went, and when.
+    private struct FingerWatch {
+        var down = false
+        var refX = 0
+        var refY = 0
+        var direction: String?
+        var lastNs: UInt64 = 0
+    }
+
+    /// What the monitor follows of one interface's touchpad.
+    private struct TouchWatch {
+        var tracker = TouchClickTracker()
+        var fingers = [FingerWatch(), FingerWatch()]
     }
 
     private struct Rate {
@@ -209,6 +242,7 @@ struct DevInputMonitorCore {
             rates[src] = nil
             flashAt[src] = nil
             held.removeAll { $0.src == src }
+            touchWatch[src] = nil
             previous = previous.filter { $0.key.src != src }
             if rawSource?.src == src { rawSource = nil }
         }
@@ -241,7 +275,16 @@ struct DevInputMonitorCore {
                 rawSource = RawSource(src: src, id: id, bytes: bytes, changedBytes: moved)
             }
         }
-        for change in ingested.presses { handle(change, src: src, id: id, info: info, bytes: bytes, tNs: tNs) }
+        if info.touch, let layout = profile.touch, id == layout.reportID {
+            // The touchpad's report is told as touch (where the finger is, which way it goes, when it lifts, the click), not as raw usages.
+            if let before, !profile.touchSignificant.contains(where: { $0 < before.count && $0 < bytes.count && before[$0] != bytes[$0] }) {
+                // nothing that matters changed (the scan-time counter does, hundreds of times a second): no decode
+            } else {
+                touch(layout, bytes: bytes, src: src, info: info, tNs: tNs)
+            }
+        } else {
+            for change in ingested.presses { handle(change, src: src, id: id, info: info, bytes: bytes, tNs: tNs) }
+        }
         refreshPercents(src: src, id: id, bytes: bytes)
     }
 
@@ -289,6 +332,64 @@ struct DevInputMonitorCore {
     mutating func clearLog() { log = [] }
 
     var logCount: Int { log.count }
+
+    // MARK: The touchpad
+
+    /// One touch report: the lines for a finger that touches, slides or lifts and for the click, and the click's half held (lit on the drawing).
+    private mutating func touch(_ layout: TouchLayout, bytes: [UInt8], src: Int, info: SourceInfo, tNs: UInt64) {
+        guard let s = layout.sample(bytes) else { return }
+        var watch = touchWatch[src] ?? TouchWatch()
+        defer { touchWatch[src] = watch }
+        func halfWords(_ x: Int) -> String { layout.click.halves[layout.half(ofX: x)].word + " half" }
+        for n in 1...min(2, layout.fingers.count) {
+            let f = s.finger(n)
+            let f0 = layout.fingers[n - 1]
+            let place = "bytes \(f0.flags)–\(f0.y + 1)"
+            var w = watch.fingers[n - 1]
+            if f.down {
+                if !w.down {
+                    w = FingerWatch(down: true, refX: f.x, refY: f.y, direction: nil, lastNs: tNs)
+                    flashAt[src] = tNs
+                    append(source: info.short, text: "Finger \(n) touches at \(f.x), \(f.y) (\(halfWords(f.x)))", place: place, tNs: tNs)
+                } else {
+                    let dx = f.x - w.refX, dy = f.y - w.refY
+                    if max(abs(dx), abs(dy)) >= Self.moveBand {
+                        let direction = abs(dx) >= abs(dy) ? (dx > 0 ? "right" : "left") : (dy > 0 ? "down" : "up")
+                        let gap = tNs &- w.lastNs
+                        if gap >= (direction == w.direction ? Self.sameDirectionGapNs : Self.moveGapNs) {
+                            w.refX = f.x; w.refY = f.y; w.direction = direction; w.lastNs = tNs
+                            flashAt[src] = tNs
+                            append(source: info.short, text: "Finger \(n) moves \(direction) to \(f.x), \(f.y)", place: place, tNs: tNs)
+                        }
+                    }
+                }
+            } else if w.down {
+                w = FingerWatch()
+                flashAt[src] = tNs
+                append(source: info.short, text: "Finger \(n) lifts", place: place, tNs: tNs)
+            }
+            watch.fingers[n - 1] = w
+        }
+        let place = "byte \(layout.click.byte) bit \(layout.click.bit)"
+        let table = info.role.flatMap { profile.rows[$0] } ?? [:]
+        switch watch.tracker.step(s, layout: layout) {
+        case .none:
+            break
+        case .down(let half):
+            let name = "Touchpad click (\(layout.click.halves[half].word) half)"
+            if !held.contains(where: { $0.key == "\(src)|\(name)" }) {
+                held.append(HeldEntry(key: "\(src)|\(name)", src: src, name: name, row: table[name] ?? DeviceSignalRow(control: layout.click.halves[half].control),
+                                      trigger: nil, percent: nil))
+            }
+            flashAt[src] = tNs
+            append(source: info.short, text: "Touchpad click down (\(layout.click.halves[half].word) half)", place: place, tNs: tNs)
+        case .up(let half):
+            let name = "Touchpad click (\(layout.click.halves[half].word) half)"
+            held.removeAll { $0.key == "\(src)|\(name)" }
+            flashAt[src] = tNs
+            append(source: info.short, text: "Touchpad click up (\(layout.click.halves[half].word) half)", place: place, tNs: tNs)
+        }
+    }
 
     // MARK: Signals
 
@@ -393,8 +494,10 @@ struct DevInputMonitorCore {
     private static func describe(_ i: DevDeviceInterface, profile: DevInputMonitorProfile) -> SourceInfo {
         let role = profile.roleByProduct[i.productId]
         let ids = i.descriptor?.usesReportIDs ?? false
+        let touch = profile.touchDescriptorSHA256.map { !$0.isEmpty && $0 == i.descriptorSha256.lowercased() } ?? false
         func make(_ title: String, _ detail: String, _ short: String, usb: Bool = false) -> SourceInfo {
-            SourceInfo(title: title, detail: detail, short: short, vendorId: i.vendorId, productId: i.productId, role: role, reportIDs: ids, isUSB: usb)
+            SourceInfo(touch: touch, title: title, detail: detail, short: short, vendorId: i.vendorId, productId: i.productId, role: role, reportIDs: ids,
+                       isUSB: usb)
         }
         if let usb = i.usbRead {
             return usb.isXInput ? make("Game pad", "Xbox protocol (XInput)", "XInput", usb: true)

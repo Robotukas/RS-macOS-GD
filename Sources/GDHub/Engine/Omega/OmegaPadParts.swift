@@ -69,9 +69,12 @@ final class OmegaPadParts: @unchecked Sendable {
         }
         let keys = KeyListReader(queue: queue, config: KeyListReader.Config(
             vendorId: identity.vendorId, productId: identity.productId, usagePage: read.keyList.usagePage, usage: read.keyList.usage,
-            keyListReportID: read.keyList.reportID, descriptorSHA256: read.keyList.descriptorSHA256, sources: GKeySources.derive(from: description)))
+            keyListReportID: read.keyList.reportID, descriptorSHA256: read.keyList.descriptorSHA256, sources: GKeySources.derive(from: description),
+            touch: read.keyList.touch))
         self.keys = keys
         keys.onKeys = { [unowned pad] reportID, bits, usages in pad.keys(reportID: reportID, bits: bits, usages: usages) }
+        keys.onTouch = { [unowned pad] sample in pad.touch(sample) }
+        pad.setTouch(layout: read.keyList.touch, buttons: description.touchControls.compactMap { description.touchButtons[$0] })
         keys.onOpenChanged = { [unowned pad, unowned keys] open in
             pad.keyboardLayoutKnown(keys.layoutKnown)
             pad.keyboardOpenChanged(open)
@@ -90,7 +93,10 @@ final class OmegaPadParts: @unchecked Sendable {
 
     /// The mirror's map for a plan: the factory mapping told which controls are buttons of their own now (a learned key's control, as a G-key).
     static func mirrorMap(_ description: DeviceDescription, _ plan: LearnedKeyPlan) -> InputMirrorMap {
-        InputMirrorMap(mapping: plan.applying(to: .default, extraControls: description.learnableExtraControls))
+        var m = ControlMapping.default
+        m.ownButtons = description.ownButtons(plan: plan)
+        m.extraControlIDs = description.ownExtraControls
+        return InputMirrorMap(mapping: m)
     }
 
     /// On the queue. The learned keys changed: the pad reads them as buttons from now on, and the mirror reports their controls.

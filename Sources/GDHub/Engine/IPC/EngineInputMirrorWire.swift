@@ -14,6 +14,10 @@ import Foundation
 //   position always arrives (the cap holds a change back, it never loses the position the stick rests at).
 // - A key of the controller's keyboard interface that no control owns (a key "Learn its key…" waits for, a modifier) is an edge with `usage` set and no
 //   control: it is for the app's Learn only and never reaches the pad.
+// - A finger on the touchpad (docs/plans/omega-plan.md, O7c) is an entry with `finger` set (1 or 2) and no control: putting it down (`down` true, with
+//   its position) and lifting it (`down` false) are edges, never dropped; sliding it is an analog entry (`down` nil, the position), capped with the
+//   sticks, and its last position always arrives. The positions are the DualSense's own units (x 0...1919, y 0...1079, y downward). The pad's click
+//   is the two halves' own buttons (`touchpad_left`, `touchpad_right`): ordinary edges.
 // - When a client subscribes while something is held, its first event says so (the same entries, stamped with the time of the subscription).
 
 /// One change of one control.
@@ -33,6 +37,9 @@ struct EngineInputEntry: Codable, Equatable, Sendable {
     /// Sent so that "Learn its key…" can see which key arrives; the entry's `control` is empty and `down` says pressed or let go. A G-key's key, and
     /// a learned control's, are those controls' own edges, never this.
     var usage: Int? = nil
+    /// A finger on the touchpad (1 or 2); `control` is then empty. `down` says it touched (true, with `x` and `y`) or lifted (false); with `down` nil it
+    /// slid to `x`, `y` (DualSense units).
+    var finger: Int? = nil
 
     static func edge(_ control: String, down: Bool, tNs: UInt64) -> EngineInputEntry {
         EngineInputEntry(control: control, tNs: tNs, down: down)
@@ -40,6 +47,14 @@ struct EngineInputEntry: Codable, Equatable, Sendable {
 
     static func usage(_ usage: Int, down: Bool, tNs: UInt64) -> EngineInputEntry {
         EngineInputEntry(control: "", tNs: tNs, down: down, usage: usage)
+    }
+
+    static func finger(_ n: Int, down: Bool, x: Int? = nil, y: Int? = nil, tNs: UInt64) -> EngineInputEntry {
+        EngineInputEntry(control: "", tNs: tNs, down: down, x: x, y: y, finger: n)
+    }
+
+    static func finger(_ n: Int, slidTo x: Int, _ y: Int, tNs: UInt64) -> EngineInputEntry {
+        EngineInputEntry(control: "", tNs: tNs, x: x, y: y, finger: n)
     }
 
     static func trigger(_ control: String, down: Bool?, value: Int, tNs: UInt64) -> EngineInputEntry {
@@ -51,7 +66,7 @@ struct EngineInputEntry: Codable, Equatable, Sendable {
     }
 
     /// True for the entries the cap never touches: everything but a stick position and a trigger moving short of its half.
-    var isEdge: Bool { x == nil && (value == nil || down != nil) }
+    var isEdge: Bool { finger != nil ? down != nil : x == nil && (value == nil || down != nil) }
 
     /// A key no control owns (`usage`), not a control's change.
     var isUnownedKey: Bool { usage != nil }
@@ -67,6 +82,8 @@ enum EngineInputMirrorLimits {
     /// A stick axis (of 32767) or a trigger (of 1023) has to move this much from what was last sent to be worth a message; the rest position
     /// and the ends of a trigger always are.
     static let stickBand = 256
+    /// A finger has to slide this far (of 1919 by 1079) from where it was last sent to be worth a message.
+    static let fingerBand = 6
     static let triggerBand = 8
 }
 
@@ -121,13 +138,19 @@ struct EngineInputLive: Equatable {
     var down: Set<String> = []
     var triggers: [String: Int] = [:]
     var sticks: [String: Position] = [:]
+    /// The fingers on the touchpad (1 or 2) and where they are, in the pad's units.
+    var fingers: [Int: Position] = [:]
     struct Position: Equatable { var x: Int; var y: Int }
 
-    var isNeutral: Bool { down.isEmpty && triggers.isEmpty && sticks.isEmpty }
+    var isNeutral: Bool { down.isEmpty && triggers.isEmpty && sticks.isEmpty && fingers.isEmpty }
 
     mutating func apply(_ entries: [EngineInputEntry]) {
         for e in entries {
             if e.isUnownedKey { continue }                       // a key no control owns lights nothing (Learn reads it)
+            if let n = e.finger {
+                if e.down == false { fingers[n] = nil } else if let x = e.x, let y = e.y { fingers[n] = Position(x: x, y: y) }
+                continue
+            }
             if let d = e.down {
                 if d { down.insert(e.control) } else { down.remove(e.control) }
             }

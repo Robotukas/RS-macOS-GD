@@ -53,13 +53,13 @@ final class ControlMappingTests: XCTestCase {
     }
 
     func testPadOutputStaysInStepWithPadItem() {
-        XCTAssertEqual(PadOutput.allCases.count, 17)
+        XCTAssertEqual(PadOutput.allCases.count, 18, "the 17 of the Envision's pad and the touchpad's click (O7c)")
         for item in PadItem.allCases {
             XCTAssertEqual(PadOutput(item).padItem, item)
         }
         for o in PadOutput.allCases {
-            if o.isTrigger {
-                XCTAssertNil(o.padItem)
+            if o.isTrigger || o == .touchpad {
+                XCTAssertNil(o.padItem, "a trigger is analog and the touchpad's click has no item of the driver's table")
             } else if let item = o.padItem {
                 XCTAssertEqual(PadOutput(item), o)
                 if o != .guide { XCTAssertEqual(item.layoutControlID, o.rawValue, "\(o) draws on its own control") }

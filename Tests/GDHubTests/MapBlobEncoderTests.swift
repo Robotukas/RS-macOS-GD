@@ -299,7 +299,7 @@ final class MapBlobEncoderTests: XCTestCase {
             XCTAssertEqual(MapBlobEncoder.controlWords[id], try XCTUnwrap(layout.control(id: id)).label, id)
         }
         // and the item names are the menu's
-        for output in PadOutput.allCases where output != .guide {
+        for output in PadOutput.allCases where output != .guide && output != .touchpad {      // the touchpad's click is the Omega's, not a drawing of the Envision's
             XCTAssertEqual(output.shortName, layout.control(id: output.rawValue)?.label, "\(output)")
         }
     }

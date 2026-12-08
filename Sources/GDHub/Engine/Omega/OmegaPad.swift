@@ -13,6 +13,13 @@ import os
 ///   button of its control, exactly as a G-key's digit is a G-key's: it joins the same key word (bits after the G-keys, `LearnedKeyPlan`), so
 ///   the gate, the arbiter, the mapping, `RemapLighting` and the mirror treat it as a G-key. A usage no learned key names and no G-key owns
 ///   (a key Learn is waiting for, a modifier) goes to the mirror only (`mirrorUsageSink`), never to the pad.
+/// - **The touchpad** (docs/plans/omega-plan.md, O7c): `touch` takes what the receiver's touch report says (`KeyListReader.onTouch`). The pad's own
+///   click is two frame buttons, one for each half (`setTouch`): the half is decided by finger 1's X at the click's down edge and the release
+///   lets go of that half (`TouchClickTracker`). They join the key word's bit positions, so the gate, the arbiter, the mapping, the lights and the
+///   mirror treat them as any button. The fingers ride the frame (`GamepadFrame.touch`) to the pad's touch fields. Both follow the key rules: a
+///   click change is activity, nothing reaches the pad unless both readers are open, the Xbox stream is live and this device drives, and every
+///   way the G-keys are let go of lets go of the fingers and the click. A finger alone is never activity (a thumb resting on the pad takes nothing
+///   over). The mirror sees both whoever drives.
 /// - The G-key bits are cleared when presence leaves active, when the keyboard interface goes away, when this device stops driving, and
 ///   on wake; only a fresh key-list report sets them again.
 /// - A frame reaches the pad (`deliver`) only while the arbiter says this device drives; a controller that does not drive fires no key,
@@ -58,6 +65,17 @@ final class OmegaPad: @unchecked Sendable {
     /// The frame button of each learned usage (`LearnedKeyPlan.buttonsByUsage`), and the keyboard-page usages the G-keys own.
     private var learnedButtons: [Int: Int] = [:]
     private var gUsages: Set<Int> = []
+    // The touchpad (O7c).
+    private var touchLayout: TouchLayout?
+    /// The frame button of each half of the pad, in the layout's order.
+    private var touchButtons: [Int] = []
+    /// What the receiver says, whoever drives (the mirror's): the click's half, its frame bits, the fingers.
+    private var tracker = TouchClickTracker()
+    private var observedClickWord: UInt32 = 0
+    private var observedTouch = PadTouch.none
+    /// What is in the pad's state (the driver's): the click's frame bits and the fingers.
+    private var clickWord: UInt32 = 0
+    private var heldTouch = PadTouch.none
     private var detector = ControllerActivityDetector()
     private var xinputOpen = false
     private var keyboardOpen = false
@@ -81,6 +99,8 @@ final class OmegaPad: @unchecked Sendable {
     private(set) var keyChanges: UInt64 = 0
     private(set) var droppedKeyChanges: UInt64 = 0
     private(set) var framesDelivered: UInt64 = 0
+    private(set) var touchChanges: UInt64 = 0
+    private(set) var droppedTouchChanges: UInt64 = 0
 
     init(id: String, displayName: String, queue: DispatchQueue?, arbiter: PadArbiter,
          clock: @escaping () -> UInt64 = LatencyMeter.nowNs) {
@@ -103,7 +123,8 @@ final class OmegaPad: @unchecked Sendable {
     /// The packet's frame with the G-key bits in buttons 12-16.
     var mergedFrame: GamepadFrame {
         var f = packetFrame
-        f.buttons |= keyWord << UInt32(GKeySources.firstButton - 1)
+        f.buttons |= (keyWord | clickWord) << UInt32(GKeySources.firstButton - 1)
+        f.touch = heldTouch
         return f
     }
 
@@ -128,7 +149,8 @@ final class OmegaPad: @unchecked Sendable {
     /// What the mirror reports: the last packet with the G-keys the key list says are down (whoever drives the pad).
     var mirrorFrame: GamepadFrame {
         var f = packetFrame
-        f.buttons |= observedWord << UInt32(GKeySources.firstButton - 1)
+        f.buttons |= (observedWord | observedClickWord) << UInt32(GKeySources.firstButton - 1)
+        f.touch = observedTouch
         return f
     }
 
@@ -170,7 +192,7 @@ final class OmegaPad: @unchecked Sendable {
 
     func keyboardOpenChanged(_ open: Bool) {
         keyboardOpen = open
-        if !open { clearKeys(deliverIfChanged: true); observe(clear: true) }
+        if !open { clearKeys(deliverIfChanged: true); observe(clear: true); clearObservedTouch() }
         updateArmed()
         onStatusChange?()
     }
@@ -199,6 +221,64 @@ final class OmegaPad: @unchecked Sendable {
         guard word != keyWord else { return }
         keyWord = word
         if gate.drives { framesDelivered &+= 1; deliver(mergedFrame, clock()) }
+    }
+
+    // MARK: The touchpad
+
+    /// The touchpad this pad reads (the description's layout) and the frame button of each of its halves, in the layout's order. Once, at build.
+    func setTouch(layout: TouchLayout?, buttons: [Int]) {
+        touchLayout = layout
+        touchButtons = buttons
+        tracker.reset()
+        observedClickWord = 0
+        observedTouch = .none
+        clickWord = 0
+        heldTouch = .none
+    }
+
+    /// What the touch report says now (called when a byte that matters changed). Never delivers anything to a pad this device does not drive.
+    func touch(_ s: TouchSample) {
+        guard let layout = touchLayout, touchButtons.count == layout.click.halves.count else { return }
+        touchChanges &+= 1
+        _ = tracker.step(s, layout: layout)
+        let newClick = clickBits(of: tracker.half)
+        let newTouch = layout.padTouch(s)
+        // The mirror sees the pad whoever drives.
+        let seen = newClick != observedClickWord || newTouch != observedTouch
+        observedClickWord = newClick
+        observedTouch = newTouch
+        if let mirrorSink, seen { mirrorSink(mirrorFrame, clock()) }
+        guard xinputOpen, keyboardOpen, presence.status == .active else { droppedTouchChanges &+= 1; return }
+        if newClick != clickWord { arbiter.activity(id) }                 // a click change is activity: the last pressed drives
+        guard gate.drives else { droppedTouchChanges &+= 1; return }
+        guard newClick != clickWord || newTouch != heldTouch else { return }
+        clickWord = newClick
+        heldTouch = newTouch
+        framesDelivered &+= 1
+        deliver(mergedFrame, clock())
+    }
+
+    /// The frame bit (relative to G1's button) of the half that is down, 0 when none is.
+    private func clickBits(of half: Int?) -> UInt32 {
+        guard let half, half < touchButtons.count else { return 0 }
+        return 1 << UInt32(touchButtons[half] - GKeySources.firstButton)
+    }
+
+    /// This device became the driver: what is on its pad now (a finger resting on it) is the pad's from now on, not only what moves next.
+    private func adoptTouch() {
+        guard touchLayout != nil, xinputOpen, keyboardOpen, presence.status == .active, gate.drives, observedTouch != heldTouch else { return }
+        heldTouch = observedTouch
+        framesDelivered &+= 1
+        deliver(mergedFrame, clock())
+    }
+
+    /// The receiver's touch is gone (its interface closed): nothing is touched and nothing is clicked.
+    private func clearObservedTouch() {
+        tracker.reset()
+        let was = observedClickWord != 0 || !observedTouch.isEmpty
+        observedClickWord = 0
+        observedTouch = .none
+        if let mirrorSink, was { mirrorSink(mirrorFrame, clock()) }
     }
 
     /// One decoded key-list (or factory Consumer) report: the G-keys it says are down, and every keyboard-page usage that is down (a learned
@@ -255,6 +335,7 @@ final class OmegaPad: @unchecked Sendable {
     /// The arbiter changed the driver (called by the engine's effects): this device lost the pad, so no G-key stays held in its state.
     func driverChanged(from: String?, to: String?) {
         if from == id, to != id { clearKeys(deliverIfChanged: false) }
+        if to == id, from != id { adoptTouch() }
         onStatusChange?()
     }
 
@@ -302,9 +383,11 @@ final class OmegaPad: @unchecked Sendable {
     }
 
     private func clearKeys(deliverIfChanged: Bool) {
-        let had = keyWord != 0
+        let had = keyWord != 0 || clickWord != 0 || !heldTouch.isEmpty
         reportKeys = [:]
         keyWord = 0
+        clickWord = 0                                               // the pad's click and fingers let go with the keys
+        heldTouch = .none
         if had, deliverIfChanged, gate.drives { deliver(mergedFrame, clock()) }
     }
 

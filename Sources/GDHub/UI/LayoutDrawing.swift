@@ -177,6 +177,9 @@ struct LayoutSideView: View {
                             .allowsHitTesting(false)
                             .position(x: frame.midX, y: frame.midY)
                     }
+                    // A finger on the touchpad (O7c): a dot over the pad, as a stick's, one for each finger.
+                    LayoutFingerDots(press: press, controls: controls, layout: layout, zoneGeometry: zoneGeometry, view: view)
+                        .allowsHitTesting(false)
                     // Mapping on: a click on the button itself opens the same menu (or note) as its label. Under the labels.
                     if let mapping, mapping.isMapping {
                         ForEach(controls) { c in
@@ -195,6 +198,42 @@ struct LayoutSideView: View {
                 }
             }
             .aspectRatio(info.aspectRatio * framedFraction / heightFraction, contentMode: .fit)
+        }
+    }
+}
+
+/// The dots of the fingers on a touchpad (docs/plans/omega-plan.md, O7c), drawn as a stick's dot is (orange, a thin dark ring): each finger at its place
+/// over the area the pad's zones cover together (`PressLighting.fingerPad`), on the view that has them. Nothing is drawn without a finger.
+struct LayoutFingerDots: View {
+    let press: PressLighting
+    let controls: [ControlLayout.Control]
+    let layout: ControlLayout
+    let zoneGeometry: [String: ZoneGeometry]
+    let view: ViewGeometry
+
+    /// The rectangle the pad's zones cover together on this view, nil when none of them is drawn here.
+    static func padRect(_ ids: [String], controls: [ControlLayout.Control], layout: ControlLayout, zoneGeometry: [String: ZoneGeometry],
+                        view: ViewGeometry) -> CGRect? {
+        var rect: CGRect?
+        for c in controls where ids.contains(c.id) {
+            let f = ZoneDrawing.hotspotFrame(ZoneDrawing.geometry(of: c, layout: layout, cache: zoneGeometry), in: view)
+            rect = rect.map { $0.union(f) } ?? f
+        }
+        return rect
+    }
+
+    var body: some View {
+        if !press.fingers.isEmpty, let pad = Self.padRect(press.fingerPad, controls: controls, layout: layout, zoneGeometry: zoneGeometry, view: view) {
+            let d = min(pad.width, pad.height) * 0.28
+            ForEach(press.fingers.keys.sorted(), id: \.self) { n in
+                let p = press.fingers[n] ?? .zero
+                Circle()
+                    .fill(Color.orange)
+                    .overlay(Circle().stroke(Color.black.opacity(0.5), lineWidth: 0.5))
+                    .frame(width: d, height: d)
+                    .position(x: pad.minX + p.x * pad.width, y: pad.minY + p.y * pad.height)
+                    .accessibilityIdentifier("listed.finger.\(n)")
+            }
         }
     }
 }

@@ -262,7 +262,7 @@ final class GDHubXlateParityTests: XCTestCase {
 
     func testPadStateConversionIsExact() {
         for raw in 0...UInt16.max {
-            let b = PadButtons(rawValue: raw)
+            let b = PadButtons(rawValue: UInt32(raw))
             XCTAssertEqual(XlateCore.padButtons(XlateCore.itemBits(b)), b, "buttons \(raw)")
         }
         let s = PadState(buttons: [.a, .dpadLeft, .guide], lx: -0.25, ly: 0.125, rx: 1, ry: -1, lt: 0.5, rt: 1)

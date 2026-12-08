@@ -201,6 +201,7 @@ private struct ListedMappedDrawing: View {
         LayoutDrawingView(layout: layout, zoneGeometry: zoneGeometry, overlay: overlay, tab: tab,
                           mapping: ListedMappingDrawing(model: model, presenter: presenter, mapping: model.mapping, isMapping: model.isRemapping,
                                                         selected: model.remapMenuControl),
-                          press: press.lighting(mapping: model.mapping, controls: layout.controls, developerRun: developerRun))
+                          press: press.lighting(mapping: model.mapping, controls: layout.controls, developerRun: developerRun,
+                                                touch: model.description.touchLayout))
     }
 }

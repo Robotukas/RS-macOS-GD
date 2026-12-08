@@ -258,7 +258,7 @@ final class RemapMenuTests: XCTestCase {
             case "lt": expected = [.pad(.rt)]
             case "rt": expected = [.pad(.lt)]
             // A paddle or SAX key: every pick but Controller's profile needs the echo hidden, which this driver version cannot do.
-            case _ where sixIDs.contains(id): expected = Set(PadOutput.allCases.map { ControlOutput.pad($0) } + [.nothing])
+            case _ where sixIDs.contains(id): expected = Set(PadOutput.allCases.filter { $0 != .touchpad }.map { ControlOutput.pad($0) } + [.nothing])      // the Envision's menu never offers the touchpad click
             default: expected = [.pad(.lt), .pad(.rt)]       // a button cannot pull a trigger in this driver version
             }
             XCTAssertEqual(marked, expected, id)

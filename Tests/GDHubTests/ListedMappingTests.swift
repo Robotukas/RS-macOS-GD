@@ -55,10 +55,8 @@ final class ListedMappingTests: XCTestCase {
             XCTAssertEqual(n.lines, ["\(control(id).label): copies another button now (the controller's own profile decides which). Give it a key in SCUF's app, then Learn its key."])
         }
         for id in ["touchpad_left", "touchpad_right"] {
-            guard case .note(let n)? = roles.role(of: id) else { return XCTFail("\(id) has no note") }
-            XCTAssertEqual(n.kind, .sameSignal(as: "view"))
-            XCTAssertNil(n.learn, "the touchpad's halves are told apart by report 0x02, built separately: today's note, no Learn")
-            XCTAssertEqual(n.lines, ["\(control(id).label): in the PC position its click is the same signal as Create. Map Create."])
+            // O7c (mockup D v3): report 0x02 gives the halves a signal of their own, so they have the full menu and no note.
+            XCTAssertEqual(roles.role(of: id), .mappable, id)
         }
         guard case .note(let p)? = roles.role(of: "profile") else { return XCTFail("Profile has no note") }
         XCTAssertEqual(p.kind, .unseen)
@@ -89,8 +87,10 @@ final class ListedMappingTests: XCTestCase {
 
     private func menu(_ id: String, mapping: ControlMapping = .default, names: PadButtonNames? = nil, developer: Bool = false) -> [RemapMenuItemSpec] {
         let roles = ListedControlRoles(description: omega, layout: layout)
-        return ListedRemapMenuModel(control: control(id), role: roles.role(of: id)!, mapping: mapping, names: names ?? omega.padButtonNames,
-                                    ownFunctionKey: roles.ownFunctionKeys[id]).itemSpecs()
+        var model = ListedRemapMenuModel(control: control(id), role: roles.role(of: id)!, mapping: mapping, names: names ?? omega.padButtonNames,
+                                         ownFunctionKey: roles.ownFunctionKeys[id])
+        model.touchHalf = omega.touchHalf(of: id)?.word
+        return model.itemSpecs()
     }
 
     private func titles(_ specs: [RemapMenuItemSpec]) -> [String] { specs.filter { $0.kind == .submenu || $0.kind == .entry || $0.kind == .reset }.map(\.title) }
@@ -108,7 +108,7 @@ final class ListedMappingTests: XCTestCase {
         let specs = menu("a")
         let controller = specs.first { $0.title == "Controller" }!
         let names = controller.children.filter { $0.kind == .entry }.map(\.title)
-        XCTAssertEqual(names, ["✕ Cross", "○ Circle", "□ Square", "△ Triangle", "L1", "R1", "L2", "R2", "L3", "R3", "Create", "Options", "PS",
+        XCTAssertEqual(names, ["✕ Cross", "○ Circle", "□ Square", "△ Triangle", "L1", "R1", "L2", "R2", "L3", "R3", "Create", "Options", "PS", "Touchpad click",
                                "D-pad up", "D-pad down", "D-pad left", "D-pad right"])
         let picks = controller.children.compactMap(\.pick)
         XCTAssertTrue(picks.contains(.output(.pad(.a))), "✕ stores the neutral id a")
@@ -162,7 +162,7 @@ final class ListedMappingTests: XCTestCase {
     }
 
     func testANoteIsAHeaderAndItsWordsAndNothingToPick() {
-        for id in ["paddle_outer_left", "sax_left", "touchpad_left", "profile"] {
+        for id in ["paddle_outer_left", "sax_left", "profile"] {
             let specs = menu(id)
             XCTAssertEqual(specs.first?.title, control(id).label)
             XCTAssertTrue(specs.dropFirst().allSatisfy { $0.kind == .footer && $0.pick == nil }, id)
@@ -170,7 +170,7 @@ final class ListedMappingTests: XCTestCase {
         }
         XCTAssertEqual(menu("profile").dropFirst().map(\.title), ["Profile: GDHub cannot see this button."])
         XCTAssertEqual(menu("paddle_inner_right").dropFirst().count, 1, "its note; Learn is offered only where the page can run it (ListedLearnTests)")
-        XCTAssertEqual(menu("touchpad_right").dropFirst().map(\.title), ["Touchpad right: in the PC position its click is the same signal as Create. Map Create."])
+        XCTAssertEqual(menu("touchpad_right").first?.title, "Touchpad right (the click on the right half)", "O7c: the touchpad's halves have the full menu")
     }
 
     func testASticksMenuIsTheEnvisionsStickMenu() {
@@ -195,7 +195,7 @@ final class ListedMappingTests: XCTestCase {
         XCTAssertEqual(g1.items.map(\.title).filter { !$0.isEmpty }, ["G1 (sends the key 1 now)", "Controller", "Keyboard", "Mouse", "Media", "Nothing",
                                                                       "As the controller sends it (types 1)"])
         for name in ["Controller", "Keyboard", "Mouse", "Media"] { XCTAssertNotNil(g1.items.first { $0.title == name }?.submenu, name) }
-        XCTAssertEqual(g1.items.first { $0.title == "Controller" }?.submenu?.items.filter { !$0.isSeparatorItem }.count, 17)
+        XCTAssertEqual(g1.items.first { $0.title == "Controller" }?.submenu?.items.filter { !$0.isSeparatorItem }.count, 18, "the 17 and the touchpad click")
         let note = RemapNSMenuBuilder.menu(for: menu("paddle_outer_left"), target: target)
         XCTAssertEqual(note.items.count, 2, "its name and its words, nothing to pick (no Learn row without a mirror)")
         XCTAssertTrue(note.items.allSatisfy { !$0.isEnabled })

@@ -12,6 +12,7 @@ final class OmegaLearnedKeysTests: XCTestCase {
     private let desc: DeviceDescription = {
         var d = DeviceRegistry.all.first { $0.id == "omega" }!
         d.learnableControls = (d.learnableControls ?? []) + [["touchpad_left", "touchpad_right"]]
+        d.engineRead?.keyList.touch = nil           // O7c reads the halves from the touch report; this tests the generic shared-key mechanism without it
         return d
     }()
 

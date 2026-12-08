@@ -93,6 +93,9 @@ struct DeviceEngineRead: Codable, Equatable, Sendable {
         var reportID: Int
         /// Lowercase hex SHA-256 of the keyboard interface's report descriptor: the key list is decoded only when it matches.
         var descriptorSHA256: String
+        /// The touchpad the same interface reports (docs/plans/omega-plan.md, O7c), under the same pinned descriptor: where its bytes are, its
+        /// ranges, its click and the halves of the pad. nil: no touchpad is read. A descriptor that is not the pinned one decodes no touch either.
+        var touch: TouchLayout? = nil
     }
 }
 
@@ -177,6 +180,41 @@ struct DeviceDescription: Codable, Equatable, Sendable {
     /// (`ControlMapping.extraControlIDs`).
     var learnableExtraControls: [String] { learnableGroups.flatMap { $0 }.filter { !ControlMapping.remappableIDs.contains($0) } }
 
+    // MARK: The touchpad (O7c)
+
+    /// The touchpad the engine reads from the receiver's keyboard interface, or nil.
+    var touchLayout: TouchLayout? { engineRead?.keyList.touch }
+
+    /// The half of the touchpad `control` is, or nil.
+    func touchHalf(of control: String) -> TouchLayout.Half? { touchLayout?.click.halves.first { $0.control == control } }
+
+    /// The controls of the touchpad's halves, left to right (empty without a touchpad).
+    var touchControls: [String] { touchLayout?.halfControls ?? [] }
+
+    /// The frame button of each touchpad half: the buttons after the learnable groups' (`LearnedKeyPlan.firstButton` + the group count), so a
+    /// key learned later never moves a half and a half never moves a key. Empty without a touchpad.
+    var touchButtons: [String: Int] {
+        var out: [String: Int] = [:]
+        for (i, c) in touchControls.enumerated() { out[c] = LearnedKeyPlan.firstButton + learnableGroups.count + i }
+        return out
+    }
+
+    /// What each touchpad half sends until a profile maps it: the pad's touchpad click (`TouchLayout.Click.output`). The mapping's own defaults.
+    var ownDefaultOutputs: [String: ControlOutput] {
+        guard let click = touchLayout?.click, let output = PadOutput(rawValue: click.output) else { return [:] }
+        return Dictionary(uniqueKeysWithValues: click.halves.map { ($0.control, ControlOutput.pad(output)) })
+    }
+
+    /// The frame buttons of this controller's controls of their own: the learned keys' (`plan`) and the touchpad's halves.
+    func ownButtons(plan: LearnedKeyPlan) -> [String: Int] { plan.ownButtons.merging(touchButtons) { a, _ in a } }
+
+    /// Control ids beyond the Envision's lists that this controller's profiles may map: the learnable controls and the touchpad's halves.
+    var ownExtraControls: [String] {
+        var out = learnableExtraControls
+        for c in touchControls where !ControlMapping.remappableIDs.contains(c) && !out.contains(c) { out.append(c) }
+        return out
+    }
+
     /// The device has a vendor control channel (see `DeviceCapabilities`).
     var hasControlChannel: Bool { capabilities?.controlChannel ?? false }
 
@@ -220,6 +258,14 @@ struct DeviceDescription: Codable, Equatable, Sendable {
             if Set(all).count != all.count { return "a control is in two learnable groups" }
             if all.contains(where: { (ownFunctionControls ?? []).contains($0) }) { return "a learnable control is also an own-function control" }
             if learnableGroups.count > LearnedKeyPlan.maxGroups { return "too many learnable groups" }
+        }
+        if let touch = touchLayout {
+            if let why = touch.problem { return why }
+            if learnableGroups.count + touch.click.halves.count > LearnedKeyPlan.maxGroups { return "too many controls with a frame button of their own" }
+            let own = Set(touch.halfControls)
+            if learnableGroups.flatMap({ $0 }).contains(where: own.contains) || (ownFunctionControls ?? []).contains(where: own.contains) {
+                return "a touchpad half is also a learnable or own-function control"
+            }
         }
         return nil
     }

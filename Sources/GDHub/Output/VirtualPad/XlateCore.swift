@@ -119,7 +119,7 @@ final class XlateCore {
     }
 
     static func padButtons(_ bits: UInt32) -> PadButtons {
-        var b = PadButtons(rawValue: UInt16(bits & 0x7FF))
+        var b = PadButtons(rawValue: bits & 0x7FF)
         if bits & (1 << 11) != 0 { b.insert(.dpadUp) }
         if bits & (1 << 12) != 0 { b.insert(.dpadRight) }
         if bits & (1 << 13) != 0 { b.insert(.dpadDown) }

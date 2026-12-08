@@ -16,13 +16,17 @@ struct ProfileComposer: Equatable, Sendable {
     /// carries them (docs/plans/omega-plan.md, O7b). Empty for the Envision.
     var ownButtons: [String: Int]
     var extraControls: [String]
+    /// What each control with a pad output of its own sends until mapped (the touchpad's halves, O7c): also the controller's, not a profile's.
+    var ownDefaults: [String: ControlOutput]
 
-    init(shared: ControlMapping, profiles: ProfilesFile, activeID: String? = nil, ownButtons: [String: Int] = [:], extraControls: [String] = []) {
+    init(shared: ControlMapping, profiles: ProfilesFile, activeID: String? = nil, ownButtons: [String: Int] = [:], extraControls: [String] = [],
+         ownDefaults: [String: ControlOutput] = [:]) {
         self.shared = shared
         self.profiles = profiles
         self.activeID = activeID
         self.ownButtons = ownButtons
         self.extraControls = extraControls
+        self.ownDefaults = ownDefaults
     }
 
     /// The profile in force.
@@ -37,6 +41,7 @@ struct ProfileComposer: Equatable, Sendable {
         var m = Self.compose(shared: shared, profile: active)
         m.ownButtons = ownButtons
         m.extraControlIDs = extraControls
+        m.ownDefaults = ownDefaults
         return m
     }
 

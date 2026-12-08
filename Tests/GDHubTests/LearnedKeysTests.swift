@@ -23,12 +23,16 @@ final class LearnedKeysTests: XCTestCase {
 
     // MARK: The description
 
-    func testTheDescriptionListsTheLearnableControlsInGroupsAndTheTouchpadsHalvesShareOne() {
+    func testTheDescriptionListsTheLearnableControlsInGroupsAndTheTouchpadsHalvesShareOne() throws {
         XCTAssertEqual(groups, [["paddle_outer_left"], ["paddle_inner_left"], ["paddle_inner_right"], ["paddle_outer_right"],
                                 ["sax_left"], ["sax_right"]], "the four paddles and the two side buttons; the touchpad is not learnable (its halves come from report 0x02)")
         XCTAssertNil(omega.learnableGroup(of: "touchpad_right"))
         var shared = omega
         shared.learnableControls = sharedGroups
+        XCTAssertNotNil(shared.problem, "O7c: the touchpad's halves are the touch report's, so they cannot also be learned")
+        var read = try XCTUnwrap(shared.engineRead)
+        read.keyList.touch = nil                                 // the mechanism is generic: a description without the touch report may learn a pair
+        shared.engineRead = read
         XCTAssertNil(shared.problem)
         XCTAssertEqual(shared.learnableGroup(of: "touchpad_right"), ["touchpad_left", "touchpad_right"], "a group of two shares a key")
         XCTAssertEqual(shared.learnableExtraControls, ["touchpad_left", "touchpad_right"])

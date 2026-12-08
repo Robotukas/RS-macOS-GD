@@ -119,7 +119,8 @@ final class ListedMappingModel: ObservableObject {
         profiles = own
         activeProfileID = stores.state.load().active
         mapping = ProfileComposer(shared: shared, profiles: own, activeID: stores.state.load().active,
-                                  ownButtons: plan.ownButtons, extraControls: description.learnableExtraControls).composed()
+                                  ownButtons: description.ownButtons(plan: plan), extraControls: description.ownExtraControls,
+                                  ownDefaults: description.ownDefaultOutputs).composed()
     }
 
     /// This controller's view of the library, or its Default made in memory (the engine's `EngineProfiles.inMemoryDefaultID`).
@@ -181,7 +182,8 @@ final class ListedMappingModel: ObservableObject {
     /// control ids.
     private func composer(profiles file: ProfilesFile) -> ProfileComposer {
         ProfileComposer(shared: sharedMapping, profiles: file, activeID: activeProfileID,
-                        ownButtons: plan.ownButtons, extraControls: description.learnableExtraControls)
+                        ownButtons: description.ownButtons(plan: plan), extraControls: description.ownExtraControls,
+                        ownDefaults: description.ownDefaultOutputs)
     }
 
     // MARK: Modes
@@ -209,12 +211,13 @@ final class ListedMappingModel: ObservableObject {
         guard !displayOnly, roles.role(of: id) != nil else { return }
         learnHint = nil
         let own = description.keyControls
+        let defaults = description.ownDefaultOutputs
         // The controls that share one key (the touchpad's halves) are one button to the controller: a pick is made for all of them.
         let ids = description.learnableGroup(of: id) ?? [id]
         _ = editProfiles { file in
             let active = self.activeID(in: file)
             guard var outputs = file.profile(id: active)?.outputs else { return false }
-            for c in ids { outputs = Self.outputs(applying: output, to: c, in: outputs, ownFunction: own) }
+            for c in ids { outputs = Self.outputs(applying: output, to: c, in: outputs, ownFunction: own, ownDefaults: defaults) }
             return file.setOutputs(outputs, for: active)
         }
     }
@@ -235,8 +238,15 @@ final class ListedMappingModel: ObservableObject {
     /// The outputs after a pick: a control with a key of its own keeps any pick (Nothing included: it is mapped, so its key is off), and the
     /// controller's own function is the absence of an entry; every other control follows `ControlMapping.setOutput` (a pick equal to its default
     /// clears the remap).
-    static func outputs(applying output: ControlOutput, to id: String, in outputs: [String: ControlOutput], ownFunction: Set<String>) -> [String: ControlOutput] {
+    static func outputs(applying output: ControlOutput, to id: String, in outputs: [String: ControlOutput], ownFunction: Set<String>,
+                        ownDefaults: [String: ControlOutput] = [:]) -> [String: ControlOutput] {
         var out = outputs
+        // A touchpad half sends a pad output of its own until mapped: Nothing is a pick, and so is any other output; the pick equal to what it sends
+        // anyway (the touchpad click) is the absence of one.
+        if let d = ownDefaults[id] {
+            if output == .builtIn || output == d { out[id] = nil } else if ControlSet.acceptsOnOwnDefaultControl(output) { out[id] = output }
+            return out
+        }
         if ownFunction.contains(id) {
             if output == .builtIn { out[id] = nil } else if ControlSet.acceptsOnOwnFunctionControl(output) { out[id] = output }
             return out
@@ -424,6 +434,7 @@ extension ListedMappingModel: RemapHosting {
         var menu = ListedRemapMenuModel(control: control, role: role, mapping: mapping, names: names, ownFunctionKey: roles.ownFunctionKeys[control.id],
                                         keysAllowed: keysNeedNoPermission, recentKeys: recentKeys)
         menu.learnable = description.learnableGroup(of: control.id) != nil
+        menu.touchHalf = description.touchHalf(of: control.id)?.word
         menu.canLearn = canLearn
         return menu.itemSpecs()
     }
@@ -433,6 +444,14 @@ extension ListedMappingModel: RemapHosting {
         var label = RemapLabel(label: control.label, id: control.id, mapping: mapping, mode: isRemapping ? .mapping : .live, kind: control.kind,
                                names: names, ownFunction: roles.ownFunctionKeys)
         if case .note(let note)? = roles.role(of: control.id) { label.tooltip = note.tooltip }
+        if let touch = description.touchLayout, let half = description.touchHalf(of: control.id), !mapping.isRemapped(control.id) {
+            // A half of the touchpad until it is mapped: what it sends, where the finger decides it, and what has to be on in the controller's app.
+            var words = "\(control.label) sends: its own click"
+            if case .pad(let p) = mapping.defaultOutput(control.id) { words = "\(control.label) sends: the \(names.menu(p).lowercased())" }
+            words += " (as the controller sends it; a click with your finger on the \(half.word) half)."
+            if let setting = touch.setting { words += " Needs \"\(setting)\" on in \(description.vendorApp ?? "the controller's own app")." }
+            label.tooltip = words
+        }
         return label
     }
 }

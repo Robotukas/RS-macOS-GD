@@ -7,16 +7,21 @@ struct PressLighting: Equatable {
     var levels: [String: RemapLighting.Level] = [:]
     var sticks: [String: CGPoint] = [:]
     var triggers: [String: Double] = [:]
+    /// The fingers on the touchpad (docs/plans/omega-plan.md, O7c): finger 1 or 2 -> where it is on the pad, each axis 0...1 (x from the left, y from
+    /// the top). Drawn as a dot over the pad, the area the controls named in `fingerPad` (the touchpad's halves) cover together.
+    var fingers: [Int: CGPoint] = [:]
+    var fingerPad: [String] = []
 
     static let none = PressLighting()
-    var isEmpty: Bool { levels.isEmpty && sticks.isEmpty && triggers.isEmpty }
+    var isEmpty: Bool { levels.isEmpty && sticks.isEmpty && triggers.isEmpty && fingers.isEmpty }
 
     /// The lighting of `live` under `mapping` (the page's own: with its remaps, so a control sent to another item lights that control too, as
     /// on the Envision's page).
     /// - Parameter alone: Developer mode is on, which keeps its own overlay and draws no linked (`ControllerView.lightLevels`).
     /// - Parameter shown: the mirror is up: a stick's dot is drawn (at rest in the middle) as the Envision draws it; without the mirror nothing is.
+    /// - Parameter touch: the controller's touchpad (its description's layout), which says where a finger's position goes on the pad's drawing.
     static func make(live: EngineInputLive, shown: Bool, mapping: ControlMapping, controls: [ControlLayout.Control], alone: Bool,
-                     sources: [PadOutput: [String]]? = nil) -> PressLighting {
+                     sources: [PadOutput: [String]]? = nil, touch: TouchLayout? = nil) -> PressLighting {
         guard shown else { return .none }
         let frame = live.frame(ownButtons: mapping.ownButtons)          // a learned control is the frame button it is in the page's own mapping
         var all = RemapLighting.levels(frame: frame, mapping: mapping, controls: controls, sources: sources)
@@ -25,6 +30,12 @@ struct PressLighting: Equatable {
         for c in controls {
             if c.kind == .stick, let p = mapping.stickPosition(c.id, frame) { out.sticks[c.id] = p }
             if c.kind == .trigger, let v = mapping.triggerValue(c.id, frame) { out.triggers[c.id] = v }
+        }
+        if let touch {
+            out.fingerPad = touch.halfControls
+            for (n, p) in live.fingers {
+                out.fingers[n] = CGPoint(x: max(0, min(1, Double(p.x) / Double(touch.maxX))), y: max(0, min(1, Double(p.y) / Double(touch.maxY))))
+            }
         }
         return out
     }
@@ -55,7 +66,7 @@ final class ListedPressLights: ObservableObject {
         if !live.isNeutral { live = EngineInputLive() }
     }
 
-    func lighting(mapping: ControlMapping, controls: [ControlLayout.Control], developerRun: Bool) -> PressLighting {
-        PressLighting.make(live: live, shown: isUp, mapping: mapping, controls: controls, alone: developerRun)
+    func lighting(mapping: ControlMapping, controls: [ControlLayout.Control], developerRun: Bool, touch: TouchLayout? = nil) -> PressLighting {
+        PressLighting.make(live: live, shown: isUp, mapping: mapping, controls: controls, alone: developerRun, touch: touch)
     }
 }

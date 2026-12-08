@@ -251,6 +251,8 @@ enum MapBlobEncoder {
     static func table(_ m: ControlMapping, identity: PadIdentity, spec: [UInt8], revision: UInt32,
                       axisDeadband: Double = 0.002, triggerDeadband: Double = 0.002) throws -> GDHMTable {
         if let why = remapLimitInWords(m) { throw Failure.unsupported(why) }
+        // The touchpad's click (O7c) has no item in GDHM v1: GDHub's own mapper sends it.
+        if !m.sources(of: .touchpad).isEmpty { throw Failure.unsupported("the touchpad click is sent by GDHub, not the driver") }
         guard supportsLayout(of: identity) else {
             throw Failure.unsupported("pad layout \(identity.id) has no GDHM placements")
         }

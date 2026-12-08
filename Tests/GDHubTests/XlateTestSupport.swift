@@ -174,7 +174,7 @@ enum XlateFixtures {
             case 0: return .nothing
             case 1 where id == "g2" || id == "g3" || id == "g4": return .builtIn
             case 2, 3, 4: return .pad(rng.pick([.lt, .rt]))
-            default: return .pad(rng.pick(PadOutput.allCases))
+            default: return .pad(rng.pick(PadOutput.allCases.filter { $0 != .touchpad }))      // the Envision's 17 outputs: the pinned draws stay what they were
             }
         }
         func apply(_ picks: [(String, ControlOutput)]) {

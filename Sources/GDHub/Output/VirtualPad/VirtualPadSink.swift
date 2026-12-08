@@ -197,7 +197,7 @@ final class VirtualPadSink: @unchecked Sendable {
     private struct XlateCache { var mapping: ControlMapping; var identityID: String; var core: XlateCore? }
     private var xlateCache: XlateCache?
     /// Queue-confined: the Swift mapper's sources table for the remaps last seen (`ControlMapping.sourcesByOutput`).
-    private var swiftSources: (outputs: [String: ControlOutput], table: [PadOutput: [String]])?
+    private var swiftSources: (outputs: [String: ControlOutput], own: [String], table: [PadOutput: [String]])?
     private var xlateRevision: UInt32 = 0
     private var xlateNote: String
     private var generation = 0                          // invalidates delayed create/retry closures
@@ -742,14 +742,17 @@ final class VirtualPadSink: @unchecked Sendable {
     func handle(frame raw: GamepadFrame, mapping: ControlMapping, word: UInt32 = 0, stamp: LatencyStamp? = nil) {
         dispatchPrecondition(condition: .onQueue(queue))
         guard created, !isPatternRunning, !driverDrives else { return }
-        let frame = EchoFilter.apply(word, to: raw)
+        var frame = EchoFilter.apply(word, to: raw)
+        // The fingers reach only a pad whose report has touch fields (a DualSense's); any other identity drops them here, so a finger moving
+        // costs it nothing (the frame equals what it was without them).
+        if !frame.touch.isEmpty, createdIdentity?.supportsTouch != true { frame.touch = .none }
         if let core = xlateCore(for: mapping) {
             let pad = core.eval(frame)                  // already snapped by the C core
             let same = lastSentState.map { core.unchanged(pad, XlateCore.pad(from: $0)) } ?? false
             deliver(XlateCore.state(from: pad), unchanged: same, core: core, stamp: stamp)
         } else {
-            if swiftSources?.outputs != mapping.outputs {      // rebuilt only when the remaps change, not per frame
-                swiftSources = (mapping.outputs, mapping.sourcesByOutput())
+            if swiftSources?.outputs != mapping.outputs || swiftSources?.own != mapping.extraControlIDs {      // rebuilt only when the remaps change, not per frame
+                swiftSources = (mapping.outputs, mapping.extraControlIDs, mapping.sourcesByOutput())
             }
             submit(state: PassthroughPadMapper.padState(frame, mapping, sources: swiftSources!.table), stamp: stamp)
         }
@@ -786,7 +789,9 @@ final class VirtualPadSink: @unchecked Sendable {
     /// Delivers `state` subject to the deadband, the rate cap and send-on-change.
     func submit(state raw: PadState, stamp: LatencyStamp? = nil) {
         dispatchPrecondition(condition: .onQueue(queue))
-        guard created, createdIdentity != nil else { return }
+        guard created, let identity = createdIdentity else { return }
+        var raw = raw
+        if !identity.supportsTouch { raw.touch = .none }
         let s = snapped(raw)
         deliver(s, unchanged: lastSentState.map { unchanged(s, $0) } ?? false, core: nil, stamp: stamp)
     }
@@ -957,7 +962,7 @@ final class VirtualPadSink: @unchecked Sendable {
             if abs(a) >= 1 { return false }
             return abs(a - b) < db
         }
-        return s.buttons == last.buttons
+        return s.buttons == last.buttons && s.touch == last.touch
             && same(s.lx, last.lx, ad) && same(s.ly, last.ly, ad)
             && same(s.rx, last.rx, ad) && same(s.ry, last.ry, ad)
             && same(s.lt, last.lt, td) && same(s.rt, last.rt, td)

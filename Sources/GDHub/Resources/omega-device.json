@@ -29,7 +29,25 @@
     "xinputInterface": { "class": 255, "subclass": 93, "protocol": 1 },
     "xinputPacketBytes": 32,
     "xinputInterfaceNumber": 5,
-    "keyList": { "usagePage": 1, "usage": 6, "reportID": 1, "descriptorSHA256": "025aa60fd931e9a847a8cc0bd091136e55a541eda4f93cae7c956a811251ae20" }
+    "keyList": {
+      "usagePage": 1, "usage": 6, "reportID": 1, "descriptorSHA256": "025aa60fd931e9a847a8cc0bd091136e55a541eda4f93cae7c956a811251ae20",
+      "touch": {
+        "reportID": 2,
+        "length": 15,
+        "fingers": [ { "flags": 1, "x": 2, "y": 4 }, { "flags": 6, "x": 7, "y": 9 } ],
+        "activeBits": [0, 1],
+        "contactShift": 2,
+        "contactBits": 3,
+        "maxX": 1919,
+        "maxY": 1079,
+        "click": {
+          "byte": 14, "bit": 0, "output": "touchpad",
+          "halves": [ { "control": "touchpad_left", "word": "left" }, { "control": "touchpad_right", "word": "right" } ]
+        },
+        "ignore": [11, 12, 13],
+        "setting": "Mobile Settings"
+      }
+    }
   },
   "signals": [
     {
@@ -87,9 +105,11 @@
         "key 2": {"control": "g2"},
         "key 3": {"control": "g3"},
         "key 4": {"control": "g4"},
-        "key 5": {"control": "g5"}
+        "key 5": {"control": "g5"},
+        "Touchpad click (left half)": {"control": "touchpad_left"},
+        "Touchpad click (right half)": {"control": "touchpad_right"}
       }
     }
   ],
-  "note": "All four were measured on one Mac on 5 December 2026: 3a29 the receiver in the PlayStation position, 3a2a the receiver in the PC position, 3a28 the controller on a cable in the PC position, 3a27 on a cable in the PlayStation position. See docs/protocol/omega-receiver.md. `listen` is what the Developer input monitor reads besides the HID interfaces; `signals` names what each decoded signal is in each position: its control (the drawing's id) the controls that always send the same signal (`same`), and the controls that may send it depending on the controller's own onboard profile (`maybe`: the paddles and side buttons copy other buttons, and what they copy changes with that profile; measured in the blue, red and green profiles on 5-6 December 2026, PlayStation position in one profile). G1 to G5 sending the keys 1 to 5 is the owner's own setting in SCUF's app (5 December 2026), not the controller's default; measured on 5 December 2026 (Omega 8, 23:22): the receiver sends the top-row digits (keyboard usages 0x1e to 0x22) in its keyboard interface's key list. With that setting G2 and G4 no longer send the volume keys; their consumer rows stay for the controller's default."
+  "note": "All four were measured on one Mac on 5 December 2026: 3a29 the receiver in the PlayStation position, 3a2a the receiver in the PC position, 3a28 the controller on a cable in the PC position, 3a27 on a cable in the PlayStation position. See docs/protocol/omega-receiver.md. `listen` is what the Developer input monitor reads besides the HID interfaces; `signals` names what each decoded signal is in each position: its control (the drawing's id) the controls that always send the same signal (`same`), and the controls that may send it depending on the controller's own onboard profile (`maybe`: the paddles and side buttons copy other buttons, and what they copy changes with that profile; measured in the blue, red and green profiles on 5-6 December 2026, PlayStation position in one profile). G1 to G5 sending the keys 1 to 5 is the owner's own setting in SCUF's app (5 December 2026), not the controller's default; measured on 5 December 2026 (Omega 8, 23:22): the receiver sends the top-row digits (keyboard usages 0x1e to 0x22) in its keyboard interface's key list. With that setting G2 and G4 no longer send the volume keys; their consumer rows stay for the controller's default. `engineRead.keyList.touch` is the touchpad the same keyboard interface reports with SCUF's \"Mobile Settings\" on (Omega 9, 2026-12-08 18:48; byte numbers count the report id as byte 0): two fingers (flags, X and Y little-endian, the DualSense's own ranges), the pad's own click, and the bytes to ignore (a scan-time counter that changes at about 760 a second, and the contact count); the click's half is told by finger 1's X at the click's down edge."
 }

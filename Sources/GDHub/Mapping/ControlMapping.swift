@@ -61,6 +61,12 @@ struct LearnAssignment {
 enum PadOutput: String, CaseIterable {
     case a, b, x, y, lb, rb, lt, rt, view, menu, l3, r3, guide
     case dpad_up, dpad_right, dpad_down, dpad_left
+    /// The touchpad's click (docs/plans/omega-plan.md, O7c). Identity-neutral, like every output id: a pad with a touchpad (the DualSense) sends
+    /// its click, one without (Xbox) sends View. Offered only where the pad's names have it (`PadButtonNames.offers`), never in the Envision's menu.
+    case touchpad
+
+    /// The outputs only some pads have (a menu offers them where `PadButtonNames.offers` says the pad has them), after the common ones in a menu.
+    static let padSpecific: [PadOutput] = [.touchpad]
 
     var padItem: PadItem? {
         switch self {
@@ -79,7 +85,7 @@ enum PadOutput: String, CaseIterable {
         case .dpad_right: return .dpadRight
         case .dpad_down: return .dpadDown
         case .dpad_left: return .dpadLeft
-        case .lt, .rt: return nil
+        case .lt, .rt, .touchpad: return nil
         }
     }
 
@@ -212,6 +218,10 @@ struct ControlMapping: Equatable {
     /// Control ids beyond `remappableIDs` that this controller's profiles may map (the touchpad's halves): set by the composer from the
     /// description, never stored. Empty for the Envision.
     var extraControlIDs: [String] = []
+    /// What a control of the controller sends until a profile maps it, when that is a pad output rather than nothing (docs/plans/omega-plan.md, O7c:
+    /// the touchpad's halves send the pad's touchpad click): id -> output. A pick equal to it is no remap (`setOutput` drops it), "As the controller
+    /// sends it" is the absence of a pick. Never stored in a file: the composer sets it from the controller's description. Empty for the Envision.
+    var ownDefaults: [String: ControlOutput] = [:]
 
     /// Factory layout of the SCUF Envision Pro as learned on real hardware (docs/protocol).
     static var `default`: ControlMapping {
@@ -430,6 +440,7 @@ extension ControlMapping {
     static func keyWithIdentity(_ bits: UInt16) -> String? { echoKeyIDs.first { identityBits($0) == bits } }
 
     func defaultOutput(_ id: String) -> ControlOutput {
+        if !ownDefaults.isEmpty, let own = ownDefaults[id] { return own }
         switch id {
         case "start": return .pad(.guide)
         case "g2", "g3", "g4": return .builtIn
@@ -453,6 +464,13 @@ extension ControlMapping {
     func isRemapped(_ id: String) -> Bool { outputs[id] != nil }
 
     mutating func setOutput(_ output: ControlOutput, for id: String) {
+        // A control with a default of its own (a touchpad half) is not one of the Envision's lists: it takes what any button does, never a stick
+        // choice or the built-in function.
+        if ownDefaults[id] != nil {
+            guard ControlSet.acceptsOnOwnDefaultControl(output) else { return }
+            outputs[id] = output == defaultOutput(id) ? nil : output
+            return
+        }
         guard Self.accepts(output, for: id) else { return }
         outputs[id] = output == defaultOutput(id) ? nil : output
     }
@@ -467,7 +485,7 @@ extension ControlMapping {
     /// sends are absent.
     func sourcesByOutput() -> [PadOutput: [String]] {
         // No remaps (the common case): the default owners alone.
-        if outputs.isEmpty { return Self.defaultSources }
+        if outputs.isEmpty && ownDefaults.isEmpty { return Self.defaultSources }
         var all: [PadOutput: [String]] = [:]
         for id in Self.remappableIDs + extraControlIDs {
             guard case .pad(let p) = effectiveOutput(id) else { continue }

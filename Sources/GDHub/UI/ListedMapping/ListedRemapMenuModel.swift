@@ -21,20 +21,27 @@ struct ListedRemapMenuModel: Equatable {
     static let learnAgainTitle = "Learn its key again…"
     static let defaultTag = "default"
 
-    /// "As the controller sends it" for a control with a key of its own says which: "(types 1)".
-    static func resetTitle(ownFunctionKey key: String?) -> String { key.map { "\(resetTitle) (types \($0))" } ?? resetTitle }
+    /// "As the controller sends it" for a control with a key of its own says which: "(types 1)"; for a control with a pad output of its own, which
+    /// ("(touchpad click)").
+    static func resetTitle(ownFunctionKey key: String?, default words: String? = nil) -> String {
+        if let key { return "\(resetTitle) (types \(key))" }
+        if let words { return "\(resetTitle) (\(words))" }
+        return resetTitle
+    }
 
     /// The pad's buttons as the Controller ▸ submenu groups them (the mockup's order): face buttons, shoulders, triggers and stick clicks, the
     /// system buttons, the D-pad.
     static let padGroups: [[PadOutput]] = [
         [.a, .b, .x, .y],
         [.lb, .rb, .lt, .rt, .l3, .r3],
-        [.view, .menu, .guide],
+        [.view, .menu, .guide] + PadOutput.padSpecific,
         [.dpad_up, .dpad_down, .dpad_left, .dpad_right],
     ]
 
     /// The control is one the description lists as able to learn a key.
     var learnable = false
+    /// The word that names the half of the touchpad this control is ("left"), for a touchpad half; nil for any other control (O7c).
+    var touchHalf: String?
 
     private var isOwnFunction: Bool { ownFunctionKey != nil }
     private var isRemapped: Bool { mapping.isRemapped(control.id) }
@@ -61,6 +68,7 @@ struct ListedRemapMenuModel: Equatable {
 
     /// The header: "G1 (sends the key 1 now)" for a control with a key of its own (or "(the key 1 is switched off)" once mapped), else "✕ sends".
     var header: String {
+        if let half = touchHalf, ownFunctionKey == nil { return "\(control.label) (the click on the \(half) half)" }
         guard let key = ownFunctionKey else { return "\(control.label) sends" }
         return isRemapped ? "\(control.label) (\(RemapLabel.keyPhrase(key)) is switched off)" : "\(control.label) (sends the key \(key) now)"
     }
@@ -74,7 +82,7 @@ struct ListedRemapMenuModel: Equatable {
         var controller: [RemapMenuItemSpec] = []
         for (i, group) in Self.padGroups.enumerated() {
             if i > 0 { controller.append(RemapMenuItemSpec(kind: .separator)) }
-            for p in group {
+            for p in group where names.offers(p) {
                 var tags: [String] = []
                 if !isOwnFunction, fallback == .pad(p) { tags.append(Self.defaultTag) }
                 controller.append(RemapMenuItemSpec(kind: .entry, title: names.menu(p), tags: tags, isOn: currentOutput == .pad(p), pick: .output(.pad(p))))
@@ -95,7 +103,10 @@ struct ListedRemapMenuModel: Equatable {
 
         out.append(RemapMenuItemSpec(kind: .separator))
         out.append(RemapMenuItemSpec(kind: .entry, title: "Nothing", isOn: isRemapped && currentOutput == .nothing, pick: .output(.nothing)))
-        out.append(RemapMenuItemSpec(kind: .reset, title: Self.resetTitle(ownFunctionKey: ownFunctionKey), isOn: !isRemapped, pick: .reset))
+        // A touchpad half sends a pad output of its own until mapped: "As the controller sends it (touchpad click)".
+        var defaultWords: String?
+        if mapping.ownDefaults[control.id] != nil, case .pad(let p) = fallback { defaultWords = names.menu(p).lowercased() }
+        out.append(RemapMenuItemSpec(kind: .reset, title: Self.resetTitle(ownFunctionKey: ownFunctionKey, default: defaultWords), isOn: !isRemapped, pick: .reset))
         // A learnable control with a learned key can be taught another one (the pick belongs to the control, not to the key).
         if canLearn, learnable { out.append(RemapMenuItemSpec(kind: .entry, title: Self.learnAgainTitle, pick: .learnKey)) }
         return out

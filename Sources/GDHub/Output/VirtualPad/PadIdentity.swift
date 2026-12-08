@@ -52,6 +52,9 @@ struct PadIdentity: Equatable {
     var menuName = "Xbox"
     /// What the Mapping menu and the labels call this pad's buttons (docs/plans/ps-pad-identity-plan.md, D4).
     var buttonNames = PadButtonNames.xbox
+    /// Data, not an id test: the report has touch fields (a DualSense's two touch points), so the fingers of `PadState.touch` reach it. The
+    /// others drop them (and show a touchpad click as View).
+    var supportsTouch = false
 
     static func == (l: PadIdentity, r: PadIdentity) -> Bool { l.id == r.id }
 
@@ -78,7 +81,7 @@ struct PadIdentity: Equatable {
         keepAlive: PadKeepAlive(reportID: 0x01, silenceNs: 8_000_000),
         stamping: PadStamping(reportID: 0x01, sequenceOffset: 7, timestampOffsets: [12, 28], unitsPerMs: 3000),
         familyName: "PlayStation DualSense", fallsBackToDefault: true, inDriverMenu: false,
-        menuName: "DualSense (PlayStation)", buttonNames: .playStation)
+        menuName: "DualSense (PlayStation)", buttonNames: .playStation, supportsTouch: true)
 
     static let all: [PadIdentity] = [xboxBT16_02E0, xboxBT16, dualSenseUSB]
     static let `default` = xboxBT16_02E0

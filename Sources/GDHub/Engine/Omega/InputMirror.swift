@@ -8,6 +8,8 @@ import Foundation
 /// - **Stick and trigger movement is capped** at `EngineInputMirrorLimits.analogPerSecond` a second in all. What the cap holds back is not lost:
 ///   the next frame (the receiver sends about 490 a second) is compared with what was last *sent*, not with what was last seen, so the position
 ///   the stick rests at is always the last thing the app is told.
+/// - **A finger on the touchpad** (O7c) is its own entry: touching and lifting are edges (never capped), sliding is movement (capped with the sticks,
+///   a change of `fingerBand` or more from what was last sent, so the position the finger rests at is the last one the app is told).
 /// - **Nothing runs while nobody subscribes.** `step` is called by the pad's hot path only while `OmegaPad.mirrorSink` is set, and that is set only
 ///   while a subscriber exists (`onActiveChanged`); the unsubscribed pad does a nil check and nothing else.
 ///
@@ -30,6 +32,10 @@ final class InputMirror: @unchecked Sendable {
     private var triggerValue: [Int]
     private var stickX: [Int]
     private var stickY: [Int]
+    // The fingers (slot 0 and 1): whether each was last sent as touching, and where.
+    private var fingerDown = [false, false]
+    private var fingerX = [0, 0]
+    private var fingerY = [0, 0]
     private var lastAnalogNs: UInt64 = 0
     private var analogSent = false
 
@@ -144,6 +150,19 @@ final class InputMirror: @unchecked Sendable {
                 out.append(.trigger(map.triggers[i].id, down: half, value: v, tNs: t))
             }
         }
+        // A finger touching or lifting is an edge; where it slides to is movement (below).
+        for n in 0..<2 {
+            let p = n == 0 ? f.touch.first : f.touch.second
+            if let p {
+                if !fingerDown[n] {
+                    fingerDown[n] = true; fingerX[n] = Int(p.x); fingerY[n] = Int(p.y)
+                    out.append(.finger(n + 1, down: true, x: Int(p.x), y: Int(p.y), tNs: t))
+                }
+            } else if fingerDown[n] {
+                fingerDown[n] = false
+                out.append(.finger(n + 1, down: false, tNs: t))
+            }
+        }
         // Movement only: at most one send in every `analogIntervalNs`; the first one after a quiet time goes at once.
         if !analogSent || t &- lastAnalogNs >= EngineInputMirrorLimits.analogIntervalNs {
             let before = out.count
@@ -162,6 +181,13 @@ final class InputMirror: @unchecked Sendable {
                 guard moved || rest else { continue }
                 stickX[i] = p.x; stickY[i] = p.y
                 out.append(.stick(map.sticks[i].id, x: p.x, y: p.y, tNs: t))
+            }
+            for n in 0..<2 where fingerDown[n] {
+                guard let p = n == 0 ? f.touch.first : f.touch.second else { continue }
+                let band = EngineInputMirrorLimits.fingerBand
+                guard abs(Int(p.x) - fingerX[n]) >= band || abs(Int(p.y) - fingerY[n]) >= band else { continue }
+                fingerX[n] = Int(p.x); fingerY[n] = Int(p.y)
+                out.append(.finger(n + 1, slidTo: Int(p.x), Int(p.y), tNs: t))
             }
             if out.count > before { lastAnalogNs = t; analogSent = true }
         }
@@ -184,6 +210,11 @@ final class InputMirror: @unchecked Sendable {
             let p = map.position(map.sticks[i], f)
             stickX[i] = p.x; stickY[i] = p.y
         }
+        for n in 0..<2 {
+            let p = n == 0 ? f.touch.first : f.touch.second
+            fingerDown[n] = p != nil
+            fingerX[n] = Int(p?.x ?? 0); fingerY[n] = Int(p?.y ?? 0)
+        }
     }
 
     /// What is held in what was last sent, as entries stamped `t`: nothing when everything is at rest.
@@ -196,6 +227,7 @@ final class InputMirror: @unchecked Sendable {
         for i in map.sticks.indices where stickX[i] != 0 || stickY[i] != 0 {
             out.append(.stick(map.sticks[i].id, x: stickX[i], y: stickY[i], tNs: t))
         }
+        for n in 0..<2 where fingerDown[n] { out.append(.finger(n + 1, down: true, x: fingerX[n], y: fingerY[n], tNs: t)) }
         return out
     }
 }

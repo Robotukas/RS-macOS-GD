@@ -17,6 +17,9 @@ struct GamepadFrame: Equatable {
     var buttons: UInt32 = 0
     /// 13 "vendor padding" bits that carry physical identity of some inputs
     var extra: UInt16 = 0
+    /// The fingers on a touchpad (docs/plans/omega-plan.md, O7c): only a controller whose engine reader has a touchpad sets them (the Omega's);
+    /// never part of report 0x06 (`parse` leaves them empty, `rawBytes` does not carry them), so the Envision's frames are what they were.
+    var touch = PadTouch.none
 
     static let idle = GamepadFrame()
 

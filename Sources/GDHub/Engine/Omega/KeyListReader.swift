@@ -16,6 +16,11 @@ import os
 ///   the keyboard page in a watched report is passed on, so a learned control's key (docs/plans/omega-plan.md, O7b) is seen as the G-keys are.
 /// - The key list is decoded only when the interface's report descriptor hashes to the one the description names; otherwise the device is
 ///   not decoded and `layoutKnown` is false ("unknown layout").
+/// - **The touchpad** (docs/plans/omega-plan.md, O7c): the same interface's report with the touch (a precision touchpad, ~760 a second even with no
+///   finger) is read on the same reference. It is decoded only under the same pinned descriptor, and its callback path is the cheapest of all: the
+///   report id is tested first, then only the bytes that can change what the pad says (`TouchLayout.significantBytes`: the fingers' flags and
+///   positions and the click, never the scan-time counter) are compared with the last ones, and an unchanged report returns with no decode, no
+///   allocation and no call. A change calls `onTouch` with a plain value.
 /// - macOS gates a HID keyboard behind Input Monitoring; the engine logs `IOHIDCheckAccess` and the open result at its start (P1). A
 ///   refused open keeps this reader closed and nothing else is affected.
 final class KeyListReader: @unchecked Sendable {
@@ -29,6 +34,8 @@ final class KeyListReader: @unchecked Sendable {
         var keyListReportID: Int
         var descriptorSHA256: String
         var sources: [GKeySource]
+        /// The touch report's layout (the description's), or nil when no touchpad is read.
+        var touch: TouchLayout? = nil
     }
 
     private let queue: DispatchQueue
@@ -45,10 +52,24 @@ final class KeyListReader: @unchecked Sendable {
     private(set) var isOpen = false
     /// Report counts, for the log: the callback counts only what it decoded.
     private(set) var decodedReports: UInt64 = 0
+    /// The touchpad: its layout once the descriptor is the pinned one (nil: no touch is decoded), the report id the callback tests first
+    /// (`UInt32.max`: none), the bytes that matter and what they were in the last report that mattered.
+    private var touchLayout: TouchLayout?
+    /// The report's length in bytes, kept apart so that the callback never copies the layout (its arrays) just to test the length.
+    private var touchLength = Int.max
+    private var touchReportID = UInt32.max
+    private var touchSignificant: [Int] = []
+    private var touchLast: [UInt8] = []
+    /// Touch reports that changed something (the log's count; the rest are not counted).
+    private(set) var touchChanges: UInt64 = 0
+    /// Whether the touch report is decoded (the descriptor is the pinned one and has the report).
+    var touchKnown: Bool { touchLayout != nil }
 
     /// Called on `queue` with what one watched report says: its id, the G-keys down (bit 0 = G1) and every usage on the keyboard page (7) that is
     /// down (keys and modifiers, ascending): the learned controls' keys among them (docs/plans/omega-plan.md, O7b).
     var onKeys: ((Int, UInt8, [Int]) -> Void)?
+    /// Called on `queue` with what the touch report says, each time a byte that matters changed (docs/plans/omega-plan.md, O7c).
+    var onTouch: ((TouchSample) -> Void)?
     /// Called on `queue` with true when the keyboard interface is open for input, false when it is gone or refused.
     var onOpenChanged: ((Bool) -> Void)?
 
@@ -98,6 +119,9 @@ final class KeyListReader: @unchecked Sendable {
         context?.cancel()
         context = nil
         matchedKey = nil
+        touchLayout = nil
+        touchLength = Int.max
+        touchReportID = UInt32.max
         if isOpen {
             isOpen = false
             onOpenChanged?(false)
@@ -115,10 +139,11 @@ final class KeyListReader: @unchecked Sendable {
         let descriptor = IOHIDDeviceGetProperty(own, kIOHIDReportDescriptorKey as CFString) as? Data
         guard let descriptor, Self.sha256Hex(descriptor) == config.descriptorSHA256.lowercased() else {
             layoutKnown = false
-            Self.log.error("omega: keyboard interface: report descriptor is not the one described: unknown layout, key list not decoded")
+            Self.log.error("omega: keyboard interface: report descriptor is not the one described: unknown layout, key list and touch not decoded")
             return
         }
-        guard let d = KeyListDecoder(descriptor: HIDReportDescriptor.parse([UInt8](descriptor)), sources: config.sources,
+        let parsed = HIDReportDescriptor.parse([UInt8](descriptor))
+        guard let d = KeyListDecoder(descriptor: parsed, sources: config.sources,
                                      keyListReportID: config.keyListReportID) else {
             layoutKnown = false
             Self.log.error("omega: keyboard interface: no report carries the G-key usages: unknown layout, key list not decoded")
@@ -135,6 +160,7 @@ final class KeyListReader: @unchecked Sendable {
         }
         decoder = d
         watchedMask = d.watchedMask
+        armTouch(descriptor)
         let c = DeviceContext(owner: self, device: own)
         context = c
         // Retained until the device's cancel handler has run; the buffer lives as long as the context. Register, queue, cancel handler,
@@ -152,6 +178,32 @@ final class KeyListReader: @unchecked Sendable {
         onOpenChanged?(true)
     }
 
+    /// The touch layout to decode with, or nil: the interface's descriptor must be the pinned one (the key list's guard) and must have the touch report
+    /// the layout names. Pure; a descriptor that is not the described one decodes no touch.
+    static func touchLayout(forDescriptor data: Data, config: Config) -> TouchLayout? {
+        guard let layout = config.touch, sha256Hex(data) == config.descriptorSHA256.lowercased(),
+              HIDReportDescriptor.parse([UInt8](data)).layout(forReport: layout.reportID) != nil else { return nil }
+        return layout
+    }
+
+    /// The touch report is decoded only under the pinned descriptor (`touchLayout(forDescriptor:config:)`); otherwise it is logged and left alone.
+    private func armTouch(_ descriptor: Data) {
+        touchLayout = nil
+        touchLength = Int.max
+        touchReportID = UInt32.max
+        guard let wanted = config.touch else { return }
+        guard let layout = Self.touchLayout(forDescriptor: descriptor, config: config) else {
+            Self.log.error("omega: keyboard interface: no touch report \(wanted.reportID) under the described descriptor: touch not decoded")
+            return
+        }
+        touchLayout = layout
+        touchLength = layout.length
+        touchReportID = UInt32(layout.reportID)
+        touchSignificant = layout.significantBytes
+        touchLast = [UInt8](repeating: 0, count: layout.length)
+        Self.log.notice("omega: keyboard interface: touch report \(layout.reportID) decoded")
+    }
+
     private func deviceRemoved(_ device: IOHIDDevice) {
         dispatchPrecondition(condition: .onQueue(queue))
         guard context != nil, matchedKey == ObjectIdentifier(device) else { return }
@@ -161,11 +213,24 @@ final class KeyListReader: @unchecked Sendable {
 
     /// An input report. The first test is the mask: every report that cannot carry a G-key is dropped before anything else.
     private func handle(reportID: UInt32, report: UnsafeMutablePointer<UInt8>, length: CFIndex) {
+        if reportID == touchReportID { handleTouch(report, length: length); return }
         guard reportID < 64, watchedMask & (1 << UInt64(reportID)) != 0, let decoder else { return }
         let bytes = Array(UnsafeBufferPointer(start: report, count: Int(length)))
         guard let decoded = decoder.decode(reportID: Int(reportID), bytes: bytes) else { return }
         decodedReports &+= 1
         onKeys?(Int(reportID), decoded.bits, decoded.keys)
+    }
+
+    /// The touch report (hundreds a second, nearly all of them identical in the bytes that matter): compared in place, decoded only on a change.
+    private func handleTouch(_ report: UnsafeMutablePointer<UInt8>, length: CFIndex) {
+        guard length >= touchLength else { return }
+        var changed = false
+        for i in touchSignificant where report[i] != touchLast[i] { changed = true; break }
+        guard changed else { return }
+        for i in touchSignificant { touchLast[i] = report[i] }
+        guard let layout = touchLayout, let sample = layout.sample(UnsafeBufferPointer(start: report, count: Int(length))) else { return }
+        touchChanges &+= 1
+        onTouch?(sample)
     }
 
     /// Keeps the report buffer and the device alive for the callbacks; cancelled once.

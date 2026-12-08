@@ -55,7 +55,8 @@ final class OutputRouter {
         mapping = m
         entries = []
         sticks = []
-        for id in ControlMapping.remappableIDs {
+        // The controller's own extra controls too (the Omega's touchpad halves, O7c): empty for the Envision.
+        for id in ControlMapping.remappableIDs + m.extraControlIDs {
             guard let posted = PostedOutput(m.effectiveOutput(id)) else { continue }
             entries.append(Entry(id: id, output: posted, isTrigger: id == "lt" || id == "rt"))
         }

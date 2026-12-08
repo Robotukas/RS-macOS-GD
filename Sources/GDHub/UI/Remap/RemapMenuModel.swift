@@ -5,6 +5,7 @@ extension PadOutput {
     var menuTitle: String {
         switch self {
         case .guide: return "Guide (Xbox button)"
+        case .touchpad: return "Touchpad click"
         default: return shortName
         }
     }
@@ -29,6 +30,7 @@ extension PadOutput {
         case .dpad_down: return "D-pad down"
         case .dpad_left: return "D-pad left"
         case .dpad_right: return "D-pad right"
+        case .touchpad: return "Touchpad"
         }
     }
 }

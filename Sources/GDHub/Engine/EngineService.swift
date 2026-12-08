@@ -176,7 +176,8 @@ final class EngineService: @unchecked Sendable {
             let own = EngineProfiles(shared: omegaStore.load(), device: omegaPlan.id, mapping: omegaStore, profiles: .envisionPro,
                                      state: .forDevice(omegaFiles), marker: .forDevice(omegaFiles), watchesMapping: true, queue: controlQueue)
             omegaProfiles = own
-            own.setKeyControls(ownButtons: firstPlan.ownButtons, extra: omegaPlan.learnableExtraControls, announces: false)
+            own.setKeyControls(ownButtons: omegaPlan.ownButtons(plan: firstPlan), extra: omegaPlan.ownExtraControls,
+                               ownDefaults: omegaPlan.ownDefaultOutputs, announces: false)
             // One editing level for both controllers' switchers: the app's Mapping mode (or Profiles mode) on either page holds it, and nothing
             // switches a profile under it.
             let ownSwitcher = ProfileSwitcher(profiles: own, queue: omegaSwitchQueue, editing: switcher.editing)
@@ -531,7 +532,8 @@ final class EngineService: @unchecked Sendable {
         guard plan != omegaLearnedPlan.get() else { return }
         omegaLearnedPlan.update { $0 = plan }
         Self.log.notice("omega: learned keys now \(plan.entries.map { "\($0.controls.joined(separator: "+")):0x" + String($0.usage, radix: 16) }.joined(separator: ", "), privacy: .public)")
-        omegaProfiles.setKeyControls(ownButtons: plan.ownButtons, extra: omega.description.learnableExtraControls)
+        omegaProfiles.setKeyControls(ownButtons: omega.description.ownButtons(plan: plan), extra: omega.description.ownExtraControls,
+                                     ownDefaults: omega.description.ownDefaultOutputs)
         omegaKeyMute?.setBound(KeyMute.usages(for: omegaProfiles.composed(), sources: omegaGKeySources, learned: plan.controlUsages),
                                owning: Set(plan.usages.map(KeyMute.learnedUsage)))
         vhidQueue.async { [weak self] in

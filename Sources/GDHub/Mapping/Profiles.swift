@@ -70,13 +70,18 @@ struct Profile: Equatable, Sendable, Codable {
     /// The outputs as the mapping would keep them (`ControlMapping.setOutput` drops what it cannot hold), against the control set of the
     /// controller `owner` (nil = the Envision): a control only that controller has (an Omega-only output such as the touchpad, named by its
     /// description's `extraControls`) is kept the way a control of the Envision is, not dropped.
-    static func normalised(_ outputs: [String: ControlOutput], owner: String? = nil, extraControls: Set<String>? = nil) -> [String: ControlOutput] {
+    static func normalised(_ outputs: [String: ControlOutput], owner: String? = nil, extraControls: Set<String>? = nil,
+                           ownDefaults: [String: ControlOutput]? = nil) -> [String: ControlOutput] {
         let extra = extraControls ?? ControlSet.extraControls(of: owner)
         let ownFunction = ControlSet.ownFunctionControls(of: owner)
+        let defaults = ownDefaults ?? ControlSet.ownDefaults(of: owner)
         var m = ControlMapping()
         var own: [String: ControlOutput] = [:]
         for (id, o) in outputs {
-            if ownFunction.contains(id) {
+            if let d = defaults[id] {
+                // A touchpad half: any pick but the stick choices and the built-in function; one equal to what it sends anyway is no remap.
+                if ControlSet.acceptsOnOwnDefaultControl(o), o != d { own[id] = o }
+            } else if ownFunction.contains(id) {
                 if ControlSet.acceptsOnOwnFunctionControl(o) { own[id] = o }
             } else if extra.contains(id) {
                 if ControlSet.acceptsOnExtraControl(o) { own[id] = o }
@@ -142,6 +147,22 @@ enum ControlSet {
     static func ownFunctionControls(of owner: String?, descriptions: [DeviceDescription] = DeviceRegistry.all) -> Set<String> {
         guard let owner = Profile.stored(device: owner) else { return [] }
         return descriptions.first { $0.id == owner }?.keyControls ?? []
+    }
+
+    /// The controls of controller `owner` that send a pad output of their own until mapped (its description's touchpad halves, O7c): id -> that
+    /// output. Nil owner (the Envision): none.
+    static func ownDefaults(of owner: String?, descriptions: [DeviceDescription] = DeviceRegistry.all) -> [String: ControlOutput] {
+        guard let owner = Profile.stored(device: owner) else { return [:] }
+        return descriptions.first { $0.id == owner }?.ownDefaultOutputs ?? [:]
+    }
+
+    /// A control with a default output of its own takes the pad's outputs, Nothing, keys, mouse buttons, wheel steps (it is mapped, so what it sent
+    /// is off): no stick choice, and not `.builtIn`.
+    static func acceptsOnOwnDefaultControl(_ output: ControlOutput) -> Bool {
+        switch output {
+        case .pointer, .stickKeys, .builtIn: return false
+        default: return true
+        }
     }
 
     /// A control with its own function takes the pad's outputs, keys, mouse buttons, wheel steps and Nothing (it is mapped, so its own function is

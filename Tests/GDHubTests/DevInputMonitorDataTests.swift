@@ -154,6 +154,8 @@ final class DevInputMonitorDataTests: XCTestCase {
         produced.formUnion(["LT", "RT"])
         let x = HIDReportDescriptor.xinput(packetSize: 20)
         produced.formUnion(padNames(x))
+        // The touchpad's report is told by the monitor as touch (O7c): the click's halves are the names its lines carry (`DevInputMonitorCore.touch`).
+        for half in try XCTUnwrap(omega.touchLayout).click.halves { produced.insert("Touchpad click (\(half.word) half)") }
         let rows = omega.signalRows(forRole: "pcMode")
         for name in rows.keys { XCTAssertTrue(produced.contains(name), "the decoder never says \(name)") }
         for name in ["A", "B", "X", "Y", "D-pad up", "D-pad down", "D-pad left", "D-pad right", "Start", "Back", "LS", "RS", "LB", "RB", "Guide",

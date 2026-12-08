@@ -29,6 +29,7 @@ enum PassthroughPadMapper {
             if sources[output]?.contains(where: { m.isActive($0, f) }) == true { b.insert(bit) }
         }
         s.buttons = b
+        s.touch = f.touch                       // the fingers go with the frame; an identity without a touchpad drops them (`VirtualPadSink`)
         // The mapping's y grows downward; PadState's y grows upward. A stick that moves the mouse pointer or presses keys (`.pointer`,
         // `.stickKeys`) sends nothing to the pad: it stays at rest, and the engine's `OutputRouter` takes its position.
         if m.stickOutput("left_stick") == nil, let p = m.stickPosition("left_stick", f) { s.lx = Double(p.x); s.ly = -Double(p.y) }
@@ -71,6 +72,7 @@ enum PassthroughPadMapper {
         case .dpad_right: return .dpadRight
         case .dpad_down: return .dpadDown
         case .dpad_left: return .dpadLeft
+        case .touchpad: return .touchpad
         case .lt, .rt: return nil
         }
     }

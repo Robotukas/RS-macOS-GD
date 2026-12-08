@@ -37,7 +37,7 @@ struct KeyLearning: Equatable {
     }
 
     func step(_ e: EngineInputEntry, learned: LearnedKeys) -> Step {
-        guard e.down == true else { return .keepWaiting }                 // releases, sticks and the movement of a trigger
+        guard e.down == true, e.finger == nil else { return .keepWaiting }   // releases, sticks, the movement of a trigger, a finger on the touchpad
         if let usage = e.usage {
             if LearnedKeys.isModifierUsage(usage) {
                 return .refused("It sent \(LearnedKeyNames.name(ofUsage: usage)) (a modifier). Choose a normal key in \(app).")

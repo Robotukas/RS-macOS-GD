@@ -57,7 +57,8 @@ enum PadReportBuilders {
         if b.contains(.y) { b14 |= 0x08 }
         if b.contains(.lb) { b14 |= 0x10 }
         if b.contains(.rb) { b14 |= 0x20 }
-        if b.contains(.view) { b14 |= 0x40 }
+        // The Xbox pad has no touchpad: its click is View, the nearest button (the receiver itself showed it as Back before "Mobile Settings").
+        if b.contains(.view) || b.contains(.touchpad) { b14 |= 0x40 }
         if b.contains(.menu) { b14 |= 0x80 }
         r[14] = b14
         var b15: UInt8 = 0
@@ -81,6 +82,16 @@ enum PadReportBuilders {
     static func sonyHat(_ b: PadButtons) -> UInt8 {
         let h = hat(b)
         return h == 0 ? 8 : h - 1
+    }
+
+    /// One DualSense touch point at byte `at` of a report: `contact` (counter in bits 0...6, bit 7 set while nothing touches), x 12 bits, y 12 bits.
+    private static func putTouch(_ r: inout [UInt8], at: Int, _ p: PadTouchPoint?) {
+        guard let p else { r[at] = 0x80; return }
+        let x = UInt16(min(p.x, 0x0FFF)), y = UInt16(min(p.y, 0x0FFF))
+        r[at] = p.id & 0x7F
+        r[at + 1] = UInt8(x & 0xFF)
+        r[at + 2] = UInt8((x >> 8) & 0x0F) | UInt8((y & 0x0F) << 4)
+        r[at + 3] = UInt8(y >> 4)
     }
 
     /// `dualsense-usb` (docs/plans/ps-pad-identity-plan.md, D2): report 0x01, 64 bytes, as a wired DualSense sends it. The sequence byte (7) and
@@ -109,8 +120,13 @@ enum PadReportBuilders {
         if b.contains(.ls) { b9 |= 0x40 }                 // L3
         if b.contains(.rs) { b9 |= 0x80 }                 // R3
         r[9] = b9
-        r[10] = b.contains(.guide) ? 0x01 : 0x00          // PS; touchpad click (bit 1) and mute (bit 2) stay 0
-        r[33] = 0x80; r[37] = 0x80
+        var b10: UInt8 = b.contains(.guide) ? 0x01 : 0x00 // PS
+        if b.contains(.touchpad) { b10 |= 0x02 }          // the touchpad's click; mute (bit 2) stays 0
+        r[10] = b10
+        // The touchpad (O7c): two touch points of four bytes. Byte 0 is the contact counter (bit 7 set: no finger), then x and y as 12 bits each
+        // (x low byte, x high nibble with y's low nibble above it, y high byte). Without a finger a slot reads 0x80 and zeros, as it always did.
+        putTouch(&r, at: 33, s.touch.first)
+        putTouch(&r, at: 37, s.touch.second)
         r[53] = 0x2A; r[54] = 0x08
         return [PadReport(id: 0x01, bytes: r)]
     }

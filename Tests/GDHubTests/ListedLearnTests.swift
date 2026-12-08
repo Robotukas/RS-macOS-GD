@@ -78,10 +78,8 @@ final class ListedLearnTests: XCTestCase {
             XCTAssertEqual(n.lines, ["\(label(id)): copies another button now (the controller's own profile decides which). Give it a key in SCUF's app, then Learn its key."])
         }
         for id in ["touchpad_left", "touchpad_right"] {
-            guard case .note(let n)? = roles.role(of: id) else { return XCTFail("\(id) has no note") }
-            XCTAssertEqual(n.kind, .sameSignal(as: "view"))
-            XCTAssertNil(n.learn, "the touchpad is not learnable (its halves come from the receiver's report 0x02, built separately)")
-            XCTAssertEqual(n.lines, ["\(label(id)): in the PC position its click is the same signal as Create. Map Create."], "today's note")
+            // O7c (mockup D v3): the halves have a signal of their own now (the receiver's report 0x02), so the full menu; no note, no Learn.
+            XCTAssertEqual(roles.role(of: id), .mappable, "\(id) is not learnable and needs no key: its click and the finger's place are its own signal")
         }
         guard case .note(let p)? = roles.role(of: "profile") else { return XCTFail("Profile has no note") }
         XCTAssertEqual(p.lines, ["Profile: GDHub cannot see this button."])
@@ -99,7 +97,7 @@ final class ListedLearnTests: XCTestCase {
         XCTAssertEqual(roles.role(of: "sax_right"), .mappable)
         XCTAssertEqual(roles.ownFunctionKeys["paddle_outer_left"], "F13")
         XCTAssertEqual(roles.ownFunctionKeys["sax_right"], "F16")
-        if case .note? = roles.role(of: "touchpad_left") {} else { XCTFail("the touchpad keeps its note") }
+        XCTAssertEqual(roles.role(of: "touchpad_left"), .mappable, "the touchpad's halves have their own signal (O7c)")
         // A group of two shares one key in the roles.
         let pair = ListedControlRoles(description: pairDescription, layout: layout, learned: LearnedKeys().assigning(f13, to: pairGroups[0], in: pairGroups))
         XCTAssertEqual(pair.role(of: "paddle_inner_left"), .mappable); XCTAssertEqual(pair.role(of: "paddle_inner_right"), .mappable)
@@ -164,8 +162,8 @@ final class ListedLearnTests: XCTestCase {
         XCTAssertEqual(specs[3].pick, .learnKey)
         XCTAssertFalse(specs.contains { $0.kind == .submenu || $0.kind == .reset }, "no row that does nothing")
         let pad = menuSpecs(m, "touchpad_right")
-        XCTAssertEqual(pad.map(\.title), ["Touchpad right", "Touchpad right: in the PC position its click is the same signal as Create. Map Create."],
-                       "the touchpad keeps today's note and gets no Learn row")
+        XCTAssertEqual(pad.first?.title, "Touchpad right (the click on the right half)", "the touchpad has the full menu of O7c, not a note")
+        XCTAssertFalse(pad.contains { $0.pick == .learnKey }, "and gets no Learn row")
         let profile = menuSpecs(m, "profile")
         XCTAssertEqual(profile.map(\.title), ["Profile", "Profile: GDHub cannot see this button."], "Profile keeps its note and no Learn")
         XCTAssertFalse(profile.contains { $0.pick == .learnKey })
@@ -245,7 +243,7 @@ final class ListedLearnTests: XCTestCase {
         XCTAssertEqual(learnedStore.load().keys, ["paddle_inner_left": f13], "kept in the controller's own file")
         XCTAssertEqual(m.roles.role(of: "paddle_inner_left"), .mappable, "now the G-key's menu")
         XCTAssertEqual(menuSpecs(m, "paddle_inner_left").first?.title, "Paddle inner left (sends the key F13 now)")
-        XCTAssertEqual(m.mapping.ownButtons, ["paddle_inner_left": 21], "a frame button after the G-keys")
+        XCTAssertEqual(m.mapping.ownButtons, ["paddle_inner_left": 21, "touchpad_left": 26, "touchpad_right": 27], "a frame button after the G-keys, and the touchpad's two (O7c) after the learnable groups'")
         // Another page of the app reading the same file sees the same.
         XCTAssertEqual(ListedMappingModel(description: omega, layout: layout, stores: stores()).roles.role(of: "paddle_inner_left"), .mappable)
     }
@@ -411,7 +409,7 @@ final class ListedLearnTests: XCTestCase {
         m.adoptLearned(learnedStore.load())
         XCTAssertEqual(m.roles.ownFunctionKeys["paddle_inner_right"], "F14")
         if case .note? = m.roles.role(of: "sax_left") {} else { XCTFail("sax_left has no key any more") }
-        XCTAssertEqual(m.mapping.ownButtons, ["paddle_inner_right": 22])
+        XCTAssertEqual(m.mapping.ownButtons, ["paddle_inner_right": 22, "touchpad_left": 26, "touchpad_right": 27])
     }
 
     func testAFileThatGivesAControlAModifierIsReadWithoutIt() {
