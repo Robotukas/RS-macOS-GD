@@ -803,6 +803,7 @@ HANDOFF's "State of the Mac" gets a line after every install.
 | O1–O4 | reads everything; it only cannot show Omega run reports | nothing extra; **past O3 (v3):** unplug the Omega's receiver and plug it back in, then check that G1 types "1" (clears a key silence a crashed engine left; the scoped `hidutil` command is in V3.3) |
 | O5a and later | an older build reads Omega-owned profiles as the Envision's and drops their owner at its next save | copy `envision-pro-profiles.json` aside before rolling back past the first Omega profile; put it back after rolling forward (`profile-backups/` also keeps the replaced file) |
 | O5 | ignores `devices/`; ignores `deviceID` in the in-flight file (which exists only during a controller change) | nothing extra, but never roll back while a controller change is in flight |
+| O7a (and O3b) | shows none of the Omega's Mapping mode; the Omega's G-key picks in the library are the Omega's own profiles (as O5a); an older engine has no key silence, so G1–G5 keep typing their digits | nothing extra; after a rollback past O3b unplug and replug the receiver (the same undo as O3) |
 | O7 and later | **drops output ids it does not know** (`touchpad`) from the profiles file at its next save (`ControlMapping.swift:619–622`). With one library that is `envision-pro-profiles.json` | the profiles file and `devices/` |
 
 **Driver phase (O9):** §7.1 U1–U7 and §7.2 RB1–RB7 as in §9, with the driver-25 app archived first.
@@ -1001,6 +1002,13 @@ Short answers are fine, and you can always just type your own. They are asked a 
 - **2026-12-05 12:56, on mockup A v2's picker section:** "If the current window is active, why do I see both in Developer? it will confuse". Developer mode gets no controller switch: the picker follows the controller selected on the left and lists only its rows. Mockup A v2 draws the picker inside the window, chosen from the left side (its "Selected" switch was a mockup-only control and is gone).
 
 ## Results
+
+### O7a, O3b and P2's row, built (2026-12-08; not installed)
+
+- **Mapping mode on the Omega's page** (mockup D, approved 13:09): the Envision's own menu, labels and profile screens reused through three small protocols (`RemapHosting`, `ProfilesHosting`, `ProfileSwitchingSource`), so the Envision's page is the same code with the same results. Which controls get a menu or a note comes from the description (`signals`, `ownFunctionControls`), the names from the pad identity (`PadButtonNames`), the G-keys' own key from the signal rows. The Omega's stick has the Envision's stick menu (a stick cannot take a pad button).
+- **A G-key with a key of its own** (`ownFunctionControls`): any pick, Nothing included, is stored in the Omega's active profile (it means "mapped", so its digit is off); "As the controller sends it" removes the entry. The Envision's G2–G4 rule is unchanged.
+- **The engine** shares one editing level between both switchers, switches the Omega's profile on `selectDeviceProfile`, tells the app each controller's own active profile and the app in front (`EngineDeviceStatus`), and watches the Omega's mapping file.
+- **O3b, `KeyMute`** as V3.3 says; **P2's row** is Omega 10 ("Keys 1–5 switched off for G1 (changes a Mac setting; not listen-only)"): engine ops `keyMute`/`keyMuteEnd` over `keyMuteProbe`, a text box that holds focus, every ask listing every outcome; cleared on Stop, Back past its step, the run's end, the app closing and the connection ending.
 
 ### O1 result (2026-12-05)
 

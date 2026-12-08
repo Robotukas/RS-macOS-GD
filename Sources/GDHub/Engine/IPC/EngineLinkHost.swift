@@ -122,6 +122,13 @@ protocol ProfileSelecting: AnyObject, Sendable {
     func selectProfile(id: String) -> String?
 }
 
+/// What the engine does for a Developer check's probe of the key silence (`EngineCommand.keyMuteProbe`): the probe belongs to the connection in `context`
+/// and is cleared when that ends. `EngineKeyMuteProbe` is the real one.
+protocol KeyMuteProbing: AnyObject, Sendable {
+    /// `controls` empty clears. The reply: ok with a note in words, or the refusal in words.
+    func keyMuteProbe(device: String, controls: [String], context: EngineCallContext) -> EngineReply
+}
+
 /// What the engine does for a PlayStation pad trial (`EngineCommand.padTrial`, docs/plans/ps-pad-identity-plan.md, D4): the trial belongs to the
 /// connection in `context` and is undone when that ends. `PadTrialController` is the real one.
 protocol PadTrialing: AnyObject, Sendable {
@@ -170,12 +177,18 @@ final class EngineControllerHandler: EngineCommandHandler {
     private let input: InputTesting?
     private let testProfiles: TestProfileSetting?
     private let selecting: ProfileSelecting?
+    /// Another controller's switcher, by its `DeviceRegistry` id (`EngineCommand.selectDeviceProfile`).
+    private let deviceSelecting: [String: ProfileSelecting]
     private let padTrials: PadTrialing?
     private let interfaces: InterfaceLeasing?
+    private let keyProbes: KeyMuteProbing?
 
     init(status: @escaping () -> EngineControllerStatus, commands: ControllerCommanding? = nil, leases: ControllerLeasing? = nil,
          editing: EditingLevelSetting? = nil, input: InputTesting? = nil, testProfiles: TestProfileSetting? = nil,
-         selecting: ProfileSelecting? = nil, padTrials: PadTrialing? = nil, interfaces: InterfaceLeasing? = nil) {
+         selecting: ProfileSelecting? = nil, padTrials: PadTrialing? = nil, interfaces: InterfaceLeasing? = nil,
+         deviceSelecting: [String: ProfileSelecting] = [:], keyProbes: KeyMuteProbing? = nil) {
+        self.keyProbes = keyProbes
+        self.deviceSelecting = deviceSelecting
         self.padTrials = padTrials
         self.interfaces = interfaces
         self.status = status
@@ -205,6 +218,12 @@ final class EngineControllerHandler: EngineCommandHandler {
         case .selectProfile(let id):
             guard let selecting else { return reply(.failure("this engine does not switch profiles")) }
             reply(Self.answer(selecting.selectProfile(id: id)))
+        case .keyMuteProbe(let device, let controls):
+            guard let keyProbes else { return reply(.failure("this engine has no key silence to check")) }
+            reply(keyProbes.keyMuteProbe(device: device, controls: controls, context: context))
+        case .selectDeviceProfile(let device, let id):
+            guard let selector = deviceSelecting[device] else { return reply(.failure("this engine does not switch the profiles of \(device)")) }
+            reply(Self.answer(selector.selectProfile(id: id)))
         case .padTrial(let identity, let pattern):
             guard let padTrials else { return reply(.failure("this engine has no pad trial")) }
             padTrials.padTrial(identity: identity, pattern: pattern, context: context, reply: reply)

@@ -103,6 +103,8 @@ private struct ListedDrawingArea: View {
     let layout: ControlLayout
     @AppStorage private var savedTab: String
     @AppStorage(DeveloperSetting.key) private var developer = false
+    /// The one menu presenter of the page's Mapping mode.
+    @StateObject private var menuPresenter = RemapMenuPresenter()
 
     init(device: ListedDevice, layout: ControlLayout) {
         self.device = device
@@ -120,30 +122,54 @@ private struct ListedDrawingArea: View {
 
     var body: some View {
         VStack(spacing: 6) {
-            DevObserved(session: developer ? device.dev : nil) { stepOverlay in
-                // The monitor's orange on top of a step's purple; with nothing lit the overlay is the step's alone (or nil).
-                let overlay = Self.overlay(stepOverlay, lit: developer ? lights.lit : [:])
-                VStack(spacing: 6) {
-                    ZStack {
-                        LayoutTabPicker(tab: SwiftUI.Binding<ViewTab>(get: { ViewTab(rawValue: savedTab) ?? .all },
-                                                                       set: { savedTab = $0.rawValue }),
-                                        runChoosesViews: overlay?.isRunning ?? false)
-                        HStack {
-                            Spacer(minLength: 0)
-                            if developer, device.dev == nil {
-                                Button("Developer") { device.beginDeveloper() }
-                                    .help("Developer mode for this controller: the template picker and the run panel")
-                                    .accessibilityIdentifier("listed.developer")
-                            }
-                        }
-                        .padding(.horizontal, 20)
+            if let model = device.mapping {
+                // The page can be mapped: it follows the model (what the labels say, which mode is on, the profile chip).
+                MappingObserver(model: model) { model in
+                    if model.isEditingProfiles {
+                        ListedProfilesBar(model: model)
+                        ProfilesModeView(controller: model.profileScreens)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else {
+                        drawing(model: model)
                     }
-                    LayoutDrawingView(layout: layout, zoneGeometry: device.zoneGeometry, overlay: overlay,
-                                      tab: ViewTab(rawValue: savedTab) ?? .all)
                 }
+                .modifier(ListedProfileSheets(controller: model.profileScreens))
+            } else {
+                drawing(model: nil)
             }
             if developer, let dev = device.dev { DevSeenLine(session: dev) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+
+    /// The tabs and the drawing (marked by a Developer step, and, on a page that can be mapped, its Mapping mode).
+    private func drawing(model: ListedMappingModel?) -> some View {
+        DevObserved(session: developer ? device.dev : nil) { stepOverlay in
+            // The monitor's orange on top of a step's purple; with nothing lit the overlay is the step's alone (or nil).
+            let overlay = Self.overlay(stepOverlay, lit: developer ? lights.lit : [:])
+            let mapping = model.map {
+                ListedMappingDrawing(model: $0, presenter: menuPresenter, mapping: $0.mapping, isMapping: $0.isRemapping, selected: $0.remapMenuControl)
+            }
+            VStack(spacing: 6) {
+                ZStack {
+                    LayoutTabPicker(tab: SwiftUI.Binding<ViewTab>(get: { ViewTab(rawValue: savedTab) ?? .all },
+                                                                   set: { savedTab = $0.rawValue }),
+                                    runChoosesViews: overlay?.isRunning ?? false)
+                    HStack {
+                        if let model { ListedMappingToolbar(model: model, profiles: model.profileScreens) }
+                        Spacer(minLength: 0)
+                        if developer, device.dev == nil {
+                            Button("Developer") { device.beginDeveloper() }
+                                .help("Developer mode for this controller: the template picker and the run panel")
+                                .accessibilityIdentifier("listed.developer")
+                        }
+                    }
+                    .padding(.horizontal, 20)
+                }
+                if let model { ListedMappingHint(model: model) }
+                LayoutDrawingView(layout: layout, zoneGeometry: device.zoneGeometry, overlay: overlay,
+                                  tab: ViewTab(rawValue: savedTab) ?? .all, mapping: mapping)
+            }
+        }
     }
 }

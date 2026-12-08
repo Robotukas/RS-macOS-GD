@@ -23,13 +23,61 @@ enum ProfileSheet: Identifiable, Equatable {
     }
 }
 
+/// What the profile screens ask of the controller's page (the device side): its profiles, one place to change them, and the modes they open and
+/// close. `EnvisionProDevice` is the Envision's; `ListedMappingModel` is a listed controller's (docs/plans/omega-plan.md, O7).
+@MainActor
+protocol ProfilesHosting: AnyObject {
+    /// This controller's own profiles (the library's view for it).
+    var profiles: ProfilesFile { get }
+    /// Calls `change` whenever `profiles` changes.
+    func observeProfiles(_ change: @escaping () -> Void) -> AnyCancellable
+    /// Edits a copy and saves it when it changed (one save, one backup); true when it did.
+    @discardableResult func editProfiles(_ change: (inout ProfilesFile) -> Bool) -> Bool
+    @discardableResult func beginProfiles() -> Bool
+    func endProfiles()
+    /// The engine says another profile is active: shown, never saved.
+    func adoptActiveProfile(id: String?)
+    @discardableResult func beginRemapping() -> Bool
+    /// What the profile menus offer (Colour ▸ only where the light can be set; the volume tick only where those keys have a volume function).
+    var profileMenuOptions: ProfileMenuOptions { get }
+}
+
+/// What the profile screens read of the engine for one controller (which profile is active, which app is in front) and ask of it (switch now).
+/// `ControllerStatusModel` is the Envision's; `ListedMappingModel` a listed controller's.
+@MainActor
+protocol ProfileSwitchingSource: AnyObject {
+    var profile: ProfileReadout? { get }
+    var frontApp: FrontAppReadout? { get }
+    var canChange: Bool { get }
+    /// The chip shows only where the engine holds the controller and this copy may change it.
+    var holdSettingAvailable: Bool { get }
+    /// Calls `change` whenever the profile, the app in front or the right to change moves.
+    func observeSwitching(_ change: @escaping () -> Void) -> [AnyCancellable]
+    func selectProfile(id: String)
+}
+
+extension EnvisionProDevice: ProfilesHosting {
+    func observeProfiles(_ change: @escaping () -> Void) -> AnyCancellable { $profiles.removeDuplicates().sink { _ in change() } }
+    var profileMenuOptions: ProfileMenuOptions { ProfileMenuOptions() }
+}
+
+extension ControllerStatusModel: ProfileSwitchingSource {
+    func observeSwitching(_ change: @escaping () -> Void) -> [AnyCancellable] {
+        [$profile.removeDuplicates().sink { _ in change() },
+         $frontApp.removeDuplicates().sink { _ in change() },
+         $canChange.removeDuplicates().sink { _ in change() }]
+    }
+}
+
 /// Carries out what the profile chip and Profiles mode ask (docs/plans/app-profiles-plan.md, "UI (P6)"): every edit of the library goes through
 /// `EnvisionProDevice.editProfiles` (one save, one backup), a switch of profile is asked of the engine (`ControllerStatusModel.selectProfile`) and writes no
 /// profiles file. It holds what Profiles mode has selected, searched and opened, and the sheet that is up. The views read; this decides.
 @MainActor
 final class ProfilesController: ObservableObject {
-    let device: EnvisionProDevice
-    let control: ControllerStatusModel
+    let host: any ProfilesHosting
+    let control: any ProfileSwitchingSource
+    /// The Envision's device, for the Envision's page and its tests (a controller of another kind has none).
+    var device: EnvisionProDevice { host as! EnvisionProDevice }
 
     @Published var sheet: ProfileSheet?
     @Published var selection: ProfilesPanelModel.Selection = .anyOtherApp
@@ -46,27 +94,28 @@ final class ProfilesController: ObservableObject {
 
     private var subscriptions: [AnyCancellable] = []
 
-    init(device: EnvisionProDevice, control: ControllerStatusModel) {
-        self.device = device
+    convenience init(device: EnvisionProDevice, control: ControllerStatusModel) {
+        self.init(host: device, control: control)
+    }
+
+    init(host: any ProfilesHosting, control: any ProfileSwitchingSource) {
+        self.host = host
         self.control = control
         // The screens read the library, the engine's profile and the app in front through this object, so it says when any of them moves (not for each
         // report of the controller, which the device publishes too).
-        subscriptions = [
-            device.$profiles.removeDuplicates().sink { [weak self] _ in self?.objectWillChange.send() },
-            control.$profile.removeDuplicates().sink { [weak self] _ in self?.objectWillChange.send() },
-            control.$frontApp.removeDuplicates().sink { [weak self] _ in self?.objectWillChange.send() },
-            control.$canChange.removeDuplicates().sink { [weak self] _ in self?.objectWillChange.send() },
-        ]
+        subscriptions = [host.observeProfiles { [weak self] in self?.objectWillChange.send() }]
+            + control.observeSwitching { [weak self] in self?.objectWillChange.send() }
     }
 
     // MARK: What the screens read
 
-    var file: ProfilesFile { device.profiles }
+    var file: ProfilesFile { host.profiles }
 
-    var chipModel: ProfileChipModel { ProfileChipModel(file: file, activeID: control.profile?.id, front: control.frontApp) }
+    var chipModel: ProfileChipModel { ProfileChipModel(file: file, activeID: control.profile?.id, front: control.frontApp, options: host.profileMenuOptions) }
 
     var panelModel: ProfilesPanelModel {
-        ProfilesPanelModel(file: file, selection: selection, query: query, open: open, activeID: control.profile?.id, front: chipModel.list)
+        ProfilesPanelModel(file: file, selection: selection, query: query, open: open, activeID: control.profile?.id, front: chipModel.list,
+                           options: host.profileMenuOptions)
     }
 
     /// The chip shows only where the engine holds the controller, this copy may change it and the engine has said which profile is active (hidden
@@ -123,7 +172,7 @@ final class ProfilesController: ObservableObject {
             control.selectProfile(id: id)
         case .addToList(let id, let list):
             let name = file.profile(id: id)?.name ?? ""
-            if device.editProfiles({ $0.addProfile(id, to: list) }) {
+            if host.editProfiles({ $0.addProfile(id, to: list) }) {
                 flash("\"\(name)\" added to \(panelModel.label(of: list)).")
             }
         case .newProfile(let from, let folder, let list):
@@ -131,7 +180,7 @@ final class ProfilesController: ObservableObject {
         case .renameProfile(let id):
             sheet = .renameProfile(id)
         case .recolour(let id, let hex):
-            device.editProfiles { $0.setColour(id: id, to: hex) }
+            host.editProfiles { $0.setColour(id: id, to: hex) }
         case .deleteProfile(let id):
             sheet = .deleteProfile(id)
         case .editMapping(let id):
@@ -139,24 +188,24 @@ final class ProfilesController: ObservableObject {
         case .editProfiles:
             beginProfilesMode()
         case .toggleVolume(let id):
-            device.editProfiles { $0.setVolumeKeys(on: !$0.volumeKeysOn(in: id), in: id) }
+            host.editProfiles { $0.setVolumeKeys(on: !$0.volumeKeysOn(in: id), in: id) }
         case .move(let id, let list, let step):
-            device.editProfiles { $0.moveProfile(id, in: list, by: step) }
+            host.editProfiles { $0.moveProfile(id, in: list, by: step) }
         case .removeFromList(let id, let list):
-            device.editProfiles { $0.removeProfile(id, from: list) }
+            host.editProfiles { $0.removeProfile(id, from: list) }
         case .moveProfileToFolder(let id, let folder):
             let name = file.profile(id: id)?.name ?? ""
-            if device.editProfiles({ $0.moveProfile(id: id, to: folder) }) { moved("\"\(name)\"", to: folder) }
+            if host.editProfiles({ $0.moveProfile(id: id, to: folder) }) { moved("\"\(name)\"", to: folder) }
         case .moveAppToFolder(let key, let folder):
             let name = file.app(key: key)?.displayName ?? ""
-            if device.editProfiles({ $0.moveApp(key: key, to: folder) }) { moved(name, to: folder) }
+            if host.editProfiles({ $0.moveApp(key: key, to: folder) }) { moved(name, to: folder) }
         case .removeApp(let key):
             let name = file.app(key: key)?.displayName ?? ""
-            if device.editProfiles({ $0.removeApp(key: key) }) { flash("\(name) removed. It now uses \"\(ProfileChipModel.anyOtherApp)\".") }
+            if host.editProfiles({ $0.removeApp(key: key) }) { flash("\(name) removed. It now uses \"\(ProfileChipModel.anyOtherApp)\".") }
         case .addApp(let match):
             let target = panelModel.targetFolder
             let name = match.name ?? match.bundleID ?? "The app"
-            if device.editProfiles({ $0.addApp(match, in: target) }) {
+            if host.editProfiles({ $0.addApp(match, in: target) }) {
                 flash("\(name) added, with a copy of \(file.defaultProfile.name).")
             } else {
                 flash("\(name) could not be added.", warning: true)
@@ -169,7 +218,7 @@ final class ProfilesController: ObservableObject {
             sheet = .deleteFolder(id)
         case .moveFolder(let id, let parent):
             let name = file.folder(id: id)?.name ?? ""
-            if device.editProfiles({ $0.moveFolder(id: id, to: parent) }) {
+            if host.editProfiles({ $0.moveFolder(id: id, to: parent) }) {
                 if let parent { open.insert(parent) }
                 flash("Folder \"\(name)\" moved to \(parent == nil ? "the top level" : panelModel.folderPath(parent)).")
             } else {
@@ -187,7 +236,7 @@ final class ProfilesController: ObservableObject {
 
     /// "Edit profiles…": the folder of the app in front, or Any other app.
     func beginProfilesMode() {
-        guard device.beginProfiles() else { return }
+        guard host.beginProfiles() else { return }
         query = ""
         showsContent = false
         message = nil
@@ -204,9 +253,9 @@ final class ProfilesController: ObservableObject {
     func editMapping(_ id: String) {
         guard file.profile(id: id) != nil else { return }
         control.selectProfile(id: id)
-        device.adoptActiveProfile(id: id)
-        device.endProfiles()
-        if !device.beginRemapping() { flash("Mapping could not be opened now.", warning: true) }
+        host.adoptActiveProfile(id: id)
+        host.endProfiles()
+        if !host.beginRemapping() { flash("Mapping could not be opened now.", warning: true) }
     }
 
     // MARK: Sheets
@@ -218,7 +267,7 @@ final class ProfilesController: ObservableObject {
         let id = UUID().uuidString
         let useNow = list != nil && list == chipModel.list
         var made: Profile?
-        device.editProfiles { f in made = f.addProfile(copyOf: from, name: name, folder: folder, to: list, id: id); return made != nil }
+        host.editProfiles { f in made = f.addProfile(copyOf: from, name: name, folder: folder, to: list, id: id); return made != nil }
         sheet = nil
         guard let made else { return }
         if let folder { open.formUnion(panelModel.ancestors(of: folder)); open.insert(folder) }
@@ -228,7 +277,7 @@ final class ProfilesController: ObservableObject {
     }
 
     func confirmRename(profile id: String, name: String) {
-        if device.editProfiles({ $0.renameProfile(id: id, to: name) }) { flash("Renamed to \"\(name.trimmingCharacters(in: .whitespaces))\".") }
+        if host.editProfiles({ $0.renameProfile(id: id, to: name) }) { flash("Renamed to \"\(name.trimmingCharacters(in: .whitespaces))\".") }
         sheet = nil
     }
 
@@ -236,7 +285,7 @@ final class ProfilesController: ObservableObject {
         let name = file.profile(id: id)?.name ?? ""
         let wasActive = chipModel.active.id == id
         let replacement = chipModel.replacementAfterDeleting(id)
-        let deleted = device.editProfiles { $0.deleteProfile(id: id) }
+        let deleted = host.editProfiles { $0.deleteProfile(id: id) }
         sheet = nil
         guard deleted else { return }
         if wasActive, let replacement { control.selectProfile(id: replacement) }
@@ -245,7 +294,7 @@ final class ProfilesController: ObservableObject {
 
     func confirmNewFolder(name: String, parent: String?) {
         var made: ProfileFolder?
-        device.editProfiles { f in made = f.createFolder(name: name, in: parent); return made != nil }
+        host.editProfiles { f in made = f.createFolder(name: name, in: parent); return made != nil }
         sheet = nil
         guard let made else { return }
         if let parent { open.insert(parent) }
@@ -254,14 +303,14 @@ final class ProfilesController: ObservableObject {
     }
 
     func confirmRenameFolder(id: String, name: String) {
-        if device.editProfiles({ $0.renameFolder(id: id, to: name) }) { flash("Folder renamed to \"\(name.trimmingCharacters(in: .whitespaces))\".") }
+        if host.editProfiles({ $0.renameFolder(id: id, to: name) }) { flash("Folder renamed to \"\(name.trimmingCharacters(in: .whitespaces))\".") }
         sheet = nil
     }
 
     func confirmDeleteFolder(id: String) {
         guard let f = file.folder(id: id) else { sheet = nil; return }
         let up = f.parent
-        if device.editProfiles({ $0.deleteFolder(id: id) }) {
+        if host.editProfiles({ $0.deleteFolder(id: id) }) {
             if selection == .folder(id) { selection = up.map { .folder($0) } ?? .notInFolder }
             open.remove(id)
             flash("Folder \"\(f.name)\" deleted; what was in it moved up to \(up.map { "\"\(panelModel.file.folder(id: $0)?.name ?? "")\"" } ?? "the top level").")
@@ -286,7 +335,7 @@ final class ProfilesController: ObservableObject {
     func drop(_ text: String, onto folder: String?) -> Bool {
         guard let payload = ProfilesPanelModel.Payload(text: text) else { return false }
         var result: (moved: Bool, message: String) = (false, "")
-        device.editProfiles { f in result = ProfilesPanelModel.drop(payload, onto: folder, in: &f); return result.moved }
+        host.editProfiles { f in result = ProfilesPanelModel.drop(payload, onto: folder, in: &f); return result.moved }
         if result.moved, let folder { open.formUnion(panelModel.ancestors(of: folder)); open.insert(folder) }
         flash(result.message, warning: !result.moved)
         return result.moved

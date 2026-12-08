@@ -42,7 +42,10 @@ final class ListedDevice: ObservableObject, Identifiable {
     /// Start / Stop. nil while the mode is off. The Envision's mode lives on `EnvisionProDevice.dev` and is not touched by this one.
     @Published private(set) var dev: DevSession? {
         // The input monitor steps aside the moment Developer mode begins: a run must find the Xbox-protocol interface free.
-        didSet { inputMonitor?.setDeveloperMode(dev != nil) }
+        didSet {
+            inputMonitor?.setDeveloperMode(dev != nil)
+            mapping?.developerChanged(on: dev != nil)           // Developer mode and Mapping exclude each other, as on the Envision's page
+        }
     }
     /// What a session runs against (the app's driver manager; set once by `AppModel`). Without it the mode cannot begin.
     var driverForDeveloper: DriverManager?
@@ -53,6 +56,8 @@ final class ListedDevice: ObservableObject, Identifiable {
     /// The listening rows' read-only interface lease on the engine link (engine mode only; nil elsewhere): a row whose template lists USB
     /// interfaces asks the engine to let go of the one it reads before its own tap opens it.
     var developerInterfaceLease: DevInterfaceLeasing?
+    /// What a row asks of the background engine over the link (the key silence's check, docs/plans/omega-plan.md V3.5, P2); engine mode only.
+    var developerEngine: DevEngineOps?
     /// How the session is made. nil = the real one; tests set it to give the session fakes for the raw tap and the USB watcher.
     var developerSessionFactory: (@MainActor (ListedDevice, DriverManager) -> DevSession)?
 
@@ -65,6 +70,10 @@ final class ListedDevice: ObservableObject, Identifiable {
     /// whose page has none of its own to build. Nothing is opened until somebody shows it.
     let inputMonitor: DevInputMonitor?
 
+    /// Mapping mode and the controller's own profiles (docs/plans/omega-plan.md O7), for a device whose description allows it (`allowsMapping`) and
+    /// that has a drawing; nil otherwise (its page then has neither the mode switch nor the profile chip).
+    let mapping: ListedMappingModel?
+
     nonisolated var id: String { description.id }
     var displayName: String { description.displayName }
 
@@ -74,9 +83,11 @@ final class ListedDevice: ObservableObject, Identifiable {
     }
 
     /// A listed device with the given drawing (nil: none; the page says so in words). Tests use this one.
-    init(description: DeviceDescription, layout: ControlLayout?, monitorFactories: DevInputMonitor.Factories = .real) {
+    init(description: DeviceDescription, layout: ControlLayout?, monitorFactories: DevInputMonitor.Factories = .real,
+         mappingStores: ListedMappingStores? = nil) {
         self.description = description
         self.layout = layout
+        self.mapping = description.allowsMapping ? layout.map { ListedMappingModel(description: description, layout: $0, stores: mappingStores) } : nil
         self.zoneGeometry = ZoneGeometry.cache(for: layout)
         self.inputMonitor = DevInputMonitor(description: description, layout: layout, factories: monitorFactories)
     }

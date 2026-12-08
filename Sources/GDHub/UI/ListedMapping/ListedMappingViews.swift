@@ -1,0 +1,176 @@
+import SwiftUI
+import AppKit
+
+/// What a listed controller's drawing needs while it can be mapped (docs/plans/omega-plan.md O7, mockup D): the model that says what each label
+/// shows and what a click does, the one menu presenter of the page, and the values that change the picture (so SwiftUI redraws when they do).
+/// Rebuilt by the page on every change of the model; the drawing itself only reads it.
+struct ListedMappingDrawing {
+    let model: ListedMappingModel
+    let presenter: RemapMenuPresenter
+    let mapping: ControlMapping
+    let isMapping: Bool
+    let selected: String?
+
+    var labelMode: RemapLabel.Mode { isMapping ? .mapping : .live }
+
+    /// A click or an accessibility press on a label or a drawn button: opens its menu (Mapping on), else nothing (the live view just shows).
+    @MainActor
+    func click(_ control: ControlLayout.Control, side: ControlLayout.Side, at point: CGPoint) {
+        guard isMapping else { return }
+        presenter.present(controlID: control.id, side: side, at: point, device: model)
+    }
+}
+
+/// Re-renders its content whenever `model` changes (the drawing's inputs are values, so the page rebuilds them from here).
+struct MappingObserver<Content: View>: View {
+    @ObservedObject var model: ListedMappingModel
+    @ViewBuilder let content: (ListedMappingModel) -> Content
+
+    var body: some View { content(model) }
+}
+
+/// The invisible, clickable shape of a control's zone while Mapping is on: a click opens the control's menu (or its note), and the zone whose
+/// menu is open is outlined.
+struct ListedHotspot: View {
+    let zone: ZoneGeometry
+    let scale: CGFloat
+    let selected: Bool
+    let help: String
+    let accessibilityText: String
+    let accessibilityID: String
+    let onTap: () -> Void
+
+    var body: some View {
+        let shape = ZoneShape(geometry: zone)
+        ZStack {
+            if selected {
+                if zone.isLegacy { shape.stroke(RemapColors.selection, lineWidth: 2).padding(-2) } else { shape.stroke(RemapColors.selection, lineWidth: 2) }
+            }
+        }
+        .frame(width: zone.box.width * scale, height: zone.box.height * scale)
+        .contentShape(shape)
+        .onTapGesture(perform: onTap)
+        .help(help)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(accessibilityText)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityIdentifier(accessibilityID)
+        .accessibilityAction(.default, onTap)
+    }
+}
+
+/// The label pill of a control as the Envision's Mapping mode draws it (`RemapLabelContent`): its name and, once mapped, the pick in orange (a
+/// G-key only its symbol, Nothing a grey ⊘); the dashed blue-grey border while Mapping is on, a dashed muted one for a control that has a note.
+struct ListedMappingPill: View {
+    let label: RemapLabel
+    let isNote: Bool
+    let mapping: Bool
+    let selected: Bool
+    let fontSize: CGFloat
+    let dimmed: Bool
+
+    var body: some View {
+        let remapped = label.isRemapped
+        let colour: Color = isNote ? Color.white.opacity(0.7) : .white
+        RemapLabelContent(label: label, mark: "", color: colour, fontSize: fontSize)
+            .font(.system(size: fontSize, weight: .medium))
+            .padding(.horizontal, fontSize * 0.5)
+            .padding(.vertical, fontSize * 0.2)
+            .background(remapped ? RemapColors.accentSoft.opacity(0.95) : Color.black.opacity(0.6), in: Capsule())
+            .overlay(border(remapped: remapped))
+            .overlay { if selected { Capsule().inset(by: -2).stroke(RemapColors.selection, lineWidth: 2) } }
+            .opacity(dimmed ? 0.45 : 1)
+            .fixedSize()
+    }
+
+    @ViewBuilder private func border(remapped: Bool) -> some View {
+        if remapped {
+            Capsule().stroke(RemapColors.accent, lineWidth: 1)
+        } else if mapping {
+            Capsule().stroke(isNote ? Color.gray.opacity(0.7) : RemapColors.mappingBorder, style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
+        } else {
+            Capsule().stroke(Color.white.opacity(0.5), lineWidth: 0.5)
+        }
+    }
+}
+
+/// The row above a mappable controller's drawing: the mode switch (Live view / Mapping) and the profile chip, as mockup D shows them. Each is hidden,
+/// not greyed, where it would do nothing.
+struct ListedMappingToolbar: View {
+    @ObservedObject var model: ListedMappingModel
+    @ObservedObject var profiles: ProfilesController
+
+    var body: some View {
+        HStack(spacing: 10) {
+            if model.mappingSwitchShown {
+                Picker("Mode", selection: SwiftUI.Binding<Bool>(
+                    get: { model.isRemapping },
+                    set: { on in if on { _ = model.beginRemapping() } else { model.endRemapping() } })) {
+                    Text("Live view").tag(false)
+                    Text("Mapping").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
+                .help("Mapping: choose what a button sends. Click a label or a button.")
+                .accessibilityIdentifier("listed.modeSwitch")
+            }
+            if profiles.chipAvailable, !model.isEditingProfiles {
+                ProfileChipView(controller: profiles)
+            }
+        }
+    }
+}
+
+/// The line under the toolbar: what a click does now, or (in the warning colour) that keys and mouse need macOS's OK first. Hidden where there is
+/// nothing to say (a page without a Mapping mode).
+struct ListedMappingHint: View {
+    @ObservedObject var model: ListedMappingModel
+
+    var body: some View {
+        if let text = Self.text(model) {
+            Text(text).font(.caption)
+                .foregroundStyle(text == RemapHint.needsOK ? RemapColors.warning : Color.secondary)
+                .lineLimit(1).truncationMode(.tail)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 20)
+                .accessibilityIdentifier("listed.mappingHint")
+        }
+    }
+
+    /// The words: the keys warning while a pick sends keys or the mouse and macOS has not been told it may, else what Mapping or the live view does.
+    static func text(_ model: ListedMappingModel) -> String? {
+        if model.mapping.sendsKeyboardOrMouse, !model.keysNeedNoPermission { return RemapHint.needsOK }
+        if model.isRemapping { return RemapHint.mappingOn }
+        return model.mappingSwitchShown ? RemapHint.live : nil
+    }
+}
+
+/// The bar above Profiles mode: what it is and its way out (the owner's rule: the way out of a mode is at the top).
+struct ListedProfilesBar: View {
+    @ObservedObject var model: ListedMappingModel
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Text("Profiles").font(.headline)
+            Text("The profiles of \(model.description.displayName): folders on the left; what is in the selected one on the right.")
+                .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            Spacer()
+            Button("Done") { model.endProfiles() }.buttonStyle(.borderedProminent).help("Leave Profiles")
+                .accessibilityIdentifier("listed.profilesDone")
+        }
+        .padding(.horizontal)
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("listed.profilesBar")
+    }
+}
+
+/// The sheet the profile screens ask something in (a name and a folder, or a yes), over the page.
+struct ListedProfileSheets: ViewModifier {
+    @ObservedObject var controller: ProfilesController
+
+    func body(content: Content) -> some View {
+        content.sheet(item: $controller.sheet) { ProfileSheetView(controller: controller, sheet: $0) }
+    }
+}

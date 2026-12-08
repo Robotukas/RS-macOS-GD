@@ -29,6 +29,11 @@ final class OmegaPad: @unchecked Sendable {
     var deliver: (GamepadFrame, UInt64) -> Void = { _, _ in }
     /// Called on the queue when the status the screens show (status, driving, layout) may have changed.
     var onStatusChange: (() -> Void)?
+    /// Called on the queue when the key silence may be armed or not (`armed`): both readers open and receiving (V3.3, `KeyMute`).
+    var onArmedChange: ((Bool) -> Void)?
+    /// Called on the queue when a G-key usage goes down (true) or none is down any more (false), whoever drives the pad: what `KeyMute`'s
+    /// "never mid-press" waits on. Seen in the key-list report itself, before the arbiter's gate.
+    var onGKeysHeldChange: ((Bool) -> Void)?
 
     // The merged state (queue-confined).
     private var packetFrame = GamepadFrame()
@@ -40,6 +45,10 @@ final class OmegaPad: @unchecked Sendable {
     private var keyboardOpen = false
     private var keyboardLayoutKnown = true
     private var xinputLayoutKnown = true
+    /// What every watched report says is down, before the gate (the driver's or not): the key silence never writes while any is.
+    private var observedBits: [Int: UInt8] = [:]
+    private(set) var heldObserved = false
+    private(set) var armed = false
     private let clock: () -> UInt64
 
     // Counts (queue-confined; the engine's meter line).
@@ -89,6 +98,7 @@ final class OmegaPad: @unchecked Sendable {
     func xinputOpenChanged(_ open: Bool) {
         xinputOpen = open
         if open { presence.interfaceUp() } else { presence.interfaceDown() }
+        updateArmed()
         onStatusChange?()
     }
 
@@ -113,7 +123,8 @@ final class OmegaPad: @unchecked Sendable {
 
     func keyboardOpenChanged(_ open: Bool) {
         keyboardOpen = open
-        if !open { clearKeys(deliverIfChanged: true) }
+        if !open { clearKeys(deliverIfChanged: true); observe(clear: true) }
+        updateArmed()
         onStatusChange?()
     }
 
@@ -126,6 +137,7 @@ final class OmegaPad: @unchecked Sendable {
     /// One decoded key-list (or factory Consumer) report: the G-keys it says are down.
     func keys(reportID: Int, bits: UInt8) {
         keyChanges &+= 1
+        observe(reportID: reportID, bits: bits)
         guard xinputOpen, keyboardOpen, presence.status == .active else { droppedKeyChanges &+= 1; return }
         var candidate = reportBits
         candidate[reportID] = bits
@@ -149,6 +161,7 @@ final class OmegaPad: @unchecked Sendable {
         }
         Self.log.notice("\(self.displayName, privacy: .public): \(status.rawValue, privacy: .public)")
         arbiter.presence(id, status)
+        updateArmed()
         onStatusChange?()
     }
 
@@ -162,6 +175,28 @@ final class OmegaPad: @unchecked Sendable {
     func driverChanged(from: String?, to: String?) {
         if from == id, to != id { clearKeys(deliverIfChanged: false) }
         onStatusChange?()
+    }
+
+    /// The key silence is armed while both readers are open and the Xbox stream is live (V3.3). Tells `onArmedChange` when that changes.
+    private func updateArmed() {
+        let now = xinputOpen && keyboardOpen && presence.status == .active
+        guard now != armed else { return }
+        armed = now
+        onArmedChange?(now)
+    }
+
+    /// What the key-list report says is down, whoever drives: `onGKeysHeldChange` on a change of "any".
+    private func observe(reportID: Int, bits: UInt8) {
+        observedBits[reportID] = bits
+        observe(clear: false)
+    }
+
+    private func observe(clear: Bool) {
+        if clear { observedBits = [:] }
+        let held = observedBits.values.contains { $0 != 0 }
+        guard held != heldObserved else { return }
+        heldObserved = held
+        onGKeysHeldChange?(held)
     }
 
     private func clearKeys(deliverIfChanged: Bool) {

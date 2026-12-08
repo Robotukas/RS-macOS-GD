@@ -136,17 +136,36 @@ struct DeviceDescription: Codable, Equatable, Sendable {
     /// Control ids this controller has beyond the Envision's lists (an Omega-only output such as the touchpad), so its profiles keep an output
     /// for them (`ControlSet`, `Profile.normalised`). nil or empty: the controller's controls are the Envision's, by role (§6).
     var extraControls: [String]?
+    /// Controls that send their own function until a profile maps them, as the Envision's G2-G4 do (a built-in volume key): for the Omega the G-keys,
+    /// whose own function is the key of the owner's SCUF-app setting (G1 types 1). A pick of any kind, "Nothing" included, is stored for them
+    /// (it means the control is mapped); "As the controller sends it" removes the entry. nil or empty: the controller's own functions are the
+    /// Envision's (`ControlMapping.builtInIDs`).
+    var ownFunctionControls: [String]?
+    /// What the controller's own app is called in words on its page ("SCUF's app"): where a button that GDHub cannot map on its own can be given a
+    /// key of its own. nil: "the controller's own app".
+    var vendorApp: String?
     /// nil: no capability (nothing is sent to the device). The Envision's is compiled in.
     var capabilities: DeviceCapabilities?
 
     init(id: String, displayName: String, identities: [DeviceIdentity], listen: DeviceListen? = nil, signals: [DeviceSignalGroup]? = nil,
-         engineRead: DeviceEngineRead? = nil, padIdentity: String? = nil, extraControls: [String]? = nil, capabilities: DeviceCapabilities? = nil) {
+         engineRead: DeviceEngineRead? = nil, padIdentity: String? = nil, extraControls: [String]? = nil, capabilities: DeviceCapabilities? = nil,
+         ownFunctionControls: [String]? = nil, vendorApp: String? = nil) {
         self.id = id; self.displayName = displayName; self.identities = identities; self.listen = listen; self.signals = signals
         self.engineRead = engineRead; self.padIdentity = padIdentity; self.extraControls = extraControls; self.capabilities = capabilities
+        self.ownFunctionControls = ownFunctionControls
+        self.vendorApp = vendorApp
     }
 
     /// The device has a vendor control channel (see `DeviceCapabilities`).
     var hasControlChannel: Bool { capabilities?.controlChannel ?? false }
+
+    /// GDHub can set this controller's light: only through its vendor control channel (the Omega's needs the vendor channel, O10, which does not
+    /// exist yet). The profile chip's Colour ▸ is shown only where this is true (hidden, not greyed).
+    var canSetLight: Bool { hasControlChannel }
+
+    /// Its page has a Mapping mode: the engine reads the controller to drive GDHub's pad (`engineRead`), so what a button sends is GDHub's to
+    /// decide, and the page has its drawing.
+    var allowsMapping: Bool { engineRead != nil }
 
     /// The identity `padIdentity` names, or nil (none named, or an id this build does not know).
     var declaredPadIdentity: PadIdentity? { padIdentity.flatMap(PadIdentity.named) }

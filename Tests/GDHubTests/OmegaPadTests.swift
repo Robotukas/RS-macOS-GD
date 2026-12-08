@@ -263,13 +263,59 @@ final class OmegaPadTests: XCTestCase {
         pad.xinputLayoutKnown(true); XCTAssertTrue(pad.layoutKnown)
     }
 
-    func testThePadFileHasNoKeyMuteInIt() throws {
+    func testThePadsFilesNeverSendAndOnlyKeyMuteSetsAnything() throws {
         let root = ListenFixtures.repoRoot.appendingPathComponent("Sources/GDHub/Engine/Omega")
         for name in try FileManager.default.contentsOfDirectory(atPath: root.path) where name.hasSuffix(".swift") {
             let text = try String(contentsOf: root.appendingPathComponent(name), encoding: .utf8)
-            XCTAssertFalse(text.contains("KeyMute"), "\(name): the key silence is O3b")
-            XCTAssertFalse(text.contains("UserKeyMapping"), name)
+            if name != "KeyMute.swift" { XCTAssertFalse(text.contains("UserKeyMapping"), "\(name): only KeyMute.swift (O3b) writes the key silence") }
             XCTAssertFalse(text.contains("IOHIDDeviceSetReport") || text.contains("IOHIDDeviceGetReport") || text.contains("SeizeDevice"), name)
         }
+    }
+
+    // MARK: What the key silence is told (V3.3: armed only while both readers are open and receiving; never mid-press)
+
+    func testArmedOnlyWhileBothReadersAreOpenAndTheStreamIsLive() {
+        var changes: [Bool] = []
+        pad.onArmedChange = { changes.append($0) }
+        pad.xinputOpenChanged(true)
+        XCTAssertEqual(changes, [], "the Xbox reader alone: not armed")
+        pad.keyboardOpenChanged(true)
+        XCTAssertEqual(changes, [], "both open but no packet yet: nothing is receiving")
+        send(frame(), fingerprint: 1)
+        XCTAssertEqual(changes, [true])
+        pad.keyboardOpenChanged(false)
+        XCTAssertEqual(changes, [true, false], "the key list reader closed: cleared")
+        pad.keyboardOpenChanged(true)
+        XCTAssertEqual(changes, [true, false, true])
+        pad.xinputOpenChanged(false)
+        XCTAssertEqual(changes, [true, false, true, false], "the Xbox reader closed: cleared")
+    }
+
+    func testPresenceLeavingActiveDisarmsAndAWakeDoes() {
+        var changes: [Bool] = []
+        up()
+        pad.onArmedChange = { changes.append($0) }
+        XCTAssertTrue(pad.armed)
+        pad.didWake()
+        XCTAssertEqual(changes, [false], "a wake starts asleep until real packets arrive")
+        send(frame(), fingerprint: 2)
+        XCTAssertEqual(changes, [false, true])
+    }
+
+    func testTheHeldReportComesFromTheKeyListWhoeverDrivesTheGate() {
+        var held: [Bool] = []
+        pad.onGKeysHeldChange = { held.append($0) }
+        pad.xinputOpenChanged(true); pad.keyboardOpenChanged(true)         // not live: the key change is dropped for the pad ...
+        pad.keys(reportID: 1, bits: 0b00001)
+        XCTAssertEqual(held, [true], "... but the key is physically down, so the silence must not write now")
+        pad.keys(reportID: 3, bits: 0b01000)
+        XCTAssertEqual(held, [true], "still down: no new edge")
+        pad.keys(reportID: 1, bits: 0)
+        XCTAssertEqual(held, [true], "the other report still holds G4")
+        pad.keys(reportID: 3, bits: 0)
+        XCTAssertEqual(held, [true, false])
+        pad.keys(reportID: 1, bits: 0b10000)
+        pad.keyboardOpenChanged(false)
+        XCTAssertEqual(held, [true, false, true, false], "the keyboard interface gone: nothing is held")
     }
 }

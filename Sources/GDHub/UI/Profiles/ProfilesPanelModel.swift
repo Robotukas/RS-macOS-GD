@@ -29,9 +29,11 @@ struct ProfilesPanelModel: Equatable {
     var activeID: String?
     /// The list the app in front uses.
     var front: ProfileList = .otherApps
+    var options = ProfileMenuOptions()
 
     init(file: ProfilesFile, selection: Selection = .anyOtherApp, query: String = "", open: Set<String> = [], activeID: String? = nil,
-         front: ProfileList = .otherApps) {
+         front: ProfileList = .otherApps, options: ProfileMenuOptions = ProfileMenuOptions()) {
+        self.options = options
         self.file = file
         self.selection = selection
         self.query = query
@@ -278,10 +280,10 @@ struct ProfilesPanelModel: Equatable {
         let l = file.ids(in: list)
         let pos = l.firstIndex(of: id)
         let appLabel = list == .otherApps ? ProfileChipModel.anyOtherApp : (file.apps.first { ProfileList.app($0.key) == list }?.displayName ?? "")
-        var out: [ProfileMenuSpec] = [.header("\(p.name) · \(appLabel)"), .entry("Rename", .renameProfile(id)),
-                                      ProfileChipModel(file: file).colourMenu(for: p), .entry("Edit mapping", .editMapping(id)),
-                                      .note("Opens Mapping mode on this profile")]
-        if !file.volumeKeysSwitchable(in: id).isEmpty {
+        var out: [ProfileMenuSpec] = [.header("\(p.name) · \(appLabel)"), .entry("Rename", .renameProfile(id))]
+        if options.colour { out.append(ProfileChipModel(file: file).colourMenu(for: p)) }
+        out += [.entry("Edit mapping", .editMapping(id)), .note("Opens Mapping mode on this profile")]
+        if options.volumeKeys, !file.volumeKeysSwitchable(in: id).isEmpty {
             out.append(.entry("G2–G4 change the volume", .toggleVolume(profile: id), on: file.volumeKeysOn(in: id)))
         }
         out.append(.separator)
@@ -298,8 +300,9 @@ struct ProfilesPanelModel: Equatable {
     /// A profile that no game of the folder uses: Rename…, Colour ▸, Edit mapping, Move to folder ▸, Add to app ▸, Delete profile….
     func looseMenu(profile id: String) -> [ProfileMenuSpec] {
         guard let p = file.profile(id: id) else { return [] }
-        var out: [ProfileMenuSpec] = [.header(p.name), .entry("Rename…", .renameProfile(id)), ProfileChipModel(file: file).colourMenu(for: p),
-                                      .entry("Edit mapping", .editMapping(id)), moveToFolder(profile: p)]
+        var out: [ProfileMenuSpec] = [.header(p.name), .entry("Rename…", .renameProfile(id))]
+        if options.colour { out.append(ProfileChipModel(file: file).colourMenu(for: p)) }
+        out += [.entry("Edit mapping", .editMapping(id)), moveToFolder(profile: p)]
         var targets: [ProfileMenuSpec] = []
         if !file.otherApps.contains(id) { targets.append(.entry(ProfileChipModel.anyOtherApp, .addToList(profile: id, list: .otherApps))) }
         for a in file.apps where !a.profiles.contains(id) {

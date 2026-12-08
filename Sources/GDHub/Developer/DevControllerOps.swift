@@ -74,6 +74,9 @@ struct DevControllerOpSpec: Codable, Equatable {
     /// once, loop, guideOnce; off when left out). Left out of the file when nil.
     var pad: String?
     var pattern: String?
+    /// `keyMute` and `keyMuteEnd`: the controller (a `DeviceRegistry` id) whose receiver's keys the engine switches off, for the G-keys `controls` names
+    /// (layout control ids, "g1"). Left out of the file when nil.
+    var device: String?
 
     static let writeOps: Set<String> = ["softwareMode", "lights", "keysToApp", "keysToController", "lightRewrite"]
     static let readOps: Set<String> = ["readKeyTable", "readMode", "readProfile"]
@@ -83,17 +86,21 @@ struct DevControllerOpSpec: Codable, Equatable {
     /// controller for nothing, so a template with only these runs under the hold.
     /// The pad trial (docs/plans/ps-pad-identity-plan.md, D4, PS2): `padTrial` publishes an identity for the run without saving it and sets the
     /// pad's test pattern; `padTrialEnd` puts the earlier pad back. They also end with the run and with the connection.
-    static let engineOps: Set<String> = ["testSet", "testSetEnd", "postTestInput", "postTestKeys", "postTestWheel", "padTrial", "padTrialEnd"]
+    /// The key silence's probe (docs/plans/omega-plan.md V3.5, P2; a system change that is not about the controller's own channel): `keyMute` switches
+    /// off the keys of the G-keys named in `controls` on `device`'s receiver, `keyMuteEnd` puts them back. They also end with the run and with the connection.
+    static let engineOps: Set<String> = ["testSet", "testSetEnd", "postTestInput", "postTestKeys", "postTestWheel", "padTrial", "padTrialEnd",
+                                         "keyMute", "keyMuteEnd"]
     static let padTrialOps: Set<String> = ["padTrial", "padTrialEnd"]
+    static let keyMuteOps: Set<String> = ["keyMute", "keyMuteEnd"]
     /// The engine's keys and mouse tests: a refusal of one is an answer to the question that follows, not a failure.
     static let keysTestOps: Set<String> = ["postTestInput", "postTestKeys", "postTestWheel"]
     static let knownOps = ["softwareMode", "lights", "keysToApp", "keysToController", "heartbeat", "quiet", "readKeyTable", "readMode", "readProfile", "restore", "lightRewrite",
-                           "testSet", "testSetEnd", "postTestInput", "postTestKeys", "postTestWheel", "padTrial", "padTrialEnd"]
+                           "testSet", "testSetEnd", "postTestInput", "postTestKeys", "postTestWheel", "padTrial", "padTrialEnd", "keyMute", "keyMuteEnd"]
 
     init(op: String, led: Int? = nil, color: String? = nil, others: String? = nil, all: String? = nil,
          controls: [String]? = nil, on: Bool? = nil, expectRefusal: Bool? = nil, seconds: Double? = nil, keepLights: Bool? = nil,
-         app: String? = nil, pad: String? = nil, pattern: String? = nil) {
-        self.pad = pad; self.pattern = pattern
+         app: String? = nil, pad: String? = nil, pattern: String? = nil, device: String? = nil) {
+        self.pad = pad; self.pattern = pattern; self.device = device
         self.op = op; self.led = led; self.color = color; self.others = others; self.all = all
         self.controls = controls; self.on = on; self.expectRefusal = expectRefusal
         self.seconds = seconds; self.keepLights = keepLights; self.app = app
@@ -114,6 +121,7 @@ struct DevControllerOpSpec: Codable, Equatable {
         app = try c.decodeIfPresent(String.self, forKey: .app)
         pad = try c.decodeIfPresent(String.self, forKey: .pad)
         pattern = try c.decodeIfPresent(String.self, forKey: .pattern)
+        device = try c.decodeIfPresent(String.self, forKey: .device)
     }
 
     /// The op changes the controller (software mode, the lights, the key table): it needs the owner's yes first (rule 3).
@@ -386,9 +394,20 @@ extension DevTemplate {
                 if let pattern = spec.pattern, PadTrialPattern(rawValue: pattern) == nil {
                     v.errors.append("\(op): padTrial pattern must be one of \(PadTrialPattern.allCases.map(\.rawValue).joined(separator: ", "))")
                 }
+            case "keyMute", "keyMuteEnd":
+                if let d = spec.device, DeviceFiles.isPlainID(d) {
+                    // fine
+                } else {
+                    v.errors.append("\(op): \(spec.op) needs device, the id of the controller (letters, digits, - and _)")
+                }
+                if spec.op == "keyMute", (spec.controls ?? []).isEmpty || (spec.controls ?? []).contains(where: { GKeySources.gKey(ofControl: $0) == nil }) {
+                    v.errors.append("\(op): keyMute needs controls, the G-keys to switch off (g1 … g5)")
+                }
+                if spec.op == "keyMuteEnd", spec.controls != nil { v.errors.append("\(op): keyMuteEnd takes no controls") }
             default:
                 break
             }
+            if spec.device != nil, !DevControllerOpSpec.keyMuteOps.contains(spec.op) { v.errors.append("\(op): device only applies to keyMute and keyMuteEnd") }
             if spec.pad != nil, spec.op != "padTrial" { v.errors.append("\(op): pad only applies to padTrial") }
             if spec.pattern != nil, spec.op != "padTrial" { v.errors.append("\(op): pattern only applies to padTrial") }
             if spec.seconds != nil, spec.op != "lightRewrite" { v.errors.append("\(op): seconds only applies to lightRewrite") }

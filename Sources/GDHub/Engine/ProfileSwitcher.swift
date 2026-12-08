@@ -67,7 +67,9 @@ final class ProfileSwitcher: @unchecked Sendable {
         self.profiles = profiles
         self.queue = queue
         self.editing = editing
-        editing.onChange = { [weak self] on in
+        // An observer, not `onChange`: one editing level serves the Envision's switcher and every other controller's (the app's Mapping mode on any
+        // page holds it), so more than one switcher listens to it.
+        editing.addObserver { [weak self] on in
             guard !on else { return }
             self?.queue.async { self?.enterFrontList() }               // what waited while editing
         }

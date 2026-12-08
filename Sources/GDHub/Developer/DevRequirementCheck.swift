@@ -69,7 +69,7 @@ enum DevRequirementCheck {
     static func engineBlock(template: DevTemplate, mode: GUIMode, linked: Bool) -> String? {
         guard template.hasEngineOps else { return nil }
         guard mode == .engine, linked else {
-            return "This test needs the installed GDHub with its background engine (the engine holds the test profiles, sends the keys and the mouse, and publishes a trial pad)."
+            return "This test needs the installed GDHub with its background engine (the engine holds the test profiles, sends the keys and the mouse, publishes a trial pad and switches a key off)."
         }
         return nil
     }

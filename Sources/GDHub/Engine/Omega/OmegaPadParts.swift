@@ -32,6 +32,14 @@ final class OmegaPadParts: @unchecked Sendable {
         return nil
     }
 
+    /// The described controllers the engine would read but `disabled` names: neither of their interfaces is opened, and their key silence still
+    /// runs once with an empty set (V3.3), which clears what a crashed engine left on the receiver's keyboard service.
+    static func disabledReaders(descriptions: [DeviceDescription] = DeviceRegistry.all, disabled: Set<String>) -> [DeviceDescription] {
+        descriptions.filter { d in
+            d.id != DeviceRegistry.envisionID && disabled.contains(d.id) && d.engineRead != nil && KeyMute.match(for: d) != nil
+        }
+    }
+
     static func disabledDevices(defaults: UserDefaults = .standard) -> Set<String> {
         Set(defaults.stringArray(forKey: disabledDevicesKey) ?? [])
     }

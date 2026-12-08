@@ -284,7 +284,7 @@ final class EngineControllerHost: ControllerCommanding, @unchecked Sendable {
 
 /// The order of what the engine does on SIGTERM (bootout on every install, logout, `kickstart -k`), as one testable list
 /// (controller-in-engine-plan, C3a, item 7): the held keys and mouse buttons first (K), then the controller, because its restore needs interface 4 and the control's actor;
-/// then the volume keys; then the readers, the link and the status writer; then the pad, last, and the exit.
+/// then the volume keys, then the Omega's key silence; then the readers, the link and the status writer; then the pad, last, and the exit.
 struct EngineShutdownSequence {
     /// The restore's own budget (the plist's `ExitTimeOut` is 10 s: this, the volume keys' 1 s and the pad's teardown fit inside).
     static let controllerRestoreBudget: TimeInterval = 4
@@ -294,6 +294,9 @@ struct EngineShutdownSequence {
     var releaseOutputs: () -> Void = {}
     var restoreController: (_ budget: TimeInterval) -> Void
     var clearVolumeKeys: () -> Void
+    /// The Omega's key silence (`KeyMute`, docs/plans/omega-plan.md V3.3): its `UserKeyMapping` is cleared right after the volume keys'. Defaults to
+    /// nothing (an engine, or a test, without a controller of that kind).
+    var clearOmegaKeys: () -> Void = {}
     /// Interface 4, the link's listener, the status writer's last report.
     var stopEndpoints: () -> Void
     /// The gamepad reader, then the tap's INERT, then the pad and the dext connection.
@@ -303,6 +306,7 @@ struct EngineShutdownSequence {
         releaseOutputs()
         restoreController(Self.controllerRestoreBudget)
         clearVolumeKeys()
+        clearOmegaKeys()
         stopEndpoints()
         destroyPad()
     }

@@ -72,10 +72,13 @@ struct Profile: Equatable, Sendable, Codable {
     /// description's `extraControls`) is kept the way a control of the Envision is, not dropped.
     static func normalised(_ outputs: [String: ControlOutput], owner: String? = nil, extraControls: Set<String>? = nil) -> [String: ControlOutput] {
         let extra = extraControls ?? ControlSet.extraControls(of: owner)
+        let ownFunction = ControlSet.ownFunctionControls(of: owner)
         var m = ControlMapping()
         var own: [String: ControlOutput] = [:]
         for (id, o) in outputs {
-            if extra.contains(id) {
+            if ownFunction.contains(id) {
+                if ControlSet.acceptsOnOwnFunctionControl(o) { own[id] = o }
+            } else if extra.contains(id) {
                 if ControlSet.acceptsOnExtraControl(o) { own[id] = o }
             } else {
                 m.setOutput(o, for: id)
@@ -131,6 +134,22 @@ enum ControlSet {
     static func extraControls(of owner: String?, descriptions: [DeviceDescription] = DeviceRegistry.all) -> Set<String> {
         guard let owner = Profile.stored(device: owner) else { return [] }
         return Set(descriptions.first { $0.id == owner }?.extraControls ?? [])
+    }
+
+    /// The controls of controller `owner` that send their own function until mapped (its description's `ownFunctionControls`; nil = the Envision:
+    /// none beyond `ControlMapping.builtInIDs`).
+    static func ownFunctionControls(of owner: String?, descriptions: [DeviceDescription] = DeviceRegistry.all) -> Set<String> {
+        guard let owner = Profile.stored(device: owner) else { return [] }
+        return Set(descriptions.first { $0.id == owner }?.ownFunctionControls ?? [])
+    }
+
+    /// A control with its own function takes the pad's outputs, keys, mouse buttons, wheel steps and Nothing (it is mapped, so its own function is
+    /// off): no stick choice, and not `.builtIn` (that is "as the controller sends it", which is the absence of an entry).
+    static func acceptsOnOwnFunctionControl(_ output: ControlOutput) -> Bool {
+        switch output {
+        case .pointer, .stickKeys, .builtIn: return false
+        default: return true
+        }
     }
 
     /// An extra control takes the pad's outputs, keys, mouse buttons and wheel steps: no stick choice, no built-in function, and not `.nothing`

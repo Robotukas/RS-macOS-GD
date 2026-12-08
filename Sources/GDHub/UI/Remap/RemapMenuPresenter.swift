@@ -180,6 +180,35 @@ enum RemapNSMenuBuilder {
     }
 }
 
+/// What the Mapping menu asks of the page it opens on: whether Mapping is on and a click may open a menu, the layout, the mapping in force, how a
+/// pick is saved, and the rows of the menu for one control. `EnvisionProDevice` is the Envision's (its own `RemapMenuModel`); a listed
+/// controller's page has `ListedMappingModel` (docs/plans/omega-plan.md, O7).
+@MainActor
+protocol RemapHosting: AnyObject {
+    var isRemapping: Bool { get }
+    var mapping: ControlMapping { get }
+    var remapLayout: ControlLayout? { get }
+    var keysNeedNoPermission: Bool { get }
+    /// A click on a label may open the menu now (the mode gate says so).
+    var clickOpensMenu: Bool { get }
+    func setRemapMenuControl(_ id: String?)
+    func setOutput(_ output: ControlOutput, for id: String)
+    func resetOutput(for id: String)
+    /// The rows of the menu for `control`; nil: no menu (the control is not on the layout).
+    func menuSpecs(for control: ControlLayout.Control, recentKeys: [KeyChord]) -> [RemapMenuItemSpec]?
+}
+
+extension EnvisionProDevice: RemapHosting {
+    var remapLayout: ControlLayout? { layout }
+    var clickOpensMenu: Bool { modeGate.clickAction(on: .label) == .openMenu }
+
+    func menuSpecs(for control: ControlLayout.Control, recentKeys: [KeyChord]) -> [RemapMenuItemSpec]? {
+        RemapMenuModel(controlID: control.id, label: control.label, kind: control.kind, mapping: mapping,
+                       labelOf: { [layout] in layout?.control(id: $0)?.label ?? $0 },
+                       developer: DeveloperSetting.isOn(), keysAllowed: keysNeedNoPermission, recentKeys: recentKeys).itemSpecs()
+    }
+}
+
 /// Opens the Mapping menu for a control. Held by the controller view as a `@StateObject`; it has no published state, so a
 /// pop never re-renders the screen by itself (the device's `remapMenuControl` does that, for the selection outline).
 @MainActor
@@ -224,17 +253,17 @@ final class RemapMenuPresenter: ObservableObject {
     /// modes, so the tap returns first and the click that opened it is finished; a menu opened inside the click's own
     /// block would also hold back everything else that runs on the main queue while it is open.
     /// - Parameter point: where the menu's top left goes, in the coordinates of the drawn view's anchor (SwiftUI's, y down).
-    func present(controlID: String, side: ControlLayout.Side, at point: CGPoint, device: EnvisionProDevice) {
+    func present(controlID: String, side: ControlLayout.Side, at point: CGPoint, device: any RemapHosting) {
         present(controlID: controlID, place: .side(side), at: point, device: device)
     }
 
     /// The same for a chip of the list of controls that are not on the drawing; `point` is in the strip's own space.
-    func presentFromStrip(controlID: String, at point: CGPoint, device: EnvisionProDevice) {
+    func presentFromStrip(controlID: String, at point: CGPoint, device: any RemapHosting) {
         present(controlID: controlID, place: .strip, at: point, device: device)
     }
 
-    private func present(controlID: String, place: Place, at point: CGPoint, device: EnvisionProDevice) {
-        guard device.modeGate.clickAction(on: .label) == .openMenu, !pending, !isOpen else { return }
+    private func present(controlID: String, place: Place, at point: CGPoint, device: any RemapHosting) {
+        guard device.clickOpensMenu, !pending, !isOpen else { return }
         pending = true
         RunLoop.main.perform(inModes: [.common]) { [weak self, weak device] in
             MainActor.assumeIsolated {
@@ -246,17 +275,14 @@ final class RemapMenuPresenter: ObservableObject {
         }
     }
 
-    private func pop(controlID: String, place: Place, at point: CGPoint, device: EnvisionProDevice) {
+    private func pop(controlID: String, place: Place, at point: CGPoint, device: any RemapHosting) {
         guard device.isRemapping, !isOpen, let anchor = anchor(at: place), anchor.window != nil,
-              let control = device.layout?.control(id: controlID) else {
+              let control = device.remapLayout?.control(id: controlID) else {
             let found = self.anchor(at: place)
             Self.log.error("no menu for \(controlID, privacy: .public): mapping=\(device.isRemapping) open=\(self.isOpen) anchor=\(found != nil) inWindow=\(found?.window != nil)")
             return
         }
-        let model = RemapMenuModel(controlID: controlID, label: control.label, kind: control.kind, mapping: device.mapping,
-                                   labelOf: { device.layout?.control(id: $0)?.label ?? $0 },
-                                   developer: DeveloperSetting.isOn(), keysAllowed: device.keysNeedNoPermission, recentKeys: RecentKeys.load())
-        let specs = model.itemSpecs()
+        guard let specs = device.menuSpecs(for: control, recentKeys: RecentKeys.load()) else { return }
         let target = RemapMenuTarget { [weak self, weak device, weak anchor] pick in
             guard let self, let device else { return }
             switch pick {
@@ -284,7 +310,7 @@ final class RemapMenuPresenter: ObservableObject {
 
     /// Sets a control's output. The first pick that sends keys or the mouse while macOS has not been told it may asks macOS now (never
     /// at launch): it shows its own dialog the first time.
-    static func apply(_ output: ControlOutput, for controlID: String, on device: EnvisionProDevice) {
+    static func apply(_ output: ControlOutput, for controlID: String, on device: any RemapHosting) {
         if PostEventPermission.shouldAsk(for: output, allowed: device.keysNeedNoPermission) { PostEventPermission.request() }
         device.setOutput(output, for: controlID)
     }
@@ -294,7 +320,7 @@ final class RemapMenuPresenter: ObservableObject {
     private var keyWindow: KeyWindowController?
 
     /// "Choose on the keyboard…": the key window, as a sheet on the window the menu came from. Use sets the key and remembers it.
-    func openKeyWindow(controlID: String, label: String, device: EnvisionProDevice, over window: NSWindow?) {
+    func openKeyWindow(controlID: String, label: String, device: any RemapHosting, over window: NSWindow?) {
         guard keyWindow == nil else { return }
         var current: KeyChord?
         if case .key(let c) = device.mapping.effectiveOutput(controlID), !c.isMedia { current = c }

@@ -143,6 +143,25 @@ struct DevPadOverlay: Equatable {
 
 // MARK: - Instruction box
 
+/// The text box of a row that asks for one (`DevTemplate.typingBox`): it takes the keyboard focus when the run begins and at every step, and is emptied
+/// at every step, so what is in it is what arrived during the step in front of the owner.
+struct DevTypingBox: View {
+    let step: Int?
+    @State private var text = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        TextField("Type here: G1's key lands in this box", text: $text)
+            .textFieldStyle(.roundedBorder)
+            .frame(maxWidth: 360)
+            .focused($focused)
+            .onAppear { focused = true }
+            .onChange(of: step) { _, _ in text = ""; focused = true }
+            .accessibilityIdentifier("dev.typingBox")
+            .padding(.top, 4)
+    }
+}
+
 /// Observes the session for the views that draw a run.
 struct DevInstructionBox: View {
     @ObservedObject var session: DevSession
@@ -163,6 +182,8 @@ struct DevInstructionBox: View {
                     Text(session.instruction.detail).foregroundStyle(.secondary)
                 }
                 askAnswers
+                // The key silence's check: a box that holds the keyboard focus, so G1's key lands in it and the owner sees what the Mac received.
+                if session.typingBoxShown { DevTypingBox(step: session.currentStepIndex) }
             }
             Spacer(minLength: 8)
             HStack(spacing: 6) {

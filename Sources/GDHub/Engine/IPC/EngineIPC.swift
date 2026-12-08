@@ -119,6 +119,11 @@ enum EngineCommand: Codable, Equatable, Sendable {
     /// editing level (the owner asked for it). Refused for an id that names no profile. Answered at once like a read; only from the installed app.
     /// Additive: an older engine answers "unsupported command" and the protocol version stays 1.
     case selectProfile(id: String)
+    /// The same for a controller other than the Envision (docs/plans/omega-plan.md, O7): switch controller `device`'s (a `DeviceRegistry` id) active
+    /// profile to `id` now. Each controller has its own profiles and its own active profile (V3-Q2), so the id names a profile of that controller;
+    /// one that does not is refused. Answered like `selectProfile`. Additive: an older engine answers "unsupported command" and the protocol
+    /// version stays 1.
+    case selectDeviceProfile(device: String, id: String)
     /// Developer's "Hold a test key for 10 s" (docs/plans/driver-keyboard-mouse-plan.md, D8): the engine holds F18 (HID 0x6D) for `seconds`
     /// through the way keys go out now (the driver's keyboard, or events) and then lets go. It is how the stuck-key release is measured with
     /// `kill -STOP` on the engine, without anyone's hands. Answered at once (the key is down when it answers); refused with the reason in
@@ -141,6 +146,11 @@ enum EngineCommand: Codable, Equatable, Sendable {
     case releaseInterface(device: String, interface: Int)
     /// The row is over (Stop, the run's end, Back past the first step): the engine takes the interface back. Also answered like a read.
     case takeInterfaceBack(device: String, interface: Int)
+    /// A Developer check's probe of the key silence (docs/plans/omega-plan.md V3.5, P2): the engine switches off the keys of the G-keys named in
+    /// `controls` (control ids of the layout: "g1") on controller `device`'s receiver, whatever its readers do, until `controls` is empty (cleared),
+    /// the connection ends, or the app asks again. Only those keys, never mid-press (a change waits for the key to be let go; the answer says so).
+    /// A system change, so only from the installed app. Additive: an older engine answers "unsupported command" and the version stays 1.
+    case keyMuteProbe(device: String, controls: [String])
 
     // Developer mode's controller lease (C3b). The lease lives in the engine, on `ControlActor`, bound to the connection that began it;
     // every command below changes (or may change) the controller, so only the installed app is let through (`EnginePeerPolicy`).
@@ -163,7 +173,7 @@ enum EngineCommand: Codable, Equatable, Sendable {
     var kind: Kind {
         switch self {
         case .hello: return .hello
-        case .readStatus, .refreshProfile, .setEditing, .setTestProfiles, .selectProfile, .holdTestKey, .padTrial, .releaseInterface,
+        case .readStatus, .refreshProfile, .setEditing, .setTestProfiles, .selectProfile, .selectDeviceProfile, .keyMuteProbe, .holdTestKey, .padTrial, .releaseInterface,
              .takeInterfaceBack: return .read
         case .controllerOp, .applySleep, .giveBack, .holdSetting, .leaseOp, .leaseRestore, .postTestInput, .postTestKeys, .postTestWheel: return .operation
         case .leaseBegin, .leaseConsent, .leasePowerStepSuspend, .leaseEnd: return .lease
@@ -205,9 +215,12 @@ struct EngineReply: Codable, Equatable, Sendable {
     /// PlayStation pad that the Xbox pad replaced, another pad with its IDs).
     var padIdentity: String?
     var padNote: String?
+    /// What the engine says in words about a command that was taken (the key silence's probe: "set", or "waits for G1 to be let go"). Additive.
+    var note: String?
 
     init(ok: Bool, error: String? = nil, accepted: Bool = false, opID: String? = nil, hello: EngineHello? = nil,
-         status: EngineControllerStatus? = nil, padIdentity: String? = nil, padNote: String? = nil) {
+         status: EngineControllerStatus? = nil, padIdentity: String? = nil, padNote: String? = nil, note: String? = nil) {
+        self.note = note
         self.padIdentity = padIdentity
         self.padNote = padNote
         self.ok = ok
@@ -228,6 +241,7 @@ struct EngineReply: Codable, Equatable, Sendable {
         status = try c.decodeIfPresent(EngineControllerStatus.self, forKey: .status)
         padIdentity = try c.decodeIfPresent(String.self, forKey: .padIdentity)
         padNote = try c.decodeIfPresent(String.self, forKey: .padNote)
+        note = try c.decodeIfPresent(String.self, forKey: .note)
     }
 
     static func failure(_ message: String) -> EngineReply { EngineReply(ok: false, error: message) }

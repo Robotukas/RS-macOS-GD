@@ -17,7 +17,8 @@ final class OmegaTemplatesTests: XCTestCase {
     private let titles = ["Is the controller linked? (rest, hands, PS)", "Every control, one by one (listen only)",
                           "Paddles, side buttons and G-keys in each of the controller's own profiles", "Off, on, sleep and wake",
                           "The PlayStation / PC switch", "Who else sees it or holds it (PC position: Mac, Steam, Shadow, GeForce NOW)",
-                          "By USB-C cable", "G-keys and Profile: what each one does (listen only)", "The touchpad's touch"]
+                          "By USB-C cable", "G-keys and Profile: what each one does (listen only)", "The touchpad's touch",
+                          "Keys 1–5 switched off for G1 (changes a Mac setting; not listen-only)"]
 
     func testWriteBundledOmegaTemplates() throws {
         let writing = ProcessInfo.processInfo.environment["GDHUB_WRITE_DEV_TEMPLATES"] == "1"
@@ -42,7 +43,7 @@ final class OmegaTemplatesTests: XCTestCase {
         }
     }
 
-    func testThePickerListsTheNineTitlesNumberedOneToNineAndTheEnvisionsListIsUnchanged() throws {
+    func testThePickerListsTheTenTitlesNumberedOneToTenAndTheEnvisionsListIsUnchanged() throws {
         let list = DevTemplates.load(device: DevBuiltins.omegaID, folder: emptyFolder(), layout: layout)
         let numbers = DeveloperBar.numbers(list)
         XCTAssertEqual(list.map { DeveloperBar.rowLabel($0, number: numbers[$0.id]) }, titles.enumerated().map { "\($0.offset + 1). \($0.element)" })
@@ -58,8 +59,8 @@ final class OmegaTemplatesTests: XCTestCase {
     }
 
     func testEveryOmegaRowIsAListeningTemplateOfAskAndListenStepsWithNoControls() {
-        XCTAssertEqual(omega.count, 9)
-        for t in omega {
+        XCTAssertEqual(omega.count, 10)
+        for t in omega where t.id != "omega-keymute" {
             XCTAssertEqual(t.device, "omega", t.id)
             // Row 7 (the cable) also reads 3A27, the identity reported for PlayStation mode, probably by cable.
             let ids = t.id == "omega-cable" ? [0x3a29, 0x3a2a, 0x3a28, 0x3a27] : [0x3a29, 0x3a2a, 0x3a28]
@@ -80,6 +81,44 @@ final class OmegaTemplatesTests: XCTestCase {
                 XCTAssertFalse(s.title.isEmpty, "\(t.id) \(s.id)")
             }
         }
+    }
+
+    /// V3.5, P2: the one Omega row that is not listen-only. It lists no USB interface (it reads nothing of the Xbox channel), asks first, shows a text box,
+    /// and its only ops are the key silence's (`keyMute`, `keyMuteEnd`), which are asks of the engine, never of the controller.
+    func testOmega10IsTheKeySilencesCheckAndTheOnlyRowThatChangesAMacSetting() throws {
+        let t = try row("omega-keymute")
+        XCTAssertEqual(DevBuiltins.omegaRowIDs.last, "omega-keymute")
+        XCTAssertEqual(t.title, "Keys 1–5 switched off for G1 (changes a Mac setting; not listen-only)")
+        XCTAssertEqual(t.device, "omega"); XCTAssertTrue(t.isListening)
+        XCTAssertEqual(t.match, DevMatch(vendorId: 0x1b1c, productIds: [0x3a2a]))
+        XCTAssertEqual(t.typingBox, true)
+        XCTAssertTrue(t.steps[0].isConsentAsk)
+        XCTAssertTrue(t.steps[0].detail.contains("changes a Mac setting"))
+        XCTAssertTrue(t.notes.contains("not listen-only"))
+        XCTAssertFalse(t.notes.contains("only listens"))
+        XCTAssertTrue(t.steps.allSatisfy { $0.kind == "ask" || $0.kind == "listen" })
+        XCTAssertFalse(t.steps.contains(where: \.hasControllerOps), "nothing is sent to the controller")
+        XCTAssertTrue(t.hasEngineOps)
+        for op in t.steps.flatMap({ $0.controller ?? [] }) {
+            XCTAssertTrue(DevControllerOpSpec.keyMuteOps.contains(op.op), op.op)
+            XCTAssertEqual(op.device, "omega")
+            if op.op == "keyMute" { XCTAssertEqual(op.controls, ["g1"], "G1 only") }
+        }
+        XCTAssertEqual(t.validate(layout: layout), [])
+        // The asks list every outcome of the plan, then "Something else" and "Not sure".
+        let typed = ["Nothing was typed", "\"1\" was typed once", "\"1\" kept repeating until I pressed a key", "\"1\" kept repeating after that",
+                     "The key list showed nothing", "Something else", "Not sure"]
+        let asks = t.steps.filter { $0.kind == "ask" && !$0.isConsentAsk }
+        XCTAssertEqual(asks.count, 5)
+        for a in asks { XCTAssertEqual(try XCTUnwrap(a.expect?.choices?.answers(lights: .bundled)), typed, a.id) }
+        // The steps in the order of the plan: before, set, set while held, clear while held, after.
+        let ops = t.steps.compactMap { s in s.controller.map { (s.id, $0.map(\.op)) } }
+        XCTAssertEqual(ops.map(\.0), ["set", "set-while-held", "clear-while-held"])
+        XCTAssertEqual(ops.map(\.1), [["keyMute"], ["keyMute"], ["keyMuteEnd"]])
+        // The picker numbers it 10.
+        let list = DevTemplates.load(device: DevBuiltins.omegaID, folder: emptyFolder(), layout: layout)
+        let numbers = DeveloperBar.numbers(list)
+        XCTAssertEqual(DeveloperBar.rowLabel(try XCTUnwrap(list.last), number: numbers[list.last!.id]), "10. " + t.title)
     }
 
     func testEveryPressStepWaitsForAPressAndEveryRowThatPressesLearnsTheNoiseFirst() {
@@ -245,7 +284,7 @@ final class OmegaTemplatesTests: XCTestCase {
             XCTAssertTrue(omega[i].steps[0].detail.contains("GDHub only listens"), omega[i].id)
             XCTAssertTrue(omega[i].steps[0].detail.contains("Stop ends the row with nothing lost"), omega[i].id)
         }
-        XCTAssertEqual(omega.filter { $0.steps.contains(where: \.isConsentAsk) }.count, 4)
+        XCTAssertEqual(omega.filter { $0.steps.contains(where: \.isConsentAsk) }.count, 5, "the four rows that change the controller's state and the key silence's check")
     }
 
     /// Every ask of every built-in of every device: "Something else" and "Not sure" last, no answer twice, and a timed ask has at least
@@ -255,7 +294,7 @@ final class OmegaTemplatesTests: XCTestCase {
         for device in DeviceRegistry.all.map(\.id) where device != DeviceRegistry.envisionID {
             rows += DevBuiltins.generate(device: device, layout: layout)
         }
-        XCTAssertEqual(rows.count, 24 + 9)
+        XCTAssertEqual(rows.count, 24 + 10)
         var asks = 0
         for t in rows {
             for s in t.steps where s.kind == "ask" {
@@ -397,8 +436,8 @@ final class OmegaTemplatesTests: XCTestCase {
 
     /// P6: the new last row, with the touchpad's windows and the pointer question.
     func testP6Omega9IsTheTouchpadRowAppendedLastAndNeedsNoConsent() throws {
-        XCTAssertEqual(DevBuiltins.omegaRowIDs.last, "omega-touchpad")
-        XCTAssertEqual(omega.last?.id, "omega-touchpad")
+        XCTAssertEqual(DevBuiltins.omegaRowIDs[8], "omega-touchpad")
+        XCTAssertEqual(omega[8].id, "omega-touchpad")
         let t = try row("omega-touchpad")
         XCTAssertEqual(t.title, "The touchpad's touch")
         XCTAssertFalse(t.steps.contains(where: \.isConsentAsk))
@@ -419,7 +458,7 @@ final class OmegaTemplatesTests: XCTestCase {
         XCTAssertTrue(t.notes.contains("digitizer report 0x02"))
         let list = DevTemplates.load(device: DevBuiltins.omegaID, folder: emptyFolder(), layout: layout)
         let numbers = DeveloperBar.numbers(list)
-        XCTAssertEqual(DeveloperBar.rowLabel(try XCTUnwrap(list.last), number: numbers[list.last!.id]), "9. The touchpad's touch")
+        XCTAssertEqual(DeveloperBar.rowLabel(list[8], number: numbers[list[8].id]), "9. The touchpad's touch")
     }
 
     /// The holder watch is on Omega 6 only; no other built-in row of any device has the field.
@@ -432,7 +471,8 @@ final class OmegaTemplatesTests: XCTestCase {
         for t in omega {
             let text = ([t.title, t.notes] + t.steps.flatMap { [$0.title, $0.detail] + ($0.expect?.choices?.answers(lights: .bundled) ?? []) })
             for w in text {
-                XCTAssertFalse(w.contains("—") || w.contains("–"), "\(t.id): a dash in \(w)")
+                // The plan's own title of Omega 10 has an en dash ("Keys 1–5", V3.5 P2): the one place a dash is the owner's wording.
+                if t.id != "omega-keymute" || w != t.title { XCTAssertFalse(w.contains("—") || w.contains("–"), "\(t.id): a dash in \(w)") }
                 XCTAssertFalse(w.contains("/Users/") || w.contains("@"), "\(t.id): \(w)")
                 XCTAssertFalse(w.lowercased().contains("serial"), "\(t.id): \(w)")
             }

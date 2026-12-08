@@ -220,6 +220,8 @@ final class EngineControllerFeed {
     private var newest: Double = 0
     private var instance = ""
     private var showing = false
+    /// Every controller the engine reads for the pad, as its report says them (empty when it says none, or when its report went stale).
+    var onDevices: (([EngineDeviceStatus]) -> Void)?
 
     init(model: ControllerStatusModel, now: @escaping () -> Double = { Date().timeIntervalSince1970 }) {
         self.model = model
@@ -238,6 +240,7 @@ final class EngineControllerFeed {
         PadIdentityFollow.shared.engineSays(id: r.padIdentity, note: r.padNote)      // the pad the engine publishes, for the Developer reader
         model.receive(r.controller)
         model.receive(keysNeeded: r.keysNeeded, allowed: r.keysAllowed, path: r.keysPath, keyboard: r.keyboardDevice, mouse: r.mouseDevice)
+        onDevices?(r.devices ?? [])
     }
 
     /// Re-judges the last report against the clock (nothing arrives when the engine is gone).
@@ -251,5 +254,6 @@ final class EngineControllerFeed {
         PadIdentityFollow.shared.engineGone()
         model.receive(EngineControllerReadout())
         model.receive(keysNeeded: false, allowed: false)
+        onDevices?([])
     }
 }

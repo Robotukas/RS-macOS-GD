@@ -70,7 +70,8 @@ extension ProfilesFile {
         if let folder, self.folder(id: folder) == nil { return nil }
         if case .app(let key)? = list, app(key: key) == nil { return nil }
         let from = source.flatMap { profile(id: $0) } ?? defaultProfile
-        let p = Profile(id: id, name: clean, colour: nextFreeColour(), outputs: from.outputs, folder: folder)
+        // A copy belongs to the controller its source was made for (a controller edits only its own profiles; the Envision's have none stored).
+        let p = Profile(id: id, name: clean, colour: nextFreeColour(), outputs: from.outputs, folder: folder, device: from.device)
         profiles.append(p)
         if let list { setIDs(ids(in: list) + [p.id], in: list) }
         return p

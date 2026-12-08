@@ -61,7 +61,7 @@ final class KeysPathAppTests: XCTestCase {
         // the three screens read the same value
         let presenter = try? String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().appendingPathComponent("Sources/GDHub/UI/Remap/RemapMenuPresenter.swift"), encoding: .utf8)
-        XCTAssertEqual(presenter?.components(separatedBy: "device.keysNeedNoPermission").count, 4, "the menu model, the ask and the key window")
+        XCTAssertEqual(presenter?.components(separatedBy: "device.keysNeedNoPermission").count, 3, "the ask and the key window (the menu model reads it through the host's `menuSpecs`)")
         XCTAssertEqual(presenter?.contains("device.keysAllowed"), false)
     }
 }

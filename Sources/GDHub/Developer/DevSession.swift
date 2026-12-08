@@ -205,6 +205,9 @@ final class DevSession: ObservableObject {
     private var testSetOn = false
     /// The run published a trial pad (`padTrial`) and has not put the earlier one back (`padTrialEnd`, Back past the publish step, the run's end).
     private var padTrialOn = false
+    /// The run switched keys off on a receiver (`keyMute`: the controller's id) and has not put them back (`keyMuteEnd`, Back past the step, Stop, the run's end,
+    /// the app closing). Not a controller operation: a Mac setting, cleared by the engine as well when the connection ends.
+    private var keyMuteDevice: String?
     /// Where templates are read from and reports go; nil = the support folder (tests pass their own).
     private let templateFolder: URL?
     private let reportDirectory: URL?
@@ -324,6 +327,7 @@ final class DevSession: ObservableObject {
         if core.isRunning { send(.stop) }
         endTestSetIfHeld()
         endPadTrialIfHeld()
+        endKeyMuteIfHeld()
         closed = true
         pumpTask?.cancel()
         matchedTask?.cancel()
@@ -440,7 +444,10 @@ final class DevSession: ObservableObject {
         guard let entry = selectedEntry else { return "No template selected" }
         guard let template = entry.template else { return entry.errors.first ?? "The template cannot be read" }
         if !entry.errors.isEmpty { return entry.errors[0] }
-        if template.isListening, template.deviceID == deviceID { return nil }
+        if template.isListening, template.deviceID == deviceID {
+            // The key silence's check asks the engine over the link: only the installed GDHub with its background engine can run it.
+            return DevRequirementCheck.engineBlock(template: template, mode: driver.mode, linked: listedHost?.developerEngine != nil)
+        }
         return Self.cannotDecodeBlock
     }
 
@@ -561,6 +568,7 @@ final class DevSession: ObservableObject {
         lease = newLease
         testSetOn = false
         padTrialOn = false
+        keyMuteDevice = nil
         newLease?.markRunStart(atNs: now)               // engine mode: an op's tMs counts from the run's t0
         opsCutOff = false
         feedCurrentInputs()
@@ -773,6 +781,7 @@ final class DevSession: ObservableObject {
 
     /// Cmd-Q: synchronous. The report is written and the path put back before this returns.
     func finishForTermination() {
+        endKeyMuteIfHeld()                             // the keys the run switched off are put back (the engine does it when the link ends too)
         guard core.isRunning else { return }
         send(.terminate)
     }
@@ -1000,6 +1009,11 @@ final class DevSession: ObservableObject {
                             if self?.isRunning == false { self?.endPadTrialIfHeld() }
                         } else if spec.op == "padTrialEnd" {
                             self?.padTrialOn = false
+                        } else if spec.op == "keyMute" {
+                            self?.keyMuteDevice = spec.device
+                            if self?.isRunning == false { self?.endKeyMuteIfHeld() }
+                        } else if spec.op == "keyMuteEnd" {
+                            self?.keyMuteDevice = nil
                         }
                     }
                 } else if let lease {
@@ -1020,7 +1034,10 @@ final class DevSession: ObservableObject {
     }
 
     /// Where the engine's asks go: the link to the engine in engine mode, else nowhere.
-    private var engineOps: DevEngineOps? { driver.mode == .engine ? device?.developerEngine : nil }
+    private var engineOps: DevEngineOps? { driver.mode == .engine ? (device?.developerEngine ?? listedHost?.developerEngine) : nil }
+
+    /// The run asks for the text box (`DevTemplate.typingBox`): the instruction box shows it, with the keyboard focus, while the run is on.
+    var typingBoxShown: Bool { isRunning && selectedEntry?.template?.typingBox == true }
 
     /// The run is over (or the mode is closed): the engine puts the owner's profiles back now if the run held the test set. The set also ends with
     /// the link's connection and, after a crash, at the engine's next start, so this is the prompt end, not the only one.
@@ -1036,6 +1053,14 @@ final class DevSession: ObservableObject {
         guard padTrialOn else { return }
         padTrialOn = false
         engineOps?.padTrial(identity: nil, pattern: .off) { _, _ in }
+    }
+
+    /// The run is over (or the mode is closed): the engine puts the keys it switched off back now. It also does so when the connection ends and, after a
+    /// crash, at its next start (it clears what is left on the receiver), so this is the prompt end, not the only one.
+    private func endKeyMuteIfHeld() {
+        guard let device = keyMuteDevice else { return }
+        keyMuteDevice = nil
+        engineOps?.keyMuteProbe(device: device, controls: []) { _, _ in }
     }
 
     /// The run is over: give the controller back its own settings, then tell the core what the read-back found.
@@ -1100,6 +1125,7 @@ final class DevSession: ObservableObject {
     private func runEnded() {
         endTestSetIfHeld()
         endPadTrialIfHeld()
+        endKeyMuteIfHeld()
         pumpTask?.cancel()
         generation += 1
         device?.frameTap = nil

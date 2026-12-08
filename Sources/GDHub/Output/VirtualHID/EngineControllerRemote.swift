@@ -41,6 +41,17 @@ final class EngineControllerRemote: ControllerRemote, @unchecked Sendable {
         }
     }
 
+    /// The same for a controller other than the Envision (its page's chip, "Edit mapping", a deleted profile's replacement): the engine switches
+    /// controller `device`'s own active profile to `id`. A refusal is logged and passed to `onFailure` as above.
+    func selectProfile(id: String, device: String) {
+        link.send(.selectDeviceProfile(device: device, id: id)) { [weak self] reply in
+            guard !reply.ok else { return }
+            let why = reply.error ?? "no answer"
+            Self.log.notice("link: profile of \(device, privacy: .public) not switched: \(why, privacy: .public)")
+            self?.onFailure?("The engine did not switch the profile: \(why)")
+        }
+    }
+
     /// The "editing" level (docs/plans/app-profiles-plan.md, P5): what this copy last asked for, so a change goes over the link once and a new
     /// connection can say it again.
     private let editing = Locked(false)
@@ -116,6 +127,20 @@ final class EngineControllerRemote: ControllerRemote, @unchecked Sendable {
             }
             PadIdentityFollow.shared.engineSays(id: reply.padIdentity, note: reply.padNote)
             completion(true, Self.padTrialWords(reply))
+        }
+    }
+
+    /// Developer's check of the key silence (docs/plans/omega-plan.md V3.5, P2): the engine switches off the keys of the G-keys `controls` names on
+    /// `device`'s receiver (none puts them back). `completion(ok, words)` is called once from the link's queue: what the engine did, or the refusal
+    /// ("unsupported command" from an older engine). The probe ends with the connection by itself.
+    func keyMuteProbe(device: String, controls: [String], completion: @escaping @Sendable (Bool, String?) -> Void) {
+        link.send(.keyMuteProbe(device: device, controls: controls)) { reply in
+            guard reply.ok else {
+                let why = reply.error ?? "no answer"
+                Self.log.notice("link: key silence probe refused: \(why, privacy: .public)")
+                return completion(false, why)
+            }
+            completion(true, reply.note)
         }
     }
 

@@ -513,7 +513,7 @@ final class DevAudioTemplateTests: XCTestCase {
     }
 
     func testTheRowIsEighthInTheOmegasListWithItsTitleAndTheSameMatch() throws {
-        XCTAssertEqual(DevBuiltins.omegaRowIDs.count, 9)
+        XCTAssertEqual(DevBuiltins.omegaRowIDs.count, 10)
         XCTAssertEqual(DevBuiltins.omegaRowIDs[7], "omega-gkeys")
         XCTAssertEqual(DevTemplates.builtInOrder(for: DevBuiltins.omegaID), DevBuiltins.omegaRowIDs)
         XCTAssertEqual(row.id, "omega-gkeys")

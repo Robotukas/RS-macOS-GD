@@ -65,6 +65,8 @@ struct LayoutDrawingView: View {
     let zoneGeometry: [String: ZoneGeometry]
     let overlay: DevOverlay?
     let tab: ViewTab
+    /// Mapping mode of the page (nil for a page without one): what the labels say and what a click does.
+    var mapping: ListedMappingDrawing? = nil
 
     var body: some View {
         GeometryReader { geo in
@@ -100,7 +102,7 @@ struct LayoutDrawingView: View {
     }
 
     private func sideView(_ side: ControlLayout.Side, scale: CGFloat) -> some View {
-        LayoutSideView(layout: layout, side: side, zoneGeometry: zoneGeometry, overlay: overlay)
+        LayoutSideView(layout: layout, side: side, zoneGeometry: zoneGeometry, overlay: overlay, mapping: mapping)
             .frame(width: layout.framedWidth(for: side) * scale,
                    height: CGFloat(LayoutDrawingMath.framedHeight(layout, side)) * scale + LayoutDrawingMath.titleHeight)
     }
@@ -133,6 +135,7 @@ struct LayoutSideView: View {
     let side: ControlLayout.Side
     let zoneGeometry: [String: ZoneGeometry]
     let overlay: DevOverlay?
+    var mapping: ListedMappingDrawing? = nil
 
     var body: some View {
         let info = layout.images.info(for: side)
@@ -149,6 +152,13 @@ struct LayoutSideView: View {
                 let originX = gutters.left * imgW
                 let view = ViewGeometry(originX: originX, originY: reserve.top * imgH, imgW: imgW, imgH: imgH)
                 ZStack(alignment: .topLeading) {
+                    if let mapping {
+                        // The menu pops up from here: one invisible view over the whole drawn view, never takes a click.
+                        RemapAnchor(presenter: mapping.presenter, side: side)
+                            .frame(width: geo.size.width, height: geo.size.height)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
                     if let img = ControllerImages.image(file: info.file) {
                         Image(nsImage: img).resizable().frame(width: imgW, height: imgH).offset(x: originX, y: view.originY)
                     } else {
@@ -162,9 +172,21 @@ struct LayoutSideView: View {
                             .allowsHitTesting(false)
                             .position(x: frame.midX, y: frame.midY)
                     }
+                    // Mapping on: a click on the button itself opens the same menu (or note) as its label. Under the labels.
+                    if let mapping, mapping.isMapping {
+                        ForEach(controls) { c in
+                            let zone = ZoneDrawing.geometry(of: c, layout: layout, cache: zoneGeometry)
+                            let frame = ZoneDrawing.hotspotFrame(zone, in: view)
+                            let words = mapping.model.label(for: c)
+                            ListedHotspot(zone: zone, scale: view.imageScale(info), selected: mapping.selected == c.id,
+                                          help: words.tooltip, accessibilityText: words.fullText, accessibilityID: "remap.hotspot.\(c.id)",
+                                          onTap: { mapping.click(c, side: side, at: ZoneDrawing.menuAnchor(frame)) })
+                                .position(x: frame.midX, y: frame.midY)
+                        }
+                    }
                     LayoutCalloutLayer(controls: controls, side: side, layout: layout, view: view, frameSize: geo.size,
-                                       zoneGeometry: zoneGeometry, overlay: overlay)
-                        .allowsHitTesting(false)
+                                       zoneGeometry: zoneGeometry, overlay: overlay, mapping: mapping)
+                        .allowsHitTesting(mapping?.isMapping ?? false)
                 }
             }
             .aspectRatio(info.aspectRatio * framedFraction / heightFraction, contentMode: .fit)
@@ -205,6 +227,7 @@ struct LayoutCalloutLayer: View {
     let frameSize: CGSize
     let zoneGeometry: [String: ZoneGeometry]
     let overlay: DevOverlay?
+    var mapping: ListedMappingDrawing? = nil
     /// The measured size of each pill (40 by 16 until it has been measured), as the Envision keeps them in its editor.
     @State private var pillSizes: [String: CGSize] = [:]
 
@@ -225,6 +248,7 @@ struct LayoutCalloutLayer: View {
 
     private func color(_ c: ControlLayout.Control) -> Color {
         if let h = overlay?.highlights[c.id], h != .restOutline { return DevPalette.color(for: h) }
+        if let mapping, mapping.model.label(for: c).isRemapped { return RemapColors.accent }
         if overlay?.lit[c.id] != nil { return .orange }
         return .white
     }
@@ -272,7 +296,53 @@ struct LayoutCalloutLayer: View {
         }
     }
 
+    /// A label of a page that can be mapped (docs/plans/omega-plan.md O7): the pill of the Envision's Mapping mode, with its click.
+    @ViewBuilder private func mappingLabel(_ c: ControlLayout.Control, _ pl: CalloutGeometry.Placed, _ m: ListedMappingDrawing) -> some View {
+        let words = m.model.label(for: c)
+        let isNote: Bool = { if case .note? = m.model.roles.role(of: c.id) { return true }; return false }()
+        let fs = fontSize
+        let dimmed = stepPointsAtSomething && overlay?.highlights[c.id] == nil
+        let click = { m.click(c, side: side, at: CGPoint(x: geometry.pillRect(c.id, pl).minX, y: geometry.pillRect(c.id, pl).maxY + 4)) }
+        let pill = ListedMappingPill(label: words, isNote: isNote, mapping: m.isMapping, selected: m.selected == c.id, fontSize: fs, dimmed: dimmed)
+            .background(GeometryReader { g in Color.clear.preference(key: PillSizeKey.self, value: [c.id: g.frame(in: .local)]) })
+            .onTapGesture(perform: click)
+            .help(words.tooltip)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(words.fullText)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityIdentifier("remap.label.\(c.id)")
+            .accessibilityAction(.default, click)
+        switch pl.kind {
+        case .center:
+            if words.suffix != nil {
+                // A centred pill that grew by " → Y" would shift its own name sideways: the plain pill keeps the place and the size, and the
+                // mapped one is laid over it from the same left edge (the Envision's rule).
+                let plain = RemapLabel(label: c.label, id: c.id, mapping: m.mapping, mode: .editLayout, kind: c.kind)
+                RemapLabelContent(label: plain, mark: "", color: .white, fontSize: fs)
+                    .font(.system(size: fs, weight: .medium))
+                    .padding(.horizontal, fs * 0.5)
+                    .padding(.vertical, fs * 0.2)
+                    .fixedSize()
+                    .hidden()
+                    .overlay(alignment: .leading) { pill }
+                    .position(pl.anchor).transaction { $0.animation = nil }
+            } else {
+                pill.position(pl.anchor).transaction { $0.animation = nil }
+            }
+        case .trailing:
+            let w = max(pl.anchor.x, 1)
+            pill.frame(width: w, alignment: .trailing).position(x: w / 2, y: pl.anchor.y)
+        case .leading:
+            let w = max(frameSize.width - pl.anchor.x, 1)
+            pill.frame(width: w, alignment: .leading).position(x: pl.anchor.x + w / 2, y: pl.anchor.y)
+        }
+    }
+
     @ViewBuilder private func label(_ c: ControlLayout.Control, _ pl: CalloutGeometry.Placed) -> some View {
+        if let mapping { mappingLabel(c, pl, mapping) } else { plainLabel(c, pl) }
+    }
+
+    @ViewBuilder private func plainLabel(_ c: ControlLayout.Control, _ pl: CalloutGeometry.Placed) -> some View {
         let wanted = isWanted(c)
         let col = wanted ? DevPalette.purpleSoft : (lit(c) == .pressed ? Color.black : color(c))
         let fs = fontSize

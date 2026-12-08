@@ -1,0 +1,242 @@
+{
+  "device" : "omega",
+  "id" : "omega-keymute",
+  "match" : {
+    "productIds" : [
+      "0x3a2a"
+    ],
+    "vendorId" : "0x1b1c"
+  },
+  "notes" : "This row is not listen-only: it changes a Mac setting. The engine switches off the key that G1 types (1) on the Omega's receiver, only G1's and only while the row runs, then puts it back. It asks first, shows a text box that holds the keyboard focus so G1's key lands in it, and checks that nothing sticks down when G1 is held while the setting is made or cleared (GDHub waits for the key to be let go first). The setting is cleared on Stop, on Back past its step, at the end of the row and when the app closes. Needs the installed GDHub with its background engine. Your own keyboard is never touched, and nothing is sent to the controller.",
+  "schema" : 1,
+  "steps" : [
+    {
+      "consent" : true,
+      "controls" : [
+
+      ],
+      "detail" : "It changes a Mac setting (it is not listen-only): the key that G1 types, 1, is switched off on the Omega's receiver, only for G1 and only while the row runs. GDHub puts it back at the end, on Stop, on Back past its step, and when the app closes. Your own keyboard is never touched. If G1 is mapped in the Omega's profile its key is already off: say so in the first answer.",
+      "id" : "consent",
+      "kind" : "ask",
+      "title" : "This row switches a key off on the Mac for a while"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Nothing is switched off yet.",
+      "id" : "before",
+      "kind" : "listen",
+      "seconds" : 8,
+      "shows" : [
+        "g1"
+      ],
+      "title" : "Click the text box, then press G1 once"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Look at the text box: it shows what the Mac received. Choose what happened.",
+      "expect" : {
+        "choices" : [
+          "Nothing was typed",
+          "\"1\" was typed once",
+          "\"1\" kept repeating until I pressed a key",
+          "\"1\" kept repeating after that",
+          "The key list showed nothing",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "typed-before",
+      "kind" : "ask",
+      "title" : "What did the box get?"
+    },
+    {
+      "controller" : [
+        {
+          "controls" : [
+            "g1"
+          ],
+          "device" : "omega",
+          "op" : "keyMute"
+        }
+      ],
+      "controls" : [
+
+      ],
+      "detail" : "Click the text box first if it lost the focus.",
+      "id" : "set",
+      "kind" : "listen",
+      "seconds" : 8,
+      "shows" : [
+        "g1"
+      ],
+      "title" : "GDHub has switched G1's key off. Press G1 once"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Look at the text box: it shows what the Mac received. Choose what happened.",
+      "expect" : {
+        "choices" : [
+          "Nothing was typed",
+          "\"1\" was typed once",
+          "\"1\" kept repeating until I pressed a key",
+          "\"1\" kept repeating after that",
+          "The key list showed nothing",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "typed-set",
+      "kind" : "ask",
+      "title" : "What did the box get?"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Do not let go until the next screen asks you to.",
+      "id" : "hold-for-set",
+      "kind" : "listen",
+      "seconds" : 6,
+      "shows" : [
+        "g1"
+      ],
+      "title" : "Press G1 and keep it held down"
+    },
+    {
+      "controller" : [
+        {
+          "controls" : [
+            "g1"
+          ],
+          "device" : "omega",
+          "op" : "keyMute"
+        }
+      ],
+      "controls" : [
+
+      ],
+      "detail" : "GDHub waits for you to let go before it changes anything.",
+      "id" : "set-while-held",
+      "kind" : "listen",
+      "seconds" : 8,
+      "shows" : [
+        "g1"
+      ],
+      "title" : "GDHub switches the key off now, while G1 is held. Keep holding for 3 seconds, then let go"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Look at the text box: it shows what the Mac received. Choose what happened.",
+      "expect" : {
+        "choices" : [
+          "Nothing was typed",
+          "\"1\" was typed once",
+          "\"1\" kept repeating until I pressed a key",
+          "\"1\" kept repeating after that",
+          "The key list showed nothing",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "typed-set-held",
+      "kind" : "ask",
+      "title" : "What did the box get while you held G1?"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Do not let go until the next screen asks you to.",
+      "id" : "hold-for-clear",
+      "kind" : "listen",
+      "seconds" : 6,
+      "shows" : [
+        "g1"
+      ],
+      "title" : "Press G1 and keep it held down"
+    },
+    {
+      "controller" : [
+        {
+          "device" : "omega",
+          "op" : "keyMuteEnd"
+        }
+      ],
+      "controls" : [
+
+      ],
+      "detail" : "GDHub waits for you to let go before it changes anything.",
+      "id" : "clear-while-held",
+      "kind" : "listen",
+      "seconds" : 8,
+      "shows" : [
+        "g1"
+      ],
+      "title" : "GDHub puts the key back now, while G1 is held. Keep holding for 3 seconds, then let go"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Look at the text box: it shows what the Mac received. Choose what happened.",
+      "expect" : {
+        "choices" : [
+          "Nothing was typed",
+          "\"1\" was typed once",
+          "\"1\" kept repeating until I pressed a key",
+          "\"1\" kept repeating after that",
+          "The key list showed nothing",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "typed-clear-held",
+      "kind" : "ask",
+      "title" : "What did the box get while you held G1?"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "The key is back as it was.",
+      "id" : "after",
+      "kind" : "listen",
+      "seconds" : 8,
+      "shows" : [
+        "g1"
+      ],
+      "title" : "Press G1 once more"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Look at the text box: it shows what the Mac received. Choose what happened.",
+      "expect" : {
+        "choices" : [
+          "Nothing was typed",
+          "\"1\" was typed once",
+          "\"1\" kept repeating until I pressed a key",
+          "\"1\" kept repeating after that",
+          "The key list showed nothing",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "typed-after",
+      "kind" : "ask",
+      "title" : "What did the box get?"
+    }
+  ],
+  "title" : "Keys 1–5 switched off for G1 (changes a Mac setting; not listen-only)",
+  "typingBox" : true,
+  "version" : 1
+}

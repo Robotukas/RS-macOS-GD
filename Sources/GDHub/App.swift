@@ -44,6 +44,8 @@ final class AppModel: ObservableObject {
     private var keysPathSub: AnyCancellable?
     private var profileSub: AnyCancellable?
     private var editingSub: AnyCancellable?
+    /// What each listed controller's Mapping mode follows of the engine's keys status (Accessibility).
+    private var listedKeysSub: AnyCancellable?
     /// The volume-key writer of in-app mode (also after a fall-back to in-app). nil while the engine, or another copy, is the owner.
     private var volumeKeys: ConsumerKeyMute?
     private var lifecycleObservers: [NSObjectProtocol] = []
@@ -60,6 +62,11 @@ final class AppModel: ObservableObject {
         envision.displayOnly = mode == .displayOnly       // another copy owns the engine: no Mapping, no learn here
         envision.startMappingWatch()
         listed = DeviceRegistry.listed.map { ListedDevice(description: $0) }
+        // A listed controller that can be mapped follows its own profiles in the library (a copy that does not own the engine changes nothing).
+        for device in listed {
+            device.mapping?.displayOnly = mode == .displayOnly
+            device.mapping?.startWatching()
+        }
         modules = [envision]
         monitor = HIDMonitor(matchList: modules.flatMap { $0.matchList })
         // In-app mode builds the local control below; in engine mode the model asks the engine over the link, in display-only mode
@@ -68,13 +75,16 @@ final class AppModel: ObservableObject {
             let requirement = PeerRequirement.forSelf()     // the app's own signature, once
             let link = EngineLink(makeTransport: { XPCEngineTransport(requirement: requirement) })
             engineLink = link
-            engineRemote = EngineControllerRemote(link: link)
             let leases = EngineLeaseSource(link: link)
             engineLeases = leases
             envision.developerLeaseSource = leases
             let interfaceLease = EngineInterfaceLease(link: link)
-            listed.forEach { $0.developerInterfaceLease = interfaceLease }
-            envision.developerEngine = engineRemote
+            let remote = EngineControllerRemote(link: link)
+            engineRemote = remote
+            listed.forEach { $0.developerInterfaceLease = interfaceLease; $0.developerEngine = remote }
+            envision.developerEngine = remote
+            // The profile chip of a listed controller asks the engine to switch that controller's own profile.
+            for device in listed { device.mapping?.selectsProfile = { id, profile in remote.selectProfile(id: profile, device: id) } }
         }
         controllerStatus = ControllerStatusModel(lights: .bundled, remote: engineRemote)
         // The engine is the only sender in engine and display-only mode: its Bragi replies are none of this copy's business.
@@ -118,6 +128,11 @@ final class AppModel: ObservableObject {
         keysPathSub = status.$keysPath.sink { [weak envision] path in envision?.noteKeysPath(path) }
         // The engine's active profile: the screens show its outputs (nothing is saved for a switch).
         profileSub = status.$profile.sink { [weak envision] profile in envision?.adoptActiveProfile(id: profile?.id) }
+        // Whether macOS lets the engine type and click, for the Mapping menus of the listed controllers (their key picks warn about it too).
+        let listedMappings = listed.compactMap(\.mapping)
+        listedKeysSub = status.$keysAllowed.combineLatest(status.$keysPath).sink { allowed, path in
+            listedMappings.forEach { $0.noteKeys(allowed: allowed, path: path) }
+        }
         hostAudio.start()
         // In-app mode: this process holds the control channel and the guard (today's C1 wiring), built here at run time. The Cmd-Q
         // gate and the Mac's sleep and wake observers belong to it; in engine mode the engine has them.
@@ -191,8 +206,16 @@ final class AppModel: ObservableObject {
                 }
             }
             // The editing level: the engine switches no profile while Mapping, a learn, Edit layout or a Developer run is open.
-            editingSub = envision.objectWillChange.sink { [weak envision, weak remote] _ in
-                DispatchQueue.main.async { MainActor.assumeIsolated { remote?.setEditing(envision?.modeGate.editingLevel ?? false) } }
+            // A listed controller's Mapping mode or Profiles mode holds the same level (one level serves every controller's switcher).
+            let others = listed.compactMap(\.mapping)
+            let changes = Publishers.MergeMany([envision.objectWillChange.map { _ in () }.eraseToAnyPublisher()]
+                                                + others.map { $0.objectWillChange.map { _ in () }.eraseToAnyPublisher() })
+            editingSub = changes.sink { [weak envision, weak remote] _ in
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated {
+                        remote?.setEditing((envision?.modeGate.editingLevel ?? false) || others.contains { $0.editingLevel })
+                    }
+                }
             }
             link.start()
         }
@@ -269,6 +292,11 @@ final class AppModel: ObservableObject {
     /// the safety net for an event lost in engine mode; both re-read it every 15 s, which also lets a status nobody renews go stale.
     private func startEngineControllerFeed() {
         let feed = EngineControllerFeed(model: controllerStatus)
+        // What the engine says of each controller it reads (its own active profile, the app in front) goes to that controller's page.
+        let mappings = listed.compactMap { device in device.mapping.map { (id: device.id, model: $0) } }
+        feed.onDevices = { devices in
+            for m in mappings { m.model.receive(engine: devices.first { $0.id == m.id }) }
+        }
         controllerFeed = feed
         let watcher = EngineControllerStatusWatcher { report in
             DispatchQueue.main.async { MainActor.assumeIsolated { feed.receive(report) } }

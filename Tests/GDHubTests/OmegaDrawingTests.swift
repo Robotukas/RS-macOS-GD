@@ -429,7 +429,11 @@ final class OmegaDrawingTests: XCTestCase {
                 if case .step(let i, _) = rig.core.state {
                     lastWanted[i] = Set(highlights().filter { $0.value == .wanted }.keys)
                 }
-                if let ask = rig.core.currentAsk {
+                if case .step(let i, .controller) = rig.core.state {
+                    // The one Omega row with ops (the key silence's check): the shell would answer them accepted.
+                    let ops = t.steps[i].controller ?? []
+                    rig.send(.controllerOpResult(step: i, results: ops.map { DevControllerOpRecord(op: $0.op, status: 0, note: "set") }, tNs: rig.now))
+                } else if let ask = rig.core.currentAsk {
                     rig.send(.answer(ask.isConsent ? DevChoices.goOn : try XCTUnwrap(ask.choices.first)))
                 } else {
                     rig.advance(1000, every: 20)

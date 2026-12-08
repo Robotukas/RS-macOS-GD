@@ -50,6 +50,8 @@ struct PadIdentity: Equatable {
     var inDriverMenu = true
     /// What the Developer-only Driver menu calls the pad ("Game pad: DualSense (PlayStation), for the SCUF Omega").
     var menuName = "Xbox"
+    /// What the Mapping menu and the labels call this pad's buttons (docs/plans/ps-pad-identity-plan.md, D4).
+    var buttonNames = PadButtonNames.xbox
 
     static func == (l: PadIdentity, r: PadIdentity) -> Bool { l.id == r.id }
 
@@ -76,7 +78,7 @@ struct PadIdentity: Equatable {
         keepAlive: PadKeepAlive(reportID: 0x01, silenceNs: 8_000_000),
         stamping: PadStamping(reportID: 0x01, sequenceOffset: 7, timestampOffsets: [12, 28], unitsPerMs: 3000),
         familyName: "PlayStation DualSense", fallsBackToDefault: true, inDriverMenu: false,
-        menuName: "DualSense (PlayStation)")
+        menuName: "DualSense (PlayStation)", buttonNames: .playStation)
 
     static let all: [PadIdentity] = [xboxBT16_02E0, xboxBT16, dualSenseUSB]
     static let `default` = xboxBT16_02E0

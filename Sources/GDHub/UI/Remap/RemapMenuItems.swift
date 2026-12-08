@@ -109,36 +109,11 @@ extension RemapMenuModel {
         if case .pad(let p) = current { currentPad = .text(p.shortName) }
         out.append(RemapMenuItemSpec(kind: .submenu, title: "Controller", isOn: currentPad != nil, detail: currentPad, children: controller))
 
-        // Media ▸
-        let mediaOrder: [UInt16] = [0xE9, 0xEA, 0xE2, 0xCD, 0xB5, 0xB6]
-        let media = mediaOrder.compactMap { usage -> RemapMenuItemSpec? in
-            guard let chord = KeyChord(page: KeyChord.consumerPage, usage: usage) else { return nil }
-            return pickEntry(chord.keyName, .key(chord))
-        }
-        var mediaGlyph: RemapGlyph?
-        if case .key(let c) = current, c.isMedia { mediaGlyph = RemapGlyph(output: current) }
-        out.append(RemapMenuItemSpec(kind: .submenu, title: "Media", isOn: mediaGlyph != nil, detail: mediaGlyph, children: media))
-
-        // Keyboard ▸: the current key (ticked), the keys used lately, a separator, "Choose on the keyboard…"
-        var keyboard: [RemapMenuItemSpec] = []
-        var currentKey: KeyChord?
-        if case .key(let c) = current, !c.isMedia { currentKey = c }
-        if let currentKey { keyboard.append(pickEntry(currentKey.name, .key(currentKey))) }
-        for chord in RecentKeys.menuList(recentKeys, current: currentKey) { keyboard.append(pickEntry(chord.name, .key(chord))) }
-        if !keyboard.isEmpty { keyboard.append(RemapMenuItemSpec(kind: .separator)) }
-        keyboard.append(RemapMenuItemSpec(kind: .entry, title: "Choose on the keyboard…", pick: .chooseKey))
-        out.append(RemapMenuItemSpec(kind: .submenu, title: "Keyboard", isOn: currentKey != nil,
-                                     detail: currentKey.map { RemapGlyph.text($0.symbolText) }, children: keyboard))
-
-        // Mouse ▸
-        var mouse: [RemapMenuItemSpec] = MouseButton.allCases.map { pickEntry($0.name, .mouse($0), glyph: .mouse($0)) }
-        mouse += WheelStep.allCases.map { pickEntry($0.name, .wheel($0), glyph: .wheel($0)) }
-        var mouseGlyph: RemapGlyph?
-        switch current {
-        case .mouse, .wheel: mouseGlyph = RemapGlyph(output: current)
-        default: break
-        }
-        out.append(RemapMenuItemSpec(kind: .submenu, title: "Mouse", isOn: mouseGlyph != nil, detail: mouseGlyph, children: mouse))
+        // Media ▸, Keyboard ▸, Mouse ▸ (the same rows on every controller's page: `RemapPickMenus`)
+        let picks = RemapPickMenus(current: current, recentKeys: recentKeys)
+        out.append(picks.media())
+        out.append(picks.keyboard())
+        out.append(picks.mouse())
 
         if isTrigger { out.append(RemapMenuItemSpec(kind: .footer, title: Self.triggerNote, isEnabled: false)) }
         if !keysAllowed { out.append(RemapMenuItemSpec(kind: .warning, title: Self.permissionWarning, isEnabled: false)) }
@@ -183,4 +158,55 @@ extension RemapMenuModel {
 
     /// "Left stick": the stick's own entry, named as the layout names it (the header says "<Label> sends").
     private var stickTitle: String { String(header.dropLast(" sends".count)) }
+}
+
+
+/// The Media ▸, Keyboard ▸ and Mouse ▸ submenus of a control's Mapping menu: what the Envision's menu has always shown, made in one place so every
+/// controller's page offers the same rows (docs/plans/omega-plan.md, O7). Pure.
+struct RemapPickMenus: Equatable {
+    /// What the control sends now (ticks the row and gives the submenu its grey detail).
+    var current: ControlOutput
+    /// The keys used lately (`RecentKeys`), newest first.
+    var recentKeys: [KeyChord] = []
+
+    private func pickEntry(_ title: String, _ output: ControlOutput, glyph: RemapGlyph? = nil) -> RemapMenuItemSpec {
+        RemapMenuItemSpec(kind: .entry, title: title, isOn: current == output, pick: .output(output), glyph: glyph)
+    }
+
+    /// Media ▸: volume down, volume up, mute, play / pause, next, previous (the order of `mediaOrder`).
+    func media() -> RemapMenuItemSpec {
+        let mediaOrder: [UInt16] = [0xE9, 0xEA, 0xE2, 0xCD, 0xB5, 0xB6]
+        let media = mediaOrder.compactMap { usage -> RemapMenuItemSpec? in
+            guard let chord = KeyChord(page: KeyChord.consumerPage, usage: usage) else { return nil }
+            return pickEntry(chord.keyName, .key(chord))
+        }
+        var mediaGlyph: RemapGlyph?
+        if case .key(let c) = current, c.isMedia { mediaGlyph = RemapGlyph(output: current) }
+        return RemapMenuItemSpec(kind: .submenu, title: "Media", isOn: mediaGlyph != nil, detail: mediaGlyph, children: media)
+    }
+
+    /// Keyboard ▸: the current key (ticked), the keys used lately, a separator, "Choose on the keyboard…".
+    func keyboard() -> RemapMenuItemSpec {
+        var keyboard: [RemapMenuItemSpec] = []
+        var currentKey: KeyChord?
+        if case .key(let c) = current, !c.isMedia { currentKey = c }
+        if let currentKey { keyboard.append(pickEntry(currentKey.name, .key(currentKey))) }
+        for chord in RecentKeys.menuList(recentKeys, current: currentKey) { keyboard.append(pickEntry(chord.name, .key(chord))) }
+        if !keyboard.isEmpty { keyboard.append(RemapMenuItemSpec(kind: .separator)) }
+        keyboard.append(RemapMenuItemSpec(kind: .entry, title: "Choose on the keyboard…", pick: .chooseKey))
+        return RemapMenuItemSpec(kind: .submenu, title: "Keyboard", isOn: currentKey != nil,
+                                 detail: currentKey.map { RemapGlyph.text($0.symbolText) }, children: keyboard)
+    }
+
+    /// Mouse ▸: the buttons, then the wheel steps, each with its small picture.
+    func mouse() -> RemapMenuItemSpec {
+        var mouse: [RemapMenuItemSpec] = MouseButton.allCases.map { pickEntry($0.name, .mouse($0), glyph: .mouse($0)) }
+        mouse += WheelStep.allCases.map { pickEntry($0.name, .wheel($0), glyph: .wheel($0)) }
+        var mouseGlyph: RemapGlyph?
+        switch current {
+        case .mouse, .wheel: mouseGlyph = RemapGlyph(output: current)
+        default: break
+        }
+        return RemapMenuItemSpec(kind: .submenu, title: "Mouse", isOn: mouseGlyph != nil, detail: mouseGlyph, children: mouse)
+    }
 }

@@ -22,6 +22,9 @@ protocol DevEngineOps: AnyObject, Sendable {
     /// test pattern; nil puts the earlier pad back. `completion(true, words)` says what the engine answered (the pad now published, and its note);
     /// `(false, why)` when it refused or did not answer (an older engine: "unsupported command").
     func padTrial(identity: String?, pattern: PadTrialPattern, completion: @escaping @Sendable (Bool, String?) -> Void)
+    /// The key silence's probe (`EngineCommand.keyMuteProbe`): the engine switches off the keys of the G-keys `controls` names on `device`'s receiver
+    /// (none clears). `completion(true, words)` says what the engine did ("set", "set once the held G-key is let go"); `(false, why)` when it refused.
+    func keyMuteProbe(device: String, controls: [String], completion: @escaping @Sendable (Bool, String?) -> Void)
 }
 
 extension DevEngineOps {
@@ -29,6 +32,7 @@ extension DevEngineOps {
     func postTestWheel(completion: @escaping @Sendable (Bool, String?) -> Void) { completion(false, "not supported") }
     func holdTestKey(seconds: Double, completion: @escaping @Sendable (Bool, String?) -> Void) { completion(false, "not supported") }
     func padTrial(identity: String?, pattern: PadTrialPattern, completion: @escaping @Sendable (Bool, String?) -> Void) { completion(false, "not supported") }
+    func keyMuteProbe(device: String, controls: [String], completion: @escaping @Sendable (Bool, String?) -> Void) { completion(false, "not supported") }
 }
 
 extension EngineControllerRemote: DevEngineOps {}
@@ -60,6 +64,8 @@ enum DevEngineRunner {
             case "padTrial":
                 engine.padTrial(identity: spec.pad, pattern: spec.pattern.flatMap(PadTrialPattern.init(rawValue:)) ?? .off, completion: finish)
             case "padTrialEnd": engine.padTrial(identity: nil, pattern: .off, completion: finish)
+            case "keyMute": engine.keyMuteProbe(device: spec.device ?? "", controls: spec.controls ?? [], completion: finish)
+            case "keyMuteEnd": engine.keyMuteProbe(device: spec.device ?? "", controls: [], completion: finish)
             default: finish(false, "unknown engine op \(spec.op)")
             }
             DispatchQueue.global().asyncAfter(deadline: .now() + deadline) { finish(false, "the engine did not answer in \(Int(deadline)) s") }

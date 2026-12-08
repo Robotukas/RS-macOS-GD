@@ -606,13 +606,17 @@ struct DevTemplate: Codable, Equatable {
     /// its properties, the classes bound below it, every HID device with the PlayStation pad's IDs and whose it is, and the synthetic copies.
     /// Registry only. Left out of the file when nil, so every other template keeps its bytes (`DevAttempt.padRegistry`).
     var watchPad: Bool?
+    /// true = a text box, with the keyboard focus, is shown in the instruction box for the whole run (the key silence's check: G1's key lands in it, so the
+    /// owner can see what the Mac received). Listening templates only. Left out of the file when nil, so every other template keeps its bytes.
+    var typingBox: Bool?
     var steps: [DevStep] = []
 
     init(id: String, version: Int = 1, title: String, notes: String = "", paths: [String]? = nil,
          recordReceiver: Bool? = nil, underHold: Bool? = nil, requires: DevTemplateRequires? = nil,
          device: String? = nil, match: DevMatch? = nil, watchAudio: Bool? = nil, watchUSBHolders: [DevUSBInterfaceMatch]? = nil,
-         watchPad: Bool? = nil, steps: [DevStep]) {
+         watchPad: Bool? = nil, typingBox: Bool? = nil, steps: [DevStep]) {
         self.watchPad = watchPad
+        self.typingBox = typingBox
         self.id = id
         self.version = version
         self.title = title
@@ -645,6 +649,7 @@ struct DevTemplate: Codable, Equatable {
         watchAudio = try c.decodeIfPresent(Bool.self, forKey: .watchAudio)
         watchUSBHolders = try c.decodeIfPresent([DevUSBInterfaceMatch].self, forKey: .watchUSBHolders)
         watchPad = try c.decodeIfPresent(Bool.self, forKey: .watchPad)
+        typingBox = try c.decodeIfPresent(Bool.self, forKey: .typingBox)
         steps = try c.value(.steps, [])
     }
 
@@ -748,7 +753,9 @@ struct DevTemplate: Codable, Equatable {
                 if !step.controls.isEmpty, kind != .ask {
                     v.errors.append("\(at): a listening template's steps take no controls (it names them in words)")
                 }
-                if step.hasControllerOps || step.hasEngineOps {
+                // The one exception is the key silence's check (docs/plans/omega-plan.md V3.5, P2): `keyMute` and `keyMuteEnd` switch a key off on the Mac
+                // for the run and put it back; they ask the engine, never the controller.
+                if step.hasControllerOps || (step.controller ?? []).contains(where: { $0.isEngineOp && !DevControllerOpSpec.keyMuteOps.contains($0.op) }) {
                     v.errors.append("\(at): a listening template asks the controller and the engine for nothing")
                 }
             }
@@ -906,6 +913,7 @@ struct DevTemplate: Codable, Equatable {
         if isListening, paths != nil {
             v.errors.append("\(file): a listening template switches no input path (leave paths out)")
         }
+        if typingBox != nil, !isListening { v.errors.append("\(file): typingBox belongs to a listening template (one with a match block)") }
         if watchAudio != nil, !isListening {
             v.errors.append("\(file): watchAudio belongs to a listening template (one with a match block)")
         }

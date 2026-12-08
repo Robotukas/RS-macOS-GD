@@ -35,9 +35,11 @@ final class DevUSBInterfaceMatchTests: XCTestCase {
     func testEveryOmegaRowListensToTheXboxProtocolInterfaceAndTheEnvisionsRowsAreUntouched() throws {
         let layout = try XCTUnwrap(ControlLayout.loadFromBundle())
         let omega = DevBuiltins.generate(device: DevBuiltins.omegaID, layout: layout)
-        XCTAssertEqual(omega.count, 9)
+        XCTAssertEqual(omega.count, 10)
         for t in omega {
             if t.id == "omega-who-sees" { XCTAssertNil(t.match?.usbInterfaces, "GDHub's own tap must not hold interface 5 in this row"); continue }
+            // The key silence's check (Omega 10) reads the HID keyboard interface only and leaves the Xbox-protocol interface to the engine's reader.
+            if t.id == "omega-keymute" { XCTAssertNil(t.match?.usbInterfaces); continue }
             XCTAssertEqual(t.match?.usbInterfaces, [DevUSBInterfaceMatch(interfaceClass: 255, subClass: 93, interfaceProtocol: 1)], t.id)
         }
         let envision = DevBuiltins.generate(layout: layout)
@@ -49,9 +51,10 @@ final class DevUSBInterfaceMatchTests: XCTestCase {
         let resources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Sources/GDHub/Resources")
         let files = try FileManager.default.contentsOfDirectory(atPath: resources.path).filter { $0.hasPrefix("dev-script-omega-") }
-        XCTAssertEqual(files.count, 9)
+        XCTAssertEqual(files.count, 10)
         for f in files {
             let text = try String(contentsOf: resources.appendingPathComponent(f), encoding: .utf8)
+            if f == "dev-script-omega-keymute.json" { XCTAssertFalse(text.contains("\"usbInterfaces\""), f); continue }
             if f == "dev-script-omega-who-sees.json" { XCTAssertFalse(text.contains("\"usbInterfaces\""), f) } else { XCTAssertTrue(text.contains("\"usbInterfaces\""), f) }
             XCTAssertTrue(text.contains("\"0xff\"") && text.contains("\"0x5d\"") && text.contains("\"0x01\""), f)
         }

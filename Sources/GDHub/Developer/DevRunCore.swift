@@ -2484,6 +2484,13 @@ struct DevRunCore {
         if zip(specs, results).enumerated().contains(where: { $0.offset >= own && $0.element.0.op == "restore" && $0.element.1.status == 0 }) {
             restoredAtPos = pos
         }
+        // The key silence's probe: what was asked and what the engine said (set, or waiting for a held key), in the report.
+        for (i, record) in results.enumerated() where i < specs.count && DevControllerOpSpec.keyMuteOps.contains(specs[i].op) {
+            let spec = specs[i]
+            let asked = spec.op == "keyMute" ? "keyMute \((spec.controls ?? []).joined(separator: ",")) on \(spec.device ?? "")" : "keyMuteEnd on \(spec.device ?? "")"
+            let answer = record.status == 0 ? (record.note ?? "done") : "refused: \(record.statusWords)"
+            pathEvents.append(DevPathEvent(tMs: pathEventMs(), armed: liveStatus?.armed ?? "", padTrial: "\(asked): \(answer)"))
+        }
         // A pad trial's ops are recorded in `pathEvents`: what was asked and what the engine answered.
         for (i, record) in results.enumerated() where i < specs.count && DevControllerOpSpec.padTrialOps.contains(specs[i].op) {
             let spec = specs[i]
@@ -2766,7 +2773,7 @@ struct DevRunCore {
                 supersedeLast(of: order[p])
                 let rewind = rewindApplies(at: p)
                 noteBackAfterChange(to: order[p], rewind: rewind)
-                backPrefix = padTrialBackPrefix(from: pos, to: p)
+                backPrefix = padTrialBackPrefix(from: pos, to: p) + keyMuteBackPrefix(from: pos, to: p)
                 forgetOps(from: p)
                 enterStep(at: p, rewind: rewind, a: &a)
             } else {
@@ -2780,7 +2787,7 @@ struct DevRunCore {
                 supersedeLast(of: order[p])
                 let rewind = rewindApplies(at: p)
                 noteBackAfterChange(to: order[p], rewind: rewind)
-                backPrefix = padTrialBackPrefix(from: at, to: p)
+                backPrefix = padTrialBackPrefix(from: at, to: p) + keyMuteBackPrefix(from: at, to: p)
                 forgetOps(from: p)
                 rewindOnResume = rewind
                 pos = p
@@ -2814,6 +2821,30 @@ struct DevRunCore {
         if (s.steps[order[p]].step.controller ?? []).contains(where: { DevControllerOpSpec.padTrialOps.contains($0.op) }) { return [] }
         if let pad = entering { return [DevControllerOpSpec(op: "padTrial", pad: pad, pattern: PadTrialPattern.off.rawValue)] }
         return [DevControllerOpSpec(op: "padTrialEnd")]
+    }
+
+    /// What the key silence's probe has switched off when the step at position `p` begins, by the ops of the earlier steps (not skipped): the device and the
+    /// G-keys of the last `keyMute` that no `keyMuteEnd` undid; nil when none. With `includingOwn`, the step at `p`'s own ops count too.
+    private func keyMuteState(before p: Int, includingOwn: Bool = false) -> (device: String, controls: [String])? {
+        guard let s = setup else { return nil }
+        var state: (device: String, controls: [String])?
+        for q in 0..<min(includingOwn ? p + 1 : p, order.count) where s.steps[order[q]].skipReason == nil {
+            for op in s.steps[order[q]].step.controller ?? [] {
+                if op.op == "keyMute" { state = (op.device ?? "", op.controls ?? []) } else if op.op == "keyMuteEnd" { state = nil }
+            }
+        }
+        return state
+    }
+
+    /// A Back from position `from` to `p` leaves the keys as the steps in between set them (the same rule as `padTrialBackPrefix`): a Back past the step
+    /// that switched them off puts them back first; a Back from the step that put them back switches them off again.
+    private func keyMuteBackPrefix(from: Int, to p: Int) -> [DevControllerOpSpec] {
+        guard let s = setup, p < order.count else { return [] }
+        let now = keyMuteState(before: from, includingOwn: true), entering = keyMuteState(before: p)
+        guard now?.device != entering?.device || now?.controls != entering?.controls else { return [] }
+        if (s.steps[order[p]].step.controller ?? []).contains(where: { DevControllerOpSpec.keyMuteOps.contains($0.op) }) { return [] }
+        if let e = entering { return [DevControllerOpSpec(op: "keyMute", controls: e.controls, device: e.device)] }
+        return [DevControllerOpSpec(op: "keyMuteEnd", device: now?.device)]
     }
 
     /// The ops of the step at `p` and of every later step are done again when they are entered: the controller is no longer as

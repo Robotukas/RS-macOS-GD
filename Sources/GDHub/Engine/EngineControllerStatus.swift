@@ -143,6 +143,10 @@ struct EngineDeviceStatus: Codable, Equatable, Sendable {
     var driving: Bool
     /// False after a layout guard said no ("unknown layout"): the device is not decoded.
     var layoutKnown: Bool
+    /// This controller's own active profile (docs/plans/omega-plan.md, V3-Q2) and the app the engine sees in front, which picks the profile of
+    /// a game: what its page's profile chip shows (additive; nil from an older engine).
+    var profile: ProfileReadout?
+    var frontApp: FrontAppReadout?
 }
 
 /// What the engine publishes about the controller's connection: `state/engine-controller-status.json`, next to the tap

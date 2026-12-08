@@ -10,7 +10,7 @@ extension DevBuiltins {
 
     /// The rows in picker order: the numbers 1 to 9 (row 8 is the G-keys and Profile, with the sound-device watch; row 9 the touchpad's touch).
     static let omegaRowIDs = ["omega-linked", "omega-every-control", "omega-paddles-profiles", "omega-power", "omega-platform-switch",
-                              "omega-who-sees", "omega-cable", "omega-gkeys", "omega-touchpad"]
+                              "omega-who-sees", "omega-cable", "omega-gkeys", "omega-touchpad", "omega-keymute"]
 
     /// Each listed controller's built-in rows, by device id, in picker order.
     static let listedRowOrders: [String: [String]] = [omegaID: omegaRowIDs]
@@ -20,7 +20,7 @@ extension DevBuiltins {
 
     static func omegaTemplates() -> [DevTemplate] {
         [omegaLinked(), omegaEveryControl(), omegaPaddlesProfiles(), omegaPower(), omegaPlatformSwitch(), omegaWhoSees(), omegaCable(),
-         omegaGKeys(), omegaTouchpad()]
+         omegaGKeys(), omegaTouchpad(), omegaKeyMute()]
     }
 
     // MARK: The listening scope
@@ -41,9 +41,10 @@ extension DevBuiltins {
     private static let omegaCableMatch = DevMatch(vendorId: 0x1b1c, productIds: [0x3a29, 0x3a2a, 0x3a28, 0x3a27], usbInterfaces: [xinputInterface])
 
     private static func omegaRow(_ id: String, _ title: String, version: Int = 1, notes: String, watchAudio: Bool = false,
-                                 watchUSBHolders: [DevUSBInterfaceMatch]? = nil, match: DevMatch? = nil, steps: [DevStep]) -> DevTemplate {
+                                 watchUSBHolders: [DevUSBInterfaceMatch]? = nil, match: DevMatch? = nil, typingBox: Bool = false,
+                                 steps: [DevStep]) -> DevTemplate {
         DevTemplate(id: id, version: version, title: title, notes: notes, device: omegaID, match: match ?? omegaMatch,
-                    watchAudio: watchAudio ? true : nil, watchUSBHolders: watchUSBHolders, steps: steps)
+                    watchAudio: watchAudio ? true : nil, watchUSBHolders: watchUSBHolders, typingBox: typingBox ? true : nil, steps: steps)
     }
 
     private static let listenOnly = "This row only listens. GDHub sends nothing to the controller."
@@ -490,6 +491,60 @@ extension DevBuiltins {
                             + "reports where the finger is (the keyboard interface's digitizer report 0x02), so that the two halves can be told "
                             + "apart, and whether the pad moves the Mac's pointer.",
                         steps: steps)
+    }
+
+    // MARK: Omega 10
+
+    /// The Omega's receiver in the HID keyboard interface only: the row does not take the Xbox-protocol interface from the engine's reader (it reads
+    /// nothing of it), so the engine's own key silence for the owner's bindings stays as it is while the row runs.
+    private static let omegaKeyboardMatch = DevMatch(vendorId: 0x1b1c, productIds: [0x3a2a])
+
+    /// What every question of this row lists, in the plan's order (docs/plans/omega-plan.md V3.5, P2); `omegaAsk` adds "Something else" and "Not sure".
+    private static let typedAnswers = ["Nothing was typed", "\"1\" was typed once", "\"1\" kept repeating until I pressed a key",
+                                       "\"1\" kept repeating after that", "The key list showed nothing"]
+
+    private static func keyMuteOps(_ on: Bool) -> [DevControllerOpSpec] {
+        on ? [DevControllerOpSpec(op: "keyMute", controls: ["g1"], device: omegaID)] : [DevControllerOpSpec(op: "keyMuteEnd", device: omegaID)]
+    }
+
+    /// The key silence's check (V3.5, P2): "Keys 1-5 switched off for G1". The only Omega row that changes something on the Mac: the engine switches
+    /// G1's key off on the receiver's keyboard service, only G1's, only for the run, and puts it back at the end, on Stop, on Back past the step, when the
+    /// app closes (and when the connection ends, by itself). A text box in the instruction box holds the focus so G1's key lands in it.
+    static func omegaKeyMute() -> DevTemplate {
+        var steps: [DevStep] = []
+        steps.append(omegaConsent("This row switches a key off on the Mac for a while",
+                                  "It changes a Mac setting (it is not listen-only): the key that G1 types, 1, is switched off on the Omega's receiver, only for G1 and only while the row runs. "
+                                      + "GDHub puts it back at the end, on Stop, on Back past its step, and when the app closes. Your own keyboard is never touched. "
+                                      + "If G1 is mapped in the Omega's profile its key is already off: say so in the first answer."))
+        func box(_ id: String, _ title: String, _ detail: String = "", seconds: Double = 8, ops: [DevControllerOpSpec]? = nil) -> DevStep {
+            var s = omegaWindow(id, title, detail, seconds: seconds, shows: ["g1"])
+            s.controller = ops
+            return s
+        }
+        func typed(_ id: String, _ title: String) -> DevStep {
+            omegaAsk(id, title, "Look at the text box: it shows what the Mac received. Choose what happened.", typedAnswers)
+        }
+        steps.append(box("before", "Click the text box, then press G1 once", "Nothing is switched off yet."))
+        steps.append(typed("typed-before", "What did the box get?"))
+        steps.append(box("set", "GDHub has switched G1's key off. Press G1 once", "Click the text box first if it lost the focus.", ops: keyMuteOps(true)))
+        steps.append(typed("typed-set", "What did the box get?"))
+        steps.append(box("hold-for-set", "Press G1 and keep it held down", "Do not let go until the next screen asks you to.", seconds: 6))
+        steps.append(box("set-while-held", "GDHub switches the key off now, while G1 is held. Keep holding for 3 seconds, then let go",
+                         "GDHub waits for you to let go before it changes anything.", seconds: 8, ops: keyMuteOps(true)))
+        steps.append(typed("typed-set-held", "What did the box get while you held G1?"))
+        steps.append(box("hold-for-clear", "Press G1 and keep it held down", "Do not let go until the next screen asks you to.", seconds: 6))
+        steps.append(box("clear-while-held", "GDHub puts the key back now, while G1 is held. Keep holding for 3 seconds, then let go",
+                         "GDHub waits for you to let go before it changes anything.", seconds: 8, ops: keyMuteOps(false)))
+        steps.append(typed("typed-clear-held", "What did the box get while you held G1?"))
+        steps.append(box("after", "Press G1 once more", "The key is back as it was."))
+        steps.append(typed("typed-after", "What did the box get?"))
+        return omegaRow("omega-keymute", "Keys 1–5 switched off for G1 (changes a Mac setting; not listen-only)",
+                        notes: "This row is not listen-only: it changes a Mac setting. The engine switches off the key that G1 types (1) on the Omega's receiver, "
+                            + "only G1's and only while the row runs, then puts it back. It asks first, shows a text box that holds the keyboard focus so G1's key lands "
+                            + "in it, and checks that nothing sticks down when G1 is held while the setting is made or cleared (GDHub waits for the key to be let go "
+                            + "first). The setting is cleared on Stop, on Back past its step, at the end of the row and when the app closes. Needs the installed GDHub "
+                            + "with its background engine. Your own keyboard is never touched, and nothing is sent to the controller.",
+                        match: omegaKeyboardMatch, typingBox: true, steps: steps)
     }
 }
 

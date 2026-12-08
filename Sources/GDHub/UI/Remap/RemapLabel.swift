@@ -53,11 +53,16 @@ struct RemapLabel: Equatable {
     /// The G keys (their labels are too close together for "G1 → …").
     static func isSymbolOnlyKey(_ id: String) -> Bool { ["g1", "g2", "g3", "g4", "g5"].contains(id) }
 
-    init(label: String, id: String, mapping: ControlMapping, mode: Mode, kind: ControlLayout.Kind? = nil) {
+    /// - Parameters:
+    ///   - names: what the pad this controller drives calls its buttons (the Xbox's by default; a PlayStation pad's ✕ ○ □ △ …).
+    ///   - ownFunction: for a controller whose G-keys send a key of their own until mapped: control id -> that key's name ("g1" -> "1"). Its
+    ///     tooltip says so, and says the key is switched off once the control is mapped.
+    init(label: String, id: String, mapping: ControlMapping, mode: Mode, kind: ControlLayout.Kind? = nil,
+         names: PadButtonNames = .xbox, ownFunction: [String: String] = [:]) {
         text = label
         suffix = nil
         let isTrigger = kind == .trigger || id == "lt" || id == "rt"
-        tooltip = Self.tooltip(label: label, id: id, mapping: mapping, isTrigger: isTrigger)
+        tooltip = Self.tooltip(label: label, id: id, mapping: mapping, isTrigger: isTrigger, names: names, ownFunction: ownFunction)
         guard mode != .editLayout else { tooltip = label; return }
         guard mapping.isRemapped(id) else { return }
         let output = mapping.effectiveOutput(id)
@@ -65,10 +70,10 @@ struct RemapLabel: Equatable {
         case .pad(let p):
             if Self.isSymbolOnlyKey(id) {
                 // Mockup v7: the pick alone, in orange ("Y" at G1's place).
-                suffix = Suffix(text: "→", style: .remapped, glyph: .text(p.shortName))
+                suffix = Suffix(text: "→", style: .remapped, glyph: .text(names.short(p)))
                 symbolOnly = true
             } else {
-                suffix = Suffix(text: "→ \(p.shortName)", style: .remapped)
+                suffix = Suffix(text: "→ \(names.short(p))", style: .remapped)
             }
         case .nothing:
             if Self.isSymbolOnlyKey(id) {
@@ -90,13 +95,18 @@ struct RemapLabel: Equatable {
 
     /// "<Label> sends: <words>": "A sends: ⇧ Shift + W", "Right stick sends: Mouse pointer, medium speed", "RT sends: Left click (when pulled past
     /// half)", "G1 sends: Nothing (default)" for an unchanged control.
-    static func tooltip(label: String, id: String, mapping: ControlMapping, isTrigger: Bool) -> String {
+    static func tooltip(label: String, id: String, mapping: ControlMapping, isTrigger: Bool,
+                        names: PadButtonNames = .xbox, ownFunction: [String: String] = [:]) -> String {
         let isStick = ControlMapping.stickIDs.contains(id)
         let remapped = mapping.isRemapped(id)
         let output = mapping.effectiveOutput(id)
+        // A control that sends a key of its own until mapped (an Omega G-key): what it sends, and what mapping it does to that key.
+        if let key = ownFunction[id], !remapped {
+            return "\(label) sends: the key \(key) (the controller's own setting). Map it to switch \(keyPhrase(key)) off."
+        }
         var words: String
         switch output {
-        case .pad(let p): words = p.menuTitle
+        case .pad(let p): words = names.menu(p)
         case .nothing: words = isStick ? label : "Nothing"
         case .builtIn: words = builtInWords(id)
         case .key(let c): words = c.words
@@ -107,8 +117,12 @@ struct RemapLabel: Equatable {
         }
         if output.isKeyboardOrMouse, isTrigger { words += " (when pulled past half)" }
         if !remapped { words += " (default)" }
+        if let key = ownFunction[id], remapped { words += " · \(keyPhrase(key)) is switched off" }
         return "\(label) sends: \(words)"
     }
+
+    /// "the digit 1" for a digit, "the key Q" for anything else.
+    static func keyPhrase(_ key: String) -> String { key.count == 1 && key.first!.isNumber ? "the digit \(key)" : "the key \(key)" }
 
     /// The built-in function in words: the volume keys, or the controller's own profile for a paddle or SAX key.
     private static func builtInWords(_ id: String) -> String {

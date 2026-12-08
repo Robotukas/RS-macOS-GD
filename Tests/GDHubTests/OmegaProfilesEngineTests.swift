@@ -254,7 +254,7 @@ final class OmegaProfilesEngineTests: XCTestCase {
         XCTAssertTrue(text.contains("EngineProfiles(shared: omegaStore.load(), device: omegaPlan.id"), "the Omega's own view of the library")
         XCTAssertTrue(text.contains("profiles: .envisionPro"), "the one library")
         XCTAssertTrue(text.contains("state: .forDevice(omegaFiles)"), "its own state file")
-        XCTAssertTrue(text.contains("watchesMapping: false"), "no watcher that would make devices/omega/ before the owner has a file")
+        XCTAssertTrue(text.contains("watchesMapping: true"), "O7 adds the watching of devices/omega/mapping.json (the watcher makes the folder)")
         XCTAssertTrue(text.contains("return self.omegaProfiles?.composed() ?? self.omega?.mapping ?? .default"), "the arbiter hands the pad the Omega's active profile")
         XCTAssertTrue(text.contains("self?.omegaSwitcher?.frontAppChanged(app)"), "the game in front picks the Omega's profile")
         XCTAssertFalse(text.contains("profiles.composed(bindings:"), "O3a's factory-only composition is gone from the engine")

@@ -3,12 +3,20 @@ import Foundation
 /// What the profile chip of the status strip shows and offers (docs/plans/app-profiles-plan.md, "UI (P6)"; mockup keyboard-mouse v8). Pure: it is made
 /// from the profiles file, the id the engine says is active and the app the engine says is in front, so the strip, the menu and the tests read one
 /// model.
+/// What a controller's profile menus offer beyond the profiles themselves: Colour ▸ only where GDHub can set the controller's light, and the
+/// "G2–G4 change the volume" tick only where those keys have a volume function of their own (hidden, not greyed, where not).
+struct ProfileMenuOptions: Equatable, Sendable {
+    var colour = true
+    var volumeKeys = true
+}
+
 struct ProfileChipModel: Equatable {
     var file: ProfilesFile
     /// The id in the engine's status (`ControllerStatusModel.profile`). One that names no profile reads as the default profile.
     var activeID: String? = nil
     /// The app in front, from the engine's status.
     var front: FrontAppReadout? = nil
+    var options = ProfileMenuOptions()
 
     /// How the label of "Any other app" reads.
     static let anyOtherApp = "Any other app"
@@ -63,7 +71,7 @@ struct ProfileChipModel: Equatable {
         out.append(.separator)
         out.append(.entry("New profile…", .newProfile(from: a.id, folder: a.folder, list: list)))
         out.append(.entry("Rename \"\(a.name)\"…", .renameProfile(a.id)))
-        out.append(colourMenu(for: a))
+        if options.colour { out.append(colourMenu(for: a)) }
         if canDelete { out.append(.entry("Delete \"\(a.name)\"…", .deleteProfile(a.id), destructive: true)) }
         out.append(.separator)
         out.append(.entry("Edit profiles…", .editProfiles))
