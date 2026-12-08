@@ -448,8 +448,6 @@ private struct HotspotView: View {
     let accessibilityID: String?
     let onTap: () -> Void
 
-    private var active: Bool { level == .pressed }
-
     /// The zone's box in points: the frame of the hotspot. For an un-zoned circle d by d, for an un-zoned pill 2d by d.
     private var width: CGFloat { zone.box.width * scale }
     private var height: CGFloat { zone.box.height * scale }
@@ -464,32 +462,9 @@ private struct HotspotView: View {
 
     var body: some View {
         ZStack {
-            if level == .linked {
-                shape.fill(Color.orange.opacity(0.2))
-                shape.stroke(Color.orange.opacity(0.55), lineWidth: 1)
-            }
-            if control.kind == .trigger, let t = trigger {
-                if t > 0.02 {
-                    ZStack(alignment: .bottom) {
-                        Color.clear
-                        Rectangle().fill(Color.orange.opacity(0.7)).frame(height: height * t)
-                    }
-                    .clipShape(shape)
-                    shape.stroke(Color.orange.opacity(0.8), lineWidth: 1)
-                }
-            } else if active {
-                shape.fill(Color.orange.opacity(control.kind == .stick ? 0.3 : 0.6))
-                shape.stroke(Color.orange, lineWidth: 1.5)
-            }
-
-            if control.kind == .stick, let p = stick {
-                let travel = diameter / 2 * 0.65
-                Circle()
-                    .fill(Color.orange)
-                    .overlay(Circle().stroke(Color.black.opacity(0.5), lineWidth: 0.5))
-                    .frame(width: diameter * 0.22, height: diameter * 0.22)
-                    .offset(x: p.x * travel + centreOffset.width, y: p.y * travel + centreOffset.height)
-            }
+            // The press lighting (pressed, linked, a trigger's fill, a stick's dot) is `ZoneLightMark`'s, shared with the listed controllers' pages.
+            ZoneLightMark(shape: shape, kind: control.kind, level: level, trigger: trigger, stick: stick, height: height, diameter: diameter,
+                          centreOffset: centreOffset)
 
             if learning {
                 LearningPulse(shape: shape)

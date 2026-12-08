@@ -15,6 +15,10 @@ import os
 ///   no mouse button and no pad frame. Its activity (a button, hat or G-key change, a trigger change over 80, a stick change over 4000) is
 ///   what makes it the driver.
 /// - Presence is provisional (`XInputPresence`, P3 will set the real rule).
+/// - **The input mirror** (`InputMirror`, V3-Q5): `mirrorSink` is set only while a client is subscribed. Every packet, key report and presence
+///   change that moves the merged state calls it; with nobody subscribed that is one nil check on the hot path and nothing else. The mirror
+///   sees the G-keys the key list says are down whoever drives the pad (`observedBits`, before the arbiter's gate): it shows the controller,
+///   not what reaches the pad.
 final class OmegaPad: @unchecked Sendable {
     private static let log = Logger(subsystem: "com.interlinked.gdhub", category: "engine")
 
@@ -48,7 +52,11 @@ final class OmegaPad: @unchecked Sendable {
     /// What every watched report says is down, before the gate (the driver's or not): the key silence never writes while any is.
     private var observedBits: [Int: UInt8] = [:]
     private(set) var heldObserved = false
+    /// The G-keys every watched report says are down, as one mask (bit 0 = G1), for the mirror.
+    private var observedMask: UInt8 = 0
     private(set) var armed = false
+    /// The input mirror's hook: nil unless a client is subscribed (set and cleared on the queue by `InputMirror.onActiveChanged`).
+    var mirrorSink: ((GamepadFrame, UInt64) -> Void)?
     private let clock: () -> UInt64
 
     // Counts (queue-confined; the engine's meter line).
@@ -89,6 +97,22 @@ final class OmegaPad: @unchecked Sendable {
             || abs(Int(f.z)) > XInputPresence.stickDeadZone || abs(Int(f.rz)) > XInputPresence.stickDeadZone
     }
 
+    /// Wires `mirror` to this pad: it reads the pad's frame (`mirrorFrame`) for a first subscriber's snapshot, and the pad's hook is set only
+    /// while the mirror has a subscriber. Called once, on the queue, when the pad is built.
+    func attach(_ mirror: InputMirror) {
+        mirror.currentFrame = { [unowned self] in self.mirrorFrame }
+        mirror.onActiveChanged = { [unowned self, unowned mirror] on in
+            self.mirrorSink = on ? { [unowned mirror] frame, t in mirror.step(frame, atNs: t) } : nil
+        }
+    }
+
+    /// What the mirror reports: the last packet with the G-keys the key list says are down (whoever drives the pad).
+    var mirrorFrame: GamepadFrame {
+        var f = packetFrame
+        f.buttons |= UInt32(observedMask) << UInt32(GKeySources.firstButton - 1)
+        return f
+    }
+
     var heldGKeys: UInt8 { gBits }
     var isDriving: Bool { gate.drives }
 
@@ -117,6 +141,7 @@ final class OmegaPad: @unchecked Sendable {
         let merged = mergedFrame
         if arbiter.hasRivals, detector.step(merged) { arbiter.activity(id) }
         if gate.drives { framesDelivered &+= 1; deliver(merged, t) }
+        if let mirrorSink { mirrorSink(mirrorFrame, t) }
     }
 
     // MARK: The keyboard reader
@@ -158,6 +183,7 @@ final class OmegaPad: @unchecked Sendable {
             packetFrame = GamepadFrame()
             clearKeys(deliverIfChanged: false)
             detector.reset()
+            if let mirrorSink { mirrorSink(mirrorFrame, clock()) }
         }
         Self.log.notice("\(self.displayName, privacy: .public): \(status.rawValue, privacy: .public)")
         arbiter.presence(id, status)
@@ -193,7 +219,12 @@ final class OmegaPad: @unchecked Sendable {
 
     private func observe(clear: Bool) {
         if clear { observedBits = [:] }
-        let held = observedBits.values.contains { $0 != 0 }
+        let mask = observedBits.values.reduce(0, |)
+        if mask != observedMask {
+            observedMask = mask
+            if let mirrorSink { mirrorSink(mirrorFrame, clock()) }
+        }
+        let held = mask != 0
         guard held != heldObserved else { return }
         heldObserved = held
         onGKeysHeldChange?(held)

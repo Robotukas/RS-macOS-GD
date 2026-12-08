@@ -69,10 +69,12 @@ struct ListedMappingPill: View {
     let selected: Bool
     let fontSize: CGFloat
     let dimmed: Bool
+    /// The control is pressed now (the engine's mirror): its text turns orange, as the Envision's label does.
+    var pressed = false
 
     var body: some View {
         let remapped = label.isRemapped
-        let colour: Color = isNote ? Color.white.opacity(0.7) : .white
+        let colour: Color = pressed ? .orange : (isNote ? Color.white.opacity(0.7) : .white)
         RemapLabelContent(label: label, mark: "", color: colour, fontSize: fontSize)
             .font(.system(size: fontSize, weight: .medium))
             .padding(.horizontal, fontSize * 0.5)
@@ -90,7 +92,7 @@ struct ListedMappingPill: View {
         } else if mapping {
             Capsule().stroke(isNote ? Color.gray.opacity(0.7) : RemapColors.mappingBorder, style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
         } else {
-            Capsule().stroke(Color.white.opacity(0.5), lineWidth: 0.5)
+            Capsule().stroke((pressed ? Color.orange : Color.white).opacity(0.5), lineWidth: 0.5)
         }
     }
 }

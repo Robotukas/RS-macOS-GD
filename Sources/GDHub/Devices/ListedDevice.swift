@@ -74,6 +74,17 @@ final class ListedDevice: ObservableObject, Identifiable {
     /// that has a drawing; nil otherwise (its page then has neither the mode switch nor the profile chip).
     let mapping: ListedMappingModel?
 
+    /// What the engine's input mirror says is held on this controller, for the page's lighting (docs/plans/omega-plan.md V3-Q5, O3c): a game pad only the
+    /// engine can read (the Omega's) is lit from here, without Developer mode, as the Envision's page is lit from the frames the app reads itself.
+    let pressLights = ListedPressLights()
+    /// How the page asks the engine for it (engine mode only; nil elsewhere: nothing is asked, nothing lights).
+    var inputMirror: InputMirrorSubscribing? { didSet { reconcileMirror() } }
+    private var pageShown = false
+    private var engineLinkUp = false
+    private var mirrorWanted = false
+    /// A subscription's answer that comes after the page has gone, or the link has, is not the current one's.
+    private var mirrorGeneration = 0
+
     nonisolated var id: String { description.id }
     var displayName: String { description.displayName }
 
@@ -111,6 +122,55 @@ final class ListedDevice: ObservableObject, Identifiable {
         if session.isRunning { session.stop() }
         session.shutDown()
         dev = nil
+    }
+
+    // MARK: The input mirror
+
+    /// The page is on screen (or not). The engine is asked for the controller's input only while it is, and only while the link is up.
+    func setPageShown(_ on: Bool) {
+        guard on != pageShown else { return }
+        pageShown = on
+        reconcileMirror()
+    }
+
+    /// The engine link came up (a first connection, a reconnect, a new engine) or went. A subscription ended with the old connection, so a link that
+    /// comes back asks again.
+    func setEngineLink(up: Bool) {
+        guard up != engineLinkUp else { return }
+        engineLinkUp = up
+        reconcileMirror()
+    }
+
+    /// The engine's changes of this controller's input (`EngineEvent.inputChanges`). Ignored when nothing is asked for: a late event after the page
+    /// went away is not lit.
+    func receive(inputChanges entries: [EngineInputEntry]) {
+        guard mirrorWanted, pressLights.isUp else { return }
+        pressLights.apply(entries)
+    }
+
+    var inputMirrorWanted: Bool { mirrorWanted }
+
+    private func reconcileMirror() {
+        let wanted = pageShown && engineLinkUp && inputMirror != nil && description.engineRead != nil
+        guard wanted != mirrorWanted else { return }
+        mirrorWanted = wanted
+        mirrorGeneration += 1
+        guard let mirror = inputMirror else { pressLights.setUp(false); return }
+        if wanted {
+            let generation = mirrorGeneration
+            let device = id
+            mirror.subscribe(device: device) { [weak self] ok in
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated {
+                        guard let self, self.mirrorGeneration == generation, self.mirrorWanted else { return }
+                        self.pressLights.setUp(ok)
+                    }
+                }
+            }
+        } else {
+            mirror.unsubscribe(device: id)
+            pressLights.setUp(false)
+        }
     }
 
     /// The pairs now present on USB.

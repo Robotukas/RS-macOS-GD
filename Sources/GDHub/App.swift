@@ -81,7 +81,9 @@ final class AppModel: ObservableObject {
             let interfaceLease = EngineInterfaceLease(link: link)
             let remote = EngineControllerRemote(link: link)
             engineRemote = remote
-            listed.forEach { $0.developerInterfaceLease = interfaceLease; $0.developerEngine = remote }
+            // The input mirror: a listed controller's page asks the engine for its input while it is shown (a game pad only the engine can read).
+            let inputMirror = EngineInputMirrorClient(link: link)
+            listed.forEach { $0.developerInterfaceLease = interfaceLease; $0.developerEngine = remote; $0.inputMirror = inputMirror }
             envision.developerEngine = remote
             // The profile chip of a listed controller asks the engine to switch that controller's own profile.
             for device in listed { device.mapping?.selectsProfile = { id, profile in remote.selectProfile(id: profile, device: id) } }
@@ -177,6 +179,7 @@ final class AppModel: ObservableObject {
             let leases = engineLeases
             let envision = envision
             let model = controllerStatus
+            let listedDevices = listed
             remote?.onFailure = { text in DispatchQueue.main.async { MainActor.assumeIsolated { model.noteCommandFailure(text) } } }
             link.onEvent = { event in
                 switch event {
@@ -190,6 +193,11 @@ final class AppModel: ObservableObject {
                 case .padIdentity(let id, let note):
                     // The pad the engine publishes (a trial's too): the Developer reader, run core and judge follow it, never the defaults key.
                     PadIdentityFollow.shared.engineSays(id: id, note: note)
+                case .inputChanges(let device, let entries):
+                    // The engine's mirror of a controller's input, to its page, in the order it came.
+                    DispatchQueue.main.async {
+                        MainActor.assumeIsolated { listedDevices.first { $0.id == device }?.receive(inputChanges: entries) }
+                    }
                 case .profileSlot(let slot, let tNs):
                     // Developer mode: every reading, with the engine's own time (CLOCK_UPTIME_RAW, the same clock here).
                     DispatchQueue.main.async { MainActor.assumeIsolated { envision.noteProfileSlot(slot, tNs: tNs) } }
@@ -198,6 +206,9 @@ final class AppModel: ObservableObject {
             // Events carry the changes; the read at connect brings what was missed while the link was down.
             link.onSignal = { [weak link] signal in
                 leases?.noteSignal(signal)
+                // A page's subscription lives on the connection: it is asked for again whenever the link is up again.
+                if case .connected = signal { DispatchQueue.main.async { MainActor.assumeIsolated { listedDevices.forEach { $0.setEngineLink(up: true) } } } }
+                if case .lost = signal { DispatchQueue.main.async { MainActor.assumeIsolated { listedDevices.forEach { $0.setEngineLink(up: false) } } } }
                 guard case .connected = signal else { return }
                 remote?.editingAgain()                          // the engine's level ended with the old connection
                 link?.send(.readStatus) { reply in

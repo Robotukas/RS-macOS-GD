@@ -151,6 +151,13 @@ enum EngineCommand: Codable, Equatable, Sendable {
     /// the connection ends, or the app asks again. Only those keys, never mid-press (a change waits for the key to be let go; the answer says so).
     /// A system change, so only from the installed app. Additive: an older engine answers "unsupported command" and the version stays 1.
     case keyMuteProbe(device: String, controls: [String])
+    /// The input mirror (docs/plans/omega-plan.md V3-Q5, O3c): "send me controller `device`'s (a `DeviceRegistry` id) input as it changes". Answered
+    /// like a read, for any peer (it reads, it changes nothing). From the answer on, the engine sends `EngineEvent.inputChanges` to this connection
+    /// (see `EngineInputMirrorWire.swift`); it ends with `unsubscribeInput` and with the connection, and while no connection is subscribed the
+    /// engine's pad path does nothing for it. Additive: an older engine answers "unsupported command" and the protocol version stays 1.
+    case subscribeInput(device: String)
+    /// Ends the subscription (answered ok also when there was none).
+    case unsubscribeInput(device: String)
 
     // Developer mode's controller lease (C3b). The lease lives in the engine, on `ControlActor`, bound to the connection that began it;
     // every command below changes (or may change) the controller, so only the installed app is let through (`EnginePeerPolicy`).
@@ -174,7 +181,7 @@ enum EngineCommand: Codable, Equatable, Sendable {
         switch self {
         case .hello: return .hello
         case .readStatus, .refreshProfile, .setEditing, .setTestProfiles, .selectProfile, .selectDeviceProfile, .keyMuteProbe, .holdTestKey, .padTrial, .releaseInterface,
-             .takeInterfaceBack: return .read
+             .takeInterfaceBack, .subscribeInput, .unsubscribeInput: return .read
         case .controllerOp, .applySleep, .giveBack, .holdSetting, .leaseOp, .leaseRestore, .postTestInput, .postTestKeys, .postTestWheel: return .operation
         case .leaseBegin, .leaseConsent, .leasePowerStepSuspend, .leaseEnd: return .lease
         }
@@ -266,4 +273,8 @@ enum EngineEvent: Codable, Equatable, Sendable {
     /// sentence about the pad if there is one. Sent to every connection; the app's Developer reader and judge follow it, never the defaults
     /// key. An app that does not know it never sees it from an older engine.
     case padIdentity(id: String?, note: String?)
+    /// The input mirror (`EngineCommand.subscribeInput`): changes of controller `device`'s input, in the order the engine saw them, each entry with its
+    /// engine time. Sent only to a connection that subscribed. An app that does not know it never gets it from an older engine; an older app
+    /// ignores an event it cannot decode.
+    case inputChanges(device: String, entries: [EngineInputEntry])
 }

@@ -84,7 +84,9 @@ final class EngineIsolationTests: XCTestCase {
                   "XInputUSBHostBackend.swift", "KeyListReader.swift", "EnginePadEffects.swift", "EngineInterfaceLeases.swift",
                   "XInputPadDecoder.swift", "GKeySources.swift", "HIDReportDescriptor.swift", "DeviceDescription.swift",
                   // O5a: the per-device paths and the control-channel senders
-                  "DeviceFiles.swift", "ControlChannelSenders.swift"] {
+                  "DeviceFiles.swift", "ControlChannelSenders.swift",
+                  // O3c: the input mirror (its wire, the engine's mirror and its subscriptions)
+                  "EngineInputMirrorWire.swift", "InputMirror.swift", "EngineInputMirrors.swift"] {
             XCTAssertTrue(names.contains(n), "\(n) is not in the scanned set")
         }
     }

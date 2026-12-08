@@ -14,6 +14,9 @@ final class OmegaPadParts: @unchecked Sendable {
     let reader: XInputInterfaceReader
     let keys: KeyListReader
     let leases: EngineInterfaceLeases
+    /// The app's view of this controller's input (docs/plans/omega-plan.md V3-Q5): the pad's hook is set only while a client is subscribed.
+    let mirror: InputMirror
+    let mirrors: EngineInputMirrors
     /// The mapping this device runs: its factory one (its own Default, `ControlMapping.default` as a whole).
     let mapping: ControlMapping
     private let queue: DispatchQueue
@@ -72,6 +75,12 @@ final class OmegaPadParts: @unchecked Sendable {
             pad.keyboardOpenChanged(open)
         }
         leases = EngineInterfaceLeases(queue: queue, targets: [description.id: EngineInterfaceLeases.Target(reader: reader)])
+        // The mirror reads the pad's frame through the factory bindings (the decoder's canonical frame); it costs the pad's hot path a nil check
+        // until a client subscribes, and only then is its sink set.
+        let mirror = InputMirror(device: description.id, map: InputMirrorMap(mapping: .default))
+        pad.attach(mirror)
+        self.mirror = mirror
+        mirrors = EngineInputMirrors(queue: queue, targets: [description.id: mirror])
     }
 
     /// On the queue. Opens nothing until the receiver is there.

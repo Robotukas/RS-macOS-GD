@@ -254,7 +254,7 @@ final class EngineService: @unchecked Sendable {
         let host = EngineLinkHost(instance: instance, handler: EngineControllerHandler(status: statusNow, commands: controllerHost, leases: controllerHost,
                                                                                       editing: switcher.editing, input: outputPoster,
                                                                                       testProfiles: profiles, selecting: switcher,
-                                                                                      padTrials: padTrial, interfaces: omega?.leases,
+                                                                                      padTrials: padTrial, interfaces: omega?.leases, inputMirrors: omega?.mirrors,
                                                                                       deviceSelecting: deviceSelectors,
                                                                                       keyProbes: keyProbeTargets.isEmpty ? nil
                                                                                           : EngineKeyMuteProbe(targets: keyProbeTargets,

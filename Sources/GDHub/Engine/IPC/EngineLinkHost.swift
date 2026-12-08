@@ -145,6 +145,15 @@ protocol InterfaceLeasing: AnyObject, Sendable {
     func takeInterfaceBack(device: String, interface: Int, context: EngineCallContext, reply: @escaping (EngineReply) -> Void)
 }
 
+/// What the engine does for the input mirror (`EngineCommand.subscribeInput`, `.unsubscribeInput`; docs/plans/omega-plan.md V3-Q5): the subscription belongs to
+/// the connection in `context` and ends with it. It is a read, for any peer. `EngineInputMirrors` is the real one.
+protocol InputMirrorServing: AnyObject, Sendable {
+    /// `reply` is called once, from any thread, when the subscription is in place (ok), or with the refusal in words.
+    func subscribe(device: String, context: EngineCallContext, reply: @escaping (EngineReply) -> Void)
+    /// `reply` once; ok also when this connection had no subscription.
+    func unsubscribe(device: String, context: EngineCallContext, reply: @escaping (EngineReply) -> Void)
+}
+
 /// What the engine does with Developer mode's test profiles (`EngineCommand.setTestProfiles`): the set is held for the connection in `context` and
 /// ends with it. `EngineProfiles` is the real one.
 protocol TestProfileSetting: AnyObject, Sendable {
@@ -182,11 +191,14 @@ final class EngineControllerHandler: EngineCommandHandler {
     private let padTrials: PadTrialing?
     private let interfaces: InterfaceLeasing?
     private let keyProbes: KeyMuteProbing?
+    private let mirrors: InputMirrorServing?
 
     init(status: @escaping () -> EngineControllerStatus, commands: ControllerCommanding? = nil, leases: ControllerLeasing? = nil,
          editing: EditingLevelSetting? = nil, input: InputTesting? = nil, testProfiles: TestProfileSetting? = nil,
          selecting: ProfileSelecting? = nil, padTrials: PadTrialing? = nil, interfaces: InterfaceLeasing? = nil,
+         inputMirrors: InputMirrorServing? = nil,
          deviceSelecting: [String: ProfileSelecting] = [:], keyProbes: KeyMuteProbing? = nil) {
+        self.mirrors = inputMirrors
         self.keyProbes = keyProbes
         self.deviceSelecting = deviceSelecting
         self.padTrials = padTrials
@@ -233,6 +245,12 @@ final class EngineControllerHandler: EngineCommandHandler {
         case .takeInterfaceBack(let device, let interface):
             guard let interfaces else { return reply(.failure("this engine does not read an interface that could be released")) }
             interfaces.takeInterfaceBack(device: device, interface: interface, context: context, reply: reply)
+        case .subscribeInput(let device):
+            guard let mirrors else { return reply(.failure("this engine does not read a controller's input for the app")) }
+            mirrors.subscribe(device: device, context: context, reply: reply)
+        case .unsubscribeInput(let device):
+            guard let mirrors else { return reply(EngineReply(ok: true)) }
+            mirrors.unsubscribe(device: device, context: context, reply: reply)
         case .holdTestKey(let seconds):
             guard let input else { return reply(.failure("this engine does not send keys or mouse")) }
             reply(Self.answer(input.holdTestKey(seconds: seconds)))

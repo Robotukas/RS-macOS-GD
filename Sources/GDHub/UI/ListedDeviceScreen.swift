@@ -50,6 +50,10 @@ struct ListedDeviceScreen: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .padding(.top, 8)
         .navigationTitle(device.displayName)
+        // The page asks the engine for the controller's input only while it is shown (and the link is up); the engine does nothing for a page
+        // that is not (docs/plans/omega-plan.md V3-Q5, O3c).
+        .onAppear { device.setPageShown(true) }
+        .onDisappear { device.setPageShown(false) }
     }
 
     @ViewBuilder private var areaOfTheDrawing: some View {
@@ -166,7 +170,7 @@ private struct ListedDrawingArea: View {
                 if let model { ListedMappingHint(model: model) }
                 if let model {
                     ListedMappedDrawing(model: model, presenter: menuPresenter, layout: layout, zoneGeometry: device.zoneGeometry, overlay: overlay,
-                                        tab: ViewTab(rawValue: savedTab) ?? .all)
+                                        tab: ViewTab(rawValue: savedTab) ?? .all, press: device.pressLights, developerRun: developer && device.dev != nil)
                 } else {
                     LayoutDrawingView(layout: layout, zoneGeometry: device.zoneGeometry, overlay: overlay, tab: ViewTab(rawValue: savedTab) ?? .all)
                 }
@@ -187,10 +191,16 @@ private struct ListedMappedDrawing: View {
     let zoneGeometry: [String: ZoneGeometry]
     let overlay: DevOverlay?
     let tab: ViewTab
+    /// What the engine's input mirror says is held. Observed here, with the model, for the same reason: the lighting is made in this body, from
+    /// the mirror's own object, so a press redraws the drawing with no change of tab (the 16:18 lesson).
+    @ObservedObject var press: ListedPressLights
+    /// Developer mode is on: it keeps its own overlay and draws no linked (as the Envision's page).
+    let developerRun: Bool
 
     var body: some View {
         LayoutDrawingView(layout: layout, zoneGeometry: zoneGeometry, overlay: overlay, tab: tab,
                           mapping: ListedMappingDrawing(model: model, presenter: presenter, mapping: model.mapping, isMapping: model.isRemapping,
-                                                        selected: model.remapMenuControl))
+                                                        selected: model.remapMenuControl),
+                          press: press.lighting(mapping: model.mapping, controls: layout.controls, developerRun: developerRun))
     }
 }

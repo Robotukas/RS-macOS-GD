@@ -6,7 +6,8 @@ import SwiftUI
 // lines, moved out of `CalloutLayer`), `DevHighlightOutline` (the zone's mark for a step, moved out of `HotspotView`) and
 // `ControllerImages`. What is written again here, line for line as the Envision draws it in its live view, is only the label's pill
 // and its three-way placement, the leader's stroke, and the arithmetic of the grid (it is inline in `ControllerView.body`).
-// Nothing here edits, maps, learns or clicks, and nothing lights for a press: only a Developer step's `DevOverlay` marks zones.
+// Nothing here edits, maps, learns or clicks. A zone is marked by a Developer step's `DevOverlay`, and lit for a press by `PressLighting` (what the
+// engine's input mirror says is held, lit by the Envision's own `ZoneLightMark` through `RemapLighting`).
 
 /// The arithmetic of the drawing, apart from the views so that it can be tested.
 enum LayoutDrawingMath {
@@ -67,6 +68,8 @@ struct LayoutDrawingView: View {
     let tab: ViewTab
     /// Mapping mode of the page (nil for a page without one): what the labels say and what a click does.
     var mapping: ListedMappingDrawing? = nil
+    /// What is lit for a press (from the engine's mirror); nothing for a page without one.
+    var press: PressLighting = .none
 
     var body: some View {
         GeometryReader { geo in
@@ -102,7 +105,7 @@ struct LayoutDrawingView: View {
     }
 
     private func sideView(_ side: ControlLayout.Side, scale: CGFloat) -> some View {
-        LayoutSideView(layout: layout, side: side, zoneGeometry: zoneGeometry, overlay: overlay, mapping: mapping)
+        LayoutSideView(layout: layout, side: side, zoneGeometry: zoneGeometry, overlay: overlay, mapping: mapping, press: press)
             .frame(width: layout.framedWidth(for: side) * scale,
                    height: CGFloat(LayoutDrawingMath.framedHeight(layout, side)) * scale + LayoutDrawingMath.titleHeight)
     }
@@ -136,6 +139,7 @@ struct LayoutSideView: View {
     let zoneGeometry: [String: ZoneGeometry]
     let overlay: DevOverlay?
     var mapping: ListedMappingDrawing? = nil
+    var press: PressLighting = .none
 
     var body: some View {
         let info = layout.images.info(for: side)
@@ -168,7 +172,8 @@ struct LayoutSideView: View {
                         let zone = ZoneDrawing.geometry(of: c, layout: layout, cache: zoneGeometry)
                         let frame = ZoneDrawing.hotspotFrame(zone, in: view)
                         LayoutZoneMark(zone: zone, scale: view.imageScale(info), highlight: overlay?.highlights[c.id], paused: overlay?.isPaused ?? false,
-                                       lit: overlay?.lit[c.id])
+                                       lit: overlay?.lit[c.id], kind: c.kind, level: press.levels[c.id], trigger: press.triggers[c.id],
+                                       stick: press.sticks[c.id])
                             .allowsHitTesting(false)
                             .position(x: frame.midX, y: frame.midY)
                     }
@@ -185,7 +190,7 @@ struct LayoutSideView: View {
                         }
                     }
                     LayoutCalloutLayer(controls: controls, side: side, layout: layout, view: view, frameSize: geo.size,
-                                       zoneGeometry: zoneGeometry, overlay: overlay, mapping: mapping)
+                                       zoneGeometry: zoneGeometry, overlay: overlay, mapping: mapping, press: press)
                         .allowsHitTesting(mapping?.isMapping ?? false)
                 }
             }
@@ -202,6 +207,12 @@ struct LayoutZoneMark: View {
     let paused: Bool
     /// The input monitor's lighting of this control (orange), under a step's purple.
     var lit: DevLit? = nil
+    /// The press lighting the engine's mirror gives (the Envision's: pressed, linked, a trigger's fill, a stick's dot), under the monitor's and a
+    /// step's. Where the monitor lights the same control the monitor's mark stands and this one steps aside, so a control is never drawn twice.
+    var kind: ControlLayout.Kind = .button
+    var level: RemapLighting.Level? = nil
+    var trigger: Double? = nil
+    var stick: CGPoint? = nil
 
     var body: some View {
         let width = zone.box.width * scale, height = zone.box.height * scale
@@ -209,6 +220,10 @@ struct LayoutZoneMark: View {
         let centreOffset = zone.zone.shape == .polygon
             ? CGSize(width: (zone.centre.x - zone.box.midX) * scale, height: (zone.centre.y - zone.box.midY) * scale) : .zero
         ZStack {
+            if lit == nil {
+                ZoneLightMark(shape: shape, kind: kind, level: level, trigger: trigger, stick: stick, height: height, diameter: min(width, height),
+                              centreOffset: centreOffset)
+            }
             DevLitOutline(lit: lit, shape: shape)
             DevHighlightOutline(highlight: highlight, paused: paused, shape: shape, width: width, height: height,
                                 diameter: min(width, height), centreOffset: centreOffset)
@@ -228,6 +243,7 @@ struct LayoutCalloutLayer: View {
     let zoneGeometry: [String: ZoneGeometry]
     let overlay: DevOverlay?
     var mapping: ListedMappingDrawing? = nil
+    var press: PressLighting = .none
     /// The measured size of each pill (40 by 16 until it has been measured), as the Envision keeps them in its editor.
     @State private var pillSizes: [String: CGSize] = [:]
 
@@ -248,10 +264,14 @@ struct LayoutCalloutLayer: View {
 
     private func color(_ c: ControlLayout.Control) -> Color {
         if let h = overlay?.highlights[c.id], h != .restOutline { return DevPalette.color(for: h) }
+        if isPressed(c) { return .orange }                                       // the Envision's: a pressed control's leader and label turn orange
         if let mapping, mapping.model.label(for: c).isRemapped { return RemapColors.accent }
         if overlay?.lit[c.id] != nil { return .orange }
         return .white
     }
+
+    /// The mirror says this control is pressed (not merely linked: the Envision colours only a pressed control's label).
+    private func isPressed(_ c: ControlLayout.Control) -> Bool { press.levels[c.id] == .pressed }
 
     /// The input monitor lights this control: its label is filled orange (pressed) or outlined by a dashed orange line (the same signal).
     private func lit(_ c: ControlLayout.Control) -> DevLit? { overlay?.lit[c.id] }
@@ -303,7 +323,8 @@ struct LayoutCalloutLayer: View {
         let fs = fontSize
         let dimmed = stepPointsAtSomething && overlay?.highlights[c.id] == nil
         let click = { m.click(c, side: side, at: CGPoint(x: geometry.pillRect(c.id, pl).minX, y: geometry.pillRect(c.id, pl).maxY + 4)) }
-        let pill = ListedMappingPill(label: words, isNote: isNote, mapping: m.isMapping, selected: m.selected == c.id, fontSize: fs, dimmed: dimmed)
+        let pill = ListedMappingPill(label: words, isNote: isNote, mapping: m.isMapping, selected: m.selected == c.id, fontSize: fs, dimmed: dimmed,
+                                     pressed: isPressed(c))
             .background(GeometryReader { g in Color.clear.preference(key: PillSizeKey.self, value: [c.id: g.frame(in: .local)]) })
             .onTapGesture(perform: click)
             .help(words.tooltip)

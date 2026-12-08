@@ -33,6 +33,15 @@ final class ConnectionScopedState: @unchecked Sendable {
         held.removeAll { $0.key == key }
     }
 
+    /// The owner gives it back by hand: forget the key *and* run its release (the one release a connection's end would have run), once.
+    func release(_ key: String) {
+        lock.lock()
+        let item = held.first { $0.key == key }
+        held.removeAll { $0.key == key }
+        lock.unlock()
+        item?.release()
+    }
+
     func holds(_ key: String) -> Bool {
         lock.lock(); defer { lock.unlock() }
         return held.contains { $0.key == key }
