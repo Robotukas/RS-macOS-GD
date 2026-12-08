@@ -3,10 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>GDHub SCUF Omega Button Shifters Mockup F v1</title>
+<title>GDHub SCUF Omega Button Shifters Mockup F v2</title>
 <!-- Mockup F v1 (2026-12-08 20:40), built on mockup D v3's drawing and menus. The owner, 20:26: "Same, we can make Button Shifter Set 1 and 2.
      If I hold one button, shifter set 1 so it gives second-layer remapping, when I press example Button Shifter 1 button Y become second remap.
      That gives controller extra buttons which is amazing". With mockup E v2's TrackPad Shifters (20:21/20:23).
+     v2 (2026-12-08 20:35): the owner, 20:28: "Can you Shifter 3, 4, 5, 6, 7, 8" - up to eight Button Shifters.
      data-source: the Omega's drawing, pictures and label places are mockup B v2's / mockup C's (docs/mockups/omega-input-monitor.html,
      SCUF's quick-start-guide pictures cleaned, label places copied from the owner's Envision layout). The menus, symbols, tooltip rule,
      the orange of a remapped G key and the grey ⊘ follow the owner's approved Mapping mockups (docs/mockups/remap-buttons.html,
@@ -71,17 +72,18 @@ ul{padding-left:1.3em;margin:6px 0}li{margin:5px 0}
 </head>
 <body>
 <main>
-<p class="small">GDHub · mockup F · version 1 · 8 December 2026 · Button Shifters on the SCUF Omega · you, 20:26: "we can make Button Shifter Set 1 and 2. If I hold one button, shifter set 1 so it gives second-layer remapping … That gives controller extra buttons which is amazing" · nothing here is built yet</p>
-<h1>Button Shifters: a second and third layer of buttons</h1>
-<p class="lead">Give a button the role <b>Button Shifter 1</b> (here Side button left) and another <b>Button Shifter 2</b> (Side button right). While you hold Side button left, every other button sends its <b>Shift 1</b> pick instead of its usual one: △ can be Q, ○ E, and so on. Hold Side button right for <b>Shift 2</b>. Let go and everything is as before. So each button can do three things. The touchpad's <b>TrackPad Shifter</b> (mockup E v2) sits in the same Shifter ▸ menu.</p>
+<p class="small">GDHub · mockup F · version 2 · 8 December 2026 · Button Shifters on the SCUF Omega · v2: up to <b>eight</b> (you, 20:28: "Can you Shifter 3, 4, 5, 6, 7, 8") · you, 20:26: "we can make Button Shifter Set 1 and 2. If I hold one button, shifter set 1 so it gives second-layer remapping … That gives controller extra buttons which is amazing" · nothing here is built yet</p>
+<h1>Button Shifters: up to eight more layers of buttons</h1>
+<p class="lead">Give a button the role <b>Button Shifter 1</b> (here Side button left) and another <b>Button Shifter 2</b> (Side button right). While you hold Side button left, every other button sends its <b>Shift 1</b> pick instead of its usual one: △ can be Q, ○ E, and so on. Hold Side button right for <b>Shift 2</b>, Paddle outer left for <b>Shift 3</b>, and so on up to <b>Shift 8</b>. Let go and everything is as before. So each button can do up to nine things (Base and eight layers). The touchpad's <b>TrackPad Shifter</b> (mockup E v2) sits in the same Shifter ▸ menu.</p>
 <h2 id="s1">1. Try it</h2>
-<div class="demo"><div class="t">Try it</div><span class="small">The switch <b>Base · Shift 1 · Shift 2</b> next to the profile chip shows and edits each layer. In <b>Shift 1</b>, click △ and pick a key: that is what △ sends while you hold Side button left. A button with no pick in a layer does what it does in Base (its label is dimmed there). In <b>Base</b>, click any button → <b>Shifter ▸</b> to make it a shifter. Below the window, hold a shifter and press a button to see what is sent.</span></div>
+<div class="demo"><div class="t">Try it</div><span class="small">The <b>Layer</b> chip next to the profile chip shows and edits each layer: Base and every Shift layer that has a shifter. In <b>Shift 1</b>, click △ and pick a key: that is what △ sends while you hold Side button left. A button with no pick in a layer does what it does in Base (its label is dimmed there). In <b>Base</b>, click any button → <b>Shifter ▸</b> to make it a shifter. Below the window, hold a shifter and press a button to see what is sent.</span></div>
 <div class="win" id="win1"></div>
 
 <div class="win"><div class="winbar"><span class="dot"></span><span class="dot"></span><span class="dot"></span>&nbsp; Holding a shifter (a simulation of the controller in your hands)</div>
 <div style="padding:12px;display:flex;flex-wrap:wrap;gap:8px;align-items:center">
 <span class="pchip" id="h1" style="user-select:none;touch-action:none">Hold Side button left</span>
 <span class="pchip" id="h2" style="user-select:none;touch-action:none">Hold Side button right</span>
+<span class="pchip" id="h3" style="user-select:none;touch-action:none">Hold Paddle outer left</span>
 <span class="small">then press:</span>
 <span class="pchip" data-press="y">△</span><span class="pchip" data-press="b">○</span><span class="pchip" data-press="x">□</span><span class="pchip" data-press="a">✕</span><span class="pchip" data-press="dpad_up">D-pad up</span><span class="pchip" data-press="g1">G1</span>
 <div id="tout" style="flex-basis:100%;font-family:ui-monospace,Menlo,monospace;font-size:.8rem;background:#101012;border:1px solid var(--line);border-radius:6px;padding:6px 8px;min-height:40px">Hold a shifter (or not) and press a button.</div>
@@ -89,8 +91,8 @@ ul{padding-left:1.3em;margin:6px 0}li{margin:5px 0}
 
 <h2 id="s2">2. How Button Shifters work</h2>
 <ul>
-<li><b>Shifter ▸</b> is in the menu of every button in <b>Base</b> (not the touchpad's halves, not zones): <b>Button Shifter 1</b>, <b>Button Shifter 2</b>, <b>TrackPad Shifter</b>. One button per Button Shifter set; giving Shifter 1 to another button moves it there. The shifter's label shows <b>⇧1</b>, <b>⇧2</b> or <b>⇧▭</b> in orange.</li>
-<li><b>Base · Shift 1 · Shift 2</b> (next to the profile chip, in Mapping) chooses which layer the labels show and the menus edit. In Shift 1 every menu has the same choices as in Base, and <b>As in Base</b> instead of "As the controller sends it". The held shifter shows "(held)"; the other shifter stays a shifter in every layer.</li>
+<li><b>Shifter ▸</b> is in the menu of every button in <b>Base</b> (not the touchpad's halves, not zones): <b>Button Shifter 1</b> to <b>Button Shifter 8</b>, each with the button that has it now in grey, and <b>TrackPad Shifter</b>. One button per Button Shifter; giving Shifter 3 to another button moves it there. The shifter's label shows <b>⇧1</b> … <b>⇧8</b> or <b>⇧▭</b> in orange.</li>
+<li><b>The Layer chip</b> (next to the profile chip, in Mapping) lists Base and only the Shift layers that have a shifter (hidden, not greyed), each with its shifter's name ("Shift 3 · Paddle outer left"); it chooses which layer the labels show and the menus edit. In Shift 1 every menu has the same choices as in Base, and <b>As in Base</b> instead of "As the controller sends it". The held shifter shows "(held)"; the other shifter stays a shifter in every layer.</li>
 <li><b>Every control can have a Shift pick</b>: the face buttons, the D-pad, L1/R1, the triggers, L3/R3, Create/Options/PS, G1–G5, the learned paddles and side buttons, the touchpad's two halves, and the sticks (a stick can move the pointer or be W A S D in a layer).</li>
 <li><b>A shifter must be a button GDHub can tell apart</b>: any standard button or G key, or a paddle or side button once it has learned its key (mockup D v2). Here the side buttons have learned F19 and F20.</li>
 <li><b>Saved in the profile</b>, with the rest of it: your WoW profile can have spells on Shift 1 and media on Shift 2; another game's profile its own.</li>
@@ -101,12 +103,12 @@ ul{padding-left:1.3em;margin:6px 0}li{margin:5px 0}
 <h2 id="s3">3. Choices to check</h2>
 <ul>
 <li>A Button Shifter sends nothing by itself; it only switches the layer (as a TrackPad Shifter, mockup E v2 question 4).</li>
-<li>Two Button Shifters held together: the one pressed last decides the layer.</li>
+<li>Two or more Button Shifters held together: the one pressed last decides the layer.</li>
 <li>A button you are still holding when you let go of the shifter keeps its Shift pick until you let go of it (nothing sticks down).</li>
 <li>The Omega first; the Envision Pro can get the same layers later on your word.</li>
 </ul>
 <div class="q"><b>1. Is this how Button Shifters should work?</b><div class="opts"><span>Yes, build it</span><span>Change something (say what)</span><span>Something else</span><span>Not sure</span></div></div>
-<div class="q"><b>2. Both Button Shifters held together…</b><div class="opts"><span>The one pressed last decides</span><span>A fourth layer (Shift 1+2)</span><span>Something else</span><span>Not sure</span></div></div>
+<div class="q"><b>2. Two Button Shifters held together…</b><div class="opts"><span>The one pressed last decides</span><span>Their own combined layer (more layers from pairs)</span><span>Something else</span><span>Not sure</span></div></div>
 <div class="q"><b>3. The Envision Pro too?</b><div class="opts"><span>Yes, the same on the Envision</span><span>Omega only for now</span><span>Something else</span><span>Not sure</span></div></div>
 </main>
 <script>
@@ -122,12 +124,13 @@ ul{padding-left:1.3em;margin:6px 0}li{margin:5px 0}
   var INFO={profile:'profile'};
   var TP={touchpad_left:'left',touchpad_right:'right'};
   function own(id){return G[id]||KEYS[id];}
-  var LAYERS={base:{sax_left:{t:'shift',n:'1',sym:'⇧1',words:'Button Shifter 1'},sax_right:{t:'shift',n:'2',sym:'⇧2',words:'Button Shifter 2'},g5:{t:'shift',n:'▭',sym:'⇧▭',words:'TrackPad Shifter'}},
+  var LAYERS={base:{sax_left:{t:'shift',n:'1',sym:'⇧1',words:'Button Shifter 1'},sax_right:{t:'shift',n:'2',sym:'⇧2',words:'Button Shifter 2'},paddle_outer_left:{t:'shift',n:'3',sym:'⇧3',words:'Button Shifter 3'},g5:{t:'shift',n:'▭',sym:'⇧▭',words:'TrackPad Shifter'}},
     s1:{y:{t:'key',sym:'Q',words:'Q'},b:{t:'key',sym:'E',words:'E'},x:{t:'key',sym:'R',words:'R'},a:{t:'key',sym:'F',words:'F'}},
-    s2:{y:{t:'media',sym:'⏯',words:'Play / Pause'},dpad_up:{t:'media',sym:'🔊+',words:'Volume up'},dpad_down:{t:'media',sym:'🔊−',words:'Volume down'}}};
-  var LNAME={base:'Base',s1:'Shift 1',s2:'Shift 2'};
+    s2:{y:{t:'media',sym:'⏯',words:'Play / Pause'},dpad_up:{t:'media',sym:'🔊+',words:'Volume up'},dpad_down:{t:'media',sym:'🔊−',words:'Volume down'}},
+    s3:{y:{t:'key',sym:'1',words:'1'},b:{t:'key',sym:'2',words:'2'},x:{t:'key',sym:'3',words:'3'},a:{t:'key',sym:'4',words:'4'}},s4:{},s5:{},s6:{},s7:{},s8:{}};
+  var LNAME={base:'Base'};for(var q=1;q<=8;q++)LNAME['s'+q]='Shift '+q;
   var S={view:'all',profile:'WoW',layer:'base',open:null,openSub:null,tip:null,hint:''};
-  function shifterOf(layer){var n=layer==='s1'?'1':layer==='s2'?'2':null;for(var id in LAYERS.base){var b=LAYERS.base[id];if(b.t==='shift'&&b.n===n)return id;}return null;}
+  function shifterOf(layer){var n=layer==='base'?null:layer.slice(1);for(var id in LAYERS.base){var b=LAYERS.base[id];if(b.t==='shift'&&b.n===n)return id;}return null;}
   function isShift(id){var b=LAYERS.base[id];return b&&b.t==='shift';}
   function $(id){return document.getElementById(id);}
   function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
@@ -219,7 +222,8 @@ ul{padding-left:1.3em;margin:6px 0}li{margin:5px 0}
     var b=cur()[id];
     function row(name,k,items){var g=(b&&b.t===k)?b.sym:'';return '<div class="it'+(S.openSub===k?' open':'')+'" data-a="sub" data-p="'+k+'"><span>'+name+'</span><span class="g">'+esc(g)+' ▸</span>'+sub(name,items)+'</div>';}
     var h='<div class="menu" id="menu"><div class="hd">'+esc(c.label)+(own(id)?' (sends the key '+own(id)+' now)':'')+(TP[id]?' (the click on the '+TP[id]+' half)':'')+'</div>';
-    var shifters=[['Button Shifter 1',{t:'shift',n:'1',sym:'⇧1',words:'Button Shifter 1'}],['Button Shifter 2',{t:'shift',n:'2',sym:'⇧2',words:'Button Shifter 2'}],['TrackPad Shifter',{t:'shift',n:'▭',sym:'⇧▭',words:'TrackPad Shifter'}]];
+    var shifters=[];for(var q=1;q<=8;q++){var ow=shifterOf('s'+q),oc=ow&&L.controls.filter(function(x){return x.id===ow;})[0];shifters.push([{t:'shift',n:''+q,sym:'⇧'+q,words:'Button Shifter '+q},oc]);}
+    shifters=shifters.map(function(x){return ['Button Shifter '+x[0].n+(x[1]?'   · '+x[1].label:''),x[0]];});shifters.push('-');shifters.push(['TrackPad Shifter',{t:'shift',n:'▭',sym:'⇧▭',words:'TrackPad Shifter'}]);
     if(S.layer!=='base') h=h.replace('</div>',' · in '+LNAME[S.layer]+'</div>');
     h+=row('Controller','pad',pad)+row('Keyboard','key',keys)+row('Mouse','mouse',mouse)+row('Media','media',media)+(S.layer==='base'&&!TP[id]?row('Shifter','shift',shifters):'')+'<hr>';
     if(b&&b.t==='shift'&&b.n==='▭') h+='<div class="it" data-a="noop"><span>Edit its zones… (mockup E v2)</span><span class="g"></span></div><hr>';
@@ -233,10 +237,11 @@ ul{padding-left:1.3em;margin:6px 0}li{margin:5px 0}
     var h=winbar('GDHub')+'<div class="split">'+side()+'<div class="detail" style="position:relative">';
     h+='<div class="toolbar"><span class="seg"><span class="tab" data-a="noop">Live view</span><span class="tab on" data-a="noop">Mapping</span></span>';
     h+='<span class="pchip" data-a="chip"><span class="sw"></span>'+esc(S.profile)+' ▾</span>';
-    h+='<span class="seg">';['base','s1','s2'].forEach(function(k){h+='<span class="tab'+(S.layer===k?' on':'')+'" data-a="layer" data-p="'+k+'">'+LNAME[k]+'</span>';});h+='</span>';
+    h+='<span class="pchip" data-a="layerchip" style="border-color:#4c9dff">Layer: '+LNAME[S.layer]+(S.layer!=='base'?' · '+(function(){var s=shifterOf(S.layer),c=s&&L.controls.filter(function(x){return x.id===s;})[0];return c?c.label:'';})():'')+' ▾</span>';
     h+='<span class="seg" style="margin-left:auto">';[['all','All'],['front','Front'],['back','Back'],['sides','Sides']].forEach(function(x){h+='<span class="tab'+(S.view===x[0]?' on':'')+'" data-a="view" data-p="'+x[0]+'">'+x[1]+'</span>';});h+='</span>';
     h+='<span class="hint">'+esc(S.hint)+'</span></div>';
     h+='<div class="scroll" id="scr">'+views(avail)+'</div>';
+    if(S.open==='__layer'){h+='<div class="menu" id="menu" style="left:260px;top:40px"><div class="hd">Layer to show and edit</div>';['base','s1','s2','s3','s4','s5','s6','s7','s8'].forEach(function(k){var s=shifterOf(k);if(k!=='base'&&!s)return;var c=s&&L.controls.filter(function(x){return x.id===s;})[0];h+='<div class="it" data-a="layer" data-p="'+k+'"><span>'+LNAME[k]+(c?' · '+esc(c.label):'')+'</span><span class="g">'+(S.layer===k?'✓':'')+'</span></div>';});h+='<div class="note">A Shift layer is listed once a button has its shifter: in Base, any button → Shifter ▸ Button Shifter 1–8.</div></div>';}
     if(S.open==='__chip') h+='<div class="menu" id="menu" style="left:140px;top:40px"><div class="hd">The Omega\'s profiles</div>'+['WoW'].map(function(n){return '<div class="it" data-a="prof" data-p="'+esc(n)+'"><span>'+esc(n)+'</span><span class="g">'+(n==='WoW'?'✓':'')+'</span></div>';}).join('')+'<hr><div class="it" data-a="noop"><span>New profile…</span></div><div class="it" data-a="noop"><span>Rename…</span></div><div class="it" data-a="noop"><span>Delete…</span></div><hr><div class="it" data-a="noop"><span>Edit profiles…</span></div><div class="note">Only the Omega\'s profiles are listed; the Envision\'s stay on its page. No Colour ▸: GDHub cannot set the Omega\'s light yet.</div></div>';
     h+='</div></div>';
     $('win1').innerHTML=h;
@@ -257,6 +262,7 @@ ul{padding-left:1.3em;margin:6px 0}li{margin:5px 0}
       if(v.t==='reset') delete cur()[id]; else cur()[id]=v;
       S.open=null;S.openSub=null;S.hint=words(c);}
     else if(a==='learn'){var c2=L.controls.filter(function(x){return x.id===p;})[0];var k=KEYS[p]||LEARN[p]||'F21';if(p.indexOf('touchpad')===0){KEYS.touchpad_left=k;KEYS.touchpad_right=k;delete INFO.touchpad_left;delete INFO.touchpad_right;}else{KEYS[p]=k;delete INFO[p];}S.open=null;S.openSub=null;S.hint='Learned: '+c2.label+' sends the key '+k+'. Click it again to give it a pick.';}
+    else if(a==='layerchip'){S.open=(S.open==='__layer'?null:'__layer');}
     else if(a==='chip'){S.open=(S.open==='__chip'?null:'__chip');}
     else if(a==='prof'){S.open=null;S.hint='Profile: WoW (the layers are saved in it)';}
     else if(a==='view'){S.view=p;}
@@ -272,7 +278,7 @@ ul{padding-left:1.3em;margin:6px 0}li{margin:5px 0}
   function holdBtn(el,lay,name){el.addEventListener('pointerdown',function(e){try{el.setPointerCapture(e.pointerId);}catch(_){}heldL.push(lay);el.style.borderColor='#4c9dff';el.style.background='#16283f';$('tout').textContent=name+' held: '+LNAME[lay]+' is on.';S.layer=lay;render();});
     function up(){var i=heldL.lastIndexOf(lay);if(i<0)return;heldL.splice(i,1);el.style.borderColor='';el.style.background='';S.layer=heldL.length?heldL[heldL.length-1]:'base';$('tout').textContent=name+' let go: '+LNAME[S.layer]+'.';render();}
     el.addEventListener('pointerup',up);el.addEventListener('pointercancel',up);}
-  holdBtn($('h1'),'s1','Side button left');holdBtn($('h2'),'s2','Side button right');
+  holdBtn($('h1'),'s1','Side button left');holdBtn($('h2'),'s2','Side button right');holdBtn($('h3'),'s3','Paddle outer left');
   [].forEach.call(document.querySelectorAll('[data-press]'),function(el){el.addEventListener('click',function(e){e.stopPropagation();$('tout').textContent=outFor(el.getAttribute('data-press'));});});
   var rz=null;window.addEventListener('resize',function(){clearTimeout(rz);rz=setTimeout(render,150);});
   render();
