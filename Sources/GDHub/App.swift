@@ -46,6 +46,8 @@ final class AppModel: ObservableObject {
     private var editingSub: AnyCancellable?
     /// What each listed controller's Mapping mode follows of the engine's keys status (Accessibility).
     private var listedKeysSub: AnyCancellable?
+    /// The on-screen strips of the TrackPad Shifters (O7f), one for each controller that has them.
+    private var zoneStrips: [ZoneStripController] = []
     /// The volume-key writer of in-app mode (also after a fall-back to in-app). nil while the engine, or another copy, is the owner.
     private var volumeKeys: ConsumerKeyMute?
     private var lifecycleObservers: [NSObjectProtocol] = []
@@ -87,6 +89,14 @@ final class AppModel: ObservableObject {
             envision.developerEngine = remote
             // The profile chip of a listed controller asks the engine to switch that controller's own profile.
             for device in listed { device.mapping?.selectsProfile = { id, profile in remote.selectProfile(id: profile, device: id) } }
+            // O7f: the strip of a held TrackPad Shifter (the zones, on the Mac's screen) is the app's, from the engine's mirror, with the window closed too;
+            // without the app running there is none (the engine has no AppKit).
+            for device in listed where device.description.hasTrackpadShifters {
+                guard let model = device.mapping else { continue }
+                let strip = ZoneStripController(presenter: ZoneStripPanel())
+                strip.follow(lights: device.pressLights, mapping: model)
+                zoneStrips.append(strip)
+            }
         }
         controllerStatus = ControllerStatusModel(lights: .bundled, remote: engineRemote)
         // The engine is the only sender in engine and display-only mode: its Bragi replies are none of this copy's business.

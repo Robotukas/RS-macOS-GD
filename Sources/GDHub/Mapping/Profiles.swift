@@ -58,9 +58,18 @@ struct Profile: Equatable, Sendable, Codable {
     /// `shifter:n` picks it does not know, so the buttons that were shifters send what the controller sends) and loses both at its next save of the library.
     /// A layer whose shifter has been taken away keeps its picks (they come back when a button is made that shifter again) and does nothing meanwhile.
     var layers: [Int: [String: ControlOutput]]
+    /// The zones of the TrackPad Shifters (docs/plans/omega-plan.md, O7f; mockup E v2): control id -> its zones. A control that holds `.trackpadShifter` in
+    /// `outputs` turns the touchpad into these zones while it is held. Written only when there is a zone set and only for another controller's profile whose
+    /// description has TrackPad Shifters (`ControlSet.hasTrackpadShifters`), as `"zones": {"sax_left": {"zones": [{"x": 0, "y": 0, "w": 0.5, "h": 0.5,
+    /// "out": "key:7:20"}]}}` (`"show": false` only when the owner turned the strip off), so the Envision's file keeps its bytes. An older build ignores the
+    /// field when it reads (and drops the `shifter:pad` picks it does not know, so the buttons that were TrackPad Shifters send what the controller sends)
+    /// and loses both at its next save of the library. A set whose control is no longer a TrackPad Shifter is kept (it comes back when a button is made one
+    /// again) and does nothing meanwhile.
+    var zones: [String: TrackpadZoneSet]
 
     init(id: String = UUID().uuidString, name: String, colour: String = ProfileColours.green, outputs: [String: ControlOutput] = [:],
-         folder: String? = nil, device: String? = nil, touch: TouchSettings? = nil, layers: [Int: [String: ControlOutput]] = [:]) {
+         folder: String? = nil, device: String? = nil, touch: TouchSettings? = nil, layers: [Int: [String: ControlOutput]] = [:],
+         zones: [String: TrackpadZoneSet] = [:]) {
         self.id = id
         self.name = name
         self.colour = ProfileColours.normalised(colour) ?? ProfileColours.green
@@ -70,6 +79,20 @@ struct Profile: Equatable, Sendable, Codable {
         self.folder = folder
         self.touch = Self.stored(touch: touch, owner: owner)
         self.layers = Self.normalised(layers: layers, owner: owner)
+        self.zones = Self.normalised(zones: zones, owner: owner)
+    }
+
+    /// What is stored of the TrackPad Shifters' zones: only for a controller that has them, only for a control that can be one, and each set as
+    /// `TrackpadZoneRules.normalised` keeps it. A set with no zone and the default setting is no set.
+    static func normalised(zones: [String: TrackpadZoneSet], owner: String?, extraControls: Set<String>? = nil,
+                           ownDefaults: [String: ControlOutput]? = nil) -> [String: TrackpadZoneSet] {
+        guard ControlSet.hasTrackpadShifters(of: owner) else { return [:] }
+        var out: [String: TrackpadZoneSet] = [:]
+        for (id, set) in zones where ControlSet.acceptsTrackpadShifter(id, owner: owner, extraControls: extraControls, ownDefaults: ownDefaults) {
+            let kept = TrackpadZoneRules.normalised(set)
+            if !kept.isEmpty || !kept.showOnScreen { out[id] = kept }
+        }
+        return out
     }
 
     /// What is stored of the layers: only what the controller's description allows (`ControlSet.acceptsInLayer`), in layers 1...its Button Shifters, and
@@ -136,6 +159,10 @@ struct Profile: Equatable, Sendable, Codable {
             guard let n = out[id]?.shifterNumber else { continue }
             if n > count || !taken.insert(n).inserted { out[id] = nil }
         }
+        // A TrackPad Shifter (O7f): only on a controller that has them, and only on a control that can be one.
+        for (id, o) in out where o == .trackpadShifter {
+            if !ControlSet.acceptsTrackpadShifter(id, owner: owner, extraControls: extra, ownDefaults: defaults) { out[id] = nil }
+        }
         return out
     }
 
@@ -150,7 +177,21 @@ struct Profile: Equatable, Sendable, Codable {
     /// What the engine reports and the screens show of it.
     var readout: ProfileReadout { ProfileReadout(id: id, name: name, colour: colour) }
 
-    private enum CodingKeys: String, CodingKey { case id, name, colour, outputs, folder, device, touch, layers }
+    private enum CodingKeys: String, CodingKey { case id, name, colour, outputs, folder, device, touch, layers, zones }
+
+    /// The file's form of a zone set: `{"zones": [...], "show": false}`, `show` only when the strip is off.
+    private struct ZoneSetFile: Codable {
+        var zones: [ZoneFile]
+        var show: Bool?
+    }
+
+    private struct ZoneFile: Codable {
+        var x: Double
+        var y: Double
+        var w: Double
+        var h: Double
+        var out: String
+    }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -185,6 +226,18 @@ struct Profile: Equatable, Sendable, Codable {
             }
         }
         layers = Self.normalised(layers: foundLayers, owner: device)
+        var foundZones: [String: TrackpadZoneSet] = [:]
+        if let raw = (try? c.decodeIfPresent([String: ZoneSetFile].self, forKey: .zones)) ?? nil {
+            for (control, file) in raw {
+                var zones: [TrackpadZone] = []
+                for z in file.zones {
+                    guard let o = ControlOutput(string: z.out) else { print("Profile: dropped a zone of \"\(control)\": its output is not a known value."); continue }
+                    zones.append(TrackpadZone(x: z.x, y: z.y, w: z.w, h: z.h, pick: o))
+                }
+                foundZones[control] = TrackpadZoneSet(zones: zones, showOnScreen: file.show ?? true)
+            }
+        }
+        zones = Self.normalised(zones: foundZones, owner: device)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -202,6 +255,16 @@ struct Profile: Equatable, Sendable, Codable {
             var raw: [String: [String: String]] = [:]
             for (n, picks) in stored { raw[String(n)] = picks.mapValues(\.string) }
             try c.encode(raw, forKey: .layers)
+        }
+        // Left out unless a TrackPad Shifter has zones (or its strip is off): a profile with none keeps its bytes.
+        let storedZones = Self.normalised(zones: zones, owner: device)
+        if !storedZones.isEmpty {
+            var raw: [String: ZoneSetFile] = [:]
+            for (control, set) in storedZones {
+                raw[control] = ZoneSetFile(zones: set.zones.map { ZoneFile(x: $0.x, y: $0.y, w: $0.w, h: $0.h, out: $0.pick.string) },
+                                           show: set.showOnScreen ? nil : false)
+            }
+            try c.encode(raw, forKey: .zones)
         }
     }
 }
@@ -243,7 +306,7 @@ enum ControlSet {
     static func acceptsInLayer(_ output: ControlOutput, for id: String, owner: String?, extraControls: Set<String>? = nil,
                                ownDefaults: [String: ControlOutput]? = nil) -> Bool {
         switch output {
-        case .shifter, .builtIn: return false
+        case .shifter, .trackpadShifter, .builtIn: return false
         default: break
         }
         if ControlMapping.stickIDs.contains(id) {
@@ -264,7 +327,7 @@ enum ControlSet {
     /// is off): no stick choice, no Button Shifter, and not `.builtIn`.
     static func acceptsOnOwnDefaultControl(_ output: ControlOutput) -> Bool {
         switch output {
-        case .pointer, .stickKeys, .builtIn, .shifter: return false
+        case .pointer, .stickKeys, .builtIn, .shifter, .trackpadShifter: return false
         default: return true
         }
     }
@@ -282,7 +345,7 @@ enum ControlSet {
     /// `.nothing` (its default, as for any control: it is not stored).
     static func acceptsOnExtraControl(_ output: ControlOutput) -> Bool {
         switch output {
-        case .pointer, .stickKeys, .builtIn, .nothing, .shifter: return false
+        case .pointer, .stickKeys, .builtIn, .nothing, .shifter, .trackpadShifter: return false
         default: return true
         }
     }
@@ -484,6 +547,35 @@ struct ProfilesFile: Equatable, Sendable, Codable {
         var layers = profiles[i].layers
         for k in layers.keys { layers[k]?[id] = nil }
         profiles[i].layers = Profile.normalised(layers: layers, owner: profiles[i].device)
+        return true
+    }
+
+    /// Makes control `id` a TrackPad Shifter in profile `profile` (O7f): `id` loses its own pick and its picks in every Button Shifter layer (it sends nothing
+    /// in any of them); the zones it had are kept, and a new one starts with no zones. Any number of controls may be TrackPad Shifters. False when there is no
+    /// such profile, its controller has no TrackPad Shifters, or `id` cannot be one (a stick, the touchpad's halves, an unknown control).
+    @discardableResult
+    mutating func assignTrackpadShifter(to id: String, in profile: String) -> Bool {
+        guard let i = profiles.firstIndex(where: { $0.id == profile }) else { return false }
+        var outputs = profiles[i].outputs
+        outputs[id] = .trackpadShifter
+        let kept = Profile.normalised(outputs, owner: profiles[i].device)
+        guard kept[id] == .trackpadShifter else { return false }
+        profiles[i].outputs = kept
+        var layers = profiles[i].layers
+        for k in layers.keys { layers[k]?[id] = nil }
+        profiles[i].layers = Profile.normalised(layers: layers, owner: profiles[i].device)
+        return true
+    }
+
+    /// Replaces the zone set of TrackPad Shifter `control` in profile `profile` (what the rules allow is kept). False when there is no such profile, its
+    /// controller has no TrackPad Shifters or the control cannot be one. An empty set with the default setting removes the entry.
+    @discardableResult
+    mutating func setZones(_ set: TrackpadZoneSet, of control: String, in profile: String) -> Bool {
+        guard let i = profiles.firstIndex(where: { $0.id == profile }),
+              ControlSet.acceptsTrackpadShifter(control, owner: profiles[i].device) else { return false }
+        var zones = profiles[i].zones
+        zones[control] = set
+        profiles[i].zones = Profile.normalised(zones: zones, owner: profiles[i].device)
         return true
     }
 

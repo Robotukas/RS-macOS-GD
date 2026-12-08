@@ -235,6 +235,7 @@ enum MapBlobEncoder {
         case .builtIn: return "its built-in function"
         case .key, .mouse, .wheel, .pointer, .stickKeys: return o.inputName ?? o.string
         case .shifter(let n): return "Button Shifter \(n)"
+        case .trackpadShifter: return "TrackPad Shifter"
         }
     }
 

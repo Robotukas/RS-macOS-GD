@@ -177,6 +177,9 @@ struct LayoutSideView: View {
                             .allowsHitTesting(false)
                             .position(x: frame.midX, y: frame.midY)
                     }
+                    // The zones of a held TrackPad Shifter (O7f), over the pad, the pressed ones lit.
+                    LayoutZoneRects(press: press, controls: controls, layout: layout, zoneGeometry: zoneGeometry, view: view)
+                        .allowsHitTesting(false)
                     // A finger on the touchpad (O7c): a dot over the pad, as a stick's, one for each finger.
                     LayoutFingerDots(press: press, controls: controls, layout: layout, zoneGeometry: zoneGeometry, view: view)
                         .allowsHitTesting(false)
@@ -233,6 +236,31 @@ struct LayoutFingerDots: View {
                     .frame(width: d, height: d)
                     .position(x: pad.minX + p.x * pad.width, y: pad.minY + p.y * pad.height)
                     .accessibilityIdentifier("listed.finger.\(n)")
+            }
+        }
+    }
+}
+
+/// The zones of the TrackPad Shifter that is held (docs/plans/omega-plan.md, O7f), drawn over the area the pad's halves cover: each a rounded rectangle
+/// with its pick's symbol, blue and thin while it is up, orange and filled while it is pressed (as the mockup's simulation draws them).
+struct LayoutZoneRects: View {
+    let press: PressLighting
+    let controls: [ControlLayout.Control]
+    let layout: ControlLayout
+    let zoneGeometry: [String: ZoneGeometry]
+    let view: ViewGeometry
+
+    var body: some View {
+        if !press.zones.isEmpty, let pad = LayoutFingerDots.padRect(press.fingerPad, controls: controls, layout: layout, zoneGeometry: zoneGeometry, view: view) {
+            ForEach(Array(press.zones.enumerated()), id: \.offset) { k, z in
+                let w = z.w * pad.width, h = z.h * pad.height
+                RoundedRectangle(cornerRadius: 3)
+                    .fill(z.pressed ? Color.orange.opacity(0.55) : Color(red: 0.30, green: 0.62, blue: 1.0).opacity(0.18))
+                    .overlay(RoundedRectangle(cornerRadius: 3).stroke(z.pressed ? Color.orange : Color(red: 0.30, green: 0.62, blue: 1.0), lineWidth: 1))
+                    .overlay(Text(z.label).font(.system(size: max(6, min(h * 0.45, 11)), weight: .medium)).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.4).padding(1))
+                    .frame(width: w, height: h)
+                    .position(x: pad.minX + z.x * pad.width + w / 2, y: pad.minY + z.y * pad.height + h / 2)
+                    .accessibilityIdentifier("listed.zone.\(k + 1)\(z.pressed ? ".pressed" : "")")
             }
         }
     }

@@ -176,6 +176,7 @@ struct DevResolvedStep: Equatable {
         case .pad(let p): return layout.control(id: p.rawValue)?.label ?? p.padItem?.name ?? p.rawValue.uppercased()
         case .key, .mouse, .wheel, .pointer, .stickKeys: return output.inputName ?? output.string
         case .shifter(let n): return "Button Shifter \(n)"
+        case .trackpadShifter: return "TrackPad Shifter"
         }
     }
 

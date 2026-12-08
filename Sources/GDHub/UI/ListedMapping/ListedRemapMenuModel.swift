@@ -56,9 +56,17 @@ struct ListedRemapMenuModel: Equatable {
     var shifterOwners: [Int: String] = [:]
     /// The number of the Button Shifter this control is in Base, when it is one (a layer then only says so, and where to change it).
     var baseShifter: Int?
+    /// The controller has TrackPad Shifters (docs/plans/omega-plan.md, O7f): Shifter ▸ has the row after its Button Shifters.
+    var trackpadShifters = false
+    /// This control is a TrackPad Shifter now: how many zones it has, and whether its strip is shown on the Mac's screen while it is held. nil: it is not one.
+    var zoneCount: Int?
+    var showZonesOnScreen = true
 
     static let asInBaseTitle = "As in Base"
     static let shifterTitle = "Shifter"
+    static let trackpadShifterTitle = "TrackPad Shifter"
+    static let editZonesTitle = "Edit its zones…"
+    static let showZonesTitle = "Show zones on screen"
 
     private var inLayer: Bool { layer != 0 }
     private var isOwnFunction: Bool { ownFunctionKey != nil }
@@ -86,6 +94,7 @@ struct ListedRemapMenuModel: Equatable {
             return inLayer ? stickSpecsInLayer(specs) : specs
         case .mappable:
             if inLayer, let n = baseShifter { return shifterNote(n) }
+            if inLayer, zoneCount != nil { return trackpadShifterNote() }
             return mappableSpecs()
         }
     }
@@ -125,7 +134,12 @@ struct ListedRemapMenuModel: Equatable {
         out.append(picks.media())
         // Shifter ▸ (O7e): in Base only, on a button of a controller that has Button Shifters (hidden, not greyed, for a layer, the sticks and the
         // touchpad's halves, which never get here or have a default of their own).
-        if !inLayer, shifters > 0, mapping.ownDefaults[control.id] == nil { out.append(shifterMenu()) }
+        if !inLayer, shifters > 0 || trackpadShifters, mapping.ownDefaults[control.id] == nil { out.append(shifterMenu()) }
+        // A TrackPad Shifter's own rows: its zones, and whether they are shown on the Mac's screen while it is held (hidden, not greyed, on any other control).
+        if !inLayer, let count = zoneCount {
+            out.append(RemapMenuItemSpec(kind: .entry, title: Self.editZonesTitle, tags: [count == 0 ? "no zones yet" : (count == 1 ? "1 zone" : "\(count) zones")], pick: .editZones))
+            out.append(RemapMenuItemSpec(kind: .entry, title: Self.showZonesTitle, isOn: showZonesOnScreen, pick: .zoneStrip(!showZonesOnScreen)))
+        }
 
         if control.kind == .trigger { out.append(RemapMenuItemSpec(kind: .footer, title: RemapMenuModel.triggerNote, isEnabled: false)) }
         if !keysAllowed { out.append(RemapMenuItemSpec(kind: .warning, title: RemapMenuModel.permissionWarning, isEnabled: false)) }
@@ -147,16 +161,22 @@ struct ListedRemapMenuModel: Equatable {
 
     // MARK: Button Shifters and layers (O7e)
 
-    /// Shifter ▸ Button Shifter 1 … Button Shifter n, each with the control that has it now in grey; the one this control is ticked. (A TrackPad Shifter
-    /// row is O7f's: it is not offered until that is built.)
+    /// Shifter ▸ Button Shifter 1 … Button Shifter n, each with the control that has it now in grey; the one this control is ticked; then, after a separator,
+    /// TrackPad Shifter (ticked when this control is one).
     private func shifterMenu() -> RemapMenuItemSpec {
         var rows: [RemapMenuItemSpec] = []
-        for n in 1...shifters {
+        for n in 1...max(shifters, 1) where n <= shifters {
             let owner = shifterOwners[n].map { [$0] } ?? []
             rows.append(RemapMenuItemSpec(kind: .entry, title: "Button Shifter \(n)", tags: owner, isOn: current == .shifter(n), pick: .output(.shifter(n))))
         }
+        // TrackPad Shifter (O7f), after a separator: any number of buttons may be one, each with zones of its own.
+        if trackpadShifters {
+            if !rows.isEmpty { rows.append(RemapMenuItemSpec(kind: .separator)) }
+            rows.append(RemapMenuItemSpec(kind: .entry, title: Self.trackpadShifterTitle, isOn: current == .trackpadShifter, pick: .output(.trackpadShifter)))
+        }
         var detail: RemapGlyph?
         if case .shifter(let n)? = current { detail = RemapGlyph(output: .shifter(n)) }
+        if current == .trackpadShifter { detail = RemapGlyph(output: .trackpadShifter) }
         return RemapMenuItemSpec(kind: .submenu, title: Self.shifterTitle, isOn: detail != nil, detail: detail, children: rows)
     }
 
@@ -164,6 +184,12 @@ struct ListedRemapMenuModel: Equatable {
     private func shifterNote(_ n: Int) -> [RemapMenuItemSpec] {
         [RemapMenuItemSpec(kind: .header, title: control.label, isEnabled: false),
          RemapMenuItemSpec(kind: .footer, title: Self.shifterNoteLine(label: control.label, n: n, layer: layer), isEnabled: false)]
+    }
+
+    /// A TrackPad Shifter in a layer: it is one in every layer and sends nothing; it is changed in Base.
+    private func trackpadShifterNote() -> [RemapMenuItemSpec] {
+        [RemapMenuItemSpec(kind: .header, title: control.label, isEnabled: false),
+         RemapMenuItemSpec(kind: .footer, title: "\(control.label): TrackPad Shifter, in every layer. It sends nothing by itself. Change it in Base.", isEnabled: false)]
     }
 
     static func shifterNoteLine(label: String, n: Int, layer: Int) -> String {

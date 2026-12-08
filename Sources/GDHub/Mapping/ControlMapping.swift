@@ -65,6 +65,9 @@ enum PadOutput: String, CaseIterable {
     /// its click, one without (Xbox) sends View. Offered only where the pad's names have it (`PadButtonNames.offers`), never in the Envision's menu.
     case touchpad
 
+    /// The bit of this output in a frame's `zonePad` (the output's place in `allCases`).
+    var zoneBit: UInt32 { UInt32(1) << UInt32(Self.allCases.firstIndex(of: self) ?? 0) }
+
     /// The outputs only some pads have (a menu offers them where `PadButtonNames.offers` says the pad has them), after the common ones in a menu.
     static let padSpecific: [PadOutput] = [.touchpad]
 
@@ -135,6 +138,12 @@ enum ControlOutput: Hashable, Sendable {
     /// Button Shifter n (1...8; docs/plans/omega-plan.md, O7e): the control sends nothing itself, and while it is held every other control sends its
     /// pick from layer n (`Profile.layers`). Buttons only, one control per n in a profile; identity-neutral like every output id.
     case shifter(Int)
+    /// A TrackPad Shifter (docs/plans/omega-plan.md, O7f; mockup E v2): the control sends nothing itself, and while it is held the touchpad's touch is the
+    /// control's own zones (`Profile.zones`) instead of the pointer. Buttons only, any number of them in a profile; stored as `shifter:pad`.
+    case trackpadShifter
+
+    /// The on-disk word of a TrackPad Shifter. An older build does not know it and drops the pick (the button sends what the controller sends).
+    static let trackpadShifterString = "shifter:pad"
 
     /// The Button Shifters a controller can have at most (a description says how many it has: `DeviceCapabilities.buttonShifters`).
     static let maxShifters = 8
@@ -143,7 +152,7 @@ enum ControlOutput: Hashable, Sendable {
     var isKeyboardOrMouse: Bool {
         switch self {
         case .key, .mouse, .wheel, .pointer, .stickKeys: return true
-        case .pad, .nothing, .builtIn, .shifter: return false
+        case .pad, .nothing, .builtIn, .shifter, .trackpadShifter: return false
         }
     }
 
@@ -170,7 +179,7 @@ enum ControlOutput: Hashable, Sendable {
         case .wheel(let w): return w.name
         case .pointer(let s): return s.name
         case .stickKeys(let k): return k.name
-        case .pad, .nothing, .builtIn, .shifter: return nil
+        case .pad, .nothing, .builtIn, .shifter, .trackpadShifter: return nil
         }
     }
 
@@ -187,6 +196,7 @@ enum ControlOutput: Hashable, Sendable {
         case .pointer(let s): return "pointer:" + s.rawValue
         case .stickKeys(let k): return "keys:" + k.rawValue
         case .shifter(let n): return "shifter:\(n)"
+        case .trackpadShifter: return Self.trackpadShifterString
         }
     }
 
@@ -203,7 +213,10 @@ enum ControlOutput: Hashable, Sendable {
                 case "wheel": guard let w = WheelStep(rawValue: rest) else { return nil }; self = .wheel(w)
                 case "pointer": guard let s = PointerSpeed(rawValue: rest) else { return nil }; self = .pointer(s)
                 case "keys": guard let k = StickKeySet(rawValue: rest) else { return nil }; self = .stickKeys(k)
-                case "shifter": guard let n = Int(rest), (1...Self.maxShifters).contains(n), rest == String(n) else { return nil }; self = .shifter(n)
+                case "shifter":
+                    if rest == "pad" { self = .trackpadShifter; return }
+                    guard let n = Int(rest), (1...Self.maxShifters).contains(n), rest == String(n) else { return nil }
+                    self = .shifter(n)
                 default: return nil
                 }
                 return
@@ -245,6 +258,10 @@ struct ControlMapping: Equatable {
     /// mapping file: the composer sets it from the profile. Empty for the Envision. A layer with no Button Shifter in `outputs` can never be on and
     /// is ignored everywhere (`activeLayers`).
     var layers: [Int: [String: ControlOutput]] = [:]
+    /// The zones of the TrackPad Shifters of the profile in force (docs/plans/omega-plan.md, O7f): control id -> its zones. A set whose control is not a
+    /// TrackPad Shifter in `outputs` does nothing (`trackpadShifterZones`). Never stored in the mapping file: the composer sets it from the profile. Empty
+    /// for the Envision.
+    var zones: [String: TrackpadZoneSet] = [:]
 
     /// The touchpad half `id` is a trackpad's click now: Trackpad mode, and the half has no pick of its own ("As the controller sends it" is then a
     /// left click, or a right click with two fingers on the pad). A half with a pick does that pick, in any mode.
@@ -441,6 +458,7 @@ extension ControlMapping {
     /// True when any control sends a key, a mouse button, a wheel step or a stick choice: what GDHub posts as events (the driver cannot).
     var sendsKeyboardOrMouse: Bool {
         outputs.values.contains { $0.isKeyboardOrMouse } || activeLayers.contains { layers[$0]?.values.contains { $0.isKeyboardOrMouse } ?? false }
+            || trackpadShifterZones.values.contains { $0.zones.contains { $0.pick.isKeyboardOrMouse } }
     }
 
     /// The stick choice of `id` (`.pointer` or `.stickKeys`), or nil while the stick drives the pad.
@@ -735,7 +753,10 @@ extension ControlMapping {
     var activeLayers: [Int] { shifterControls.keys.sorted() }
 
     /// What layer `n` says: its picks, for a layer that has a shifter (else none).
-    func layerPicks(_ n: Int) -> [String: ControlOutput] { shifterControls[n] != nil ? (layers[n] ?? [:]) : [:] }
+    func layerPicks(_ n: Int) -> [String: ControlOutput] {
+        guard shifterControls[n] != nil else { return [:] }
+        return (layers[n] ?? [:]).filter { outputs[$0.key] != .trackpadShifter }               // a TrackPad Shifter sends nothing in any layer
+    }
 
     /// The control has a pick in Base or in any layer that has a shifter: the controller's own function of it (a G-key's digit) is switched off, and the
     /// engine types it itself where the layer on says "as the controller sends it".
@@ -753,6 +774,24 @@ extension ControlMapping {
         for (id, pick) in layerPicks(n) where shifterNumber(of: id) == nil { m.outputs[id] = pick }
         return m
     }
+
+    // MARK: TrackPad Shifters (docs/plans/omega-plan.md, O7f)
+
+    /// Control `id` is a TrackPad Shifter: while it is held, the touchpad is its zones.
+    func isTrackpadShifter(_ id: String) -> Bool { outputs[id] == .trackpadShifter }
+
+    /// The TrackPad Shifters, by control id (sorted, so the answer never depends on the dictionary's order).
+    var trackpadShifters: [String] { outputs.filter { $0.value == .trackpadShifter }.keys.sorted() }
+
+    /// The zone set of every TrackPad Shifter (a control with none has an empty set).
+    var trackpadShifterZones: [String: TrackpadZoneSet] {
+        var out: [String: TrackpadZoneSet] = [:]
+        for id in trackpadShifters { out[id] = zones[id] ?? TrackpadZoneSet() }
+        return out
+    }
+
+    /// The zones of TrackPad Shifter `id`, or nil when the control is not one.
+    func zoneSet(of id: String) -> TrackpadZoneSet? { isTrackpadShifter(id) ? (zones[id] ?? TrackpadZoneSet()) : nil }
 
     /// What `id` sends while layer `n` is on, and whether that is a pick (of the layer or of Base) rather than what the controller sends by itself.
     func output(of id: String, inLayer n: Int) -> (output: ControlOutput, isPick: Bool) {

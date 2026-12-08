@@ -144,10 +144,12 @@ final class OutputRouter {
         let posts = !entries.isEmpty || !sticks.isEmpty
         isActive = posts || tracker.isActive
         trackpadNeeded = m.touch?.mode == .trackpad
+        // O7f: the zones of a TrackPad Shifter send keys and clicks through the poster too (the runner holds them, the poster's permission is watched).
+        let zonesNeedPoster = m.trackpadShifterZones.values.contains { $0.zones.contains { $0.pick.isKeyboardOrMouse } }
         resetState()
         poster.pointerInput.clear()
-        if hadPlan || isActive || trackpadNeeded { poster.releaseAll(.mappingChanged, wait: false) }
-        poster.setNeeded(posts || trackpadNeeded)
+        if hadPlan || isActive || trackpadNeeded || zonesNeedPoster { poster.releaseAll(.mappingChanged, wait: false) }
+        poster.setNeeded(posts || trackpadNeeded || zonesNeedPoster)
     }
 
     /// The controller went away, or the hold ended, or the Mac slept: what the router thinks is down is not, and the controls held now must

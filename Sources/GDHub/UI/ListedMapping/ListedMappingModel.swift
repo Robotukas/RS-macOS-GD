@@ -70,6 +70,8 @@ final class ListedMappingModel: ObservableObject {
     @Published private(set) var viewLayer = 0
     /// The Button Shifters the engine's mirror says are held, in the order they went down (Live view shows the layer of the last one).
     @Published private(set) var heldShifters: [String] = []
+    /// The zone editor of a TrackPad Shifter, while it is open (docs/plans/omega-plan.md, O7f): it fills the drawing's place on the page.
+    @Published var zoneEditor: TrackpadZoneEditor?
     /// A copy that does not own the engine changes nothing.
     var displayOnly = false
     /// Developer mode is open on this page (it is exclusive with Mapping, as on the Envision's).
@@ -79,7 +81,7 @@ final class ListedMappingModel: ObservableObject {
     /// The control whose key is being waited for (Mapping mode, mirror up), nil when none.
     @Published private(set) var learning: String?
     /// The words on the hint line about Learn: what it waits for, or what became of it. Cleared by Mapping ending, a pick, or the next Learn.
-    @Published private(set) var learnHint: String?
+    @Published var learnHint: String?
     /// The engine's mirror of this controller is subscribed (the app sees what the controller sends): Learn can be chosen only then.
     private(set) var mirrorUp = false
     /// How long Learn waits for a key.
@@ -154,7 +156,7 @@ final class ListedMappingModel: ObservableObject {
 
     func stopWatching() { watcher?.stop(); watcher = nil; learnedWatcher?.stop(); learnedWatcher = nil }
 
-    private func adoptExternalProfiles(_ file: ProfilesFile) {
+    func adoptExternalProfiles(_ file: ProfilesFile) {
         guard file != library, (try? stores.profiles.loadStrict()) == file else { return }
         library = file
         profiles = Self.view(of: file, for: deviceID, shared: sharedMapping)
@@ -180,6 +182,7 @@ final class ListedMappingModel: ObservableObject {
     private func showComposed() {
         let m = composer(profiles: profiles).composed()
         if m != mapping { mapping = m }
+        followZoneEditor()
     }
 
     /// The composer of `file` (this controller's profiles) with what belongs to the controller itself: the learned keys' buttons and the extra
@@ -216,6 +219,7 @@ final class ListedMappingModel: ObservableObject {
         guard !displayOnly, roles.role(of: id) != nil else { return }
         learnHint = nil
         if let n = output.shifterNumber { assignShifter(n, to: id); return }
+        if output == .trackpadShifter { assignTrackpadShifter(to: id); return }
         let own = description.keyControls
         let defaults = description.ownDefaultOutputs
         // The controls that share one key (the touchpad's halves) are one button to the controller: a pick is made for all of them.
@@ -295,7 +299,7 @@ final class ListedMappingModel: ObservableObject {
         return m.outputs
     }
 
-    private func activeID(in file: ProfilesFile) -> String {
+    func activeID(in file: ProfilesFile) -> String {
         composer(profiles: file).resolvedActiveID
     }
 
@@ -345,6 +349,7 @@ final class ListedMappingModel: ObservableObject {
 
     func endRemapping() {
         guard isRemapping else { return }
+        endZoneEditor()
         isRemapping = false
         viewLayer = 0
         remapMenuControl = nil
@@ -481,6 +486,9 @@ extension ListedMappingModel: RemapHosting {
         menu.shifters = description.buttonShifters
         menu.shifterOwners = mapping.shifterControls.mapValues { layout.control(id: $0)?.label ?? $0 }
         menu.baseShifter = mapping.shifterNumber(of: control.id)
+        menu.trackpadShifters = description.hasTrackpadShifters
+        menu.zoneCount = mapping.zoneSet(of: control.id)?.zones.count
+        menu.showZonesOnScreen = mapping.zoneSet(of: control.id)?.showOnScreen ?? true
         menu.learnable = description.learnableGroup(of: control.id) != nil
         menu.touchHalf = description.touchHalf(of: control.id)?.word
         menu.profileName = activeProfile.name
@@ -503,6 +511,9 @@ extension ListedMappingModel: RemapHosting {
         var label = RemapLabel(label: control.label, id: control.id, mapping: mapping, mode: isRemapping ? .mapping : .live, kind: control.kind,
                                names: names, ownFunction: roles.ownFunctionKeys)
         if case .note(let note)? = roles.role(of: control.id) { label.tooltip = note.tooltip }
+        if let zones = mapping.zoneSet(of: control.id)?.zones.count {
+            label.tooltip = "\(control.label): \(RemapLabel.trackpadShifterWords), \(zones == 1 ? "1 zone" : "\(zones) zones"). Hold it and touch the pad's zones; it sends nothing by itself."
+        }
         if let touch = description.touchLayout, let half = description.touchHalf(of: control.id), !mapping.isRemapped(control.id) {
             // A half of the touchpad until it is mapped: what it sends, where the finger decides it, and what has to be on in the controller's app.
             var words = "\(control.label) sends: its own click"
@@ -622,6 +633,7 @@ extension ListedMappingModel {
         default: break
         }
         let name = "Shift \(layer)"
+        if mapping.isTrackpadShifter(id) { return base }                   // a TrackPad Shifter stays one in every layer
         if let n = mapping.shifterNumber(of: id) {
             guard n == layer else { return base }                       // another shifter stays one in every layer
             var l = base

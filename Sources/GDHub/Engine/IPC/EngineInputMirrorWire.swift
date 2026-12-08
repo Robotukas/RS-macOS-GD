@@ -18,6 +18,9 @@ import Foundation
 //   its position) and lifting it (`down` false) are edges, never dropped; sliding it is an analog entry (`down` nil, the position), capped with the
 //   sticks, and its last position always arrives. The positions are the DualSense's own units (x 0...1919, y 0...1079, y downward). The pad's click
 //   is the two halves' own buttons (`touchpad_left`, `touchpad_right`): ordinary edges.
+// - A TrackPad Shifter (docs/plans/omega-plan.md, O7f) is an entry with `zoneShifter` set (the control id of the shifter) and no control: `zone` 0 says it
+//   decides now (`down` true: it is held and is the one pressed last; false: none does, the touchpad is the pointer again), `zone` n >= 1 says zone n of
+//   that shifter is pressed (`down` true) or let go. All edges, never dropped. An app that does not know them sees an entry with no control and no finger.
 // - When a client subscribes while something is held, its first event says so (the same entries, stamped with the time of the subscription).
 
 /// One change of one control.
@@ -40,6 +43,14 @@ struct EngineInputEntry: Codable, Equatable, Sendable {
     /// A finger on the touchpad (1 or 2); `control` is then empty. `down` says it touched (true, with `x` and `y`) or lifted (false); with `down` nil it
     /// slid to `x`, `y` (DualSense units).
     var finger: Int? = nil
+    /// A TrackPad Shifter (O7f): the control id of the shifter this entry speaks of; `control` is then empty. `zone` 0: the shifter decides (`down`) or
+    /// none does; `zone` n >= 1 (1-based): zone n is pressed (`down` true) or let go.
+    var zoneShifter: String? = nil
+    var zone: Int? = nil
+
+    static func zone(_ shifter: String, _ zone: Int, down: Bool, tNs: UInt64) -> EngineInputEntry {
+        EngineInputEntry(control: "", tNs: tNs, down: down, zoneShifter: shifter, zone: zone)
+    }
 
     static func edge(_ control: String, down: Bool, tNs: UInt64) -> EngineInputEntry {
         EngineInputEntry(control: control, tNs: tNs, down: down)
@@ -70,6 +81,9 @@ struct EngineInputEntry: Codable, Equatable, Sendable {
 
     /// A key no control owns (`usage`), not a control's change.
     var isUnownedKey: Bool { usage != nil }
+
+    /// A TrackPad Shifter's entry (`zoneShifter`), not a control's change.
+    var isZone: Bool { zoneShifter != nil }
 }
 
 /// The numbers of the mirror, in one place so that the engine and the tests say the same.
@@ -141,12 +155,23 @@ struct EngineInputLive: Equatable {
     /// The fingers on the touchpad (1 or 2) and where they are, in the pad's units.
     var fingers: [Int: Position] = [:]
     struct Position: Equatable { var x: Int; var y: Int }
+    /// The TrackPad Shifter that decides now (O7f), and its zones that are pressed (0-based).
+    var zoneShifter: String?
+    var zonesPressed: Set<Int> = []
 
-    var isNeutral: Bool { down.isEmpty && triggers.isEmpty && sticks.isEmpty && fingers.isEmpty }
+    var isNeutral: Bool { down.isEmpty && triggers.isEmpty && sticks.isEmpty && fingers.isEmpty && zoneShifter == nil && zonesPressed.isEmpty }
 
     mutating func apply(_ entries: [EngineInputEntry]) {
         for e in entries {
             if e.isUnownedKey { continue }                       // a key no control owns lights nothing (Learn reads it)
+            if let shifter = e.zoneShifter, let zone = e.zone {
+                if zone == 0 {
+                    if e.down == true { zoneShifter = shifter } else { zoneShifter = nil; zonesPressed = [] }
+                } else if zoneShifter == nil || zoneShifter == shifter {
+                    if e.down == true { zonesPressed.insert(zone - 1) } else { zonesPressed.remove(zone - 1) }
+                }
+                continue
+            }
             if let n = e.finger {
                 if e.down == false { fingers[n] = nil } else if let x = e.x, let y = e.y { fingers[n] = Position(x: x, y: y) }
                 continue

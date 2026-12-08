@@ -97,10 +97,10 @@ final class ControlChannelSendersTests: XCTestCase {
     }
 
     func testTheOmegasDescriptionDeclaresNoControlChannelAndTheEnvisionsIsCompiledIn() {
-        // O7e: the Omega's capabilities say how many Button Shifters it has, and nothing about a control channel.
+        // O7e, O7f: the Omega's capabilities say how many Button Shifters it has and that it has TrackPad Shifters, and nothing about a control channel.
         XCTAssertNil(omega.capabilities?.controlChannel)
         XCTAssertFalse(omega.hasControlChannel)
-        XCTAssertEqual(omega.capabilities, DeviceCapabilities(controlChannel: nil, buttonShifters: 8))
+        XCTAssertEqual(omega.capabilities, DeviceCapabilities(controlChannel: nil, buttonShifters: 8, trackpadShifters: true))
         XCTAssertEqual(DeviceRegistry.envision.capabilities, DeviceCapabilities(controlChannel: true))
         // A description file that says so is read.
         let json = Data(#"{"id":"x","displayName":"X","identities":[{"vendorId":"0x1","productId":"0x2","role":"linked"}],"capabilities":{"controlChannel":true}}"#.utf8)

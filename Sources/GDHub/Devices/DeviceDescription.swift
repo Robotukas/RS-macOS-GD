@@ -64,6 +64,9 @@ struct DeviceCapabilities: Codable, Equatable, Sendable {
     /// while it is held the other controls send their picks from layer n. Missing or 0: none (the Envision's, whose pages are unchanged). At most
     /// `ControlOutput.maxShifters`.
     var buttonShifters: Int?
+    /// A profile of this controller may give any button the role TrackPad Shifter (docs/plans/omega-plan.md, O7f): while it is held the touchpad's touch is the
+    /// button's own zones. Needs a touchpad the engine reads (`listen`'s touch layout). Missing or false: none (the Envision's, whose pages are unchanged).
+    var trackpadShifters: Bool?
 }
 
 /// What the Developer input monitor reads of a device besides its HID interfaces, as data (`listen` in a description file): the USB
@@ -227,6 +230,9 @@ struct DeviceDescription: Codable, Equatable, Sendable {
 
     /// How many Button Shifters a profile of this controller can have (0: the layers are not offered; the code is generic, the description enables it).
     var buttonShifters: Int { max(0, min(ControlOutput.maxShifters, capabilities?.buttonShifters ?? 0)) }
+
+    /// A profile of this controller may have TrackPad Shifters (the code is generic, the description enables it).
+    var hasTrackpadShifters: Bool { (capabilities?.trackpadShifters ?? false) && touchLayout != nil }
 
     /// GDHub can set this controller's light: only through its vendor control channel (the Omega's needs the vendor channel, O10, which does not
     /// exist yet). The profile chip's Colour ▸ is shown only where this is true (hidden, not greyed).

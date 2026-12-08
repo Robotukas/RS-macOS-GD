@@ -200,6 +200,12 @@ protocol RemapHosting: AnyObject {
     func setTouch(_ choice: TouchChoice)
     /// The pick sends mouse events and macOS has not been told it may.
     func touchPickAsksPermission(_ choice: TouchChoice) -> Bool
+    /// "Edit its zones…" was chosen for a TrackPad Shifter (docs/plans/omega-plan.md, O7f): the zone editor opens in the drawing's place.
+    func editZones(for id: String)
+    /// "Show zones on screen" was ticked or unticked on a TrackPad Shifter's menu.
+    func setZoneStrip(_ on: Bool, for id: String)
+    /// A control the layout does not draw (a zone of the zone editor): the presenter asks for it when the layout has none of that id.
+    func pseudoControl(id: String) -> ControlLayout.Control?
     /// The rows of the menu for `control`; nil: no menu (the control is not on the layout).
     func menuSpecs(for control: ControlLayout.Control, recentKeys: [KeyChord]) -> [RemapMenuItemSpec]?
 }
@@ -209,6 +215,9 @@ extension RemapHosting {
     func learnKey(for id: String) {}
     func setTouch(_ choice: TouchChoice) {}
     func touchPickAsksPermission(_ choice: TouchChoice) -> Bool { false }
+    func editZones(for id: String) {}
+    func setZoneStrip(_ on: Bool, for id: String) {}
+    func pseudoControl(id: String) -> ControlLayout.Control? { nil }
 }
 
 extension EnvisionProDevice: RemapHosting {
@@ -291,7 +300,7 @@ final class RemapMenuPresenter: ObservableObject {
 
     private func pop(controlID: String, place: Place, at point: CGPoint, device: any RemapHosting) {
         guard device.isRemapping, !isOpen, let anchor = anchor(at: place), anchor.window != nil,
-              let control = device.remapLayout?.control(id: controlID) else {
+              let control = device.remapLayout?.control(id: controlID) ?? device.pseudoControl(id: controlID) else {
             let found = self.anchor(at: place)
             Self.log.error("no menu for \(controlID, privacy: .public): mapping=\(device.isRemapping) open=\(self.isOpen) anchor=\(found != nil) inWindow=\(found?.window != nil)")
             return
@@ -306,6 +315,8 @@ final class RemapMenuPresenter: ObservableObject {
             case .touch(let choice):
                 if device.touchPickAsksPermission(choice) { PostEventPermission.request() }
                 device.setTouch(choice)
+            case .editZones: DispatchQueue.main.async { [weak device] in device?.editZones(for: controlID) }          // after the menu has closed
+            case .zoneStrip(let on): device.setZoneStrip(on, for: controlID)
             case .chooseKey:
                 // After the menu has closed: a window opened inside the menu's own tracking would be stuck behind it.
                 DispatchQueue.main.async { [weak self, weak device, weak anchor] in

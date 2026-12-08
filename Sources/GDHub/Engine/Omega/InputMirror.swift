@@ -41,6 +41,8 @@ final class InputMirror: @unchecked Sendable {
 
     /// The merged frame as it is now (the pad's), for the snapshot a first subscriber gets.
     var currentFrame: () -> GamepadFrame = { GamepadFrame() }
+    /// The TrackPad Shifter that decides now and the zones pressed (0-based), for the snapshot a first subscriber gets (O7f).
+    var currentZones: () -> (shifter: String?, pressed: [Int]) = { (nil, []) }
     /// Called when the first subscriber arrives (true) and the last one leaves (false): the pad hooks its sink here.
     var onActiveChanged: ((Bool) -> Void)?
 
@@ -96,6 +98,25 @@ final class InputMirror: @unchecked Sendable {
         stepsRun &+= 1
         entriesSent &+= 1
         let entry = EngineInputEntry.usage(usage, down: down, tNs: t)
+        for s in subscribers { s.send([entry]) }
+    }
+
+    // MARK: A TrackPad Shifter
+
+    /// The TrackPad Shifter that decides changed, or a zone of it went down or up (`OmegaPad`, only while a client is subscribed). Sent to every subscriber
+    /// at once, in order with the edges: never capped, never dropped. Zones are 1-based on the wire.
+    func zone(_ event: TrackpadZoneEvent, atNs t: UInt64) {
+        guard !subscribers.isEmpty else { return }
+        stepsRun &+= 1
+        entriesSent &+= 1
+        let entry: EngineInputEntry
+        switch event {
+        case .engaged(let shifter):
+            // "None decides" names no shifter on the wire except the one that let go: the app clears whatever it had.
+            entry = shifter.map { EngineInputEntry.zone($0, 0, down: true, tNs: t) } ?? EngineInputEntry.zone("", 0, down: false, tNs: t)
+        case .zone(let shifter, let zone, let down):
+            entry = EngineInputEntry.zone(shifter, zone + 1, down: down, tNs: t)
+        }
         for s in subscribers { s.send([entry]) }
     }
 
@@ -228,6 +249,11 @@ final class InputMirror: @unchecked Sendable {
             out.append(.stick(map.sticks[i].id, x: stickX[i], y: stickY[i], tNs: t))
         }
         for n in 0..<2 where fingerDown[n] { out.append(.finger(n + 1, down: true, x: fingerX[n], y: fingerY[n], tNs: t)) }
+        let zones = currentZones()
+        if let shifter = zones.shifter {
+            out.append(.zone(shifter, 0, down: true, tNs: t))
+            for k in zones.pressed { out.append(.zone(shifter, k + 1, down: true, tNs: t)) }
+        }
         return out
     }
 }

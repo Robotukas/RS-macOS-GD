@@ -87,7 +87,7 @@ struct RemapLabel: Equatable {
                 suffix = Suffix(text: "→ Nothing", style: .nothing)
             }
         case .builtIn: break      // the factory function of g2-g4: never stored as a remap
-        case .key, .mouse, .wheel, .pointer, .stickKeys, .shifter:
+        case .key, .mouse, .wheel, .pointer, .stickKeys, .shifter, .trackpadShifter:
             if let glyph = RemapGlyph(output: output) {
                 suffix = Suffix(text: "→", style: .remapped, glyph: glyph)
                 symbolOnly = symbolKey
@@ -121,12 +121,18 @@ struct RemapLabel: Equatable {
         case .shifter(let n):
             // A Button Shifter sends nothing itself: it turns layer n on while it is held (the symbol ⇧n is on the label, these words are the tooltip).
             return "\(label): \(shifterWords(n)). Hold it for layer \(n); it sends nothing by itself."
+        case .trackpadShifter:
+            // A TrackPad Shifter sends nothing itself: while it is held the touchpad is its own zones (the ListedMappingModel adds how many).
+            return "\(label): \(trackpadShifterWords). Hold it and touch the pad's zones; it sends nothing by itself."
         }
         if output.isKeyboardOrMouse, isTrigger { words += " (when pulled past half)" }
         if !remapped { words += " (default)" }
         if let key = ownFunction[id], remapped { words += " · \(keyPhrase(key)) is switched off" }
         return "\(label) sends: \(words)"
     }
+
+    /// "TrackPad Shifter".
+    static let trackpadShifterWords = "TrackPad Shifter"
 
     /// "Button Shifter 3".
     static func shifterWords(_ n: Int) -> String { "Button Shifter \(n)" }

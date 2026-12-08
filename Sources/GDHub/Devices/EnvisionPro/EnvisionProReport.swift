@@ -20,6 +20,10 @@ struct GamepadFrame: Equatable {
     /// The fingers on a touchpad (docs/plans/omega-plan.md, O7c): only a controller whose engine reader has a touchpad sets them (the Omega's);
     /// never part of report 0x06 (`parse` leaves them empty, `rawBytes` does not carry them), so the Envision's frames are what they were.
     var touch = PadTouch.none
+    /// The pad outputs the zones of a held TrackPad Shifter press now (docs/plans/omega-plan.md, O7f), one bit for each `PadOutput` in `allCases` order
+    /// (`PadOutput.zoneBit`): the engine's own, never part of report 0x06 (`parse` leaves it 0, `rawBytes` does not carry it), so the Envision's frames are
+    /// what they were. The pad's mapper adds them to what the mapping sends, as the pad's own outputs (a zone is not a control the mapping can remap).
+    var zonePad: UInt32 = 0
 
     static let idle = GamepadFrame()
 

@@ -12,6 +12,10 @@ enum RemapPick: Equatable {
     case learnKey
     /// A pick of the Touch menu (docs/plans/omega-plan.md, O7d): what the touchpad's touch does, saved in the profile.
     case touch(TouchChoice)
+    /// "Edit its zones…" on a TrackPad Shifter (docs/plans/omega-plan.md, O7f): opens the zone editor.
+    case editZones
+    /// "Show zones on screen" on a TrackPad Shifter: its strip on the Mac's screen is shown while the shifter is held (true) or not.
+    case zoneStrip(Bool)
 }
 
 /// One row of the native Mapping menu, in the order it is shown. Pure: `RemapMenuModel.itemSpecs` makes the list and

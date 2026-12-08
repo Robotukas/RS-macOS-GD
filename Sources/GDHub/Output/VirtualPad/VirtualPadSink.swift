@@ -746,7 +746,8 @@ final class VirtualPadSink: @unchecked Sendable {
         // The fingers reach only a pad whose report has touch fields (a DualSense's); any other identity drops them here, so a finger moving
         // costs it nothing (the frame equals what it was without them).
         if !frame.touch.isEmpty, createdIdentity?.supportsTouch != true { frame.touch = .none }
-        if let core = xlateCore(for: mapping) {
+        // A frame with pad outputs from TrackPad Shifter zones (O7f) goes through the Swift mapper, which adds them; the C translator does not know them.
+        if frame.zonePad == 0, let core = xlateCore(for: mapping) {
             let pad = core.eval(frame)                  // already snapped by the C core
             let same = lastSentState.map { core.unchanged(pad, XlateCore.pad(from: $0)) } ?? false
             deliver(XlateCore.state(from: pad), unchanged: same, core: core, stamp: stamp)

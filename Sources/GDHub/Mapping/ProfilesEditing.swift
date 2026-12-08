@@ -72,7 +72,7 @@ extension ProfilesFile {
         let from = source.flatMap { profile(id: $0) } ?? defaultProfile
         // A copy belongs to the controller its source was made for (a controller edits only its own profiles; the Envision's have none stored).
         let p = Profile(id: id, name: clean, colour: nextFreeColour(), outputs: from.outputs, folder: folder, device: from.device, touch: from.touch,
-                        layers: from.layers)
+                        layers: from.layers, zones: from.zones)
         profiles.append(p)
         if let list { setIDs(ids(in: list) + [p.id], in: list) }
         return p

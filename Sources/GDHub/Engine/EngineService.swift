@@ -204,6 +204,9 @@ final class EngineService: @unchecked Sendable {
             parts.pad.trackpad = TrackpadDriver(poster: outputPoster)
             parts.pad.trackpadSuspended = { [engineCore] in engineCore.padTrialActive }
             parts.pad.setTouchPlan(TouchPlan(mapping: own.composed(), halves: omegaPlan.touchControls))
+            // O7f: TrackPad Shifters: while one is held the touchpad is its zones; their keys and clicks go through the same poster as a button's.
+            parts.pad.zones = TrackpadZoneRunner(poster: outputPoster)
+            parts.pad.setZoneMapping(own.composed())
             omega = parts
             let sources = GKeySources.derive(from: omegaPlan)
             omegaGKeySources = sources
@@ -466,6 +469,7 @@ final class EngineService: @unchecked Sendable {
                 if let omega = self.omega {
                     let plan = TouchPlan(mapping: composed, halves: omega.description.touchControls)
                     self.vhidQueue.async { omega.pad.setTouchPlan(plan) }          // O7d: what the touchpad does under the profile in force
+                    self.vhidQueue.async { omega.pad.setZoneMapping(composed) }    // O7f: the TrackPad Shifters' zones of the profile in force
                 }
                 if first.update({ f in defer { f = false }; return f }) { return }
                 self.vhidQueue.async { self.applyOmegaMapping() }
@@ -559,6 +563,7 @@ final class EngineService: @unchecked Sendable {
                                owning: Set(plan.usages.map(KeyMute.learnedUsage)))
         vhidQueue.async { [weak self] in
             omega.applyLearned(plan)
+            omega.pad.setZoneMapping(omegaProfiles.composed())              // O7f: a learned control may be a TrackPad Shifter now
             if let self { self.router.setOwnKeys(OwnKeys.make(sources: self.omegaGKeySources, learned: plan.controlUsages)) }
             self?.applyOmegaMapping()
         }

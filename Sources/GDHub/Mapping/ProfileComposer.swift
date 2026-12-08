@@ -46,6 +46,8 @@ struct ProfileComposer: Equatable, Sendable {
         m.touch = ownDefaults.isEmpty ? nil : active.touchSettings
         // The Button Shifter layers (O7e): what the profile holds (only another controller's profile holds any; the Envision's composes none).
         m.layers = active.layers
+        // The TrackPad Shifters' zones (O7f): what the profile holds (only another controller's profile holds any).
+        m.zones = active.zones
         return m
     }
 

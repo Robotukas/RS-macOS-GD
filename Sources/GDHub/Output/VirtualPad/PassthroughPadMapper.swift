@@ -36,6 +36,12 @@ enum PassthroughPadMapper {
         if m.stickOutput("right_stick") == nil, let p = m.stickPosition("right_stick", f) { s.rx = Double(p.x); s.ry = -Double(p.y) }
         s.lt = triggerLevel(.lt, sources[.lt] ?? [], f, m)
         s.rt = triggerLevel(.rt, sources[.rt] ?? [], f, m)
+        // What the zones of a held TrackPad Shifter press (O7f): pad outputs of their own, on top of what the mapping sends.
+        if f.zonePad != 0 {
+            for output in PadOutput.allCases where f.zonePad & output.zoneBit != 0 {
+                if let bit = buttons(of: output) { s.buttons.insert(bit) } else if output == .lt { s.lt = 1 } else if output == .rt { s.rt = 1 }
+            }
+        }
         return s
     }
 

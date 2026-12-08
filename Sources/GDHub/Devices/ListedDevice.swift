@@ -80,6 +80,10 @@ final class ListedDevice: ObservableObject, Identifiable {
     /// How the page asks the engine for it (engine mode only; nil elsewhere: nothing is asked, nothing lights).
     var inputMirror: InputMirrorSubscribing? { didSet { reconcileMirror() } }
     private var pageShown = false
+    /// The profile in force has a TrackPad Shifter whose zones are shown on the Mac's screen while it is held (docs/plans/omega-plan.md, O7f): the app asks
+    /// the engine for the controller's input even while the page is not shown, so that the strip works with the window closed.
+    private var stripWanted = false
+    private var stripSub: AnyCancellable?
     private var engineLinkUp = false
     private var mirrorWanted = false
     /// A subscription's answer that comes after the page has gone, or the link has, is not the current one's.
@@ -101,7 +105,21 @@ final class ListedDevice: ObservableObject, Identifiable {
         self.mapping = description.allowsMapping ? layout.map { ListedMappingModel(description: description, layout: $0, stores: mappingStores) } : nil
         self.zoneGeometry = ZoneGeometry.cache(for: layout)
         self.inputMonitor = DevInputMonitor(description: description, layout: layout, factories: monitorFactories)
+        stripSub = self.mapping?.$mapping
+            .map { $0.trackpadShifterZones.values.contains { $0.showOnScreen && !$0.isEmpty } }
+            .removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] wanted in MainActor.assumeIsolated { self?.setStripWanted(wanted) } }
     }
+
+    /// A TrackPad Shifter's strip is wanted (or no longer): the mirror is kept for it besides the page's own want.
+    func setStripWanted(_ on: Bool) {
+        guard on != stripWanted else { return }
+        stripWanted = on
+        reconcileMirror()
+    }
+
+    var isStripWanted: Bool { stripWanted }
 
     /// What the drawing lights from the input monitor (nothing for a device without one).
     var inputLights: DevInputMonitorLights { inputMonitor?.lights ?? .none }
@@ -152,7 +170,7 @@ final class ListedDevice: ObservableObject, Identifiable {
     var inputMirrorWanted: Bool { mirrorWanted }
 
     private func reconcileMirror() {
-        let wanted = pageShown && engineLinkUp && inputMirror != nil && description.engineRead != nil
+        let wanted = (pageShown || stripWanted) && engineLinkUp && inputMirror != nil && description.engineRead != nil
         guard wanted != mirrorWanted else { return }
         mirrorWanted = wanted
         mirrorGeneration += 1

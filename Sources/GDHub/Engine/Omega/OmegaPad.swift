@@ -26,6 +26,10 @@ import os
 ///   no finger, and a half that has no pick of its own gets no click either (the click is the trackpad's); a half with a pick sends that pick
 ///   as before. In PlayStation touchpad mode it is O7c exactly (fingers and the click to the pad). In Off the fingers do nothing and the click is
 ///   what it was. The mirror and the arbiter's activity (a click change) see the pad as the receiver reports it, in every mode.
+/// - **TrackPad Shifters** (docs/plans/omega-plan.md, O7f): `zones` (a `TrackpadZoneRunner`) is fed every frame the pad delivers and every touch sample
+///   it reads. While a TrackPad Shifter is held (the last pressed decides) the fingers press that shifter's zones instead of the trackpad or the PlayStation
+///   touchpad: the pointer does not move, nothing taps or scrolls, the pad gets no finger; the halves' click keeps its pick. A zone's pad output is a bit in
+///   the frame (`GamepadFrame.zonePad`), its key, mouse button or wheel step goes to the poster. Orthogonal to the Button Shifter layers (the router's).
 /// - The G-key bits are cleared when presence leaves active, when the keyboard interface goes away, when this device stops driving, and
 ///   on wake; only a fresh key-list report sets them again.
 /// - A frame reaches the pad (`deliver`) only while the arbiter says this device drives; a controller that does not drive fires no key,
@@ -87,6 +91,14 @@ final class OmegaPad: @unchecked Sendable {
     /// The trackpad's output (nil: none, the O7c behaviour whatever the plan says), and a way to hold it back (a Developer pad trial).
     var trackpad: TrackpadDriver?
     var trackpadSuspended: () -> Bool = { false }
+    /// The TrackPad Shifters' zones (O7f): nil until the engine sets one (a pad without them behaves as before).
+    var zones: TrackpadZoneRunner? {
+        didSet { zones?.onEvent = { [weak self] event in self?.zoneEvent(event) } }
+    }
+    /// The zone bits last delivered to the pad.
+    private var sentZonePad: UInt32 = 0
+    /// The touch sample last read (a pad that becomes the driver picks the fingers up from it).
+    private var lastSample = TouchSample.idle
     private var detector = ControllerActivityDetector()
     private var xinputOpen = false
     private var keyboardOpen = false
@@ -100,6 +112,8 @@ final class OmegaPad: @unchecked Sendable {
     /// The usages the mirror was last told are down and that no learned key or G-key owns, and where to tell it (set only while subscribed).
     private var unlearnedDown: Set<Int> = []
     var mirrorUsageSink: ((Int, Bool, UInt64) -> Void)?
+    /// Where the mirror is told of the TrackPad Shifter that decides and the zones pressed (set only while subscribed).
+    var mirrorZoneSink: ((TrackpadZoneEvent, UInt64) -> Void)?
     private(set) var armed = false
     /// The input mirror's hook: nil unless a client is subscribed (set and cleared on the queue by `InputMirror.onActiveChanged`).
     var mirrorSink: ((GamepadFrame, UInt64) -> Void)?
@@ -136,6 +150,7 @@ final class OmegaPad: @unchecked Sendable {
         var f = packetFrame
         f.buttons |= (keyWord | clickWord) << UInt32(GKeySources.firstButton - 1)
         f.touch = heldTouch
+        f.zonePad = zones?.padBits ?? 0
         return f
     }
 
@@ -150,9 +165,11 @@ final class OmegaPad: @unchecked Sendable {
     /// while the mirror has a subscriber. Called once, on the queue, when the pad is built.
     func attach(_ mirror: InputMirror) {
         mirror.currentFrame = { [unowned self] in self.mirrorFrame }
+        mirror.currentZones = { [unowned self] in self.zones?.snapshot ?? (nil, []) }
         mirror.onActiveChanged = { [unowned self, unowned mirror] on in
             self.mirrorSink = on ? { [unowned mirror] frame, t in mirror.step(frame, atNs: t) } : nil
             self.mirrorUsageSink = on ? { [unowned mirror] usage, down, t in mirror.usage(usage, down: down, atNs: t) } : nil
+            self.mirrorZoneSink = on ? { [unowned mirror] event, t in mirror.zone(event, atNs: t) } : nil
             if !on { self.unlearnedDown = [] }
         }
     }
@@ -195,7 +212,7 @@ final class OmegaPad: @unchecked Sendable {
         packetFrame = frame
         let merged = mergedFrame
         if arbiter.hasRivals, detector.step(merged) { arbiter.activity(id) }
-        if gate.drives { framesDelivered &+= 1; deliver(merged, t) }
+        if gate.drives { framesDelivered &+= 1; push(t) }
         if let mirrorSink { mirrorSink(mirrorFrame, t) }
     }
 
@@ -231,7 +248,7 @@ final class OmegaPad: @unchecked Sendable {
         let word = merged(reportKeys)
         guard word != keyWord else { return }
         keyWord = word
-        if gate.drives { framesDelivered &+= 1; deliver(mergedFrame, clock()) }
+        if gate.drives { framesDelivered &+= 1; push(clock()) }
     }
 
     // MARK: The touchpad
@@ -251,6 +268,7 @@ final class OmegaPad: @unchecked Sendable {
     func touch(_ s: TouchSample) {
         guard let layout = touchLayout, touchButtons.count == layout.click.halves.count else { return }
         touchChanges &+= 1
+        lastSample = s
         let before = observedClickWord
         _ = tracker.step(s, layout: layout)
         let newClick = clickBits(of: tracker.half)
@@ -260,30 +278,79 @@ final class OmegaPad: @unchecked Sendable {
         observedClickWord = newClick
         observedTouch = newTouch
         if let mirrorSink, seen { mirrorSink(mirrorFrame, clock()) }
-        guard xinputOpen, keyboardOpen, presence.status == .active else { droppedTouchChanges &+= 1; trackpad?.reset(); return }
+        guard xinputOpen, keyboardOpen, presence.status == .active else {
+            droppedTouchChanges &+= 1; trackpad?.reset(); zones?.fingersGone(); return
+        }
         let (click, fingers) = delivered()
         // A click change is activity: the last pressed drives. The pad's own press counts in every mode (a trackpad click is a press too).
         if (newClick != 0 && before == 0) || click != clickWord { arbiter.activity(id) }
-        guard gate.drives else { droppedTouchChanges &+= 1; trackpad?.reset(); return }
-        if touchPlan.settings.mode == .trackpad, let trackpad, !trackpadSuspended() {
+        guard gate.drives else { droppedTouchChanges &+= 1; trackpad?.reset(); zones?.fingersGone(); return }
+        // O7f: while a TrackPad Shifter is held the fingers press its zones, and the trackpad has none of them.
+        if let zones {
+            zones.touch(s, maxX: layout.maxX, maxY: layout.maxY)
+            if zones.isEngaged { trackpad?.reset() }
+        }
+        if zones?.isEngaged == true {
+            // nothing moves, taps or scrolls
+        } else if touchPlan.settings.mode == .trackpad, let trackpad, !trackpadSuspended() {
             let mine = tracker.half.map { !touchPlan.picked($0) } ?? true
             trackpad.feed(s, atNs: clock(), clickIsTrackpad: mine)
         } else {
             trackpad?.reset()
         }
-        guard click != clickWord || fingers != heldTouch else { return }
+        guard click != clickWord || fingers != heldTouch || (zones?.padBits ?? 0) != sentZonePad else { return }
         clickWord = click
         heldTouch = fingers
         framesDelivered &+= 1
-        deliver(mergedFrame, clock())
+        push(clock())
     }
 
     /// What the pad is given of the touch now, under the plan: the click's frame bits (a half the trackpad clicks for is not one), and the fingers
-    /// (only in PlayStation touchpad mode).
+    /// (only in PlayStation touchpad mode, and none while a TrackPad Shifter is held: the fingers are its zones').
     private func delivered() -> (click: UInt32, fingers: PadTouch) {
         var click = observedClickWord
         if touchPlan.settings.mode == .trackpad, let half = tracker.half, !touchPlan.picked(half) { click = 0 }
-        return (click, touchPlan.settings.mode == .playstation ? observedTouch : .none)
+        let engaged = zones?.isEngaged == true
+        return (click, touchPlan.settings.mode == .playstation && !engaged ? observedTouch : .none)
+    }
+
+    // MARK: TrackPad Shifters (O7f)
+
+    /// Delivers the pad's frame: the TrackPad Shifters held in it are read first (a zone's pad output is in the frame that carries the press that made it).
+    private func push(_ t: UInt64) {
+        if let zones, zones.hasShifters || zones.isEngaged {
+            let was = zones.isEngaged
+            zones.step(frame: mergedFrame)
+            if zones.isEngaged != was { engagementChanged() }
+        }
+        sentZonePad = zones?.padBits ?? 0
+        deliver(mergedFrame, t)
+    }
+
+    /// A TrackPad Shifter went down or the last one let go: the trackpad lets go of what it held (and starts afresh when the fingers are the pad's again),
+    /// and the PlayStation touchpad's fingers go, or come back.
+    private func engagementChanged() {
+        trackpad?.reset()
+        heldTouch = delivered().fingers
+    }
+
+    /// What the runner tells the mirror (only while a client is subscribed).
+    private func zoneEvent(_ event: TrackpadZoneEvent) {
+        mirrorZoneSink?(event, clock())
+    }
+
+    /// The TrackPad Shifters' zones changed (the mapping did): the runner reads the frame and the fingers again, and a pad output that changed goes
+    /// to the pad.
+    func setZoneMapping(_ m: ControlMapping) {
+        guard let zones else { return }
+        let was = zones.isEngaged
+        zones.setMapping(m)
+        if zones.isEngaged != was { engagementChanged() }
+        guard touchLayout != nil, xinputOpen, keyboardOpen, presence.status == .active, gate.drives else { return }
+        if zones.padBits != sentZonePad || zones.isEngaged != was {
+            framesDelivered &+= 1
+            push(clock())
+        }
     }
 
     /// The profile says what the touch does now (the engine, on the queue, whenever the composed mapping changes). What the trackpad held is let go,
@@ -299,7 +366,7 @@ final class OmegaPad: @unchecked Sendable {
         clickWord = click
         heldTouch = fingers
         framesDelivered &+= 1
-        deliver(mergedFrame, clock())
+        push(clock())
     }
 
     /// The frame bit (relative to G1's button) of the half that is down, 0 when none is.
@@ -311,11 +378,12 @@ final class OmegaPad: @unchecked Sendable {
     /// This device became the driver: what is on its pad now (a finger resting on it) is the pad's from now on, not only what moves next.
     private func adoptTouch() {
         guard touchLayout != nil, xinputOpen, keyboardOpen, presence.status == .active, gate.drives else { return }
+        if let zones, let layout = touchLayout { zones.touch(lastSample, maxX: layout.maxX, maxY: layout.maxY) }       // the fingers on the pad now are its zones'
         let fingers = delivered().fingers
-        guard fingers != heldTouch else { return }
+        guard fingers != heldTouch || (zones?.padBits ?? 0) != sentZonePad else { return }
         heldTouch = fingers
         framesDelivered &+= 1
-        deliver(mergedFrame, clock())
+        push(clock())
     }
 
     /// The receiver's touch is gone (its interface closed): nothing is touched and nothing is clicked.
@@ -343,7 +411,7 @@ final class OmegaPad: @unchecked Sendable {
         guard word != keyWord else { return }
         keyWord = word
         framesDelivered &+= 1
-        deliver(mergedFrame, clock())
+        push(clock())
     }
 
     /// The key word of one report: its G-key mask, and the button of each usage in it that a learned key names.
@@ -429,13 +497,15 @@ final class OmegaPad: @unchecked Sendable {
     }
 
     private func clearKeys(deliverIfChanged: Bool) {
-        let had = keyWord != 0 || clickWord != 0 || !heldTouch.isEmpty
+        let had = keyWord != 0 || clickWord != 0 || !heldTouch.isEmpty || (zones?.padBits ?? 0) != 0
+        zones?.reset()                                              // a TrackPad Shifter's zones let go with the keys
+        sentZonePad = 0
         reportKeys = [:]
         keyWord = 0
         clickWord = 0                                               // the pad's click and fingers let go with the keys
         heldTouch = .none
         trackpad?.reset()                                           // and the trackpad's click and scroll
-        if had, deliverIfChanged, gate.drives { deliver(mergedFrame, clock()) }
+        if had, deliverIfChanged, gate.drives { push(clock()) }
     }
 
     /// What the status file says of this device.

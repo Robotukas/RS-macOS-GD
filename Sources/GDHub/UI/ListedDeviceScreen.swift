@@ -133,6 +133,10 @@ private struct ListedDrawingArea: View {
                         ListedProfilesBar(model: model)
                         ProfilesModeView(controller: model.profileScreens)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else if let editor = model.zoneEditor {
+                        // The zone editor of a TrackPad Shifter fills the drawing's place, with Done at the top (O7f).
+                        TrackpadZoneEditorView(editor: editor, presenter: menuPresenter, onDone: { model.endZoneEditor() })
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                     } else {
                         drawing(model: model)
                     }
@@ -202,6 +206,6 @@ private struct ListedMappedDrawing: View {
                           mapping: ListedMappingDrawing(model: model, presenter: presenter, mapping: model.mapping, isMapping: model.isRemapping,
                                                         selected: model.remapMenuControl, layer: model.displayedLayer),
                           press: press.lighting(mapping: model.lightingMapping, controls: layout.controls, developerRun: developerRun,
-                                                touch: model.description.touchLayout))
+                                                touch: model.description.touchLayout, names: model.names))
     }
 }
