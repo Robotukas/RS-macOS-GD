@@ -21,6 +21,8 @@ final class DriverHIDSink: OutputEventSink, @unchecked Sendable {
         var modifiers: [UInt8: Int] = [:]               // HID modifier bit -> count
         var media: UInt16 = 0
         var buttons: [UInt8: Int] = [:]                 // button bit -> count
+        /// The pixels of a smooth scroll that did not make a whole wheel step yet (a pixel of the page's own directions: positive right and down).
+        var scrollCarryX = 0, scrollCarryY = 0
 
         var modifierByte: UInt8 { modifiers.reduce(0) { $1.value > 0 ? $0 | $1.key : $0 } }
         var buttonByte: UInt8 { buttons.reduce(0) { $1.value > 0 ? $0 | $1.key : $0 } }
@@ -49,15 +51,24 @@ final class DriverHIDSink: OutputEventSink, @unchecked Sendable {
     private let core = Locked(Core())
     private let location: () -> CGPoint
     private let displays: () -> [CGRect]
+    private let systemNatural: () -> Bool
+
+    /// The virtual mouse's wheel is in notches, not pixels: one step of its wheel for this many pixels of a smooth scroll. A step is what macOS
+    /// scrolls a few lines for, so the page moves about this far for each; the smaller it is, the finer and the faster the scroll.
+    static let pixelsPerWheelStep = 12
 
     /// - Parameter queue: the engine's `vhidQueue`, where every call on `transport` is made.
+    /// - Parameter systemNatural: the Mac's own scroll direction. macOS turns a mouse's wheel the way that setting says, so a smooth scroll sent as
+    ///   wheel steps is turned back to be the direction the pad asked for.
     init(queue: DispatchQueue, transport: PadTransport,
          location: @escaping () -> CGPoint = CGEventSink.systemPointerLocation,
-         displays: @escaping () -> [CGRect] = CGEventSink.systemDisplayBounds) {
+         displays: @escaping () -> [CGRect] = CGEventSink.systemDisplayBounds,
+         systemNatural: @escaping () -> Bool = MacScrollSetting.isNatural) {
         self.queue = queue
         self.transport = transport
         self.location = location
         self.displays = displays
+        self.systemNatural = systemNatural
     }
 
     // MARK: The outbox
@@ -199,6 +210,34 @@ final class DriverHIDSink: OutputEventSink, @unchecked Sendable {
                 let c = max(-Self.maxWheel, min(Self.maxWheel, left))
                 out.append(Report(slot: Self.pointerSlot, bytes: DriverHIDReports.mouse(buttons: held.buttonByte, wheel: Int8(c))))
                 left -= c
+            }
+            return out
+        }
+    }
+
+    /// A smooth scroll as wheel steps: the pixels make whole steps of `pixelsPerWheelStep` (the rest carries to the next call, and a gesture begins
+    /// with none), the vertical ones on the wheel and the horizontal ones on the horizontal wheel, at most ±127 a report. The direction is turned
+    /// the way macOS will turn it back: with natural scrolling on, the wheel's steps are reversed by the system, so ours are reversed first.
+    func scroll(contentDX: Int, contentDY: Int, phase: ScrollPhase) {
+        let natural = systemNatural()
+        apply { held in
+            if phase == .began { held.scrollCarryX = 0; held.scrollCarryY = 0 }
+            held.scrollCarryX += contentDX; held.scrollCarryY += contentDY
+            if phase == .ended { held.scrollCarryX = 0; held.scrollCarryY = 0; return [] }
+            let per = Self.pixelsPerWheelStep
+            var stepsDown = held.scrollCarryY / per, stepsRight = held.scrollCarryX / per
+            held.scrollCarryY -= stepsDown * per
+            held.scrollCarryX -= stepsRight * per
+            var out: [Report] = []
+            while stepsDown != 0 || stepsRight != 0 {
+                let down = max(-Self.maxWheel, min(Self.maxWheel, stepsDown)), right = max(-Self.maxWheel, min(Self.maxWheel, stepsRight))
+                // HID: a wheel up and a pan right are positive. The page moving down is the wheel up; the page moving right is the pan left.
+                // The system reverses both under natural scrolling.
+                let wheel = natural ? -down : down
+                let pan = natural ? right : -right
+                out.append(Report(slot: Self.pointerSlot,
+                                  bytes: DriverHIDReports.mouse(buttons: held.buttonByte, wheel: Int8(wheel), pan: Int8(pan))))
+                stepsDown -= down; stepsRight -= right
             }
             return out
         }

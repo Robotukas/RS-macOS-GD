@@ -99,6 +99,34 @@ final class EditingLevelLinkTests: XCTestCase {
         XCTAssertEqual(EngineIPC.version, 1, "an older app and an older engine still say hello to each other")
     }
 
+    func testTheDeveloperRunLevelIsACommandOfItsOwnThatReachesTheEngineAndEndsWithTheConnection() throws {
+        let run = EditingLevel(key: "developerRun")
+        let host = EngineLinkHost(instance: instance, handler: EngineControllerHandler(status: { EngineControllerStatus() }, editing: level, developerRun: run),
+                                  clock: clock, queue: hostQueue)
+        connect(host: host)
+        remote.setEditing(true); settle()
+        XCTAssertTrue(level.isSet); XCTAssertFalse(run.isSet, "Mapping is not a Developer run")
+        remote.setDeveloperRun(true); settle()
+        XCTAssertTrue(run.isSet)
+        remote.setDeveloperRun(false); settle()
+        XCTAssertFalse(run.isSet); XCTAssertTrue(level.isSet)
+        remote.setDeveloperRun(true); settle()
+        link.stop(); settle()
+        XCTAssertFalse(run.isSet, "it ends with the connection")
+        for on in [true, false] {
+            let c = EngineCommand.setDeveloperRun(on: on)
+            XCTAssertEqual(try EngineIPC.decode(EngineCommand.self, from: try EngineIPC.encode(c)), c)
+            XCTAssertEqual(c.kind, .read)
+        }
+        XCTAssertEqual(EngineIPC.version, 1)
+    }
+
+    func testAnEngineWithoutTheLevelRefusesItAndTheAppMentionsItOnlyInTheLog() {
+        connect(host: makeHost(editing: level))
+        remote.setDeveloperRun(true); settle()
+        XCTAssertTrue(failures.get().isEmpty, "nothing is shown to the owner")
+    }
+
     func testTheModeGateSaysWhenSomethingIsOpen() {
         XCTAssertFalse(ModeGate().editingLevel)
         XCTAssertTrue(ModeGate(isEditing: true).editingLevel)

@@ -3,8 +3,11 @@ import Foundation
 /// The "editing" level of docs/plans/app-profiles-plan.md, P5: the app says over the link that Mapping mode, a learn, Edit layout or a Developer
 /// run is open, and the engine switches nothing while any connection holds it. It is bound to the connection (`ConnectionScopedState`): when the
 /// app quits or crashes, its level ends with the connection.
-final class EditingLevel: EditingLevelSetting, @unchecked Sendable {
+final class EditingLevel: EditingLevelSetting, DeveloperRunSetting, @unchecked Sendable {
     static let scopeKey = "editing"
+    /// The key the level is held under on a connection's scope: another level of the same kind (the Developer run's, O7d) has its own.
+    private let key: String
+    init(key: String = EditingLevel.scopeKey) { self.key = key }
     private let holders = Locked(Set<ObjectIdentifier>())
     /// Called (on whichever queue changed it) with the new state when the level goes on or off.
     var onChange: (@Sendable (Bool) -> Void)?
@@ -24,9 +27,9 @@ final class EditingLevel: EditingLevelSetting, @unchecked Sendable {
         let id = ObjectIdentifier(scope)
         if on {
             change { $0.insert(id) }
-            scope.hold(Self.scopeKey) { [weak self] in self?.change { $0.remove(id) } }
+            scope.hold(key) { [weak self] in self?.change { $0.remove(id) } }
         } else {
-            scope.drop(Self.scopeKey)
+            scope.drop(key)
             change { $0.remove(id) }
         }
     }

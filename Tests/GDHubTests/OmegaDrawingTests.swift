@@ -22,15 +22,15 @@ final class OmegaDrawingTests: XCTestCase {
 
     // MARK: The bundled layout
 
-    func testTheBundledOmegaLayoutDecodesAndHasThirtyThreeControls() throws {
+    func testTheBundledOmegaLayoutDecodesAndHasThirtyFourControls() throws {
         let data = try Data(contentsOf: resources.appendingPathComponent("omega-layout.json"))
         let layout = try JSONDecoder().decode(ControlLayout.self, from: data)
         XCTAssertEqual(layout.device, "SCUF Omega")
         XCTAssertEqual(layout.usb, ControlLayout.USB(vendorId: "0x1b1c", productId: "0x3a29"))
-        XCTAssertEqual(layout.controls.count, 33)
-        XCTAssertEqual(Set(layout.controls.map(\.id)), Set(envisionIDs + ["touchpad_left", "touchpad_right"]))
-        XCTAssertEqual(Set(layout.controls.map(\.id)).count, 33)
-        XCTAssertEqual(Set(layout.controls.map(\.order)).count, 33, "orders are unique")
+        XCTAssertEqual(layout.controls.count, 34)
+        XCTAssertEqual(Set(layout.controls.map(\.id)), Set(envisionIDs + ["touchpad_left", "touchpad_right", "touch"]))
+        XCTAssertEqual(Set(layout.controls.map(\.id)).count, 34)
+        XCTAssertEqual(Set(layout.controls.map(\.order)).count, 34, "orders are unique")
         XCTAssertEqual(try omega(), layout, "loading by convention is the plain decode")
     }
 
@@ -91,7 +91,7 @@ final class OmegaDrawingTests: XCTestCase {
         XCTAssertEqual(left.kind, .button); XCTAssertEqual(left.view, .front)
         XCTAssertEqual(lz.cx + lz.w / 2, rz.cx - rz.w / 2, accuracy: 1e-4, "they meet in the middle")
         XCTAssertEqual(lz.h, rz.h)
-        let lastOther = layout.controls.filter { !$0.id.hasPrefix("touchpad") }.map(\.order).max()!
+        let lastOther = layout.controls.filter { !$0.id.hasPrefix("touch") }.map(\.order).max()!
         XCTAssertEqual([left.order, right.order], [lastOther + 1, lastOther + 2])
         // Their geometry is the rectangle: the box in picture pixels is what the script computed (about x 236-436, y 46-152 of 670 x 480).
         let g = ZoneGeometry(control: left, in: layout)
@@ -104,7 +104,7 @@ final class OmegaDrawingTests: XCTestCase {
         XCTAssertEqual(ControlLayout.bundledLayoutName(forDevice: DeviceRegistry.envisionID), "envision-pro-layout")
         let host = ListedDevice(description: DeviceRegistry.listed[0])
         XCTAssertEqual(host.layout, try omega())
-        XCTAssertEqual(host.zoneGeometry.count, 33)
+        XCTAssertEqual(host.zoneGeometry.count, 34)
         let none = ListedDevice(description: DeviceDescription(id: "plain", displayName: "Plain", identities: [DeviceIdentity(vendorId: 1, productId: 2, role: "linked")]))
         XCTAssertNil(none.layout); XCTAssertTrue(none.zoneGeometry.isEmpty)
     }

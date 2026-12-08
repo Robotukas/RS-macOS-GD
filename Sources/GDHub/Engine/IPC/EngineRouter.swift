@@ -126,7 +126,7 @@ final class EngineRouter: @unchecked Sendable {
                                                                     mayChangeController: context.mayChangeController)))
         case .readStatus, .refreshProfile, .releaseInterface, .takeInterfaceBack, .subscribeInput, .unsubscribeInput:
             read(command, context: context, reply: reply)
-        case .setEditing, .setTestProfiles, .selectProfile, .selectDeviceProfile, .keyMuteProbe, .holdTestKey, .padTrial:
+        case .setEditing, .setDeveloperRun, .setTestProfiles, .selectProfile, .selectDeviceProfile, .keyMuteProbe, .holdTestKey, .padTrial:
             guard context.mayChangeController else {
                 return answer(reply, .failure("not allowed: this app copy may only read the controller"))
             }

@@ -110,6 +110,12 @@ extension InputTesting {
 
 extension OutputPoster: InputTesting {}
 
+/// What the engine does with the app's "Developer run" level (`EngineCommand.setDeveloperRun`): held for the connection like the editing level.
+/// `EditingLevel` (with its own key) is the real one.
+protocol DeveloperRunSetting: AnyObject, Sendable {
+    func setEditing(_ on: Bool, context: EngineCallContext)
+}
+
 /// What the engine does with the app's "editing" level (docs/plans/app-profiles-plan.md, P5): it is held for the connection in `context` and
 /// ends with it. `EditingLevel` is the real one.
 protocol EditingLevelSetting: AnyObject, Sendable {
@@ -183,6 +189,7 @@ final class EngineControllerHandler: EngineCommandHandler {
     private let commands: ControllerCommanding?
     private let leases: ControllerLeasing?
     private let editing: EditingLevelSetting?
+    private let developerRun: DeveloperRunSetting?
     private let input: InputTesting?
     private let testProfiles: TestProfileSetting?
     private let selecting: ProfileSelecting?
@@ -197,7 +204,8 @@ final class EngineControllerHandler: EngineCommandHandler {
          editing: EditingLevelSetting? = nil, input: InputTesting? = nil, testProfiles: TestProfileSetting? = nil,
          selecting: ProfileSelecting? = nil, padTrials: PadTrialing? = nil, interfaces: InterfaceLeasing? = nil,
          inputMirrors: InputMirrorServing? = nil,
-         deviceSelecting: [String: ProfileSelecting] = [:], keyProbes: KeyMuteProbing? = nil) {
+         deviceSelecting: [String: ProfileSelecting] = [:], developerRun: DeveloperRunSetting? = nil, keyProbes: KeyMuteProbing? = nil) {
+        self.developerRun = developerRun
         self.mirrors = inputMirrors
         self.keyProbes = keyProbes
         self.deviceSelecting = deviceSelecting
@@ -223,6 +231,10 @@ final class EngineControllerHandler: EngineCommandHandler {
         case .setEditing(let on):
             guard let editing else { return reply(.failure("this engine does not switch profiles")) }
             editing.setEditing(on, context: context)
+            reply(EngineReply(ok: true))
+        case .setDeveloperRun(let on):
+            guard let developerRun else { return reply(.failure("this engine does not keep a Developer run level")) }
+            developerRun.setEditing(on, context: context)
             reply(EngineReply(ok: true))
         case .setTestProfiles(let on, let app):
             guard let testProfiles else { return reply(.failure("this engine does not switch profiles")) }

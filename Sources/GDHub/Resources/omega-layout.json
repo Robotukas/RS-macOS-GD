@@ -27,7 +27,7 @@
   }
  },
  "defaultHotspotRadius": 0.045,
- "note": "x,y are fractions of the view image. The pictures are SCUF's quick-start guide pictures of the Omega, cleaned (docs/layout/omega); where each control sits was read off them. Label places, zone shapes and sizes, the label space and the arrangement of the views are the Envision's, id by id (scripts/tools/make-omega-layout.py). The touchpad has one zone for each of its clicks.",
+ "note": "x,y are fractions of the view image. The pictures are SCUF's quick-start guide pictures of the Omega, cleaned (docs/layout/omega); where each control sits was read off them. Label places, zone shapes and sizes, the label space and the arrangement of the views are the Envision's, id by id (scripts/tools/make-omega-layout.py). The touchpad has one zone for each of its clicks, and a Touch label in its middle.",
  "controls": [
   {
    "id": "lt",
@@ -1078,6 +1078,26 @@
     "cy": 0.20625,
     "w": 0.149254,
     "h": 0.158209,
+    "rot": 0
+   }
+  },
+  {
+   "id": "touch",
+   "label": "Touch",
+   "kind": "button",
+   "order": 34,
+   "view": "front",
+   "x": 0.5015,
+   "y": 0.2062,
+   "labelX": 0.5015,
+   "labelY": 0.2062,
+   "labelAnchor": "center",
+   "zone": {
+    "shape": "rect",
+    "cx": 0.501493,
+    "cy": 0.20625,
+    "w": 0.059701,
+    "h": 0.038806,
     "rot": 0
    }
   }

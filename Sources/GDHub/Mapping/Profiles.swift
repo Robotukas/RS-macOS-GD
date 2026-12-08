@@ -46,9 +46,14 @@ struct Profile: Equatable, Sendable, Codable {
     /// written only when it is another controller's (`Profile.encode`), so a file with no profile of another controller keeps its bytes.
     /// Never "envision-pro" itself: the initialisers turn that into nil.
     var device: String?
+    /// What the controller's touchpad does while this profile is in force (docs/plans/omega-plan.md, O7d): the mode, pointer speed, tap to click,
+    /// two-finger scroll and natural scrolling. nil = the standard settings (`TouchSettings.standard`: Trackpad). It is written only when it differs
+    /// from them and only for another controller's profile, so the Envision's file keeps its bytes; an older build ignores the field when it reads
+    /// and drops it at its next save of the library.
+    var touch: TouchSettings?
 
     init(id: String = UUID().uuidString, name: String, colour: String = ProfileColours.green, outputs: [String: ControlOutput] = [:],
-         folder: String? = nil, device: String? = nil) {
+         folder: String? = nil, device: String? = nil, touch: TouchSettings? = nil) {
         self.id = id
         self.name = name
         self.colour = ProfileColours.normalised(colour) ?? ProfileColours.green
@@ -56,7 +61,17 @@ struct Profile: Equatable, Sendable, Codable {
         self.device = owner
         self.outputs = Self.normalised(outputs, owner: owner)
         self.folder = folder
+        self.touch = Self.stored(touch: touch, owner: owner)
     }
+
+    /// What is stored of touch settings: nothing for the Envision's profile (it has no touchpad) and nothing for the standard ones.
+    static func stored(touch: TouchSettings?, owner: String?) -> TouchSettings? {
+        guard owner != nil, let touch, !touch.isStandard else { return nil }
+        return touch
+    }
+
+    /// The settings in force: the profile's, else the standard ones.
+    var touchSettings: TouchSettings { touch ?? .standard }
 
     /// The controller this profile belongs to, as an id (the Envision's when none is stored).
     var ownerID: String { device ?? DeviceRegistry.envisionID }
@@ -95,7 +110,7 @@ struct Profile: Equatable, Sendable, Codable {
     /// What the engine reports and the screens show of it.
     var readout: ProfileReadout { ProfileReadout(id: id, name: name, colour: colour) }
 
-    private enum CodingKeys: String, CodingKey { case id, name, colour, outputs, folder, device }
+    private enum CodingKeys: String, CodingKey { case id, name, colour, outputs, folder, device, touch }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -118,6 +133,7 @@ struct Profile: Equatable, Sendable, Codable {
         device = Self.stored(device: (try? c.decodeIfPresent(String.self, forKey: .device)) ?? nil)
         outputs = Self.normalised(found, owner: device)
         folder = ((try? c.decodeIfPresent(String.self, forKey: .folder)) ?? nil).flatMap { $0.isEmpty ? nil : $0 }
+        touch = Self.stored(touch: (try? c.decodeIfPresent(TouchSettings.self, forKey: .touch)) ?? nil, owner: device)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -128,6 +144,7 @@ struct Profile: Equatable, Sendable, Codable {
         try c.encode(outputs.mapValues(\.string), forKey: .outputs)
         try c.encodeIfPresent(folder, forKey: .folder)         // left out at the top level: a file without folders keeps its bytes
         try c.encodeIfPresent(device, forKey: .device)         // left out for the Envision's: a file with none of another controller's keeps its bytes
+        try c.encodeIfPresent(Self.stored(touch: touch, owner: device), forKey: .touch)     // left out unless it differs from the standard ones
     }
 }
 
@@ -348,6 +365,15 @@ struct ProfilesFile: Equatable, Sendable, Codable {
     mutating func setOutputs(_ outputs: [String: ControlOutput], for id: String) -> Bool {
         guard let i = profiles.firstIndex(where: { $0.id == id }) else { return false }
         profiles[i].outputs = Profile.normalised(outputs, owner: profiles[i].device)
+        return true
+    }
+
+    /// Replaces the touch settings of profile `id`; false when there is no such profile or it belongs to a controller without a touchpad (the
+    /// Envision's: nothing is stored there).
+    @discardableResult
+    mutating func setTouch(_ touch: TouchSettings, for id: String) -> Bool {
+        guard let i = profiles.firstIndex(where: { $0.id == id }), profiles[i].device != nil else { return false }
+        profiles[i].touch = Profile.stored(touch: touch, owner: profiles[i].device)
         return true
     }
 

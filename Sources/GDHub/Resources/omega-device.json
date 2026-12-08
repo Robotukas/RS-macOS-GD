@@ -45,7 +45,8 @@
           "halves": [ { "control": "touchpad_left", "word": "left" }, { "control": "touchpad_right", "word": "right" } ]
         },
         "ignore": [11, 12, 13],
-        "setting": "Mobile Settings"
+        "setting": "Mobile Settings",
+        "menuControl": "touch"
       }
     }
   },

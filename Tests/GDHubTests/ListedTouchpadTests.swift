@@ -76,7 +76,7 @@ final class ListedTouchpadTests: XCTestCase {
         XCTAssertEqual(click.tags, ["default"])
         XCTAssertEqual(click.pick, .output(.pad(.touchpad)))
         let reset = try XCTUnwrap(s.first { $0.kind == .reset })
-        XCTAssertEqual(reset.title, "As the controller sends it (touchpad click)")
+        XCTAssertEqual(reset.title, "As the controller sends it (left click, as a trackpad)", "Trackpad is the default mode (O7d); TouchMenuTests has the other modes")
         XCTAssertTrue(reset.isOn)
         XCTAssertTrue(s.contains { $0.title == "Nothing" })
         XCTAssertFalse(s.contains { $0.pick == .learnKey || $0.title.contains("Learn") }, "no key from SCUF's app and no Learn")
@@ -102,6 +102,7 @@ final class ListedTouchpadTests: XCTestCase {
 
     func testTheTooltipSaysWhatTheHalfSendsWhichHalfAndWhatMustBeOn() {
         let m = model()
+        m.setTouch(.mode(.playstation))                      // Trackpad is the default (O7d, TouchMenuTests): these are the PlayStation touchpad's words
         let words = m.label(for: control("touchpad_left"))
         XCTAssertEqual(words.tooltip, "Touchpad left sends: the touchpad click (as the controller sends it; a click with your finger on the left half). Needs \"Mobile Settings\" on in SCUF's app.")
         XCTAssertEqual(m.label(for: control("touchpad_right")).tooltip,

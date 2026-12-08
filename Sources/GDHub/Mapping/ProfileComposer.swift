@@ -42,6 +42,8 @@ struct ProfileComposer: Equatable, Sendable {
         m.ownButtons = ownButtons
         m.extraControlIDs = extraControls
         m.ownDefaults = ownDefaults
+        // A controller with a touchpad (its halves have a pad output of their own): the profile's touch settings (O7d). The Envision has none.
+        m.touch = ownDefaults.isEmpty ? nil : active.touchSettings
         return m
     }
 

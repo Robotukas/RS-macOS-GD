@@ -26,6 +26,9 @@ struct TouchLayout: Codable, Equatable, Sendable {
     var ignore: [Int]
     /// What has to be on in the controller's own app for the receiver to send this report ("Mobile Settings"), for the words that name it; nil: none.
     var setting: String?
+    /// The control of the controller's drawing that stands for what the touch does as a whole (O7d: the "Touch" label in the middle of the pad); a
+    /// click on it opens the Touch menu, not a pick menu. nil: the drawing has none. It is not a half and has no signal.
+    var menuControl: String?
 
     struct Finger: Codable, Equatable, Sendable {
         /// The flags byte; X and Y are 16 bits, little-endian, from these bytes.
@@ -65,6 +68,7 @@ struct TouchLayout: Codable, Equatable, Sendable {
         if click.halves.isEmpty || click.halves.contains(where: { $0.control.isEmpty }) { return "the pad's halves are not named" }
         if Set(click.halves.map(\.control)).count != click.halves.count { return "a half is named twice" }
         if PadOutput(rawValue: click.output) == nil { return "the click's output is not a pad output" }
+        if let menuControl, menuControl.isEmpty || halfControls.contains(menuControl) { return "the touch menu's control is empty or a half of the pad" }
         return nil
     }
 

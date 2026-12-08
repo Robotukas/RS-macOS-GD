@@ -42,6 +42,11 @@ struct ListedRemapMenuModel: Equatable {
     var learnable = false
     /// The word that names the half of the touchpad this control is ("left"), for a touchpad half; nil for any other control (O7c).
     var touchHalf: String?
+    /// The touch settings in force and where they are saved, for the Touch menu (O7d): the active profile's name, what has to be on in the controller's
+    /// own app for the pad to report a finger ("Mobile Settings") and what that app is called.
+    var profileName: String?
+    var touchSetting: String?
+    var vendorApp: String?
 
     private var isOwnFunction: Bool { ownFunctionKey != nil }
     private var isRemapped: Bool { mapping.isRemapped(control.id) }
@@ -58,6 +63,8 @@ struct ListedRemapMenuModel: Equatable {
                 out.append(RemapMenuItemSpec(kind: .entry, title: Self.learnTitle, pick: .learnKey))
             }
             return out
+        case .touch:
+            return touchSpecs()
         case .stick:
             return RemapMenuModel(controlID: control.id, label: control.label, kind: control.kind, mapping: mapping,
                                   keysAllowed: keysAllowed, recentKeys: recentKeys).itemSpecs()
@@ -105,10 +112,49 @@ struct ListedRemapMenuModel: Equatable {
         out.append(RemapMenuItemSpec(kind: .entry, title: "Nothing", isOn: isRemapped && currentOutput == .nothing, pick: .output(.nothing)))
         // A touchpad half sends a pad output of its own until mapped: "As the controller sends it (touchpad click)".
         var defaultWords: String?
-        if mapping.ownDefaults[control.id] != nil, case .pad(let p) = fallback { defaultWords = names.menu(p).lowercased() }
+        if mapping.ownDefaults[control.id] != nil, case .pad(let p) = fallback {
+            // In Trackpad mode a half that is not mapped is the trackpad's click: a left click (two fingers on the pad: a right click).
+            defaultWords = mapping.touch?.mode == .trackpad ? TouchSettings.trackpadClickWords : names.menu(p).lowercased()
+        }
         out.append(RemapMenuItemSpec(kind: .reset, title: Self.resetTitle(ownFunctionKey: ownFunctionKey, default: defaultWords), isOn: !isRemapped, pick: .reset))
         // A learnable control with a learned key can be taught another one (the pick belongs to the control, not to the key).
         if canLearn, learnable { out.append(RemapMenuItemSpec(kind: .entry, title: Self.learnAgainTitle, pick: .learnKey)) }
         return out
+    }
+
+    // MARK: The Touch menu (O7d)
+
+    /// The touch settings in force (the standard ones while the mapping carries none).
+    private var touch: TouchSettings { mapping.touch ?? .standard }
+
+    /// Touch (your fingers on the touchpad): the mode, and, only while it is Trackpad (hidden, not greyed, otherwise), the pointer speed, tap to click,
+    /// two-finger scroll and natural scrolling; the note about the controller's own app, and where it is saved.
+    private func touchSpecs() -> [RemapMenuItemSpec] {
+        let t = touch
+        var out = [RemapMenuItemSpec(kind: .header, title: TouchSettings.menuHeader, isEnabled: false)]
+        for m in TouchSettings.Mode.allCases {
+            out.append(RemapMenuItemSpec(kind: .entry, title: m.title, isOn: t.mode == m, pick: .touch(.mode(m))))
+        }
+        if t.mode == .trackpad {
+            out.append(RemapMenuItemSpec(kind: .separator))
+            out.append(RemapMenuItemSpec(kind: .submenu, title: "Pointer speed", isOn: false, detail: .text(t.speed.title), children:
+                TouchSettings.Speed.allCases.map { RemapMenuItemSpec(kind: .entry, title: $0.title, isOn: t.speed == $0, pick: .touch(.speed($0))) }))
+            out.append(RemapMenuItemSpec(kind: .entry, title: "Tap to click", isOn: t.tapToClick, pick: .touch(.tapToClick(!t.tapToClick))))
+            out.append(RemapMenuItemSpec(kind: .entry, title: "Two-finger scroll", isOn: t.twoFingerScroll, pick: .touch(.twoFingerScroll(!t.twoFingerScroll))))
+            out.append(RemapMenuItemSpec(kind: .submenu, title: "Natural scrolling", isOn: false, detail: .text(t.natural.title), children:
+                TouchSettings.NaturalChoice.allCases.map { RemapMenuItemSpec(kind: .entry, title: $0.title, isOn: t.natural == $0, pick: .touch(.natural($0))) }))
+            if !keysAllowed { out.append(RemapMenuItemSpec(kind: .warning, title: RemapMenuModel.permissionWarning, isEnabled: false)) }
+        }
+        out.append(RemapMenuItemSpec(kind: .separator))
+        out.append(RemapMenuItemSpec(kind: .footer, title: Self.touchNote(setting: touchSetting, app: vendorApp, profile: profileName), isEnabled: false))
+        return out
+    }
+
+    /// "Needs "Mobile Settings" on in SCUF's app. Saved in this profile (WoW)."
+    static func touchNote(setting: String?, app: String?, profile: String?) -> String {
+        var words: [String] = []
+        if let setting { words.append("Needs \"\(setting)\" on in \(app ?? "the controller's own app").") }
+        words.append(profile.map { "Saved in this profile (\($0))." } ?? "Saved in this profile.")
+        return words.joined(separator: " ")
     }
 }

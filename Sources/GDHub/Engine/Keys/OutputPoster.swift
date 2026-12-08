@@ -30,6 +30,8 @@ enum PostedOutput: Hashable, Sendable {
 /// Why everything held was let go (for the log; the poster does the same for each, except `permissionLost`, which cannot post a key-up).
 enum ReleaseReason: String, Sendable {
     case controllerGone, sleep, mappingChanged, holdEnded, engineStopped, guiInFront, editing, permissionLost, crashReplay
+    /// A Developer run began: it owns the keyboard, the mouse and the pad, so even the trackpad lets go.
+    case developerRun
     /// The way keys go out changed (the driver's keyboard and mouse came up or went): what was held on the old way is let go there.
     case pathChanged
 }
@@ -90,7 +92,10 @@ struct OutputPostingStatus: Equatable, Sendable {
 ///   keyboard and mouse need no permission** (docs/plans/driver-keyboard-mouse-plan.md): while they are up, everything goes out through them
 ///   (`DriverHIDSink`), and a missing or lost permission changes nothing. Each held output remembers the way it went down on, and its release
 ///   goes the same way; when the way changes, what was held on the old one is let go there first.
-/// - **Nothing is posted while GDHub is in front, or while the app's editing level is set**; either coming on lets go of everything held.
+/// - **Nothing is posted while GDHub is in front, or while the app's editing level is set**; either coming on lets go of everything held. **The one
+///   exception is the trackpad** (`PostingRule.trackpad`, O7d): a pointing device the owner uses on GDHub's own window and while Mapping or Profiles is
+///   open, as a real mouse is. The trackpad is held back only by "no way out", the engine stopping and a Developer run (`setDeveloperRun`); GDHub
+///   coming to the front and the editing level letting go leave its held click alone.
 /// - **Everything held is let go** (a key-up or button-up each) on `releaseAll`: the controller going away, sleep, a new mapping, the hold
 ///   ending, the engine stopping. The journal (`HeldJournalStoring`) is written before a key goes down, and replayed at the next `start()`.
 /// - A held mouse button makes pointer moves drags. The wheel repeats while held (after 300 ms, every 80 ms). A stick moving the pointer
@@ -145,6 +150,8 @@ final class OutputPoster: OutputPosting, @unchecked Sendable {
     private var needed = false
     private var guiFront = false
     private var editing = false
+    /// A Developer run is open (the app says so with a level of its own, `EngineCommand.setDeveloperRun`): it holds the trackpad back too.
+    private var developerRun = false
     private var stopped = false
     private var sources: [String: PostedOutput] = [:]
     private var refs: [PostedOutput: Int] = [:]                 // key and mouse outputs that are down, and how many sources hold each
@@ -169,7 +176,27 @@ final class OutputPoster: OutputPosting, @unchecked Sendable {
     /// A key-up can go out on `route`: always through the driver, as an event only with the permission.
     private func canSend(on route: OutputRoute) -> Bool { route == .driver || allowed }
 
-    private var canPost: Bool { currentRoute != nil && !guiFront && !editing && !stopped }
+    /// Which gates hold an output back. One rule for each kind of output, here and nowhere else (`mayPost(_:)`).
+    enum PostingRule {
+        /// Keys, a control's mouse button or wheel, a stick's pointer, a half's own pick: a way out, not stopped, GDHub not in front, no editing level.
+        case keys
+        /// The touchpad as a trackpad (O7d): a way out, not stopped, no Developer run. It works with GDHub in front and while Mapping or Profiles is open.
+        case trackpad
+    }
+
+    private func mayPost(_ rule: PostingRule) -> Bool {
+        guard currentRoute != nil, !stopped else { return false }
+        switch rule {
+        case .keys: return !guiFront && !editing
+        case .trackpad: return !developerRun
+        }
+    }
+
+    private var canPost: Bool { mayPost(.keys) }
+
+    /// The rule a held source falls under: the trackpad's own clicks, else keys.
+    private static func rule(ofSource source: String) -> PostingRule { isTrackpadSource(source) ? .trackpad : .keys }
+    private static func isTrackpadSource(_ source: String) -> Bool { source == trackpadClickSource || source == trackpadTapSource }
 
     private func publish() {
         let new = OutputPostingStatus(needed: needed, allowed: allowed, driver: driverUp && driverSink != nil)
@@ -268,6 +295,15 @@ final class OutputPoster: OutputPosting, @unchecked Sendable {
         }
     }
 
+    /// A Developer run is open (or no longer): the trackpad posts nothing while it is, as the keys do, and what it held is let go. Any thread.
+    func setDeveloperRun(_ on: Bool) {
+        queue.async { [self] in
+            guard on != developerRun else { return }
+            developerRun = on
+            if on { performRelease(.developerRun) }
+        }
+    }
+
     // MARK: Presses
 
     func press(source: String, output: PostedOutput, down: Bool) {
@@ -275,7 +311,7 @@ final class OutputPoster: OutputPosting, @unchecked Sendable {
     }
 
     private func hold(_ source: String, _ output: PostedOutput) {
-        guard canPost, sources[source] == nil else { return }           // a press that cannot be sent is forgotten; so is its release
+        guard mayPost(Self.rule(ofSource: source)), sources[source] == nil else { return }           // a press that cannot be sent is forgotten; so is its release
         sources[source] = output
         switch output {
         case .wheel(let step):
@@ -356,7 +392,12 @@ final class OutputPoster: OutputPosting, @unchecked Sendable {
         // A running test script (`runTestInput`) stops when the Mac sleeps, the engine stops or the permission goes; a new mapping or a controller
         // that goes away does not touch it (it does not use the controller).
         if reason == .sleep || reason == .engineStopped || reason == .permissionLost { testGeneration += 1 }
-        let held = Array(refs.keys)
+        // GDHub coming to the front and the editing level are gates of keys; the trackpad's click stays held through them (`PostingRule.trackpad`).
+        let keepsTrackpad = reason == .guiInFront || reason == .editing
+        let kept = keepsTrackpad ? sources.filter { Self.isTrackpadSource($0.key) } : [:]
+        var keptRefs: [PostedOutput: Int] = [:]
+        for (_, o) in kept { keptRefs[o, default: 0] += 1 }
+        let held = refs.keys.filter { keptRefs[$0] == nil }
         let heldRoutes = routes
         let heldWheels = !wheelTimers.isEmpty
         if !held.isEmpty || !sources.isEmpty || heldWheels {
@@ -364,9 +405,9 @@ final class OutputPoster: OutputPosting, @unchecked Sendable {
         }
         for (_, t) in wheelTimers { t.cancel() }
         wheelTimers.removeAll()
-        sources.removeAll()
-        refs.removeAll()
-        routes.removeAll()
+        sources = kept
+        refs = keptRefs
+        routes = routes.filter { keptRefs[$0.key] != nil }
         for output in Self.releaseOrder(held) {
             let route = heldRoutes[output] ?? .events
             // Without the permission an event's key-up cannot be posted; the driver's devices need none.
@@ -592,6 +633,46 @@ final class OutputPoster: OutputPosting, @unchecked Sendable {
             }
             first.action()
             self.runTestSteps(steps.dropFirst(), generation: generation, done: done, completion: completion)
+        }
+    }
+}
+
+// MARK: - The touchpad as a trackpad (docs/plans/omega-plan.md, O7d)
+
+/// The trackpad's mouse output goes the same way out as every other key and mouse output (the driver's mouse, or events with macOS's permission), under
+/// its own rule (`PostingRule.trackpad`): it works with GDHub in front and while Mapping or Profiles is open, and posts nothing with no way out, with the
+/// engine stopped, or in a Developer run. A click held is a source like a control's, so a pointer move while it is down is a drag, and it is let go
+/// with the rest (`releaseAll`) but not by GDHub coming to the front or the editing level.
+extension OutputPoster: TrackpadPosting {
+    /// The source names of the trackpad's clicks (a press of the pad, and a tap).
+    static let trackpadClickSource = "touchpad.trackpad.click"
+    static let trackpadTapSource = "touchpad.trackpad.tap"
+
+    func trackpadMove(dx: Int, dy: Int) {
+        queue.async { [self] in
+            guard dx != 0 || dy != 0, mayPost(.trackpad) else { return }
+            let now = clock()
+            if displays.isEmpty || now &- displaysAt > 1_000_000_000 { displays = sink.displayBounds(); displaysAt = now }
+            movePointer(dx: dx, dy: dy)
+        }
+    }
+
+    func trackpadButton(_ button: MouseButton, down: Bool) {
+        press(source: Self.trackpadClickSource, output: .mouse(button), down: down)
+    }
+
+    func trackpadTap(_ button: MouseButton) {
+        queue.async { [self] in
+            guard mayPost(.trackpad), sources[Self.trackpadTapSource] == nil else { return }
+            hold(Self.trackpadTapSource, .mouse(button))
+            scheduler.after(TrackpadTuning.tapHoldNs) { [weak self] in self?.release(Self.trackpadTapSource) }
+        }
+    }
+
+    func trackpadScroll(dx: Int, dy: Int, phase: ScrollPhase) {
+        queue.async { [self] in
+            guard mayPost(.trackpad) else { return }
+            routeSink.scroll(contentDX: dx, contentDY: dy, phase: phase)
         }
     }
 }

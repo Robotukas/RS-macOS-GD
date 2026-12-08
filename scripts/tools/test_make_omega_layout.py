@@ -34,12 +34,12 @@ class MakeOmegaLayoutTests(unittest.TestCase):
         self.assertEqual(src["labelGutters"]["front"]["right"], 0.24)
         self.assertEqual(src["labelGutters"]["front"]["left"], 0.24)
 
-    def test_thirty_three_controls_the_omegas_device_and_no_lights(self):
+    def test_thirty_four_controls_the_omegas_device_and_no_lights(self):
         _, out = from_fixture()
         self.assertEqual(out["device"], "SCUF Omega")
         self.assertEqual(out["usb"], {"vendorId": "0x1b1c", "productId": "0x3a29"})
-        self.assertEqual(len(out["controls"]), 33)
-        self.assertEqual(len({c["id"] for c in out["controls"]}), 33)
+        self.assertEqual(len(out["controls"]), 34)
+        self.assertEqual(len({c["id"] for c in out["controls"]}), 34)
         self.assertNotIn("lights", out)
         self.assertEqual({v["file"] for v in out["images"].values()},
                          {"omega-front.png", "omega-back.png", "omega-side-left.png", "omega-side-right.png"})
@@ -50,7 +50,7 @@ class MakeOmegaLayoutTests(unittest.TestCase):
         env = {c["id"]: c for c in src["controls"]}
         om = {c["id"]: c for c in out["controls"]}
         for cid, c in om.items():
-            if cid.startswith("touchpad"):
+            if cid.startswith("touch"):
                 continue
             for k in ("order", "radius", "labelX", "labelY", "labelAnchor", "kind"):
                 self.assertEqual(c.get(k), env[cid].get(k), cid + " " + k)
@@ -86,7 +86,7 @@ class MakeOmegaLayoutTests(unittest.TestCase):
     def test_the_touchpad_has_a_rectangle_zone_for_each_click_after_the_last_order(self):
         _, out = from_fixture()
         om = {c["id"]: c for c in out["controls"]}
-        last = max(c["order"] for c in out["controls"] if not c["id"].startswith("touchpad"))
+        last = max(c["order"] for c in out["controls"] if not c["id"].startswith("touch"))
         left, right = om["touchpad_left"], om["touchpad_right"]
         self.assertEqual((left["label"], right["label"]), ("Touchpad left", "Touchpad right"))
         self.assertEqual((left["order"], right["order"]), (last + 1, last + 2))
@@ -96,6 +96,16 @@ class MakeOmegaLayoutTests(unittest.TestCase):
         l, r = left["zone"], right["zone"]
         self.assertAlmostEqual(l["cx"] + l["w"] / 2, r["cx"] - r["w"] / 2, places=4)
         self.assertEqual((l["cy"], l["h"]), (r["cy"], r["h"]))
+
+    def test_the_touch_control_sits_in_the_middle_of_the_pad_with_its_label_there_and_the_last_order(self):
+        _, out = from_fixture()
+        om = {c["id"]: c for c in out["controls"]}
+        t, l, r = om["touch"], om["touchpad_left"], om["touchpad_right"]
+        self.assertEqual((t["label"], t["kind"], t["view"]), ("Touch", "button", "front"))
+        self.assertEqual(t["order"], r["order"] + 1)
+        self.assertAlmostEqual(t["x"], (l["x"] + r["x"]) / 2, places=3)
+        self.assertEqual((t["labelX"], t["labelY"], t["labelAnchor"]), (t["x"], t["y"], "center"))
+        self.assertAlmostEqual(t["zone"]["cx"], l["zone"]["cx"] + l["zone"]["w"] / 2, places=3, msg="on the line where the halves meet")
 
     def test_the_committed_file_is_what_the_script_makes_from_the_fixture_apart_from_zone_details(self):
         # The owner's file may differ a little from the fixture (two zones were nudged), so only what does not depend on it is compared.

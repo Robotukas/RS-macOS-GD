@@ -225,6 +225,7 @@ final class AppModel: ObservableObject {
                 DispatchQueue.main.async {
                     MainActor.assumeIsolated {
                         remote?.setEditing((envision?.modeGate.editingLevel ?? false) || others.contains { $0.editingLevel })
+                        remote?.setDeveloperRun((envision?.modeGate.devOn ?? false) || others.contains { $0.developerOn })
                     }
                 }
             }

@@ -37,6 +37,10 @@ final class EngineIsolationTests: XCTestCase {
                     "Mapping/DeviceFiles.swift", "Devices/ControlChannelSenders.swift",
                     // docs/plans/omega-plan.md O7b: the keys learned for a controller's learnable controls (the engine reads and watches the file)
                     "Mapping/LearnedKeys.swift",
+                    // docs/plans/omega-plan.md O7d: the touch settings of a profile (the engine reads them) and the touchpad's report layout
+                    "Mapping/TouchSettings.swift", "Devices/Input/TouchReport.swift",
+                    // docs/plans/omega-plan.md O7d: what a controller's touchpad does per profile (the composer hands it to the engine)
+                    "Mapping/TouchSettings.swift",
                 ] + Self.controllerFiles {
             urls.append(root.appendingPathComponent(rel))
         }

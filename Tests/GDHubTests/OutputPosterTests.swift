@@ -11,12 +11,14 @@ final class RecordingEventSink: OutputEventSink, @unchecked Sendable {
         case mouse(MouseButton, Bool)
         case move(Int, Int, Int, Int, MouseButton?)         // x, y, dx, dy
         case scroll(Int)
+        case smooth(Int, Int, ScrollPhase)                  // the page's dx, dy in pixels, and the phase (the trackpad's scroll)
         var description: String {
             switch self {
             case .key(let k, let d): return "\(k) \(d ? "down" : "up")"
             case .mouse(let b, let d): return "\(b.rawValue) \(d ? "down" : "up")"
             case .move(let x, let y, let dx, let dy, let b): return "move to \(x),\(y) by \(dx),\(dy)\(b.map { " dragging \($0.rawValue)" } ?? "")"
             case .scroll(let n): return "scroll \(n)"
+            case .smooth(let dx, let dy, let p): return "smooth scroll \(dx),\(dy) \(p.rawValue)"
             }
         }
     }
@@ -33,6 +35,7 @@ final class RecordingEventSink: OutputEventSink, @unchecked Sendable {
         log.update { $0.append(.move(Int(p.x), Int(p.y), dx, dy, dragging)) }
     }
     func scroll(lines: Int) { log.update { $0.append(.scroll(lines)) } }
+    func scroll(contentDX: Int, contentDY: Int, phase: ScrollPhase) { log.update { $0.append(.smooth(contentDX, contentDY, phase)) } }
     func pointerLocation() -> CGPoint { location }
     func displayBounds() -> [CGRect] { displays }
 }

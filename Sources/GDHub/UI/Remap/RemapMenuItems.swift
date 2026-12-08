@@ -10,6 +10,8 @@ enum RemapPick: Equatable {
     case chooseKey
     /// "Learn its key…" (a controller's learnable control, docs/plans/omega-plan.md O7b): wait for the key the control sends and keep it.
     case learnKey
+    /// A pick of the Touch menu (docs/plans/omega-plan.md, O7d): what the touchpad's touch does, saved in the profile.
+    case touch(TouchChoice)
 }
 
 /// One row of the native Mapping menu, in the order it is shown. Pure: `RemapMenuModel.itemSpecs` makes the list and

@@ -45,6 +45,8 @@ final class EngineService: @unchecked Sendable {
     /// file; its Default is its factory mapping until the owner makes a profile), and the switcher that follows the game in front for it (V3-Q8).
     private let omegaProfiles: EngineProfiles?
     private let omegaSwitcher: ProfileSwitcher?
+    /// The app's Developer-run level (`EngineCommand.setDeveloperRun`), apart from the editing level: it alone holds the trackpad back (O7d).
+    private let developerRunLevel = EditingLevel(key: "developerRun")
     private let omegaSwitchQueue = DispatchQueue(label: "com.interlinked.gdhub.switcher.omega", qos: .userInitiated)
     /// docs/plans/omega-plan.md V3.3, O3b: the Omega's key silence (a G-key's digit is switched off only while its profile maps that G-key), its G-key
     /// sources, and, for a controller of that kind that `disabledDevices` names, the one clear of what a crashed engine left.
@@ -191,6 +193,11 @@ final class EngineService: @unchecked Sendable {
                 if router.isActive { router.step(frame) }
                 engineCore.sink.submit(frame: frame, mapping: engineCore.mapping, revision: engineCore.mappingRevision, tK: t, tC: t)
             }
+            // O7d: the touchpad as a trackpad: its mouse output goes through the poster (its gates, its permission rules), never while a Developer
+            // pad trial runs, and what it does is the Omega's active profile's (pushed whenever the composed mapping changes).
+            parts.pad.trackpad = TrackpadDriver(poster: outputPoster)
+            parts.pad.trackpadSuspended = { [engineCore] in engineCore.padTrialActive }
+            parts.pad.setTouchPlan(TouchPlan(mapping: own.composed(), halves: omegaPlan.touchControls))
             omega = parts
             let sources = GKeySources.derive(from: omegaPlan)
             omegaGKeySources = sources
@@ -274,6 +281,7 @@ final class EngineService: @unchecked Sendable {
                                                                                       testProfiles: profiles, selecting: switcher,
                                                                                       padTrials: padTrial, interfaces: omega?.leases, inputMirrors: omega?.mirrors,
                                                                                       deviceSelecting: deviceSelectors,
+                                                                                      developerRun: developerRunLevel,
                                                                                       keyProbes: keyProbeTargets.isEmpty ? nil
                                                                                           : EngineKeyMuteProbe(targets: keyProbeTargets,
                                                                                                                held: { keyProbeTargets.values.contains { $0.keyMute.isHeld } })))
@@ -406,6 +414,7 @@ final class EngineService: @unchecked Sendable {
         // K: the poster reads the permission and lets go of what the last run left held; GDHub in front and the editing level stop it.
         poster.start()
         switcher.editing.addObserver { [poster] on in poster.setEditing(on) }
+        developerRunLevel.addObserver { [poster] on in poster.setDeveloperRun(on) }       // O7d: the trackpad is held back by this one, not by the editing level
         // The key silence begins before the readers can open (a reader that opens first would arm it before it runs): it writes nothing until both
         // readers are open and receiving, and clears a mapping a crashed engine left.
         if let omegaProfiles {
@@ -446,6 +455,10 @@ final class EngineService: @unchecked Sendable {
                 self.omegaKeyMute?.setBound(KeyMute.usages(for: composed, sources: gSources, learned: plan.controlUsages),
                                             owning: Set(plan.usages.map(KeyMute.learnedUsage)))
                 self.vhidQueue.async { self.refreshDeviceStatus() }                  // the page's chip names the profile in force
+                if let omega = self.omega {
+                    let plan = TouchPlan(mapping: composed, halves: omega.description.touchControls)
+                    self.vhidQueue.async { omega.pad.setTouchPlan(plan) }          // O7d: what the touchpad does under the profile in force
+                }
                 if first.update({ f in defer { f = false }; return f }) { return }
                 self.vhidQueue.async { self.applyOmegaMapping() }
             }

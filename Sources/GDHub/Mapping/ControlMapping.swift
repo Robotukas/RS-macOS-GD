@@ -222,6 +222,15 @@ struct ControlMapping: Equatable {
     /// the touchpad's halves send the pad's touchpad click): id -> output. A pick equal to it is no remap (`setOutput` drops it), "As the controller
     /// sends it" is the absence of a pick. Never stored in a file: the composer sets it from the controller's description. Empty for the Envision.
     var ownDefaults: [String: ControlOutput] = [:]
+    /// What the controller's touchpad does under the profile in force (docs/plans/omega-plan.md, O7d); nil for a controller without a touchpad (the
+    /// Envision). Never stored in a file: the composer sets it from the profile.
+    var touch: TouchSettings?
+
+    /// The touchpad half `id` is a trackpad's click now: Trackpad mode, and the half has no pick of its own ("As the controller sends it" is then a
+    /// left click, or a right click with two fingers on the pad). A half with a pick does that pick, in any mode.
+    func isTrackpadClick(_ id: String) -> Bool {
+        touch?.mode == .trackpad && ownDefaults[id] != nil && outputs[id] == nil
+    }
 
     /// Factory layout of the SCUF Envision Pro as learned on real hardware (docs/protocol).
     static var `default`: ControlMapping {

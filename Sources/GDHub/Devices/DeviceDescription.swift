@@ -188,6 +188,9 @@ struct DeviceDescription: Codable, Equatable, Sendable {
     /// The half of the touchpad `control` is, or nil.
     func touchHalf(of control: String) -> TouchLayout.Half? { touchLayout?.click.halves.first { $0.control == control } }
 
+    /// The control of the drawing that opens the Touch menu (what the touch does, O7d), or nil.
+    var touchMenuControl: String? { touchLayout?.menuControl }
+
     /// The controls of the touchpad's halves, left to right (empty without a touchpad).
     var touchControls: [String] { touchLayout?.halfControls ?? [] }
 

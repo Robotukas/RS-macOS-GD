@@ -9,7 +9,7 @@ space reset to 0.24 (the fixture carries an accidental 0.8455). Writes only the 
 What is kept from the Envision's layout, id by id: the view columns, the label gutters and columns, the font settings, and for each
 control the kind, the order, the radius, the label's place and the zone's shape and size. What is the Omega's own: the device name and
 USB ids (no serial), the four pictures, each control's name and its place on the Omega's pictures (read off docs/layout/omega/*.png and
-SCUF's numbered callouts), the zone re-centred there, and two new controls, the touchpad's left and right click. No lights.
+SCUF's numbered callouts), the zone re-centred there, and three new controls, the touchpad's left and right click and its Touch label. No lights.
 
 Usage: python3 -I scripts/tools/make-omega-layout.py [--owner FILE] [--fixture FILE] [--out FILE]
 """
@@ -54,6 +54,10 @@ TOUCHPAD = {
     "touchpad_right": ("Touchpad right", 336, 436, 0.67),
 }
 TOUCHPAD_TOP, TOUCHPAD_BOTTOM, TOUCHPAD_LABEL_Y = 46, 152, -0.095
+
+# The "Touch" control (docs/plans/omega-plan.md O7d, mockup E v2): not a button, the label that says what the touchpad's touch does (Trackpad,
+# PlayStation touchpad, Off) and opens its menu. It sits in the middle of the pad, with a small zone of its own over the halves' and its label there.
+TOUCH = ("touch", "Touch", 336, 99, 40, 26)     # id, name, centre x px, centre y px, zone width px, zone height px (of the 670 x 480 front picture)
 
 # Fields of a control copied as they are from the Envision's layout.
 COPIED = ("kind", "order", "radius", "shape", "labelDx", "labelDy", "labelSide", "labelX", "labelY", "labelAnchor")
@@ -139,6 +143,15 @@ def build(src):
                      "w": round((x1 - x0) / w, 6), "h": round((TOUCHPAD_BOTTOM - TOUCHPAD_TOP) / w, 6),
                      "rot": 0},
         })
+    tid, tname, tx, ty, tw, th = TOUCH
+    w, h = SIZE["front"]
+    controls.append({
+        "id": tid, "label": tname, "kind": "button", "order": order + len(TOUCHPAD) + 1, "view": "front",
+        "x": round(tx / w, 4), "y": round(ty / h, 4),
+        "labelX": round(tx / w, 4), "labelY": round(ty / h, 4), "labelAnchor": "center",
+        "zone": {"shape": "rect", "cx": round(tx / w, 6), "cy": round(ty / h, 6),
+                 "w": round(tw / w, 6), "h": round(th / w, 6), "rot": 0},
+    })
     controls.sort(key=lambda c: c["order"])
     out = {
         "device": "SCUF Omega",
@@ -153,7 +166,7 @@ def build(src):
         "note": "x,y are fractions of the view image. The pictures are SCUF's quick-start guide pictures of the Omega, cleaned "
                 "(docs/layout/omega); where each control sits was read off them. Label places, zone shapes and sizes, the label "
                 "space and the arrangement of the views are the Envision's, id by id (scripts/tools/make-omega-layout.py). "
-                "The touchpad has one zone for each of its clicks.",
+                "The touchpad has one zone for each of its clicks, and a Touch label in its middle.",
         "controls": controls,
     }
     for key in ("labelColumns", "labelGutters", "labelFont", "viewColumns"):

@@ -43,6 +43,9 @@ final class OutputRouter {
 
     /// True when the mapping has any key, mouse, wheel or stick output: the frame path calls `step` only then.
     private(set) var isActive = false
+    /// The mapping's touchpad is a trackpad (`TouchSettings.Mode.trackpad`, O7d): it posts mouse output of its own, outside the frame path, so the
+    /// poster is needed (its permission watched) though no control sends a key.
+    private(set) var trackpadNeeded = false
 
     init(poster: OutputPosting) { self.poster = poster }
 
@@ -76,10 +79,11 @@ final class OutputRouter {
             }
         }
         isActive = !entries.isEmpty || !sticks.isEmpty
+        trackpadNeeded = m.touch?.mode == .trackpad
         resetState()
         poster.pointerInput.clear()
-        if hadPlan || isActive { poster.releaseAll(.mappingChanged, wait: false) }
-        poster.setNeeded(isActive)
+        if hadPlan || isActive || trackpadNeeded { poster.releaseAll(.mappingChanged, wait: false) }
+        poster.setNeeded(isActive || trackpadNeeded)
     }
 
     /// The controller went away, or the hold ended, or the Mac slept: what the router thinks is down is not, and the controls held now must

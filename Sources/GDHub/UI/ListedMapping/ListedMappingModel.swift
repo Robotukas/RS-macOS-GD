@@ -435,12 +435,16 @@ extension ListedMappingModel: RemapHosting {
                                         keysAllowed: keysNeedNoPermission, recentKeys: recentKeys)
         menu.learnable = description.learnableGroup(of: control.id) != nil
         menu.touchHalf = description.touchHalf(of: control.id)?.word
+        menu.profileName = activeProfile.name
+        menu.touchSetting = description.touchLayout?.setting
+        menu.vendorApp = description.vendorApp
         menu.canLearn = canLearn
         return menu.itemSpecs()
     }
 
     /// What a label or a drawn button shows and says now.
     func label(for control: ControlLayout.Control) -> RemapLabel {
+        if case .touch? = roles.role(of: control.id) { return touchLabel(for: control) }
         var label = RemapLabel(label: control.label, id: control.id, mapping: mapping, mode: isRemapping ? .mapping : .live, kind: control.kind,
                                names: names, ownFunction: roles.ownFunctionKeys)
         if case .note(let note)? = roles.role(of: control.id) { label.tooltip = note.tooltip }
@@ -448,11 +452,49 @@ extension ListedMappingModel: RemapHosting {
             // A half of the touchpad until it is mapped: what it sends, where the finger decides it, and what has to be on in the controller's app.
             var words = "\(control.label) sends: its own click"
             if case .pad(let p) = mapping.defaultOutput(control.id) { words = "\(control.label) sends: the \(names.menu(p).lowercased())" }
+            // In Trackpad mode the click of a half that is not mapped is the trackpad's (O7d): a left click, a right click with two fingers on the pad.
+            if mapping.isTrackpadClick(control.id) { words = "\(control.label) sends: \(TouchSettings.trackpadClickTooltip)" }
             words += " (as the controller sends it; a click with your finger on the \(half.word) half)."
             if let setting = touch.setting { words += " Needs \"\(setting)\" on in \(description.vendorApp ?? "the controller's own app")." }
             label.tooltip = words
         }
         return label
+    }
+}
+
+// MARK: The Touch label and its menu (O7d)
+
+extension ListedMappingModel {
+    /// The touch settings of the active profile (the standard ones while the mapping carries none).
+    var touchSettings: TouchSettings { mapping.touch ?? .standard }
+
+    /// The active profile of this controller's view of the library (its Default, made in memory, while it owns none).
+    var activeProfile: Profile { profiles.active(id: activeProfileID) }
+
+    /// The Touch label: its name and the mode as a symbol (⌖ Trackpad, ▭ PlayStation touchpad, ⊘ Off), the words in the tooltip. It is never "remapped":
+    /// the mode is a setting of the profile, not a pick.
+    func touchLabel(for control: ControlLayout.Control) -> RemapLabel {
+        let mode = touchSettings.mode
+        var label = RemapLabel(label: "\(control.label) \(mode.symbol)", id: control.id, mapping: ControlMapping(), mode: isRemapping ? .mapping : .live, kind: control.kind,
+                               names: names)
+        label.tooltip = "\(control.label): \(mode.name) (\(mode.tooltipWords))."
+        return label
+    }
+
+    /// A pick of the Touch menu: saved into the active profile (the engine applies it at once). A mode or setting equal to the standard one clears the
+    /// stored field, so a profile that went back to Trackpad is the profile it was.
+    /// Choosing Trackpad is the deliberate act that makes GDHub send mouse events: while macOS has not been told it may, the pick asks it now (the
+    /// presenter does; never at launch), as a key pick does.
+    func touchPickAsksPermission(_ choice: TouchChoice) -> Bool { choice == .mode(.trackpad) && !keysNeedNoPermission }
+
+    func setTouch(_ choice: TouchChoice) {
+        guard !displayOnly, description.touchLayout != nil else { return }
+        learnHint = nil
+        _ = editProfiles { file in
+            let active = self.activeID(in: file)
+            guard let profile = file.profile(id: active) else { return false }
+            return file.setTouch(choice.applied(to: profile.touchSettings), for: active)
+        }
     }
 }
 

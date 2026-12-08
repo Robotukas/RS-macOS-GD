@@ -66,6 +66,21 @@ final class EngineControllerRemote: ControllerRemote, @unchecked Sendable {
     /// The link is up again (a reconnect, or a new engine): the level the engine held for the old connection is gone, so it is asked for again.
     func editingAgain() {
         if editing.get() { sendEditing(true) }
+        if developerRun.get() { sendDeveloperRun(true) }
+    }
+
+    /// A Developer run is open (or no longer), apart from the editing level (O7d): the engine's touchpad-as-trackpad works while Mapping is open and
+    /// with GDHub in front, but not in a Developer run. Sent only when it changed.
+    private let developerRun = Locked(false)
+    func setDeveloperRun(_ on: Bool) {
+        guard developerRun.update({ let changed = $0 != on; $0 = on; return changed }) else { return }
+        sendDeveloperRun(on)
+    }
+
+    private func sendDeveloperRun(_ on: Bool) {
+        link.send(.setDeveloperRun(on: on)) { reply in
+            if !reply.ok { Self.log.notice("link: developer-run level not taken: \(reply.error ?? "?", privacy: .public)") }
+        }
     }
 
     private func sendEditing(_ on: Bool) {

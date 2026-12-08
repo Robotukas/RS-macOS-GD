@@ -14,10 +14,17 @@ protocol OutputEventSink: AnyObject {
     func movePointer(to location: CGPoint, dx: Int, dy: Int, dragging: MouseButton?)
     /// The wheel turns `lines` lines; positive is up.
     func scroll(lines: Int)
+    /// A smooth scroll (the touchpad as a trackpad, docs/plans/omega-plan.md O7d): the page moves by (`contentDX`, `contentDY`) pixels, positive
+    /// right and down, in the `phase` of the gesture. A sink that cannot post it does nothing (the default).
+    func scroll(contentDX: Int, contentDY: Int, phase: ScrollPhase)
     /// Where the pointer is now.
     func pointerLocation() -> CGPoint
     /// The displays' rectangles, in the same coordinates (top-left origin).
     func displayBounds() -> [CGRect]
+}
+
+extension OutputEventSink {
+    func scroll(contentDX: Int, contentDY: Int, phase: ScrollPhase) {}
 }
 
 /// The system's answer to "may this process post keyboard and mouse events" (`CGPreflightPostEventAccess`). Never asks the owner.

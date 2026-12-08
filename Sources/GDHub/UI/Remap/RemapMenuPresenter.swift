@@ -196,6 +196,10 @@ protocol RemapHosting: AnyObject {
     func resetOutput(for id: String)
     /// "Learn its key…" was chosen for `id` (only a controller with learnable controls offers it).
     func learnKey(for id: String)
+    /// A pick of the Touch menu (only a controller with a touchpad has one).
+    func setTouch(_ choice: TouchChoice)
+    /// The pick sends mouse events and macOS has not been told it may.
+    func touchPickAsksPermission(_ choice: TouchChoice) -> Bool
     /// The rows of the menu for `control`; nil: no menu (the control is not on the layout).
     func menuSpecs(for control: ControlLayout.Control, recentKeys: [KeyChord]) -> [RemapMenuItemSpec]?
 }
@@ -203,6 +207,8 @@ protocol RemapHosting: AnyObject {
 extension RemapHosting {
     /// The Envision's menu has no such row.
     func learnKey(for id: String) {}
+    func setTouch(_ choice: TouchChoice) {}
+    func touchPickAsksPermission(_ choice: TouchChoice) -> Bool { false }
 }
 
 extension EnvisionProDevice: RemapHosting {
@@ -297,6 +303,9 @@ final class RemapMenuPresenter: ObservableObject {
             case .output(let output): Self.apply(output, for: controlID, on: device)
             case .reset: device.resetOutput(for: controlID)
             case .learnKey: DispatchQueue.main.async { [weak device] in device?.learnKey(for: controlID) }     // after the menu has closed
+            case .touch(let choice):
+                if device.touchPickAsksPermission(choice) { PostEventPermission.request() }
+                device.setTouch(choice)
             case .chooseKey:
                 // After the menu has closed: a window opened inside the menu's own tracking would be stuck behind it.
                 DispatchQueue.main.async { [weak self, weak device, weak anchor] in

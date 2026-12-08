@@ -16,6 +16,9 @@ struct ListedControlRoles: Equatable {
         case mappable
         case stick
         case note(Note)
+        /// The control that stands for what the touchpad's touch does as a whole (docs/plans/omega-plan.md, O7d): a click on it opens the Touch
+        /// menu (a mode and its settings, saved in the profile), not a menu of picks. The description names it (`touchMenuControl`).
+        case touch
     }
 
     struct Note: Equatable {
@@ -70,6 +73,7 @@ struct ListedControlRoles: Equatable {
 
         var out: [String: Role] = [:]
         for c in layout.controls {
+            if c.id == description.touchMenuControl { out[c.id] = .touch; continue }
             if ControlMapping.stickIDs.contains(c.id) { out[c.id] = .stick; continue }
             if own.contains(c.id) || learnedControls.contains(c.id) { out[c.id] = .mappable; continue }
             if let group = description.learnableGroup(of: c.id) {

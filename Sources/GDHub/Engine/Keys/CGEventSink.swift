@@ -129,6 +129,26 @@ final class CGEventSink: OutputEventSink {
         tagged(CGEvent(scrollWheelEvent2Source: source, units: .line, wheelCount: 1, wheel1: Int32(lines), wheel2: 0, wheel3: 0))
     }
 
+    /// The raw field of the scroll phase (`kCGScrollWheelEventScrollPhase`) and its values (`CGScrollPhase`): a gesture's began, changed and ended
+    /// are what a trackpad's events carry, and what makes an app treat the scroll as a gesture rather than a wheel's notches.
+    static let scrollPhaseField: UInt32 = 99
+    static func scrollPhaseValue(_ phase: ScrollPhase) -> Int64 {
+        switch phase {
+        case .began: return 1
+        case .changed: return 2
+        case .ended: return 4
+        }
+    }
+
+    /// A pixel scroll, continuous (as a trackpad's), with the phase of its gesture. The page's directions: positive Y down, positive X right.
+    func scroll(contentDX: Int, contentDY: Int, phase: ScrollPhase) {
+        guard let e = CGEvent(scrollWheelEvent2Source: source, units: .pixel, wheelCount: 2, wheel1: Int32(clamping: contentDY),
+                              wheel2: Int32(clamping: contentDX), wheel3: 0) else { return }
+        e.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
+        if let field = CGEventField(rawValue: Self.scrollPhaseField) { e.setIntegerValueField(field, value: Self.scrollPhaseValue(phase)) }
+        tagged(e)
+    }
+
     func pointerLocation() -> CGPoint { location() }
     func displayBounds() -> [CGRect] { displays() }
 }

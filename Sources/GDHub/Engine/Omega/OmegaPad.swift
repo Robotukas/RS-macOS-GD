@@ -20,6 +20,12 @@ import os
 ///   click change is activity, nothing reaches the pad unless both readers are open, the Xbox stream is live and this device drives, and every
 ///   way the G-keys are let go of lets go of the fingers and the click. A finger alone is never activity (a thumb resting on the pad takes nothing
 ///   over). The mirror sees both whoever drives.
+/// - **The touchpad as a trackpad** (docs/plans/omega-plan.md, O7d): what the touch does is the active profile's (`TouchPlan`, pushed by the engine
+///   whenever the composed mapping changes). In Trackpad mode (the default) the fingers move the Mac's pointer, a press clicks, two fingers scroll
+///   (`TrackpadDriver`, through the poster, only while this device drives and both readers are open and the Xbox stream is live): the game pad gets
+///   no finger, and a half that has no pick of its own gets no click either (the click is the trackpad's); a half with a pick sends that pick
+///   as before. In PlayStation touchpad mode it is O7c exactly (fingers and the click to the pad). In Off the fingers do nothing and the click is
+///   what it was. The mirror and the arbiter's activity (a click change) see the pad as the receiver reports it, in every mode.
 /// - The G-key bits are cleared when presence leaves active, when the keyboard interface goes away, when this device stops driving, and
 ///   on wake; only a fresh key-list report sets them again.
 /// - A frame reaches the pad (`deliver`) only while the arbiter says this device drives; a controller that does not drive fires no key,
@@ -76,6 +82,11 @@ final class OmegaPad: @unchecked Sendable {
     /// What is in the pad's state (the driver's): the click's frame bits and the fingers.
     private var clickWord: UInt32 = 0
     private var heldTouch = PadTouch.none
+    /// What the active profile makes of the touch (O7d). Until the engine says, the O7c behaviour (fingers and click to the pad).
+    private var touchPlan = TouchPlan.playstation
+    /// The trackpad's output (nil: none, the O7c behaviour whatever the plan says), and a way to hold it back (a Developer pad trial).
+    var trackpad: TrackpadDriver?
+    var trackpadSuspended: () -> Bool = { false }
     private var detector = ControllerActivityDetector()
     private var xinputOpen = false
     private var keyboardOpen = false
@@ -240,6 +251,7 @@ final class OmegaPad: @unchecked Sendable {
     func touch(_ s: TouchSample) {
         guard let layout = touchLayout, touchButtons.count == layout.click.halves.count else { return }
         touchChanges &+= 1
+        let before = observedClickWord
         _ = tracker.step(s, layout: layout)
         let newClick = clickBits(of: tracker.half)
         let newTouch = layout.padTouch(s)
@@ -248,12 +260,44 @@ final class OmegaPad: @unchecked Sendable {
         observedClickWord = newClick
         observedTouch = newTouch
         if let mirrorSink, seen { mirrorSink(mirrorFrame, clock()) }
-        guard xinputOpen, keyboardOpen, presence.status == .active else { droppedTouchChanges &+= 1; return }
-        if newClick != clickWord { arbiter.activity(id) }                 // a click change is activity: the last pressed drives
-        guard gate.drives else { droppedTouchChanges &+= 1; return }
-        guard newClick != clickWord || newTouch != heldTouch else { return }
-        clickWord = newClick
-        heldTouch = newTouch
+        guard xinputOpen, keyboardOpen, presence.status == .active else { droppedTouchChanges &+= 1; trackpad?.reset(); return }
+        let (click, fingers) = delivered()
+        // A click change is activity: the last pressed drives. The pad's own press counts in every mode (a trackpad click is a press too).
+        if (newClick != 0 && before == 0) || click != clickWord { arbiter.activity(id) }
+        guard gate.drives else { droppedTouchChanges &+= 1; trackpad?.reset(); return }
+        if touchPlan.settings.mode == .trackpad, let trackpad, !trackpadSuspended() {
+            let mine = tracker.half.map { !touchPlan.picked($0) } ?? true
+            trackpad.feed(s, atNs: clock(), clickIsTrackpad: mine)
+        } else {
+            trackpad?.reset()
+        }
+        guard click != clickWord || fingers != heldTouch else { return }
+        clickWord = click
+        heldTouch = fingers
+        framesDelivered &+= 1
+        deliver(mergedFrame, clock())
+    }
+
+    /// What the pad is given of the touch now, under the plan: the click's frame bits (a half the trackpad clicks for is not one), and the fingers
+    /// (only in PlayStation touchpad mode).
+    private func delivered() -> (click: UInt32, fingers: PadTouch) {
+        var click = observedClickWord
+        if touchPlan.settings.mode == .trackpad, let half = tracker.half, !touchPlan.picked(half) { click = 0 }
+        return (click, touchPlan.settings.mode == .playstation ? observedTouch : .none)
+    }
+
+    /// The profile says what the touch does now (the engine, on the queue, whenever the composed mapping changes). What the trackpad held is let go,
+    /// and what the pad is given follows the plan at once.
+    func setTouchPlan(_ plan: TouchPlan) {
+        guard plan != touchPlan else { return }
+        touchPlan = plan
+        trackpad?.configure(plan.settings)
+        trackpad?.reset()
+        guard touchLayout != nil, xinputOpen, keyboardOpen, presence.status == .active, gate.drives else { return }
+        let (click, fingers) = delivered()
+        guard click != clickWord || fingers != heldTouch else { return }
+        clickWord = click
+        heldTouch = fingers
         framesDelivered &+= 1
         deliver(mergedFrame, clock())
     }
@@ -266,8 +310,10 @@ final class OmegaPad: @unchecked Sendable {
 
     /// This device became the driver: what is on its pad now (a finger resting on it) is the pad's from now on, not only what moves next.
     private func adoptTouch() {
-        guard touchLayout != nil, xinputOpen, keyboardOpen, presence.status == .active, gate.drives, observedTouch != heldTouch else { return }
-        heldTouch = observedTouch
+        guard touchLayout != nil, xinputOpen, keyboardOpen, presence.status == .active, gate.drives else { return }
+        let fingers = delivered().fingers
+        guard fingers != heldTouch else { return }
+        heldTouch = fingers
         framesDelivered &+= 1
         deliver(mergedFrame, clock())
     }
@@ -388,6 +434,7 @@ final class OmegaPad: @unchecked Sendable {
         keyWord = 0
         clickWord = 0                                               // the pad's click and fingers let go with the keys
         heldTouch = .none
+        trackpad?.reset()                                           // and the trackpad's click and scroll
         if had, deliverIfChanged, gate.drives { deliver(mergedFrame, clock()) }
     }
 
