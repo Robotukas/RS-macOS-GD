@@ -116,6 +116,13 @@ final class EngineProfiles: @unchecked Sendable {
         ProfileComposer.compose(shared: bindings, profile: Profile(id: "device-default", name: "Default", outputs: bindings.outputs))
     }
 
+    /// The controls that have a frame button of their own (the controller's learned keys) and the extra control ids its profiles may map change
+    /// (docs/plans/omega-plan.md, O7b): the composed mapping follows at once, and `onChange` says so when it differs. Any queue but the pad's.
+    func setKeyControls(ownButtons: [String: Int], extra: [String], announces: Bool = true) {
+        box.update { $0.ownButtons = ownButtons; $0.extraControls = extra }
+        if announces { announce() }
+    }
+
     /// The active profile: id, name, colour.
     var activeProfile: ProfileReadout { box.get().active.readout }
 

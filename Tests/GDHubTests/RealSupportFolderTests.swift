@@ -28,7 +28,9 @@ final class RealSupportFolderTests: XCTestCase {
             urls += [MappingStore(files: files).url, MappingStore(files: files).backupsDirectory, LayoutStore(files: files).userLayoutURL,
                      LayoutStore(files: files).preEditSnapshotURL, LayoutStore(files: files).backupsDirectory, LayoutStore(files: files).beforeZonesURL,
                      ControllerInflightStore.forDevice(files).url, files.holdSettingURL, files.holdSetUpsURL,
-                     files.profilesURL, files.profilesStateURL, files.profilesTestSetURL]
+                     files.profilesURL, files.profilesStateURL, files.profilesTestSetURL,
+                     files.learnedKeysURL, files.learnedKeysBackupsURL, LearnedKeysStore(files: files, groups: [["x"]]).url,
+                     LearnedKeysStore(files: files, groups: [["x"]]).backupsDirectory]
         }
         urls += [ProfilesStore.envisionPro.url, ProfilesStore.envisionPro.backupsDirectory, ControllerInflightStore.defaultURL,
                  MappingStore.envisionPro.backupsDirectory]

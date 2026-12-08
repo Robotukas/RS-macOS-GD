@@ -339,3 +339,92 @@ final class KeyMuteTests: XCTestCase {
         XCTAssertTrue(text.contains("KeyServiceAccess"))
     }
 }
+
+// MARK: O7b: the learned controls' keys (docs/plans/omega-plan.md; every rule above is unchanged)
+
+extension KeyMuteTests {
+    private var learnedPlan: LearnedKeyPlan {
+        // The Omega's groups and a two-control group (the generic shared key; the touchpad is not learnable in the Omega's own description).
+        let groups = omegaDescription.learnableGroups + [["touchpad_left", "touchpad_right"]]
+        var keys = LearnedKeys()
+        keys = keys.assigning(0x68, to: ["paddle_outer_left"], in: groups)                            // F13
+        keys = keys.assigning(0x69, to: ["paddle_inner_left"], in: groups)                            // F14
+        keys = keys.assigning(0x6B, to: ["touchpad_left", "touchpad_right"], in: groups)              // F16, both halves
+        return LearnedKeyPlan(groups: groups, keys: keys)
+    }
+    private func learnedUsage(_ u: Int) -> UInt64 { (UInt64(7) << 32) | UInt64(u) }
+
+    func testAMappedLearnedControlsKeyIsSwitchedOffAndAnUnmappedOnesIsNot() {
+        let plan = learnedPlan
+        func usages(_ pairs: [(String, ControlOutput)]) -> Set<UInt64> {
+            KeyMute.usages(for: mapping(pairs), sources: sources, learned: plan.controlUsages)
+        }
+        XCTAssertEqual(usages([]), [], "nothing bound: every key keeps typing")
+        XCTAssertEqual(usages([("paddle_outer_left", .pad(.a))]), [learnedUsage(0x68)])
+        XCTAssertEqual(usages([("paddle_inner_left", .nothing)]), [learnedUsage(0x69)], "Nothing is mapped: its key is off")
+        XCTAssertEqual(usages([("paddle_outer_left", .key(KeyChord.key(20)!)), ("g1", .mouse(.left))]), [learnedUsage(0x68), g1])
+        XCTAssertEqual(usages([("touchpad_right", .pad(.view))]), [learnedUsage(0x6B)], "the halves share the key: a pick on either is mapped")
+        XCTAssertEqual(usages([("paddle_inner_right", .pad(.b))]), [], "a paddle with no learned key has no key to switch off")
+        XCTAssertEqual(usages([("a", .pad(.b)), ("sax_left", .nothing)]), [], "another control, and a side button with no key learned")
+        // Without the learned list the result is as it was.
+        XCTAssertEqual(KeyMute.usages(for: mapping([("paddle_outer_left", .pad(.a))]), sources: sources), [])
+    }
+
+    func testTheLearnedKeysAreWrittenAndClearedUnderEveryOldRule() {
+        let plan = learnedPlan
+        let f = world()
+        let k = make(f)
+        k.start(bound: [learnedUsage(0x68)], owning: Set(plan.usages.map(KeyMute.learnedUsage)))
+        k.setArmed(true); k.waitUntilIdle()
+        XCTAssertEqual(f.sources(of: omegaKeyboard), [learnedUsage(0x68)])
+        XCTAssertEqual(f.writes.map(\.id), [omegaKeyboard], "only the receiver's keyboard service")
+        XCTAssertNil(f.property(of: ownerKeyboard)); XCTAssertNil(f.property(of: otherCorsair)); XCTAssertNil(f.property(of: omegaConsumer))
+        k.setHeld(true)                                                     // a key is down: never mid-press
+        k.setBound([learnedUsage(0x68), g1], owning: Set(plan.usages.map(KeyMute.learnedUsage)))
+        k.waitUntilIdle()
+        XCTAssertEqual(f.sources(of: omegaKeyboard), [learnedUsage(0x68)], "the change waits for the release")
+        k.setHeld(false); k.waitUntilIdle()
+        XCTAssertEqual(f.sources(of: omegaKeyboard), [learnedUsage(0x68), g1])
+        k.setArmed(false); k.waitUntilIdle()
+        XCTAssertEqual(f.sources(of: omegaKeyboard), [], "disarmed: cleared")
+        k.setArmed(true); k.waitUntilIdle()
+        XCTAssertEqual(f.sources(of: omegaKeyboard), [learnedUsage(0x68), g1])
+        k.stop()
+        XCTAssertEqual(f.sources(of: omegaKeyboard), [], "stop clears the learned key too")
+    }
+
+    func testAKeyLearnedForAnotherControlIsTakenOffAgainAndAForeignEntryIsKept() {
+        let f = world()
+        let foreign: [String: NSNumber] = [KeyMute.srcKey: NSNumber(value: Int64(0x7_0000_0004)), KeyMute.dstKey: NSNumber(value: Int64(0x7_0000_0005))]
+        f.add(.init(id: 20, vendor: 0x1b1c, product: 0x3a2a, page: 1, usage: 6, property: [foreign]))
+        f.remove(omegaKeyboard)
+        let k = make(f)
+        k.start(bound: [learnedUsage(0x68)], owning: [learnedUsage(0x68)])
+        k.setArmed(true); k.waitUntilIdle()
+        XCTAssertEqual(f.sources(of: 20), [0x7_0000_0004, learnedUsage(0x68)])
+        // F13 is learned for another control now, which is not bound: F13 is no longer written, F14 is.
+        k.setBound([learnedUsage(0x69)], owning: [learnedUsage(0x69)])
+        k.waitUntilIdle()
+        XCTAssertEqual(f.sources(of: 20), [0x7_0000_0004, learnedUsage(0x69)], "the old learned entry is ours to take off; the foreign one stays")
+        k.stop()
+        XCTAssertEqual(f.sources(of: 20), [0x7_0000_0004], "stop takes off every usage it wrote, only those")
+    }
+
+    func testADisabledControllerClearsALeftoverLearnedKey() {
+        let f = world()
+        f.add(.init(id: 21, vendor: 0x1b1c, product: 0x3a2a, page: 1, usage: 6, property: KeyMute.pairs(for: [learnedUsage(0x68)])))
+        f.remove(omegaKeyboard)
+        let done = expectation(description: "cleared")
+        make(f).clearLeftover(owning: [learnedUsage(0x68)]) { done.fulfill() }
+        wait(for: [done], timeout: 5)
+        XCTAssertEqual(f.sources(of: 21), [])
+    }
+
+    func testTheMatchStaysVendorProductAndUsagePairForLearnedKeysToo() {
+        XCTAssertEqual(match, KeyMute.Match(vendorID: 0x1b1c, productID: 0x3a2a, usagePage: 1, usage: 6))
+        let f = world()
+        let k = running(f, bound: [learnedUsage(0x68)])
+        XCTAssertEqual(f.writes.map(\.id), [omegaKeyboard])
+        k.stop()
+    }
+}

@@ -4,6 +4,10 @@
   "padIdentity": "dualsense-usb",
   "extraControls": ["touchpad"],
   "ownFunctionControls": ["g1", "g2", "g3", "g4", "g5"],
+  "learnableControls": [
+    ["paddle_outer_left"], ["paddle_inner_left"], ["paddle_inner_right"], ["paddle_outer_right"],
+    ["sax_left"], ["sax_right"]
+  ],
   "vendorApp": "SCUF's app",
   "identities": [
     { "vendorId": "0x1b1c", "productId": "0x3a29", "role": "linked" },

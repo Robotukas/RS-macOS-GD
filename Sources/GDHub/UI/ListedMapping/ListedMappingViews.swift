@@ -137,12 +137,22 @@ struct ListedMappingHint: View {
                 .lineLimit(1).truncationMode(.tail)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 20)
+                .background(alignment: .leading) {
+                    // Escape ends a Learn that is waiting (the way out of a wait is the key the owner expects).
+                    if model.isLearning {
+                        Button("") { model.cancelLearn() }
+                            .keyboardShortcut(.escape, modifiers: [])
+                            .frame(width: 0, height: 0).opacity(0).accessibilityHidden(true)
+                    }
+                }
                 .accessibilityIdentifier("listed.mappingHint")
         }
     }
 
-    /// The words: the keys warning while a pick sends keys or the mouse and macOS has not been told it may, else what Mapping or the live view does.
+    /// The words: what "Learn its key…" waits for or found, else the keys warning while a pick sends keys or the mouse and macOS has not been told it
+    /// may, else what Mapping or the live view does.
     static func text(_ model: ListedMappingModel) -> String? {
+        if model.isRemapping, let learn = model.learnHint { return learn }
         if model.mapping.sendsKeyboardOrMouse, !model.keysNeedNoPermission { return RemapHint.needsOK }
         if model.isRemapping { return RemapHint.mappingOn }
         return model.mappingSwitchShown ? RemapHint.live : nil

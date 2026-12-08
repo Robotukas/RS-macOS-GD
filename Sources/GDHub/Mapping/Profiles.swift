@@ -136,11 +136,12 @@ enum ControlSet {
         return Set(descriptions.first { $0.id == owner }?.extraControls ?? [])
     }
 
-    /// The controls of controller `owner` that send their own function until mapped (its description's `ownFunctionControls`; nil = the Envision:
-    /// none beyond `ControlMapping.builtInIDs`).
+    /// The controls of controller `owner` that send their own function until mapped (its description's `ownFunctionControls`, and its learnable
+    /// controls once they have a key: a profile keeps a pick for them whether or not a key is learned now, since the pick belongs to the control,
+    /// not to the key; nil = the Envision: none beyond `ControlMapping.builtInIDs`).
     static func ownFunctionControls(of owner: String?, descriptions: [DeviceDescription] = DeviceRegistry.all) -> Set<String> {
         guard let owner = Profile.stored(device: owner) else { return [] }
-        return Set(descriptions.first { $0.id == owner }?.ownFunctionControls ?? [])
+        return descriptions.first { $0.id == owner }?.keyControls ?? []
     }
 
     /// A control with its own function takes the pad's outputs, keys, mouse buttons, wheel steps and Nothing (it is mapped, so its own function is

@@ -18,7 +18,7 @@ struct PressLighting: Equatable {
     static func make(live: EngineInputLive, shown: Bool, mapping: ControlMapping, controls: [ControlLayout.Control], alone: Bool,
                      sources: [PadOutput: [String]]? = nil) -> PressLighting {
         guard shown else { return .none }
-        let frame = live.frame()
+        let frame = live.frame(ownButtons: mapping.ownButtons)          // a learned control is the frame button it is in the page's own mapping
         var all = RemapLighting.levels(frame: frame, mapping: mapping, controls: controls, sources: sources)
         if alone { all = all.filter { $0.value == .pressed } }
         var out = PressLighting(levels: all)

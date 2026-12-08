@@ -22,6 +22,9 @@ final class DeviceFilesTests: XCTestCase {
         XCTAssertEqual(envision.holdSetting, "state/controller-hold.json")
         XCTAssertEqual(envision.holdSetUps, "state/controller-hold-setups.json")
         XCTAssertEqual(envision.inflight, "dev-runs/.controller-inflight")
+        // O7b: a name the Envision never writes (it has no learnable controls); no other controller's keys can land in one of its files.
+        XCTAssertEqual(envision.learnedKeys, "envision-pro-learned-keys.json")
+        XCTAssertEqual(envision.learnedKeysBackups, "learned-keys-backups")
     }
 
     func testEveryExistingNameIsDerivedFromDeviceFilesAndStillTheSameString() {
@@ -51,6 +54,8 @@ final class DeviceFilesTests: XCTestCase {
         XCTAssertEqual(omega.holdSetting, "devices/omega/state/controller-hold.json")
         XCTAssertEqual(omega.holdSetUps, "devices/omega/state/controller-hold-setups.json")
         XCTAssertEqual(omega.inflight, "devices/omega/state/controller-inflight")
+        XCTAssertEqual(omega.learnedKeys, "devices/omega/learned-keys.json")
+        XCTAssertEqual(omega.learnedKeysBackups, "devices/omega/learned-keys-backups")
         for p in omega.ownPaths { XCTAssertTrue(p.hasPrefix("devices/omega/"), p) }
     }
 

@@ -11,8 +11,9 @@ import os
 /// - Opened non-exclusively (`kIOHIDOptionsTypeNone`, never seized) and scheduled on the engine's `vhidQueue`, on a reference of its own
 ///   (`IOHIDDeviceCreate`), as `InterfaceFourReader` does: a callback registered on the manager's activated reference crashes the engine
 ///   (the C2 install of 2026-11-30).
-/// - Its callback returns at once for any report that cannot carry a G-key (`KeyListDecoder.watchedMask`: the key list, and the report with
-///   the factory Consumer usages; the touch pad's report runs at about 900 a second), before any decode, log or allocation.
+/// - Its callback returns at once for any report that cannot carry a G-key or a key (`KeyListDecoder.watchedMask`: the key list, and the report
+///   with the factory Consumer usages; the touch pad's report runs at about 900 a second), before any decode, log or allocation. Every usage of
+///   the keyboard page in a watched report is passed on, so a learned control's key (docs/plans/omega-plan.md, O7b) is seen as the G-keys are.
 /// - The key list is decoded only when the interface's report descriptor hashes to the one the description names; otherwise the device is
 ///   not decoded and `layoutKnown` is false ("unknown layout").
 /// - macOS gates a HID keyboard behind Input Monitoring; the engine logs `IOHIDCheckAccess` and the open result at its start (P1). A
@@ -45,8 +46,9 @@ final class KeyListReader: @unchecked Sendable {
     /// Report counts, for the log: the callback counts only what it decoded.
     private(set) var decodedReports: UInt64 = 0
 
-    /// Called on `queue` with the G-keys down in one report: its id and the mask (bit 0 = G1).
-    var onKeys: ((Int, UInt8) -> Void)?
+    /// Called on `queue` with what one watched report says: its id, the G-keys down (bit 0 = G1) and every usage on the keyboard page (7) that is
+    /// down (keys and modifiers, ascending): the learned controls' keys among them (docs/plans/omega-plan.md, O7b).
+    var onKeys: ((Int, UInt8, [Int]) -> Void)?
     /// Called on `queue` with true when the keyboard interface is open for input, false when it is gone or refused.
     var onOpenChanged: ((Bool) -> Void)?
 
@@ -161,9 +163,9 @@ final class KeyListReader: @unchecked Sendable {
     private func handle(reportID: UInt32, report: UnsafeMutablePointer<UInt8>, length: CFIndex) {
         guard reportID < 64, watchedMask & (1 << UInt64(reportID)) != 0, let decoder else { return }
         let bytes = Array(UnsafeBufferPointer(start: report, count: Int(length)))
-        guard let bits = decoder.gBits(reportID: Int(reportID), bytes: bytes) else { return }
+        guard let decoded = decoder.decode(reportID: Int(reportID), bytes: bytes) else { return }
         decodedReports &+= 1
-        onKeys?(Int(reportID), bits)
+        onKeys?(Int(reportID), decoded.bits, decoded.keys)
     }
 
     /// Keeps the report buffer and the device alive for the callbacks; cancelled once.

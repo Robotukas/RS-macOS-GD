@@ -50,12 +50,14 @@ final class ListedMappingTests: XCTestCase {
         for id in ["paddle_outer_left", "paddle_inner_left", "paddle_inner_right", "paddle_outer_right", "sax_left", "sax_right"] {
             guard case .note(let n)? = roles.role(of: id) else { return XCTFail("\(id) has no note") }
             XCTAssertEqual(n.kind, .copies)
-            XCTAssertEqual(n.lines, ["\(control(id).label): copies another button (the controller's own profile decides which). Not mapped on its own.",
-                                     "To use it on its own, give it a key in SCUF's app (as for G1–G5); a listening row then shows what arrives."])
+            // O7b (mockup D v2): it can be given a key in SCUF's app and then learned (ListedLearnTests has the words).
+            XCTAssertEqual(n.learn, [id])
+            XCTAssertEqual(n.lines, ["\(control(id).label): copies another button now (the controller's own profile decides which). Give it a key in SCUF's app, then Learn its key."])
         }
         for id in ["touchpad_left", "touchpad_right"] {
             guard case .note(let n)? = roles.role(of: id) else { return XCTFail("\(id) has no note") }
             XCTAssertEqual(n.kind, .sameSignal(as: "view"))
+            XCTAssertNil(n.learn, "the touchpad's halves are told apart by report 0x02, built separately: today's note, no Learn")
             XCTAssertEqual(n.lines, ["\(control(id).label): in the PC position its click is the same signal as Create. Map Create."])
         }
         guard case .note(let p)? = roles.role(of: "profile") else { return XCTFail("Profile has no note") }
@@ -167,7 +169,7 @@ final class ListedMappingTests: XCTestCase {
             XCTAssertFalse(specs.contains { $0.kind == .submenu || $0.kind == .entry || $0.kind == .reset }, "\(id): no row that does nothing")
         }
         XCTAssertEqual(menu("profile").dropFirst().map(\.title), ["Profile: GDHub cannot see this button."])
-        XCTAssertEqual(menu("paddle_inner_right").dropFirst().count, 2)
+        XCTAssertEqual(menu("paddle_inner_right").dropFirst().count, 1, "its note; Learn is offered only where the page can run it (ListedLearnTests)")
         XCTAssertEqual(menu("touchpad_right").dropFirst().map(\.title), ["Touchpad right: in the PC position its click is the same signal as Create. Map Create."])
     }
 
@@ -195,7 +197,7 @@ final class ListedMappingTests: XCTestCase {
         for name in ["Controller", "Keyboard", "Mouse", "Media"] { XCTAssertNotNil(g1.items.first { $0.title == name }?.submenu, name) }
         XCTAssertEqual(g1.items.first { $0.title == "Controller" }?.submenu?.items.filter { !$0.isSeparatorItem }.count, 17)
         let note = RemapNSMenuBuilder.menu(for: menu("paddle_outer_left"), target: target)
-        XCTAssertEqual(note.items.count, 3, "its name and its two lines of words, nothing to pick")
+        XCTAssertEqual(note.items.count, 2, "its name and its words, nothing to pick (no Learn row without a mirror)")
         XCTAssertTrue(note.items.allSatisfy { !$0.isEnabled })
         XCTAssertTrue(note.items.dropFirst().allSatisfy { $0.view != nil })
     }

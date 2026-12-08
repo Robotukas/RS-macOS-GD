@@ -82,7 +82,7 @@ final class InputMirrorTests: XCTestCase {
             XCTAssertTrue(code.contains("if let mirrorSink") || code.contains("var mirrorSink") || code.contains("self.mirrorSink = on"),
                           "unexpected use of the mirror's hook on the pad's path: \(raw)")
         }
-        XCTAssertEqual(uses, 5, "the packet, the presence change, the key report, the declaration and the attach")
+        XCTAssertEqual(uses, 6, "the packet, the presence change, the key report, a change of the learned keys, the declaration and the attach")
     }
 
     func testTheEngineBuildsTheMirrorWithTheOmegaAndHandsItToTheLink() throws {

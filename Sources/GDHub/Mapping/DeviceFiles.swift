@@ -6,7 +6,7 @@ import Foundation
 /// - **The Envision's names are exactly today's**, byte for byte, as literal strings (a test pins each one). Nothing is derived from the
 ///   device id for it.
 /// - **Any other controller** keeps its files under `devices/<id>/` (`layout.json`, `layout.before-edit.json`, `layout-backups/`,
-///   `mapping.json`, `mapping-backups/`, `state/...`). No path of it is a path of another controller, except the shared ones below.
+///   `mapping.json`, `mapping-backups/`, `learned-keys.json`, `learned-keys-backups/`, `state/...`). No path of it is a path of another controller, except the shared ones below.
 /// - **One profile library** (V3-Q2, the owner, 2026-12-07): the Envision's `envision-pro-profiles.json`, its backups and its migration copy
 ///   are the library of every controller. Each profile carries the id of the controller it was created for (`Profile.device`); a controller
 ///   sees only its own. What each controller keeps apart is its *state* (the active profile, the profile last used in each app), its hold and
@@ -57,6 +57,14 @@ struct DeviceFiles: Equatable, Sendable {
     static let mappingBackupsName = "mapping-backups"
     var mappingBackups: String { folder + Self.mappingBackupsName }
 
+    /// The keyboard keys GDHub learned for this controller's learnable controls (`DeviceDescription.learnableControls`), control id -> usage on
+    /// page 7 (`LearnedKeysStore`). Only a controller whose description lists learnable controls ever has one; the Envision's name exists only so
+    /// that no other controller's keys could ever be put in one of the Envision's files.
+    var learnedKeys: String { isEnvision ? "envision-pro-learned-keys.json" : folder + "learned-keys.json" }
+    /// The previous learned-keys file, kept each time it is replaced.
+    static let learnedKeysBackupsName = "learned-keys-backups"
+    var learnedKeysBackups: String { folder + Self.learnedKeysBackupsName }
+
     /// The profile library: one file for every controller (the Envision's).
     static let sharedProfiles = "envision-pro-profiles.json"
     static let sharedProfileBackups = "profile-backups"
@@ -78,7 +86,7 @@ struct DeviceFiles: Equatable, Sendable {
     /// Every path this controller owns, shared ones included, relative to the data folder.
     var allPaths: [String] {
         [layout, layoutBeforeEdit, layoutBackups, mapping, mappingBackups, profiles, profileBackups, profilesState, profilesTestSet,
-         holdSetting, holdSetUps, inflight]
+         holdSetting, holdSetUps, inflight, learnedKeys, learnedKeysBackups]
     }
 
     /// The paths that belong to this controller alone.
@@ -95,6 +103,8 @@ struct DeviceFiles: Equatable, Sendable {
     var layoutBeforeEditURL: URL { url(layoutBeforeEdit) }
     var layoutBackupsURL: URL { url(layoutBackups) }
     var mappingURL: URL { url(mapping) }
+    var learnedKeysURL: URL { url(learnedKeys) }
+    var learnedKeysBackupsURL: URL { url(learnedKeysBackups) }
     var profilesURL: URL { url(profiles) }
     var profilesStateURL: URL { url(profilesState) }
     var profilesTestSetURL: URL { url(profilesTestSet) }

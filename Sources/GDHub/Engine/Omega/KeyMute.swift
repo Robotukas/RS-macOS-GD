@@ -24,7 +24,9 @@ protocol KeyServiceAccess: AnyObject {
 ///
 /// The rules, all of V3.3:
 /// - **Which usages:** only those of the G-keys GDHub binds in the controller's active profile (`usages(for:sources:)`, page 7 for the digit and
-///   the factory Consumer usage of a bound G2 or G4), in `ConsumerKeyMute`'s `(page << 32) | usage` form.
+///   the factory Consumer usage of a bound G2 or G4), and (docs/plans/omega-plan.md, O7b) those of the learned controls it binds there (`learned`:
+///   page 7, the key GDHub learned for the control; any pick, Nothing included, binds it; "As the controller sends it" does not), in
+///   `ConsumerKeyMute`'s `(page << 32) | usage` form.
 /// - **Armed only while** the key-list reader and the Xbox-protocol reader are open and receiving (`setArmed`): cleared when either closes, so
 ///   the owner never loses a digit with nothing in its place.
 /// - **Never mid-press:** a set or a clear waits until no G-key usage is held (`setHeld`); a wait longer than `releaseWaitLimit` is logged once
@@ -79,11 +81,15 @@ final class KeyMute: @unchecked Sendable {
     /// Every usage a G-key can arrive as (the universe `KeyMute` ever writes).
     static func allUsages(of sources: [GKeySource]) -> Set<UInt64> { Set(sources.map(usage(of:))) }
 
-    /// The usages to switch off: those of the G-keys whose control the mapping binds (`isRemapped`: a pick, Nothing included). An unbound G-key
-    /// keeps typing its digit.
-    static func usages(for mapping: ControlMapping, sources: [GKeySource]) -> Set<UInt64> {
+    /// The usages to switch off: those of the G-keys whose control the mapping binds (`isRemapped`: a pick, Nothing included), and those of the
+    /// learned controls it binds (`learned`: each control with the page 7 usage of its key). An unbound control keeps typing its key.
+    static func usages(for mapping: ControlMapping, sources: [GKeySource], learned: [(control: String, usage: Int)] = []) -> Set<UInt64> {
         Set(sources.filter { mapping.isRemapped("g\($0.gKey)") }.map(usage(of:)))
+            .union(learned.filter { mapping.isRemapped($0.control) }.map { learnedUsage($0.usage) })
     }
+
+    /// A learned control's key as `(7 << 32) | usage`.
+    static func learnedUsage(_ usage: Int) -> UInt64 { (UInt64(0x07) << 32) | UInt64(usage) }
 
     /// The property value for `usages`: one `{Src: usage, Dst: 0}` entry per usage, sorted (deterministic), Int64 numbers (the form the Envision's
     /// volume keys use too; a test says the two agree).
@@ -112,7 +118,9 @@ final class KeyMute: @unchecked Sendable {
     private let queue = DispatchQueue(label: "\(GDHubID.subsystem).key-mute", qos: .utility)
     private static let onQueue = DispatchSpecificKey<Void>()
     private let match: Match
-    private let ours: Set<UInt64>
+    /// Every usage this object may write: the G-keys', and the learned controls' (each one it was told of, kept even when the key is learned for
+    /// another control, so the entry it wrote is taken off again and never left as a foreign one).
+    private var ours: Set<UInt64>
     private let access: KeyServiceAccess
     private let watcher: KeyServiceWatcher?
     private let clock: () -> Date
@@ -147,20 +155,24 @@ final class KeyMute: @unchecked Sendable {
     // MARK: Inputs (any thread; each only enqueues)
 
     /// Begins: `bound` is what GDHub binds now. Nothing is written until `setArmed(true)` (or a probe).
-    func start(bound: Set<UInt64>) {
+    func start(bound: Set<UInt64>, owning: Set<UInt64> = []) {
         queue.async { [self] in
             guard !running else { return }
             running = true
+            ours.formUnion(owning); ours.formUnion(bound)
             self.bound = bound
             watcher?.start(on: queue) { [weak self] in self?.scheduleApplies(reason: "service appeared", forget: false) }
             if armed { scheduleApplies(reason: "start, armed", forget: false) } else { reconcile(reason: "start") }
         }
     }
 
-    /// The active profile or a binding changed.
-    func setBound(_ usages: Set<UInt64>) {
+    /// The active profile or a binding changed. `owning`: every usage a learned control has now (they are ours to write and to take off again
+    /// whether or not bound).
+    func setBound(_ usages: Set<UInt64>, owning: Set<UInt64> = []) {
         queue.async { [self] in
-            guard running, usages != bound else { return }
+            guard running else { return }
+            ours.formUnion(owning); ours.formUnion(usages)
+            guard usages != bound else { return }
             bound = usages
             reconcile(reason: "binding changed")
         }
@@ -236,8 +248,8 @@ final class KeyMute: @unchecked Sendable {
 
     /// With the controller disabled: clears what a crashed engine left on its keyboard service (once, with the usual retries for a service that
     /// registers late), then stops. Returns at once; `completion` runs when it is over.
-    func clearLeftover(completion: (@Sendable () -> Void)? = nil) {
-        start(bound: [])
+    func clearLeftover(owning: Set<UInt64> = [], completion: (@Sendable () -> Void)? = nil) {
+        start(bound: [], owning: owning)
         queue.asyncAfter(deadline: .now() + (Self.appearDelays.last ?? 0) + 0.5) { [self] in
             running = false
             watcher?.stop()

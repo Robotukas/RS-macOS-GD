@@ -141,6 +141,12 @@ struct DeviceDescription: Codable, Equatable, Sendable {
     /// (it means the control is mapped); "As the controller sends it" removes the entry. nil or empty: the controller's own functions are the
     /// Envision's (`ControlMapping.builtInIDs`).
     var ownFunctionControls: [String]?
+    /// Controls that can be given a keyboard key of their own in the controller's own app, in groups (docs/plans/omega-plan.md, O7b; the owner,
+    /// 2026-12-08): GDHub learns the key (page 7) each group sends ("Learn its key…") and keeps it in the controller's own file
+    /// (`DeviceFiles.learnedKeys`). The controls of one group share one key (the PC position cannot tell them apart: the touchpad's two halves) and
+    /// so one frame button. A control with a learned key is treated as an own-function control (a G-key). The order is the order the frame
+    /// buttons are given out in (`LearnedKeyPlan`), so it never changes what an existing key means. nil or empty: nothing can be learned.
+    var learnableControls: [[String]]?
     /// What the controller's own app is called in words on its page ("SCUF's app"): where a button that GDHub cannot map on its own can be given a
     /// key of its own. nil: "the controller's own app".
     var vendorApp: String?
@@ -149,12 +155,27 @@ struct DeviceDescription: Codable, Equatable, Sendable {
 
     init(id: String, displayName: String, identities: [DeviceIdentity], listen: DeviceListen? = nil, signals: [DeviceSignalGroup]? = nil,
          engineRead: DeviceEngineRead? = nil, padIdentity: String? = nil, extraControls: [String]? = nil, capabilities: DeviceCapabilities? = nil,
-         ownFunctionControls: [String]? = nil, vendorApp: String? = nil) {
+         ownFunctionControls: [String]? = nil, vendorApp: String? = nil, learnableControls: [[String]]? = nil) {
         self.id = id; self.displayName = displayName; self.identities = identities; self.listen = listen; self.signals = signals
         self.engineRead = engineRead; self.padIdentity = padIdentity; self.extraControls = extraControls; self.capabilities = capabilities
         self.ownFunctionControls = ownFunctionControls
         self.vendorApp = vendorApp
+        self.learnableControls = learnableControls
     }
+
+    /// The groups of controls that can learn a key (empty: none).
+    var learnableGroups: [[String]] { learnableControls ?? [] }
+
+    /// The group `control` is in, or nil.
+    func learnableGroup(of control: String) -> [String]? { learnableGroups.first { $0.contains(control) } }
+
+    /// Every control that sends a key of its own once it has one: the own-function controls and every learnable control. A pick of any kind
+    /// (Nothing included) is stored for them, and "As the controller sends it" removes the entry.
+    var keyControls: Set<String> { Set(ownFunctionControls ?? []).union(learnableGroups.flatMap { $0 }) }
+
+    /// The learnable controls that are not in the Envision's lists (`ControlMapping.remappableIDs`): the mapping has to be told they exist
+    /// (`ControlMapping.extraControlIDs`).
+    var learnableExtraControls: [String] { learnableGroups.flatMap { $0 }.filter { !ControlMapping.remappableIDs.contains($0) } }
 
     /// The device has a vendor control channel (see `DeviceCapabilities`).
     var hasControlChannel: Bool { capabilities?.controlChannel ?? false }
@@ -192,6 +213,14 @@ struct DeviceDescription: Codable, Equatable, Sendable {
         let roles = Set(identities.map(\.role))
         for g in signals ?? [] where !g.roles.allSatisfy(roles.contains) { return "a signals group names a role no identity has" }
         if let e = engineRead, !roles.contains(e.role) { return "engineRead names a role no identity has" }
+        if !learnableGroups.isEmpty {
+            let all = learnableGroups.flatMap { $0 }
+            if learnableGroups.contains(where: \.isEmpty) { return "a learnable group is empty" }
+            if all.contains(where: { $0.trimmingCharacters(in: .whitespaces).isEmpty }) { return "a learnable control has no id" }
+            if Set(all).count != all.count { return "a control is in two learnable groups" }
+            if all.contains(where: { (ownFunctionControls ?? []).contains($0) }) { return "a learnable control is also an own-function control" }
+            if learnableGroups.count > LearnedKeyPlan.maxGroups { return "too many learnable groups" }
+        }
         return nil
     }
 }

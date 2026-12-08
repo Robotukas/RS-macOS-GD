@@ -12,6 +12,8 @@ import Foundation
 //   late for a cap, in the order the engine saw it.
 // - A stick moving, or a trigger moving without crossing half, is an **analog** entry: capped at `analogPerSecond` a second in all, and the last
 //   position always arrives (the cap holds a change back, it never loses the position the stick rests at).
+// - A key of the controller's keyboard interface that no control owns (a key "Learn its key…" waits for, a modifier) is an edge with `usage` set and no
+//   control: it is for the app's Learn only and never reaches the pad.
 // - When a client subscribes while something is held, its first event says so (the same entries, stamped with the time of the subscription).
 
 /// One change of one control.
@@ -27,9 +29,17 @@ struct EngineInputEntry: Codable, Equatable, Sendable {
     var y: Int? = nil
     /// A trigger: 0...1023.
     var value: Int? = nil
+    /// A key of the controller's keyboard interface that no control owns (docs/plans/omega-plan.md, O7b): the HID usage on the keyboard page (7).
+    /// Sent so that "Learn its key…" can see which key arrives; the entry's `control` is empty and `down` says pressed or let go. A G-key's key, and
+    /// a learned control's, are those controls' own edges, never this.
+    var usage: Int? = nil
 
     static func edge(_ control: String, down: Bool, tNs: UInt64) -> EngineInputEntry {
         EngineInputEntry(control: control, tNs: tNs, down: down)
+    }
+
+    static func usage(_ usage: Int, down: Bool, tNs: UInt64) -> EngineInputEntry {
+        EngineInputEntry(control: "", tNs: tNs, down: down, usage: usage)
     }
 
     static func trigger(_ control: String, down: Bool?, value: Int, tNs: UInt64) -> EngineInputEntry {
@@ -42,6 +52,9 @@ struct EngineInputEntry: Codable, Equatable, Sendable {
 
     /// True for the entries the cap never touches: everything but a stick position and a trigger moving short of its half.
     var isEdge: Bool { x == nil && (value == nil || down != nil) }
+
+    /// A key no control owns (`usage`), not a control's change.
+    var isUnownedKey: Bool { usage != nil }
 }
 
 /// The numbers of the mirror, in one place so that the engine and the tests say the same.
@@ -74,7 +87,9 @@ struct InputMirrorMap: Equatable {
     init(mapping: ControlMapping = .default) {
         self.mapping = mapping
         var digitals: [String] = [], triggers: [Trigger] = []
-        for id in ControlMapping.remappableIDs {
+        for id in ControlMapping.remappableIDs + mapping.extraControlIDs {
+            // A control with a frame button of its own (a learned key) is a button like a G-key.
+            if mapping.ownButtons[id] != nil { digitals.append(id); continue }
             // The paddles and SAX keys are told by the extra bits of the Envision's report; the Xbox-protocol packet has none.
             guard ControlMapping.identityBits(id) == 0, let binding = mapping.buttons[id] else { continue }
             switch binding {
@@ -112,6 +127,7 @@ struct EngineInputLive: Equatable {
 
     mutating func apply(_ entries: [EngineInputEntry]) {
         for e in entries {
+            if e.isUnownedKey { continue }                       // a key no control owns lights nothing (Learn reads it)
             if let d = e.down {
                 if d { down.insert(e.control) } else { down.remove(e.control) }
             }
@@ -121,10 +137,14 @@ struct EngineInputLive: Equatable {
     }
 
     /// The canonical frame these entries describe, through the bindings of `bindings` (the factory ones: the frame's own meaning).
-    func frame(bindings: ControlMapping = .default) -> GamepadFrame {
+    func frame(bindings: ControlMapping = .default, ownButtons: [String: Int] = [:]) -> GamepadFrame {
         var f = GamepadFrame()
         var cardinals = Set<UInt8>()
         for id in down {
+            if let n = ownButtons[id] ?? bindings.ownButtons[id] {           // a learned control's own frame button
+                if n >= 1 && n <= 32 { f.buttons |= 1 << UInt32(n - 1) }
+                continue
+            }
             guard let binding = bindings.buttons[id] else { continue }
             switch binding {
             case .button(let n) where n >= 1 && n <= 19: f.buttons |= 1 << UInt32(n - 1)

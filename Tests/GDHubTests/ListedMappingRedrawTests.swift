@@ -107,4 +107,42 @@ final class ListedMappingRedrawTests: XCTestCase {
         d.mapping?.setRemapMenuControl(nil)
         XCTAssertEqual(try picture(host), plain)
     }
+
+    // MARK: O7b: Learn (docs/plans/omega-plan.md, mockup D v2)
+
+    /// Mapping on, the engine's mirror up, Learn chosen for the paddle and its key arriving: the state a page is in after "Learn its key…".
+    private func learned(_ m: ListedMappingModel, pick: Bool = false) {
+        m.beginRemapping()
+        m.setMirror(up: true)
+        m.learnKey(for: "paddle_outer_left")
+        m.receive(input: [.usage(0x68, down: true, tNs: 1)])
+        if pick { m.setOutput(.key(KeyChord.key(20)!), for: "paddle_outer_left") }
+    }
+
+    func testALearnResultShowsOnTheLabelAndTheHintAtOnceWithNoChangeOfTab() throws {
+        let d = device()
+        let host = place(d)
+        d.mapping?.beginRemapping()
+        d.mapping?.setMirror(up: true)
+        let before = try picture(host)
+        d.mapping?.learnKey(for: "paddle_outer_left")
+        let waiting = try picture(host)
+        XCTAssertNotEqual(before, waiting, "the hint says Press Paddle outer left once…")
+        XCTAssertEqual(waiting, try fresh { $0.beginRemapping(); $0.setMirror(up: true); $0.learnKey(for: "paddle_outer_left") })
+        d.mapping?.receive(input: [.usage(0x68, down: true, tNs: 1)])
+        let after = try picture(host)
+        XCTAssertNotEqual(waiting, after, "Learned: ... and the label is a mappable control's now, not a note's")
+        XCTAssertEqual(after, try fresh { self.learned($0) }, "as a page opened in that state: the drawing follows the model and its roles by itself")
+    }
+
+    func testAPickOnALearnedControlShowsItsSymbolAtOnce() throws {
+        let d = device()
+        let host = place(d)
+        learned(d.mapping!)
+        let learnedOnly = try picture(host)
+        d.mapping?.setOutput(.key(KeyChord.key(20)!), for: "paddle_outer_left")
+        let picked = try picture(host)
+        XCTAssertNotEqual(learnedOnly, picked, "the label turns orange and says its symbol, as a G-key's does")
+        XCTAssertEqual(picked, try fresh { self.learned($0, pick: true) })
+    }
 }

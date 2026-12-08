@@ -13,8 +13,12 @@ struct ListedRemapMenuModel: Equatable {
     var ownFunctionKey: String?
     var keysAllowed = true
     var recentKeys: [KeyChord] = []
+    /// "Learn its key…" can be chosen now (Mapping is on, the engine's mirror is up): the row is offered only then (hidden, not greyed).
+    var canLearn = false
 
     static let resetTitle = "As the controller sends it"
+    static let learnTitle = "Learn its key… (press it once)"
+    static let learnAgainTitle = "Learn its key again…"
     static let defaultTag = "default"
 
     /// "As the controller sends it" for a control with a key of its own says which: "(types 1)".
@@ -29,6 +33,9 @@ struct ListedRemapMenuModel: Equatable {
         [.dpad_up, .dpad_down, .dpad_left, .dpad_right],
     ]
 
+    /// The control is one the description lists as able to learn a key.
+    var learnable = false
+
     private var isOwnFunction: Bool { ownFunctionKey != nil }
     private var isRemapped: Bool { mapping.isRemapped(control.id) }
     /// What the control sends now: its pick, or (not mapped) its own function / default.
@@ -39,6 +46,10 @@ struct ListedRemapMenuModel: Equatable {
         case .note(let note):
             var out = [RemapMenuItemSpec(kind: .header, title: control.label, isEnabled: false)]
             out += note.lines.map { RemapMenuItemSpec(kind: .footer, title: $0, isEnabled: false) }
+            if note.learn != nil, canLearn {
+                out.append(RemapMenuItemSpec(kind: .separator))
+                out.append(RemapMenuItemSpec(kind: .entry, title: Self.learnTitle, pick: .learnKey))
+            }
             return out
         case .stick:
             return RemapMenuModel(controlID: control.id, label: control.label, kind: control.kind, mapping: mapping,
@@ -85,6 +96,8 @@ struct ListedRemapMenuModel: Equatable {
         out.append(RemapMenuItemSpec(kind: .separator))
         out.append(RemapMenuItemSpec(kind: .entry, title: "Nothing", isOn: isRemapped && currentOutput == .nothing, pick: .output(.nothing)))
         out.append(RemapMenuItemSpec(kind: .reset, title: Self.resetTitle(ownFunctionKey: ownFunctionKey), isOn: !isRemapped, pick: .reset))
+        // A learnable control with a learned key can be taught another one (the pick belongs to the control, not to the key).
+        if canLearn, learnable { out.append(RemapMenuItemSpec(kind: .entry, title: Self.learnAgainTitle, pick: .learnKey)) }
         return out
     }
 }

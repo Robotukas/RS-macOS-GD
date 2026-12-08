@@ -204,6 +204,14 @@ struct ControlMapping: Equatable {
     /// Remaps: control id -> what it sends to the pad. Absent = the control's default output. Never holds an entry
     /// equal to the default (see `setOutput`).
     var outputs: [String: ControlOutput] = [:]
+    /// Controls that have a frame button of their own, id -> 1-based button (docs/plans/omega-plan.md, O7b): a control whose keyboard key was
+    /// learned (`LearnedKeyPlan`) is a button of the canonical frame as a G-key is, and `isActive` reads that button before anything else (a
+    /// paddle's identity bits are the Envision's own way of telling it, and the Omega's frame has none). Never stored in a file: the composer
+    /// sets it from the controller's learned keys. Empty for the Envision.
+    var ownButtons: [String: Int] = [:]
+    /// Control ids beyond `remappableIDs` that this controller's profiles may map (the touchpad's halves): set by the composer from the
+    /// description, never stored. Empty for the Envision.
+    var extraControlIDs: [String] = []
 
     /// Factory layout of the SCUF Envision Pro as learned on real hardware (docs/protocol).
     static var `default`: ControlMapping {
@@ -249,6 +257,8 @@ struct ControlMapping: Equatable {
     }
 
     func isActive(_ controlId: String, _ frame: GamepadFrame) -> Bool {
+        // A control with a frame button of its own (a learned key): that button, whatever else is known of the control.
+        if !ownButtons.isEmpty, let n = ownButtons[controlId] { return frame.isButtonDown(n) }
         // Physical identity wins: a paddle lights only when that paddle is pressed, not when the
         // button it is mapped to is pressed on the face. The six paddle and SAX keys are known by the fixed table
         // (`identityBits`), never by what a learn stored; every other control by its stored bits, if any.
@@ -434,7 +444,7 @@ extension ControlMapping {
 
     func effectiveOutput(_ id: String) -> ControlOutput {
         if let o = outputs[id] {
-            if Self.remappableSet.contains(id) { if !o.isStickOnly { return o } }
+            if Self.remappableSet.contains(id) || extraControlIDs.contains(id) { if !o.isStickOnly { return o } }
             else if Self.stickSet.contains(id), Self.accepts(o, for: id) { return o }
         }
         return defaultOutput(id)
@@ -459,7 +469,7 @@ extension ControlMapping {
         // No remaps (the common case): the default owners alone.
         if outputs.isEmpty { return Self.defaultSources }
         var all: [PadOutput: [String]] = [:]
-        for id in Self.remappableIDs {
+        for id in Self.remappableIDs + extraControlIDs {
             guard case .pad(let p) = effectiveOutput(id) else { continue }
             if defaultOutput(id) == .pad(p) { all[p, default: []].insert(id, at: 0) }     // the default owner goes first
             else { all[p, default: []].append(id) }

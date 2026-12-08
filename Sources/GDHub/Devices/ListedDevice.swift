@@ -145,7 +145,8 @@ final class ListedDevice: ObservableObject, Identifiable {
     /// went away is not lit.
     func receive(inputChanges entries: [EngineInputEntry]) {
         guard mirrorWanted, pressLights.isUp else { return }
-        pressLights.apply(entries)
+        pressLights.apply(entries)                          // a key no control owns lights nothing (`EngineInputLive.apply` skips it)
+        mapping?.receive(input: entries)                    // "Learn its key…" reads them (a key no control owns, and the presses)
     }
 
     var inputMirrorWanted: Bool { mirrorWanted }
@@ -155,7 +156,7 @@ final class ListedDevice: ObservableObject, Identifiable {
         guard wanted != mirrorWanted else { return }
         mirrorWanted = wanted
         mirrorGeneration += 1
-        guard let mirror = inputMirror else { pressLights.setUp(false); return }
+        guard let mirror = inputMirror else { setMirrorUp(false); return }
         if wanted {
             let generation = mirrorGeneration
             let device = id
@@ -163,14 +164,20 @@ final class ListedDevice: ObservableObject, Identifiable {
                 DispatchQueue.main.async {
                     MainActor.assumeIsolated {
                         guard let self, self.mirrorGeneration == generation, self.mirrorWanted else { return }
-                        self.pressLights.setUp(ok)
+                        self.setMirrorUp(ok)
                     }
                 }
             }
         } else {
             mirror.unsubscribe(device: id)
-            pressLights.setUp(false)
+            setMirrorUp(false)
         }
+    }
+
+    /// The engine's mirror of this controller is up or not: the page lights from it, and Learn can be chosen only while it is.
+    private func setMirrorUp(_ on: Bool) {
+        pressLights.setUp(on)
+        mapping?.setMirror(up: on)
     }
 
     /// The pairs now present on USB.

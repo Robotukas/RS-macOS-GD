@@ -95,8 +95,10 @@ struct GamepadFrame: Equatable {
         }
     }
 
+    /// Buttons 1...19 are the receiver report's; 20...32 are never in a report (`parse` masks them): a controller the engine reads itself gives its
+    /// learned-key controls those (`LearnedKeyPlan.firstButton`).
     func isButtonDown(_ n: Int) -> Bool {
-        n >= 1 && n <= 19 && (buttons >> UInt32(n - 1)) & 1 == 1
+        n >= 1 && n <= 32 && (buttons >> UInt32(n - 1)) & 1 == 1
     }
 
     /// Events describing what changed from `previous` to `self`.
@@ -105,7 +107,7 @@ struct GamepadFrame: Equatable {
         var events: [InputEvent] = []
         let changed = buttons ^ previous.buttons
         if changed != 0 {
-            for bit in 0..<19 where (changed >> UInt32(bit)) & 1 == 1 {
+            for bit in 0..<32 where (changed >> UInt32(bit)) & 1 == 1 {
                 if (buttons >> UInt32(bit)) & 1 == 1 {
                     events.append(.buttonDown(bit + 1))
                 } else {

@@ -9,6 +9,10 @@ import os
 /// Rules (all of them V3.3 and V3.8):
 /// - **A key-list frame is made only while the Xbox reader is open, live and this device drives the pad.** Otherwise the key change is
 ///   dropped and counted, and the G-key bits stay clear.
+/// - **Learned controls** (docs/plans/omega-plan.md, O7b): a keyboard-page usage that a controller's learned keys name (`setLearned`) is the frame
+///   button of its control, exactly as a G-key's digit is a G-key's: it joins the same key word (bits after the G-keys, `LearnedKeyPlan`), so
+///   the gate, the arbiter, the mapping, `RemapLighting` and the mirror treat it as a G-key. A usage no learned key names and no G-key owns
+///   (a key Learn is waiting for, a modifier) goes to the mirror only (`mirrorUsageSink`), never to the pad.
 /// - The G-key bits are cleared when presence leaves active, when the keyboard interface goes away, when this device stops driving, and
 ///   on wake; only a fresh key-list report sets them again.
 /// - A frame reaches the pad (`deliver`) only while the arbiter says this device drives; a controller that does not drive fires no key,
@@ -39,21 +43,34 @@ final class OmegaPad: @unchecked Sendable {
     /// "never mid-press" waits on. Seen in the key-list report itself, before the arbiter's gate.
     var onGKeysHeldChange: ((Bool) -> Void)?
 
+    /// What one watched report says is down: the G-key mask (bit 0 = G1) and every keyboard-page usage.
+    private struct KeyReport: Equatable {
+        var bits: UInt8
+        var usages: [Int]
+    }
+
     // The merged state (queue-confined).
     private var packetFrame = GamepadFrame()
-    /// The G-keys each watched report says are down (a key list, and the report with the factory Consumer usages), by report id.
-    private var reportBits: [Int: UInt8] = [:]
-    private var gBits: UInt8 = 0
+    /// What each watched report says is down (a key list, and the report with the factory Consumer usages), by report id, once the gate let it in.
+    private var reportKeys: [Int: KeyReport] = [:]
+    /// The key word the frame carries: bit 0 = G1 ... bit 4 = G5, and a learned control's button `b` at bit `b - GKeySources.firstButton`.
+    private var keyWord: UInt32 = 0
+    /// The frame button of each learned usage (`LearnedKeyPlan.buttonsByUsage`), and the keyboard-page usages the G-keys own.
+    private var learnedButtons: [Int: Int] = [:]
+    private var gUsages: Set<Int> = []
     private var detector = ControllerActivityDetector()
     private var xinputOpen = false
     private var keyboardOpen = false
     private var keyboardLayoutKnown = true
     private var xinputLayoutKnown = true
     /// What every watched report says is down, before the gate (the driver's or not): the key silence never writes while any is.
-    private var observedBits: [Int: UInt8] = [:]
+    private var observedKeys: [Int: KeyReport] = [:]
     private(set) var heldObserved = false
-    /// The G-keys every watched report says are down, as one mask (bit 0 = G1), for the mirror.
-    private var observedMask: UInt8 = 0
+    /// The key word every watched report says is down (G-keys and learned controls), for the mirror.
+    private var observedWord: UInt32 = 0
+    /// The usages the mirror was last told are down and that no learned key or G-key owns, and where to tell it (set only while subscribed).
+    private var unlearnedDown: Set<Int> = []
+    var mirrorUsageSink: ((Int, Bool, UInt64) -> Void)?
     private(set) var armed = false
     /// The input mirror's hook: nil unless a client is subscribed (set and cleared on the queue by `InputMirror.onActiveChanged`).
     var mirrorSink: ((GamepadFrame, UInt64) -> Void)?
@@ -86,7 +103,7 @@ final class OmegaPad: @unchecked Sendable {
     /// The packet's frame with the G-key bits in buttons 12-16.
     var mergedFrame: GamepadFrame {
         var f = packetFrame
-        f.buttons |= UInt32(gBits) << UInt32(GKeySources.firstButton - 1)
+        f.buttons |= keyWord << UInt32(GKeySources.firstButton - 1)
         return f
     }
 
@@ -103,17 +120,22 @@ final class OmegaPad: @unchecked Sendable {
         mirror.currentFrame = { [unowned self] in self.mirrorFrame }
         mirror.onActiveChanged = { [unowned self, unowned mirror] on in
             self.mirrorSink = on ? { [unowned mirror] frame, t in mirror.step(frame, atNs: t) } : nil
+            self.mirrorUsageSink = on ? { [unowned mirror] usage, down, t in mirror.usage(usage, down: down, atNs: t) } : nil
+            if !on { self.unlearnedDown = [] }
         }
     }
 
     /// What the mirror reports: the last packet with the G-keys the key list says are down (whoever drives the pad).
     var mirrorFrame: GamepadFrame {
         var f = packetFrame
-        f.buttons |= UInt32(observedMask) << UInt32(GKeySources.firstButton - 1)
+        f.buttons |= observedWord << UInt32(GKeySources.firstButton - 1)
         return f
     }
 
-    var heldGKeys: UInt8 { gBits }
+    /// The G-keys held in the pad's state, as a mask (bit 0 = G1).
+    var heldGKeys: UInt8 { UInt8(truncatingIfNeeded: keyWord & 0x1F) }
+    /// The learned controls' frame buttons held in the pad's state, one bit for each group in the order of the description's list (0 when none).
+    var heldLearned: UInt32 { keyWord >> UInt32(LearnedKeyPlan.firstButton - GKeySources.firstButton) }
     var isDriving: Bool { gate.drives }
 
     // MARK: The Xbox-protocol reader
@@ -159,22 +181,55 @@ final class OmegaPad: @unchecked Sendable {
         onStatusChange?()
     }
 
-    /// One decoded key-list (or factory Consumer) report: the G-keys it says are down.
-    func keys(reportID: Int, bits: UInt8) {
+    /// Which keyboard-page usages the G-keys own (their digits): they are told by the G-key mask, never as a usage of their own.
+    func setGKeyUsages(_ usages: Set<Int>) { gUsages = usages }
+
+    /// The learned keys changed (`LearnedKeyPlan.buttonsByUsage`): what is held now is read with the new meaning at once, so a key that was an
+    /// unlearned usage a moment ago is its control's button now (and the mirror is told both).
+    func setLearned(buttonsByUsage: [Int: Int]) {
+        guard buttonsByUsage != learnedButtons else { return }
+        learnedButtons = buttonsByUsage
+        let observed = merged(observedKeys)
+        if observed != observedWord {
+            observedWord = observed
+            if let mirrorSink { mirrorSink(mirrorFrame, clock()) }
+        }
+        updateUnlearned()
+        let word = merged(reportKeys)
+        guard word != keyWord else { return }
+        keyWord = word
+        if gate.drives { framesDelivered &+= 1; deliver(mergedFrame, clock()) }
+    }
+
+    /// One decoded key-list (or factory Consumer) report: the G-keys it says are down, and every keyboard-page usage that is down (a learned
+    /// control's key among them).
+    func keys(reportID: Int, bits: UInt8, usages: [Int] = []) {
         keyChanges &+= 1
-        observe(reportID: reportID, bits: bits)
+        let report = KeyReport(bits: bits, usages: usages)
+        observe(reportID: reportID, report: report)
         guard xinputOpen, keyboardOpen, presence.status == .active else { droppedKeyChanges &+= 1; return }
-        var candidate = reportBits
-        candidate[reportID] = bits
-        let merged = candidate.values.reduce(0, |)
-        if merged != gBits { arbiter.activity(id) }                // a G-key change is activity: the last pressed drives
+        var candidate = reportKeys
+        candidate[reportID] = report
+        let word = merged(candidate)
+        if word != keyWord { arbiter.activity(id) }                // a key change is activity: the last pressed drives
         guard gate.drives else { droppedKeyChanges &+= 1; return }
-        reportBits = candidate
-        guard merged != gBits else { return }
-        gBits = merged
+        reportKeys = candidate
+        guard word != keyWord else { return }
+        keyWord = word
         framesDelivered &+= 1
         deliver(mergedFrame, clock())
     }
+
+    /// The key word of one report: its G-key mask, and the button of each usage in it that a learned key names.
+    private func word(of report: KeyReport) -> UInt32 {
+        var w = UInt32(report.bits)
+        if !learnedButtons.isEmpty {
+            for u in report.usages { if let b = learnedButtons[u] { w |= 1 << UInt32(b - GKeySources.firstButton) } }
+        }
+        return w
+    }
+
+    private func merged(_ reports: [Int: KeyReport]) -> UInt32 { reports.values.reduce(0) { $0 | word(of: $1) } }
 
     // MARK: Presence, wake, drive
 
@@ -212,28 +267,44 @@ final class OmegaPad: @unchecked Sendable {
     }
 
     /// What the key-list report says is down, whoever drives: `onGKeysHeldChange` on a change of "any".
-    private func observe(reportID: Int, bits: UInt8) {
-        observedBits[reportID] = bits
+    private func observe(reportID: Int, report: KeyReport) {
+        observedKeys[reportID] = report
         observe(clear: false)
     }
 
     private func observe(clear: Bool) {
-        if clear { observedBits = [:] }
-        let mask = observedBits.values.reduce(0, |)
-        if mask != observedMask {
-            observedMask = mask
+        if clear { observedKeys = [:] }
+        let word = merged(observedKeys)
+        if word != observedWord {
+            observedWord = word
             if let mirrorSink { mirrorSink(mirrorFrame, clock()) }
         }
-        let held = mask != 0
+        updateUnlearned()
+        // Any key of the receiver's keyboard down counts as held (a G-key, a learned control's key, or a key Learn is waiting for): the key
+        // silence never changes its set mid-press, and a key learned a moment ago is still down when the set changes.
+        let held = word != 0 || observedKeys.values.contains { !$0.usages.isEmpty }
         guard held != heldObserved else { return }
         heldObserved = held
         onGKeysHeldChange?(held)
     }
 
+    /// Tells the mirror (only) of the keyboard-page usages that go down or up and that neither a G-key nor a learned key owns.
+    private func updateUnlearned() {
+        guard mirrorUsageSink != nil else { unlearnedDown = []; return }
+        var now = Set<Int>()
+        for report in observedKeys.values { for u in report.usages where !gUsages.contains(u) && learnedButtons[u] == nil { now.insert(u) } }
+        guard now != unlearnedDown else { return }
+        let t = clock()
+        let went = unlearnedDown.subtracting(now), came = now.subtracting(unlearnedDown)
+        unlearnedDown = now
+        for u in came.sorted() { mirrorUsageSink?(u, true, t) }
+        for u in went.sorted() { mirrorUsageSink?(u, false, t) }
+    }
+
     private func clearKeys(deliverIfChanged: Bool) {
-        let had = gBits != 0
-        reportBits = [:]
-        gBits = 0
+        let had = keyWord != 0
+        reportKeys = [:]
+        keyWord = 0
         if had, deliverIfChanged, gate.drives { deliver(mergedFrame, clock()) }
     }
 

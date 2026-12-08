@@ -19,6 +19,8 @@ final class OmegaPadParts: @unchecked Sendable {
     let mirrors: EngineInputMirrors
     /// The mapping this device runs: its factory one (its own Default, `ControlMapping.default` as a whole).
     let mapping: ControlMapping
+    /// The keys learned for its learnable controls, as the pad and the mirror have them now (on the queue).
+    private(set) var learned = LearnedKeyPlan.none
     private let queue: DispatchQueue
 
     /// The first described device the engine reads that `disabled` does not name, and has what reading needs; nil when there is none.
@@ -49,7 +51,7 @@ final class OmegaPadParts: @unchecked Sendable {
 
     /// `description` must have passed `plan`.
     init(description: DeviceDescription, queue: DispatchQueue, arbiter: PadArbiter, scheduler: SinkScheduler,
-         backend: XInputUSBBackend, mapping: ControlMapping) {
+         backend: XInputUSBBackend, mapping: ControlMapping, learned: LearnedKeyPlan = .none) {
         let read = description.engineRead!
         let identity = description.identities.first { $0.role == read.role }!
         self.description = description
@@ -69,7 +71,7 @@ final class OmegaPadParts: @unchecked Sendable {
             vendorId: identity.vendorId, productId: identity.productId, usagePage: read.keyList.usagePage, usage: read.keyList.usage,
             keyListReportID: read.keyList.reportID, descriptorSHA256: read.keyList.descriptorSHA256, sources: GKeySources.derive(from: description)))
         self.keys = keys
-        keys.onKeys = { [unowned pad] reportID, bits in pad.keys(reportID: reportID, bits: bits) }
+        keys.onKeys = { [unowned pad] reportID, bits, usages in pad.keys(reportID: reportID, bits: bits, usages: usages) }
         keys.onOpenChanged = { [unowned pad, unowned keys] open in
             pad.keyboardLayoutKnown(keys.layoutKnown)
             pad.keyboardOpenChanged(open)
@@ -77,10 +79,26 @@ final class OmegaPadParts: @unchecked Sendable {
         leases = EngineInterfaceLeases(queue: queue, targets: [description.id: EngineInterfaceLeases.Target(reader: reader)])
         // The mirror reads the pad's frame through the factory bindings (the decoder's canonical frame); it costs the pad's hot path a nil check
         // until a client subscribes, and only then is its sink set.
-        let mirror = InputMirror(device: description.id, map: InputMirrorMap(mapping: .default))
+        let mirror = InputMirror(device: description.id, map: Self.mirrorMap(description, learned))
         pad.attach(mirror)
         self.mirror = mirror
+        pad.setGKeyUsages(Set(GKeySources.derive(from: description).filter { $0.page == KeyListDecoder.keyboardPage }.map(\.usage)))
+        pad.setLearned(buttonsByUsage: learned.buttonsByUsage)
+        self.learned = learned
         mirrors = EngineInputMirrors(queue: queue, targets: [description.id: mirror])
+    }
+
+    /// The mirror's map for a plan: the factory mapping told which controls are buttons of their own now (a learned key's control, as a G-key).
+    static func mirrorMap(_ description: DeviceDescription, _ plan: LearnedKeyPlan) -> InputMirrorMap {
+        InputMirrorMap(mapping: plan.applying(to: .default, extraControls: description.learnableExtraControls))
+    }
+
+    /// On the queue. The learned keys changed: the pad reads them as buttons from now on, and the mirror reports their controls.
+    func applyLearned(_ plan: LearnedKeyPlan) {
+        dispatchPrecondition(condition: .onQueue(queue))
+        learned = plan
+        pad.setLearned(buttonsByUsage: plan.buttonsByUsage)
+        mirror.setMap(Self.mirrorMap(description, plan))
     }
 
     /// On the queue. Opens nothing until the receiver is there.

@@ -8,17 +8,21 @@ struct ListedMappingStores {
     var mapping: MappingStore
     var profiles: ProfilesStore
     var state: ProfilesStateStore
+    /// The keys learned for the controller's learnable controls (its own file); nil: the file of `files`, for the description's learnable groups.
+    var learned: LearnedKeysStore?
 
     init(description: DeviceDescription) {
         let files = DeviceFiles.device(description.id)
-        self.init(files: files, mapping: MappingStore(files: files), profiles: .envisionPro, state: .forDevice(files))
+        self.init(files: files, mapping: MappingStore(files: files), profiles: .envisionPro, state: .forDevice(files),
+                  learned: LearnedKeysStore(files: files, groups: description.learnableGroups))
     }
 
-    init(files: DeviceFiles, mapping: MappingStore, profiles: ProfilesStore, state: ProfilesStateStore) {
+    init(files: DeviceFiles, mapping: MappingStore, profiles: ProfilesStore, state: ProfilesStateStore, learned: LearnedKeysStore? = nil) {
         self.files = files
         self.mapping = mapping
         self.profiles = profiles
         self.state = state
+        self.learned = learned
     }
 }
 
@@ -37,12 +41,17 @@ struct ListedMappingStores {
 final class ListedMappingModel: ObservableObject {
     let description: DeviceDescription
     let layout: ControlLayout
-    let roles: ListedControlRoles
+    /// What each control is for Mapping mode (a menu, a note, a note with "Learn its key…"); follows the keys learned.
+    @Published private(set) var roles: ListedControlRoles
     /// What the pad this controller drives calls its buttons.
     let names: PadButtonNames
     let deviceID: String
 
     private let stores: ListedMappingStores
+    private let learnedStore: LearnedKeysStore
+    /// The keys learned for this controller's learnable controls, and the frame buttons they are (`LearnedKeyPlan`).
+    @Published private(set) var learned: LearnedKeys
+    private var plan: LearnedKeyPlan
     /// The mapping file as it is: the learned bindings are the shared ones (the controller's own factory ones until it learns any).
     private var sharedMapping: ControlMapping
     /// The whole library (every controller's profiles), nil while there is no file. Only `profiles` is shown and edited; a save merges it in.
@@ -62,6 +71,17 @@ final class ListedMappingModel: ObservableObject {
     /// Developer mode is open on this page (it is exclusive with Mapping, as on the Envision's).
     private(set) var developerOn = false
 
+    // "Learn its key…"
+    /// The control whose key is being waited for (Mapping mode, mirror up), nil when none.
+    @Published private(set) var learning: String?
+    /// The words on the hint line about Learn: what it waits for, or what became of it. Cleared by Mapping ending, a pick, or the next Learn.
+    @Published private(set) var learnHint: String?
+    /// The engine's mirror of this controller is subscribed (the app sees what the controller sends): Learn can be chosen only then.
+    private(set) var mirrorUp = false
+    /// How long Learn waits for a key.
+    var learnTimeout: TimeInterval = 10
+    private var learnTimer: DispatchWorkItem?
+
     // What the engine says
     @Published private(set) var profile: ProfileReadout?
     @Published private(set) var frontApp: FrontAppReadout?
@@ -74,6 +94,7 @@ final class ListedMappingModel: ObservableObject {
     lazy var profileScreens = ProfilesController(host: self, control: self)
 
     private var watcher: ProfilesWatcher?
+    private var learnedWatcher: LearnedKeysWatcher?
     private static let watcherQueue = DispatchQueue(label: "gdhub.gui.listed-profiles-watch", qos: .utility)
 
     init(description: DeviceDescription, layout: ControlLayout, stores: ListedMappingStores? = nil) {
@@ -82,7 +103,13 @@ final class ListedMappingModel: ObservableObject {
         self.layout = layout
         self.stores = stores
         deviceID = description.id
-        roles = ListedControlRoles(description: description, layout: layout)
+        let learnedStore = stores.learned ?? LearnedKeysStore(files: stores.files, groups: description.learnableGroups)
+        self.learnedStore = learnedStore
+        let learned = learnedStore.load()
+        self.learned = learned
+        let plan = LearnedKeyPlan(groups: description.learnableGroups, keys: learned)
+        self.plan = plan
+        roles = ListedControlRoles(description: description, layout: layout, learned: learned)
         names = description.padButtonNames
         let shared = stores.mapping.load()
         sharedMapping = shared
@@ -91,7 +118,8 @@ final class ListedMappingModel: ObservableObject {
         let own = Self.view(of: lib, for: description.id, shared: shared)
         profiles = own
         activeProfileID = stores.state.load().active
-        mapping = ProfileComposer(shared: shared, profiles: own, activeID: stores.state.load().active).composed()
+        mapping = ProfileComposer(shared: shared, profiles: own, activeID: stores.state.load().active,
+                                  ownButtons: plan.ownButtons, extraControls: description.learnableExtraControls).composed()
     }
 
     /// This controller's view of the library, or its Default made in memory (the engine's `EngineProfiles.inMemoryDefaultID`).
@@ -112,9 +140,14 @@ final class ListedMappingModel: ObservableObject {
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.adoptExternalProfiles(file) } }
         }
         if w.start() { watcher = w }
+        // The learned keys file too (another copy of the app, a restored backup): the menus and the labels follow it.
+        let l = LearnedKeysWatcher(store: learnedStore, initial: learned, queue: Self.watcherQueue, debounce: debounce) { [weak self] keys in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.adoptLearned(keys) } }
+        }
+        if l.start() { learnedWatcher = l }
     }
 
-    func stopWatching() { watcher?.stop(); watcher = nil }
+    func stopWatching() { watcher?.stop(); watcher = nil; learnedWatcher?.stop(); learnedWatcher = nil }
 
     private func adoptExternalProfiles(_ file: ProfilesFile) {
         guard file != library, (try? stores.profiles.loadStrict()) == file else { return }
@@ -140,8 +173,15 @@ final class ListedMappingModel: ObservableObject {
 
     /// The mapping as the files and the active profile now say it, shown without saving anything.
     private func showComposed() {
-        let m = ProfileComposer(shared: sharedMapping, profiles: profiles, activeID: activeProfileID).composed()
+        let m = composer(profiles: profiles).composed()
         if m != mapping { mapping = m }
+    }
+
+    /// The composer of `file` (this controller's profiles) with what belongs to the controller itself: the learned keys' buttons and the extra
+    /// control ids.
+    private func composer(profiles file: ProfilesFile) -> ProfileComposer {
+        ProfileComposer(shared: sharedMapping, profiles: file, activeID: activeProfileID,
+                        ownButtons: plan.ownButtons, extraControls: description.learnableExtraControls)
     }
 
     // MARK: Modes
@@ -167,21 +207,27 @@ final class ListedMappingModel: ObservableObject {
     /// A pick on control `id` of the active profile: saved into the profile in the library (the engine applies it at once).
     func setOutput(_ output: ControlOutput, for id: String) {
         guard !displayOnly, roles.role(of: id) != nil else { return }
-        let own = Set(description.ownFunctionControls ?? [])
+        learnHint = nil
+        let own = description.keyControls
+        // The controls that share one key (the touchpad's halves) are one button to the controller: a pick is made for all of them.
+        let ids = description.learnableGroup(of: id) ?? [id]
         _ = editProfiles { file in
             let active = self.activeID(in: file)
-            guard let current = file.profile(id: active)?.outputs else { return false }
-            return file.setOutputs(Self.outputs(applying: output, to: id, in: current, ownFunction: own), for: active)
+            guard var outputs = file.profile(id: active)?.outputs else { return false }
+            for c in ids { outputs = Self.outputs(applying: output, to: c, in: outputs, ownFunction: own) }
+            return file.setOutputs(outputs, for: active)
         }
     }
 
     /// "As the controller sends it": the control has no pick of its own in the active profile.
     func resetOutput(for id: String) {
         guard !displayOnly, mapping.isRemapped(id) else { return }
+        learnHint = nil
+        let ids = description.learnableGroup(of: id) ?? [id]
         _ = editProfiles { file in
             let active = self.activeID(in: file)
-            guard var outputs = file.profile(id: active)?.outputs, outputs[id] != nil else { return false }
-            outputs[id] = nil
+            guard var outputs = file.profile(id: active)?.outputs, ids.contains(where: { outputs[$0] != nil }) else { return false }
+            for c in ids { outputs[c] = nil }
             return file.setOutputs(outputs, for: active)
         }
     }
@@ -202,7 +248,7 @@ final class ListedMappingModel: ObservableObject {
     }
 
     private func activeID(in file: ProfilesFile) -> String {
-        ProfileComposer(shared: sharedMapping, profiles: file, activeID: activeProfileID).resolvedActiveID
+        composer(profiles: file).resolvedActiveID
     }
 
     // MARK: The library
@@ -253,6 +299,8 @@ final class ListedMappingModel: ObservableObject {
         guard isRemapping else { return }
         isRemapping = false
         remapMenuControl = nil
+        cancelLearn()
+        learnHint = nil
     }
 
     @discardableResult
@@ -265,6 +313,98 @@ final class ListedMappingModel: ObservableObject {
 
     func endProfiles() {
         if isEditingProfiles { isEditingProfiles = false }
+    }
+}
+
+// MARK: Learn its key
+
+extension ListedMappingModel {
+    /// Learn can be chosen now: Mapping is on, this copy owns the engine, and the engine's mirror of the controller is up (the app sees what it sends).
+    var canLearn: Bool { isRemapping && !displayOnly && mirrorUp }
+
+    var isLearning: Bool { learning != nil }
+
+    /// The engine's mirror of this controller came up or went. Without it nothing can arrive, so a Learn that waits is ended.
+    func setMirror(up: Bool) {
+        guard up != mirrorUp else { return }
+        mirrorUp = up
+        if !up { cancelLearn() }
+        objectWillChange.send()
+    }
+
+    private func learnName(_ id: String) -> String { roles.learnLabels[id] ?? layout.control(id: id)?.label ?? id }
+
+    /// "Learn its key…" chosen for `id` (RemapHosting): the hint says what to press, and the next key that arrives from the controller's keyboard
+    /// channel and no G-key's is the control's (`receive(input:)`), for `learnTimeout` seconds.
+    func learnKey(for id: String) {
+        guard canLearn, description.learnableGroup(of: id) != nil else { return }
+        cancelLearn()
+        learning = id
+        learnHint = KeyLearning.waitingText(learnName(id))
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated { self?.learnTimedOut() }
+        }
+        learnTimer = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + learnTimeout, execute: work)
+    }
+
+    /// Escape, leaving Mapping, the mirror going: the wait ends and the hint is cleared.
+    func cancelLearn() {
+        learnTimer?.cancel()
+        learnTimer = nil
+        guard learning != nil else { return }
+        learning = nil
+        learnHint = nil
+    }
+
+    private func learnTimedOut() {
+        guard learning != nil else { return }
+        learnTimer = nil
+        learning = nil
+        learnHint = KeyLearning.timeoutText
+    }
+
+    /// What the engine's mirror says (`EngineEvent.inputChanges`), while Learn waits: the first thing that counts ends the wait.
+    func receive(input entries: [EngineInputEntry]) {
+        guard let id = learning, let group = description.learnableGroup(of: id) else { return }
+        let state = KeyLearning(control: id, description: description, label: { [layout] c in layout.control(id: c)?.label ?? c })
+        switch state.step(entries, learned: learned) {
+        case .keepWaiting:
+            return
+        case .refused(let words):
+            finishLearn(words)
+        case .learned(let usage):
+            let groups = description.learnableGroups
+            let before = learned.group(of: usage, in: groups)
+            let next = learned.assigning(usage, to: group, in: groups)
+            if next != learned {
+                guard learnedStore.save(next) else { finishLearn("Could not keep the key (the file could not be written)."); return }
+                adoptLearned(next)
+            }
+            let name = learnName(id)
+            if let before, before != group, let first = before.first {
+                finishLearn(KeyLearning.movedText(usage: usage, from: learnName(first), to: name))
+            } else {
+                finishLearn(KeyLearning.learnedText(name, usage: usage))
+            }
+        }
+    }
+
+    private func finishLearn(_ words: String) {
+        learnTimer?.cancel()
+        learnTimer = nil
+        learning = nil
+        learnHint = words
+    }
+
+    /// The keys learned changed (a Learn here, or the file changed): the roles, the buttons the controls are and the mapping shown follow.
+    func adoptLearned(_ keys: LearnedKeys) {
+        let normalised = keys.normalised(groups: description.learnableGroups)
+        guard normalised != learned else { return }
+        learned = normalised
+        plan = LearnedKeyPlan(groups: description.learnableGroups, keys: normalised)
+        roles = ListedControlRoles(description: description, layout: layout, learned: normalised)
+        showComposed()
     }
 }
 
@@ -281,8 +421,11 @@ extension ListedMappingModel: RemapHosting {
 
     func menuSpecs(for control: ControlLayout.Control, recentKeys: [KeyChord]) -> [RemapMenuItemSpec]? {
         guard let role = roles.role(of: control.id) else { return nil }
-        return ListedRemapMenuModel(control: control, role: role, mapping: mapping, names: names, ownFunctionKey: roles.ownFunctionKeys[control.id],
-                                    keysAllowed: keysNeedNoPermission, recentKeys: recentKeys).itemSpecs()
+        var menu = ListedRemapMenuModel(control: control, role: role, mapping: mapping, names: names, ownFunctionKey: roles.ownFunctionKeys[control.id],
+                                        keysAllowed: keysNeedNoPermission, recentKeys: recentKeys)
+        menu.learnable = description.learnableGroup(of: control.id) != nil
+        menu.canLearn = canLearn
+        return menu.itemSpecs()
     }
 
     /// What a label or a drawn button shows and says now.

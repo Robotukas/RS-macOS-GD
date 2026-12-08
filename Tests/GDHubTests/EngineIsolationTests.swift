@@ -35,6 +35,8 @@ final class EngineIsolationTests: XCTestCase {
                     "Devices/DeviceDescription.swift",
                     // docs/plans/omega-plan.md §5 (O5a): every path a controller owns, and which controller may have a sender
                     "Mapping/DeviceFiles.swift", "Devices/ControlChannelSenders.swift",
+                    // docs/plans/omega-plan.md O7b: the keys learned for a controller's learnable controls (the engine reads and watches the file)
+                    "Mapping/LearnedKeys.swift",
                 ] + Self.controllerFiles {
             urls.append(root.appendingPathComponent(rel))
         }
@@ -86,7 +88,9 @@ final class EngineIsolationTests: XCTestCase {
                   // O5a: the per-device paths and the control-channel senders
                   "DeviceFiles.swift", "ControlChannelSenders.swift",
                   // O3c: the input mirror (its wire, the engine's mirror and its subscriptions)
-                  "EngineInputMirrorWire.swift", "InputMirror.swift", "EngineInputMirrors.swift"] {
+                  "EngineInputMirrorWire.swift", "InputMirror.swift", "EngineInputMirrors.swift",
+                  // O7b: the learned keys of a controller's learnable controls
+                  "LearnedKeys.swift"] {
             XCTAssertTrue(names.contains(n), "\(n) is not in the scanned set")
         }
     }

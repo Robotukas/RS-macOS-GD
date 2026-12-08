@@ -19,7 +19,8 @@ final class InputMirror: @unchecked Sendable {
     }
 
     let device: String
-    let map: InputMirrorMap
+    /// Which controls it reports. Replaced (`setMap`) when the controller's learned keys change.
+    private(set) var map: InputMirrorMap
     private let clock: () -> UInt64
     private var subscribers: [Subscriber] = []
 
@@ -78,6 +79,46 @@ final class InputMirror: @unchecked Sendable {
         subscribers.removeAll { $0.token == token }
         guard before > 0, subscribers.isEmpty else { return }
         onActiveChanged?(false)
+    }
+
+    // MARK: A key no control owns
+
+    /// A key of the controller's keyboard interface that no G-key and no learned control owns went down or up (`OmegaPad`, only while a client is
+    /// subscribed). Sent to every subscriber at once, in order with the edges: never capped, never dropped.
+    func usage(_ usage: Int, down: Bool, atNs t: UInt64) {
+        guard !subscribers.isEmpty else { return }
+        stepsRun &+= 1
+        entriesSent &+= 1
+        let entry = EngineInputEntry.usage(usage, down: down, tNs: t)
+        for s in subscribers { s.send([entry]) }
+    }
+
+    // MARK: A new map
+
+    /// The controller's learned keys changed: `newMap` says which controls are buttons now. What was last sent is kept for every control that is
+    /// still reported, a control that is no longer reported and was down is told let go, and then the frame as it is now is stepped, so a control
+    /// that just became a button is told if it is held.
+    func setMap(_ newMap: InputMirrorMap) {
+        guard newMap != map else { return }
+        let oldDigitals = map.digitals
+        let wasDown = Dictionary(uniqueKeysWithValues: zip(oldDigitals, downs))
+        let oldTriggers = Dictionary(uniqueKeysWithValues: zip(map.triggers.map(\.id), zip(triggerHalf, triggerValue)))
+        let oldSticks = Dictionary(uniqueKeysWithValues: zip(map.sticks.map(\.id), zip(stickX, stickY)))
+        map = newMap
+        downs = newMap.digitals.map { wasDown[$0] ?? false }
+        triggerHalf = newMap.triggers.map { oldTriggers[$0.id]?.0 ?? false }
+        triggerValue = newMap.triggers.map { oldTriggers[$0.id]?.1 ?? 0 }
+        stickX = newMap.sticks.map { oldSticks[$0.id]?.0 ?? 0 }
+        stickY = newMap.sticks.map { oldSticks[$0.id]?.1 ?? 0 }
+        guard !subscribers.isEmpty else { return }
+        let t = clock()
+        let gone = oldDigitals.filter { id in wasDown[id] == true && !newMap.digitals.contains(id) }
+        if !gone.isEmpty {
+            let out = gone.map { EngineInputEntry.edge($0, down: false, tNs: t) }
+            entriesSent &+= UInt64(out.count)
+            for s in subscribers { s.send(out) }
+        }
+        step(currentFrame(), atNs: t)
     }
 
     // MARK: A frame

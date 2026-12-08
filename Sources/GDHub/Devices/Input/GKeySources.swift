@@ -66,12 +66,14 @@ struct KeyListDecoder: Equatable, Sendable {
     let watchedMask: UInt64
 
     /// nil when no report carries any source, or `keyListReportID` is not one that does (the layout is not the one the description names).
+    /// A report is watched when it holds a field with a source's usage, or a field of the keyboard page (7): every key of the key list can be a
+    /// learned control's (docs/plans/omega-plan.md, O7b), so the key list's report is read for all of them.
     init?(descriptor: HIDReportDescriptor, sources: [GKeySource], keyListReportID: Int) {
         var ids: [Int] = []
         for id in descriptor.reportIDs where id >= 0 && id < 64 {
             guard let layout = descriptor.layout(forReport: id) else { continue }
             let carries = layout.fields.contains { f in
-                !f.isConstant && sources.contains { s in s.page == f.usagePage && f.usages.contains(s.usage) }
+                !f.isConstant && (f.usagePage == Self.keyboardPage || sources.contains { s in s.page == f.usagePage && f.usages.contains(s.usage) })
             }
             if carries { ids.append(id) }
         }
@@ -82,15 +84,22 @@ struct KeyListDecoder: Equatable, Sendable {
         watchedMask = ids.reduce(0) { $0 | (1 << UInt64($1)) }
     }
 
+    static let keyboardPage = 0x07
+
     /// Whether `reportID` can carry a G-key (the callback's first test: no allocation).
     @inline(__always)
     func watches(reportID: UInt32) -> Bool { reportID < 64 && watchedMask & (1 << UInt64(reportID)) != 0 }
 
     /// The G-keys down in one report (bit 0 = G1 ... bit 4 = G5), or nil when the report says nothing about the keys (not a watched
     /// report, or a rollover error code in a key list: the last answer for that report stands).
-    func gBits(reportID: Int, bytes: [UInt8]) -> UInt8? {
+    func gBits(reportID: Int, bytes: [UInt8]) -> UInt8? { decode(reportID: reportID, bytes: bytes)?.bits }
+
+    /// What one watched report says: the G-keys down (as `gBits`) and every usage on the keyboard page that is down (the keys of the list and the
+    /// modifier bits), each once, ascending. nil as `gBits` is. The one pass the key-list reader makes per report.
+    func decode(reportID: Int, bytes: [UInt8]) -> (bits: UInt8, keys: [Int])? {
         guard watchedReportIDs.contains(reportID), let layout = descriptor.layout(forReport: reportID) else { return nil }
         var bits: UInt8 = 0
+        var keys: [Int] = []
         for f in layout.fields where !f.isConstant && (f.usagePage == 0x07 || f.usagePage == 0x0C) {
             var down: [Int] = []
             if f.isList {
@@ -103,7 +112,8 @@ struct KeyListDecoder: Equatable, Sendable {
                 }
             }
             for s in sources where s.page == f.usagePage && down.contains(s.usage) { bits |= 1 << UInt8(s.gKey - 1) }
+            if f.usagePage == Self.keyboardPage { for u in down where !keys.contains(u) { keys.append(u) } }
         }
-        return bits
+        return (bits, keys.sorted())
     }
 }

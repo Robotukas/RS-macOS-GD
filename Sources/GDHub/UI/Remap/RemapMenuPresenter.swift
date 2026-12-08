@@ -194,8 +194,15 @@ protocol RemapHosting: AnyObject {
     func setRemapMenuControl(_ id: String?)
     func setOutput(_ output: ControlOutput, for id: String)
     func resetOutput(for id: String)
+    /// "Learn its key…" was chosen for `id` (only a controller with learnable controls offers it).
+    func learnKey(for id: String)
     /// The rows of the menu for `control`; nil: no menu (the control is not on the layout).
     func menuSpecs(for control: ControlLayout.Control, recentKeys: [KeyChord]) -> [RemapMenuItemSpec]?
+}
+
+extension RemapHosting {
+    /// The Envision's menu has no such row.
+    func learnKey(for id: String) {}
 }
 
 extension EnvisionProDevice: RemapHosting {
@@ -289,6 +296,7 @@ final class RemapMenuPresenter: ObservableObject {
             switch pick {
             case .output(let output): Self.apply(output, for: controlID, on: device)
             case .reset: device.resetOutput(for: controlID)
+            case .learnKey: DispatchQueue.main.async { [weak device] in device?.learnKey(for: controlID) }     // after the menu has closed
             case .chooseKey:
                 // After the menu has closed: a window opened inside the menu's own tracking would be stuck behind it.
                 DispatchQueue.main.async { [weak self, weak device, weak anchor] in

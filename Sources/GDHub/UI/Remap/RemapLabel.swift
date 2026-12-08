@@ -65,10 +65,12 @@ struct RemapLabel: Equatable {
         tooltip = Self.tooltip(label: label, id: id, mapping: mapping, isTrigger: isTrigger, names: names, ownFunction: ownFunction)
         guard mode != .editLayout else { tooltip = label; return }
         guard mapping.isRemapped(id) else { return }
+        // The G-keys, and any control that sends a key of its own (a learned one), show only the pick's symbol.
+        let symbolKey = Self.isSymbolOnlyKey(id) || ownFunction[id] != nil
         let output = mapping.effectiveOutput(id)
         switch output {
         case .pad(let p):
-            if Self.isSymbolOnlyKey(id) {
+            if symbolKey {
                 // Mockup v7: the pick alone, in orange ("Y" at G1's place).
                 suffix = Suffix(text: "→", style: .remapped, glyph: .text(names.short(p)))
                 symbolOnly = true
@@ -76,7 +78,7 @@ struct RemapLabel: Equatable {
                 suffix = Suffix(text: "→ \(names.short(p))", style: .remapped)
             }
         case .nothing:
-            if Self.isSymbolOnlyKey(id) {
+            if symbolKey {
                 suffix = Suffix(text: "→", style: .nothing, glyph: .nothing)
                 symbolOnly = true
             } else {
@@ -86,7 +88,7 @@ struct RemapLabel: Equatable {
         case .key, .mouse, .wheel, .pointer, .stickKeys:
             if let glyph = RemapGlyph(output: output) {
                 suffix = Suffix(text: "→", style: .remapped, glyph: glyph)
-                symbolOnly = Self.isSymbolOnlyKey(id)
+                symbolOnly = symbolKey
             }
         }
     }

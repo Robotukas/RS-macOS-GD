@@ -8,6 +8,8 @@ enum RemapPick: Equatable {
     case reset
     /// "Choose on the keyboard…": open the key window.
     case chooseKey
+    /// "Learn its key…" (a controller's learnable control, docs/plans/omega-plan.md O7b): wait for the key the control sends and keep it.
+    case learnKey
 }
 
 /// One row of the native Mapping menu, in the order it is shown. Pure: `RemapMenuModel.itemSpecs` makes the list and

@@ -11,11 +11,18 @@ struct ProfileComposer: Equatable, Sendable {
     var profiles: ProfilesFile
     /// The active profile's id. One that names no profile (it was deleted) means the default profile.
     var activeID: String?
+    /// The controls that have a frame button of their own (a learned key, `LearnedKeyPlan.ownButtons`) and the control ids beyond the Envision's
+    /// lists a profile may map (`DeviceDescription.learnableExtraControls`): both belong to the controller, not to a profile, so every composition
+    /// carries them (docs/plans/omega-plan.md, O7b). Empty for the Envision.
+    var ownButtons: [String: Int]
+    var extraControls: [String]
 
-    init(shared: ControlMapping, profiles: ProfilesFile, activeID: String? = nil) {
+    init(shared: ControlMapping, profiles: ProfilesFile, activeID: String? = nil, ownButtons: [String: Int] = [:], extraControls: [String] = []) {
         self.shared = shared
         self.profiles = profiles
         self.activeID = activeID
+        self.ownButtons = ownButtons
+        self.extraControls = extraControls
     }
 
     /// The profile in force.
@@ -27,7 +34,10 @@ struct ProfileComposer: Equatable, Sendable {
     /// The shared bindings with the active profile's outputs. With only "Default", made by the migration from the mapping file, this is the
     /// mapping file's own mapping, exactly.
     func composed() -> ControlMapping {
-        Self.compose(shared: shared, profile: active)
+        var m = Self.compose(shared: shared, profile: active)
+        m.ownButtons = ownButtons
+        m.extraControlIDs = extraControls
+        return m
     }
 
     /// `composed()`, and while the hold is engaged the paddle and SAX keys on "Controller's profile" composed as well.
