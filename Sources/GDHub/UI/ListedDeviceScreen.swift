@@ -200,8 +200,8 @@ private struct ListedMappedDrawing: View {
     var body: some View {
         LayoutDrawingView(layout: layout, zoneGeometry: zoneGeometry, overlay: overlay, tab: tab,
                           mapping: ListedMappingDrawing(model: model, presenter: presenter, mapping: model.mapping, isMapping: model.isRemapping,
-                                                        selected: model.remapMenuControl),
-                          press: press.lighting(mapping: model.mapping, controls: layout.controls, developerRun: developerRun,
+                                                        selected: model.remapMenuControl, layer: model.displayedLayer),
+                          press: press.lighting(mapping: model.lightingMapping, controls: layout.controls, developerRun: developerRun,
                                                 touch: model.description.touchLayout))
     }
 }

@@ -66,6 +66,10 @@ final class ListedMappingModel: ObservableObject {
     @Published private(set) var isRemapping = false
     @Published private(set) var isEditingProfiles = false
     @Published private(set) var remapMenuControl: String?
+    /// The Button Shifter layer the Layer chip chose (0: Base), what the labels show and the menus edit in Mapping (docs/plans/omega-plan.md, O7e).
+    @Published private(set) var viewLayer = 0
+    /// The Button Shifters the engine's mirror says are held, in the order they went down (Live view shows the layer of the last one).
+    @Published private(set) var heldShifters: [String] = []
     /// A copy that does not own the engine changes nothing.
     var displayOnly = false
     /// Developer mode is open on this page (it is exclusive with Mapping, as on the Envision's).
@@ -206,14 +210,26 @@ final class ListedMappingModel: ObservableObject {
 
     // MARK: Picks
 
-    /// A pick on control `id` of the active profile: saved into the profile in the library (the engine applies it at once).
+    /// A pick on control `id` of the active profile: saved into the profile in the library (the engine applies it at once). A Button Shifter pick
+    /// makes the control that shifter (the one that had it loses it); with a Shift layer chosen (Mapping) any other pick is that layer's pick.
     func setOutput(_ output: ControlOutput, for id: String) {
         guard !displayOnly, roles.role(of: id) != nil else { return }
         learnHint = nil
+        if let n = output.shifterNumber { assignShifter(n, to: id); return }
         let own = description.keyControls
         let defaults = description.ownDefaultOutputs
         // The controls that share one key (the touchpad's halves) are one button to the controller: a pick is made for all of them.
         let ids = description.learnableGroup(of: id) ?? [id]
+        let layer = editingLayer
+        if layer != 0 {
+            _ = editProfiles { file in
+                let active = self.activeID(in: file)
+                guard var layers = file.profile(id: active)?.layers else { return false }
+                for c in ids { layers[layer, default: [:]][c] = output }
+                return file.setLayers(layers, for: active)
+            }
+            return
+        }
         _ = editProfiles { file in
             let active = self.activeID(in: file)
             guard var outputs = file.profile(id: active)?.outputs else { return false }
@@ -222,17 +238,39 @@ final class ListedMappingModel: ObservableObject {
         }
     }
 
-    /// "As the controller sends it": the control has no pick of its own in the active profile.
+    /// "As the controller sends it": the control has no pick of its own in the active profile. In a Shift layer: "As in Base", the control has no pick
+    /// in that layer.
     func resetOutput(for id: String) {
-        guard !displayOnly, mapping.isRemapped(id) else { return }
-        learnHint = nil
+        guard !displayOnly else { return }
         let ids = description.learnableGroup(of: id) ?? [id]
+        let layer = editingLayer
+        if layer != 0 {
+            guard mapping.layerPicks(layer)[id] != nil else { return }
+            learnHint = nil
+            _ = editProfiles { file in
+                let active = self.activeID(in: file)
+                guard var layers = file.profile(id: active)?.layers, ids.contains(where: { layers[layer]?[$0] != nil }) else { return false }
+                for c in ids { layers[layer]?[c] = nil }
+                return file.setLayers(layers, for: active)
+            }
+            return
+        }
+        guard mapping.isRemapped(id) else { return }
+        learnHint = nil
         _ = editProfiles { file in
             let active = self.activeID(in: file)
             guard var outputs = file.profile(id: active)?.outputs, ids.contains(where: { outputs[$0] != nil }) else { return false }
             for c in ids { outputs[c] = nil }
             return file.setOutputs(outputs, for: active)
         }
+    }
+
+    /// Makes control `id` Button Shifter `n` in the active profile: the control that had `n` loses it, and `id` sends nothing in any layer.
+    func assignShifter(_ n: Int, to id: String) {
+        guard !displayOnly, n >= 1, n <= description.buttonShifters, roles.role(of: id) == .mappable,
+              description.ownDefaultOutputs[id] == nil else { return }
+        learnHint = nil
+        _ = editProfiles { file in file.assignShifter(n, to: id, in: self.activeID(in: file)) }
     }
 
     /// The outputs after a pick: a control with a key of its own keeps any pick (Nothing included: it is mapped, so its key is off), and the
@@ -308,6 +346,7 @@ final class ListedMappingModel: ObservableObject {
     func endRemapping() {
         guard isRemapping else { return }
         isRemapping = false
+        viewLayer = 0
         remapMenuControl = nil
         cancelLearn()
         learnHint = nil
@@ -338,7 +377,7 @@ extension ListedMappingModel {
     func setMirror(up: Bool) {
         guard up != mirrorUp else { return }
         mirrorUp = up
-        if !up { cancelLearn() }
+        if !up { cancelLearn(); if !heldShifters.isEmpty { heldShifters = [] } }
         objectWillChange.send()
     }
 
@@ -376,6 +415,7 @@ extension ListedMappingModel {
 
     /// What the engine's mirror says (`EngineEvent.inputChanges`), while Learn waits: the first thing that counts ends the wait.
     func receive(input entries: [EngineInputEntry]) {
+        noteHeld(entries)
         guard let id = learning, let group = description.learnableGroup(of: id) else { return }
         let state = KeyLearning(control: id, description: description, label: { [layout] c in layout.control(id: c)?.label ?? c })
         switch state.step(entries, learned: learned) {
@@ -431,8 +471,16 @@ extension ListedMappingModel: RemapHosting {
 
     func menuSpecs(for control: ControlLayout.Control, recentKeys: [KeyChord]) -> [RemapMenuItemSpec]? {
         guard let role = roles.role(of: control.id) else { return nil }
-        var menu = ListedRemapMenuModel(control: control, role: role, mapping: mapping, names: names, ownFunctionKey: roles.ownFunctionKeys[control.id],
+        // In a Shift layer the menu is made over the layer's own picks (no pick: "As in Base").
+        let layer = editingLayer
+        var shown = mapping
+        if layer != 0 { shown.outputs = mapping.layerPicks(layer) }
+        var menu = ListedRemapMenuModel(control: control, role: role, mapping: shown, names: names, ownFunctionKey: roles.ownFunctionKeys[control.id],
                                         keysAllowed: keysNeedNoPermission, recentKeys: recentKeys)
+        menu.layer = layer
+        menu.shifters = description.buttonShifters
+        menu.shifterOwners = mapping.shifterControls.mapValues { layout.control(id: $0)?.label ?? $0 }
+        menu.baseShifter = mapping.shifterNumber(of: control.id)
         menu.learnable = description.learnableGroup(of: control.id) != nil
         menu.touchHalf = description.touchHalf(of: control.id)?.word
         menu.profileName = activeProfile.name
@@ -442,8 +490,15 @@ extension ListedMappingModel: RemapHosting {
         return menu.itemSpecs()
     }
 
-    /// What a label or a drawn button shows and says now.
+    /// What a label or a drawn button shows and says now: Base's picks, or the picks of the Shift layer the chip chose (Mapping) or the held shifter
+    /// turned on (Live view).
     func label(for control: ControlLayout.Control) -> RemapLabel {
+        let layer = displayedLayer
+        guard layer != 0 else { return baseLabel(for: control) }
+        return layerLabel(for: control, layer: layer)
+    }
+
+    private func baseLabel(for control: ControlLayout.Control) -> RemapLabel {
         if case .touch? = roles.role(of: control.id) { return touchLabel(for: control) }
         var label = RemapLabel(label: control.label, id: control.id, mapping: mapping, mode: isRemapping ? .mapping : .live, kind: control.kind,
                                names: names, ownFunction: roles.ownFunctionKeys)
@@ -459,6 +514,143 @@ extension ListedMappingModel: RemapHosting {
             label.tooltip = words
         }
         return label
+    }
+}
+
+// MARK: Button Shifter layers (docs/plans/omega-plan.md, O7e; mockup F v2)
+
+extension ListedMappingModel {
+    /// One row of the Layer chip's menu.
+    struct LayerChoice: Equatable, Identifiable {
+        var layer: Int
+        var title: String
+        var isOn: Bool
+        var id: Int { layer }
+    }
+
+    /// How a layer is made, said under the chip's rows.
+    static let layerChipNote = "A Shift layer is listed once a button is its shifter: in Base, click a button, then Shifter, then Button Shifter 1 to 8."
+
+    /// This controller's description has Button Shifters.
+    var hasShifters: Bool { description.buttonShifters > 0 }
+
+    /// The Layer chip is next to the profile chip while Mapping is on, on a controller that has Button Shifters (hidden, not greyed, otherwise).
+    var layerChipShown: Bool { hasShifters && isRemapping && !displayOnly }
+
+    /// The layer of the Button Shifter held last (the engine's mirror), 0 while none is held.
+    var liveLayer: Int {
+        for id in heldShifters.reversed() { if let n = mapping.shifterNumber(of: id) { return n } }
+        return 0
+    }
+
+    /// The layer whose picks the labels show: in Mapping the one the chip chose, in Live view the one the held shifter turned on. A layer with no
+    /// shifter (its shifter was moved or taken away) is not shown: Base is.
+    var displayedLayer: Int {
+        let n = isRemapping ? viewLayer : liveLayer
+        return n != 0 && mapping.shifterControl(n) != nil ? n : 0
+    }
+
+    /// The layer a pick is made in: the one shown while Mapping is on, never one in Live view.
+    var editingLayer: Int { isRemapping ? displayedLayer : 0 }
+
+    private func labelOfControl(_ id: String) -> String { layout.control(id: id)?.label ?? id }
+
+    /// "Shift 3 · Paddle outer left" for the layer that has that shifter, "Base" for 0.
+    func layerTitle(_ layer: Int) -> String {
+        guard layer != 0 else { return "Base" }
+        guard let id = mapping.shifterControl(layer) else { return "Shift \(layer)" }
+        return "Shift \(layer) · \(labelOfControl(id))"
+    }
+
+    /// The chip's rows: Base, then only the layers that have a shifter (hidden, not greyed, the rest), in order.
+    var layerChoices: [LayerChoice] {
+        let shown = displayedLayer
+        var out = [LayerChoice(layer: 0, title: "Base", isOn: shown == 0)]
+        for n in mapping.activeLayers where n <= description.buttonShifters {
+            out.append(LayerChoice(layer: n, title: layerTitle(n), isOn: shown == n))
+        }
+        return out
+    }
+
+    /// The chip's text: "Layer: Base", "Layer: Shift 3".
+    var layerChipText: String { displayedLayer == 0 ? "Layer: Base" : "Layer: Shift \(displayedLayer)" }
+
+    /// The line under the toolbar while a Shift layer is shown in Mapping.
+    var layerHint: String {
+        let n = displayedLayer
+        let holder = mapping.shifterControl(n).map(labelOfControl) ?? "its shifter"
+        return "Shift \(n): what each button sends while you hold \(holder). Dimmed means as in Base. Click a label to give it a pick in Shift \(n)."
+    }
+
+    /// The chip's tooltip, in words.
+    var layerChipHelp: String {
+        displayedLayer == 0 ? "Layer: Base. The picks of every button when no shifter is held. Click to choose a Shift layer to show and edit."
+            : "Layer: \(layerTitle(displayedLayer)). The labels show what each button sends while you hold \(labelOfControl(mapping.shifterControl(displayedLayer) ?? "")); a button with no pick there is dimmed (as in Base)."
+    }
+
+    /// The chip chose a layer (Base or one that has a shifter).
+    func setViewLayer(_ n: Int) {
+        guard n == 0 || mapping.shifterControl(n) != nil, n <= description.buttonShifters, viewLayer != n else { return }
+        viewLayer = n
+    }
+
+    /// What the mirror says (`EngineEvent.inputChanges`): the Button Shifters that go down join the held list in order, the ones let go leave it.
+    func noteHeld(_ entries: [EngineInputEntry]) {
+        guard hasShifters else { return }
+        var next = heldShifters
+        for e in entries {
+            guard e.finger == nil, e.usage == nil, !e.control.isEmpty, let down = e.down else { continue }
+            guard mapping.shifterNumber(of: e.control) != nil || next.contains(e.control) else { continue }
+            if down { if !next.contains(e.control) { next.append(e.control) } } else { next.removeAll { $0 == e.control } }
+        }
+        if next != heldShifters { heldShifters = next }
+    }
+
+    /// The mapping the drawing lights its "linked" controls under: Base, or the layer the held shifter turned on (Live view) or the chip chose.
+    var lightingMapping: ControlMapping {
+        let layer = displayedLayer
+        return layer == 0 ? mapping : mapping.resolved(layer: layer)
+    }
+
+    /// A label in Shift layer `layer`: the layer's pick in orange; the layer's own shifter "(held)"; another shifter as in Base (⇧n); a control with no
+    /// pick there dimmed ("As in Base"), its tooltip saying what it sends in Base.
+    fileprivate func layerLabel(for control: ControlLayout.Control, layer: Int) -> RemapLabel {
+        let base = baseLabel(for: control)
+        let id = control.id
+        switch roles.role(of: id) {
+        case .touch?, .note?, nil: return base
+        default: break
+        }
+        let name = "Shift \(layer)"
+        if let n = mapping.shifterNumber(of: id) {
+            guard n == layer else { return base }                       // another shifter stays one in every layer
+            var l = base
+            l.text = "\(control.label) (held)"
+            l.suffix = nil
+            l.symbolOnly = false
+            l.tooltip = "\(control.label): holding it turns \(name) on. It has no pick in \(name)."
+            return l
+        }
+        guard let pick = mapping.layerPicks(layer)[id] else {
+            var l = RemapLabel(label: control.label, id: id, mapping: ControlMapping(), mode: .live, kind: control.kind, names: names)
+            l.asInBase = true
+            let words = base.tooltip.components(separatedBy: " sends: ").dropFirst().joined(separator: " sends: ")
+            l.tooltip = "\(control.label) in \(name): as in Base" + (words.isEmpty ? "." : " (\(words)).")
+            return l
+        }
+        var shown = ControlMapping()
+        shown.outputs = [id: pick]
+        shown.ownDefaults = mapping.ownDefaults
+        shown.extraControlIDs = mapping.extraControlIDs
+        shown.touch = mapping.touch
+        var l = RemapLabel(label: control.label, id: id, mapping: shown, mode: .live, kind: control.kind, names: names, ownFunction: roles.ownFunctionKeys)
+        // A stick given "Nothing" in a layer sends the pad's stick there (Base may have given it to the pointer).
+        if ControlMapping.stickIDs.contains(id), pick == .nothing {
+            l.suffix = RemapLabel.Suffix(text: "→ Stick", style: .remapped)
+            l.tooltip = "\(control.label) sends: its stick (as the controller sends it)"
+        }
+        l.tooltip = l.tooltip.replacingOccurrences(of: "\(control.label) sends:", with: "\(control.label) in \(name) sends:")
+        return l
     }
 }
 

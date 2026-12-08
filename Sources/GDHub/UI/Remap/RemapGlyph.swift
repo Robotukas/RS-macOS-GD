@@ -25,9 +25,13 @@ enum RemapGlyph: Equatable {
         case .wheel(let w): self = .wheel(w)
         case .pointer(let s): self = .pointer(s)
         case .stickKeys(let k): self = .text(k == .wasd ? "WASD" : "↑↓←→")
+        case .shifter(let n): self = .text(Self.shifterSymbol(n))
         case .pad, .nothing, .builtIn: return nil
         }
     }
+
+    /// "⇧3": the symbol of Button Shifter 3, on its label and in the Layer chip's note (the words go in the tooltip).
+    static func shifterSymbol(_ n: Int) -> String { "⇧\(n)" }
 
     /// The SF Symbol of each media key (page 12 usage).
     static let mediaSymbols: [UInt16: String] = [

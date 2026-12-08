@@ -132,13 +132,25 @@ enum ControlOutput: Hashable, Sendable {
     case pointer(PointerSpeed)
     /// Stick only: the stick presses W A S D or the arrow keys (8 ways).
     case stickKeys(StickKeySet)
+    /// Button Shifter n (1...8; docs/plans/omega-plan.md, O7e): the control sends nothing itself, and while it is held every other control sends its
+    /// pick from layer n (`Profile.layers`). Buttons only, one control per n in a profile; identity-neutral like every output id.
+    case shifter(Int)
+
+    /// The Button Shifters a controller can have at most (a description says how many it has: `DeviceCapabilities.buttonShifters`).
+    static let maxShifters = 8
 
     /// True for the outputs GDHub sends as keyboard and mouse events, which the driver cannot post and the pad never sees.
     var isKeyboardOrMouse: Bool {
         switch self {
         case .key, .mouse, .wheel, .pointer, .stickKeys: return true
-        case .pad, .nothing, .builtIn: return false
+        case .pad, .nothing, .builtIn, .shifter: return false
         }
+    }
+
+    /// The number n of Button Shifter n, or nil.
+    var shifterNumber: Int? {
+        if case .shifter(let n) = self { return n }
+        return nil
     }
 
     /// True for the two choices only a stick can take.
@@ -158,12 +170,12 @@ enum ControlOutput: Hashable, Sendable {
         case .wheel(let w): return w.name
         case .pointer(let s): return s.name
         case .stickKeys(let k): return k.name
-        case .pad, .nothing, .builtIn: return nil
+        case .pad, .nothing, .builtIn, .shifter: return nil
         }
     }
 
     /// On-disk form: the pad control id ("y"), "nothing", "built_in", `key:7:26+shift`, `mouse:left`, `wheel:up`, `pointer:slow`,
-    /// `keys:wasd`.
+    /// `keys:wasd`, `shifter:3`.
     var string: String {
         switch self {
         case .pad(let p): return p.rawValue
@@ -174,6 +186,7 @@ enum ControlOutput: Hashable, Sendable {
         case .wheel(let w): return "wheel:" + w.rawValue
         case .pointer(let s): return "pointer:" + s.rawValue
         case .stickKeys(let k): return "keys:" + k.rawValue
+        case .shifter(let n): return "shifter:\(n)"
         }
     }
 
@@ -190,6 +203,7 @@ enum ControlOutput: Hashable, Sendable {
                 case "wheel": guard let w = WheelStep(rawValue: rest) else { return nil }; self = .wheel(w)
                 case "pointer": guard let s = PointerSpeed(rawValue: rest) else { return nil }; self = .pointer(s)
                 case "keys": guard let k = StickKeySet(rawValue: rest) else { return nil }; self = .stickKeys(k)
+                case "shifter": guard let n = Int(rest), (1...Self.maxShifters).contains(n), rest == String(n) else { return nil }; self = .shifter(n)
                 default: return nil
                 }
                 return
@@ -225,6 +239,12 @@ struct ControlMapping: Equatable {
     /// What the controller's touchpad does under the profile in force (docs/plans/omega-plan.md, O7d); nil for a controller without a touchpad (the
     /// Envision). Never stored in a file: the composer sets it from the profile.
     var touch: TouchSettings?
+    /// The picks of the Button Shifter layers of the profile in force (docs/plans/omega-plan.md, O7e): layer n (1...8) -> control id -> what it sends
+    /// while Button Shifter n is the layer on. A control with no entry in a layer sends what it sends in Base ("As in Base"). Entries are raw picks,
+    /// not stripped of defaults: a layer's pick equal to the control's default is still a pick (Base may have overridden it). Never stored in the
+    /// mapping file: the composer sets it from the profile. Empty for the Envision. A layer with no Button Shifter in `outputs` can never be on and
+    /// is ignored everywhere (`activeLayers`).
+    var layers: [Int: [String: ControlOutput]] = [:]
 
     /// The touchpad half `id` is a trackpad's click now: Trackpad mode, and the half has no pick of its own ("As the controller sends it" is then a
     /// left click, or a right click with two fingers on the pad). A half with a pick does that pick, in any mode.
@@ -419,7 +439,9 @@ extension ControlMapping {
     static func isSettable(_ id: String) -> Bool { remappableSet.contains(id) || stickSet.contains(id) }
 
     /// True when any control sends a key, a mouse button, a wheel step or a stick choice: what GDHub posts as events (the driver cannot).
-    var sendsKeyboardOrMouse: Bool { outputs.values.contains { $0.isKeyboardOrMouse } }
+    var sendsKeyboardOrMouse: Bool {
+        outputs.values.contains { $0.isKeyboardOrMouse } || activeLayers.contains { layers[$0]?.values.contains { $0.isKeyboardOrMouse } ?? false }
+    }
 
     /// The stick choice of `id` (`.pointer` or `.stickKeys`), or nil while the stick drives the pad.
     func stickOutput(_ id: String) -> ControlOutput? {
@@ -682,5 +704,59 @@ extension ControlMapping: Codable {
         if !outputs.isEmpty {
             try c.encode(outputs.mapValues(\.string), forKey: .outputs)
         }
+    }
+}
+
+
+// MARK: Button Shifter layers (docs/plans/omega-plan.md, O7e)
+
+extension ControlMapping {
+    /// The control that is Button Shifter `n` (a pick of `.shifter(n)`), or nil. With two (a hand-made file) the smaller id wins, so the answer never
+    /// depends on the dictionary's order.
+    func shifterControl(_ n: Int) -> String? {
+        outputs.filter { $0.value == .shifter(n) }.keys.min()
+    }
+
+    /// Button Shifter number of control `id`, or nil when it is not one.
+    func shifterNumber(of id: String) -> Int? { outputs[id]?.shifterNumber }
+
+    /// Every Button Shifter: n -> its control.
+    var shifterControls: [Int: String] {
+        var out: [Int: String] = [:]
+        for (id, o) in outputs.sorted(by: { $0.key < $1.key }) {
+            if let n = o.shifterNumber, out[n] == nil { out[n] = id }
+        }
+        return out
+    }
+
+    var hasShifters: Bool { outputs.values.contains { $0.shifterNumber != nil } }
+
+    /// The layers that can be on: those that have a Button Shifter, in order.
+    var activeLayers: [Int] { shifterControls.keys.sorted() }
+
+    /// What layer `n` says: its picks, for a layer that has a shifter (else none).
+    func layerPicks(_ n: Int) -> [String: ControlOutput] { shifterControls[n] != nil ? (layers[n] ?? [:]) : [:] }
+
+    /// The control has a pick in Base or in any layer that has a shifter: the controller's own function of it (a G-key's digit) is switched off, and the
+    /// engine types it itself where the layer on says "as the controller sends it".
+    func isBound(_ id: String) -> Bool {
+        if outputs[id] != nil { return true }
+        return activeLayers.contains { layers[$0]?[id] != nil }
+    }
+
+    /// The mapping while layer `n` is on and nothing is held back: Base with layer n's picks over it (a Button Shifter stays one in every layer, and
+    /// sends nothing). Layer 0 is Base itself. `layers` is empty in the result: it is a view of one layer, not a mapping with layers.
+    func resolved(layer n: Int) -> ControlMapping {
+        var m = self
+        m.layers = [:]
+        guard n != 0 else { return m }
+        for (id, pick) in layerPicks(n) where shifterNumber(of: id) == nil { m.outputs[id] = pick }
+        return m
+    }
+
+    /// What `id` sends while layer `n` is on, and whether that is a pick (of the layer or of Base) rather than what the controller sends by itself.
+    func output(of id: String, inLayer n: Int) -> (output: ControlOutput, isPick: Bool) {
+        let m = n == 0 ? self : resolved(layer: n)
+        return (m.effectiveOutput(id), m.outputs[id] != nil)
     }
 }

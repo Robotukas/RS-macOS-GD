@@ -51,9 +51,16 @@ struct Profile: Equatable, Sendable, Codable {
     /// from them and only for another controller's profile, so the Envision's file keeps its bytes; an older build ignores the field when it reads
     /// and drops it at its next save of the library.
     var touch: TouchSettings?
+    /// The Button Shifter layers (docs/plans/omega-plan.md, O7e): layer n (1...8) -> control id -> what the control sends while Button Shifter n is the layer
+    /// on (the control that holds `.shifter(n)` in `outputs`). A control with no entry in a layer sends what it sends in Base ("As in Base"). Written only
+    /// when there is a layer pick and only for another controller's profile whose description has Button Shifters (`ControlSet.buttonShifters`), as
+    /// `"layers": {"1": {"y": "key:7:20"}}`, so the Envision's file keeps its bytes. An older build ignores the field when it reads (and drops the
+    /// `shifter:n` picks it does not know, so the buttons that were shifters send what the controller sends) and loses both at its next save of the library.
+    /// A layer whose shifter has been taken away keeps its picks (they come back when a button is made that shifter again) and does nothing meanwhile.
+    var layers: [Int: [String: ControlOutput]]
 
     init(id: String = UUID().uuidString, name: String, colour: String = ProfileColours.green, outputs: [String: ControlOutput] = [:],
-         folder: String? = nil, device: String? = nil, touch: TouchSettings? = nil) {
+         folder: String? = nil, device: String? = nil, touch: TouchSettings? = nil, layers: [Int: [String: ControlOutput]] = [:]) {
         self.id = id
         self.name = name
         self.colour = ProfileColours.normalised(colour) ?? ProfileColours.green
@@ -62,6 +69,23 @@ struct Profile: Equatable, Sendable, Codable {
         self.outputs = Self.normalised(outputs, owner: owner)
         self.folder = folder
         self.touch = Self.stored(touch: touch, owner: owner)
+        self.layers = Self.normalised(layers: layers, owner: owner)
+    }
+
+    /// What is stored of the layers: only what the controller's description allows (`ControlSet.acceptsInLayer`), in layers 1...its Button Shifters, and
+    /// nothing for the Envision's profile.
+    static func normalised(layers: [Int: [String: ControlOutput]], owner: String?, extraControls: Set<String>? = nil,
+                           ownDefaults: [String: ControlOutput]? = nil, shifters: Int? = nil) -> [Int: [String: ControlOutput]] {
+        guard owner != nil else { return [:] }
+        let count = shifters ?? ControlSet.buttonShifters(of: owner)
+        var out: [Int: [String: ControlOutput]] = [:]
+        for (n, picks) in layers where n >= 1 && n <= count {
+            let kept = picks.filter { id, o in
+                ControlSet.acceptsInLayer(o, for: id, owner: owner, extraControls: extraControls, ownDefaults: ownDefaults)
+            }
+            if !kept.isEmpty { out[n] = kept }
+        }
+        return out
     }
 
     /// What is stored of touch settings: nothing for the Envision's profile (it has no touchpad) and nothing for the standard ones.
@@ -104,13 +128,29 @@ struct Profile: Equatable, Sendable, Codable {
                 m.setOutput(o, for: id)
             }
         }
-        return own.isEmpty ? m.outputs : m.outputs.merging(own) { a, _ in a }
+        var out = own.isEmpty ? m.outputs : m.outputs.merging(own) { a, _ in a }
+        // A Button Shifter (O7e): only where the controller has that many, and one control for each (the smaller id keeps it in a hand-made file).
+        let count = ControlSet.buttonShifters(of: owner)
+        var taken = Set<Int>()
+        for id in out.keys.sorted() {
+            guard let n = out[id]?.shifterNumber else { continue }
+            if n > count || !taken.insert(n).inserted { out[id] = nil }
+        }
+        return out
+    }
+
+    /// `outputs` with control `id` made Button Shifter `n`: a control that held `n` loses it (one control for each, so assigning it elsewhere moves
+    /// it), and `id` takes its place. The layers' picks of `id` are removed by `ProfilesFile.assignShifter`.
+    static func outputs(assigningShifter n: Int, to id: String, in outputs: [String: ControlOutput]) -> [String: ControlOutput] {
+        var out = outputs.filter { $0.value != .shifter(n) }
+        out[id] = .shifter(n)
+        return out
     }
 
     /// What the engine reports and the screens show of it.
     var readout: ProfileReadout { ProfileReadout(id: id, name: name, colour: colour) }
 
-    private enum CodingKeys: String, CodingKey { case id, name, colour, outputs, folder, device, touch }
+    private enum CodingKeys: String, CodingKey { case id, name, colour, outputs, folder, device, touch, layers }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -134,6 +174,17 @@ struct Profile: Equatable, Sendable, Codable {
         outputs = Self.normalised(found, owner: device)
         folder = ((try? c.decodeIfPresent(String.self, forKey: .folder)) ?? nil).flatMap { $0.isEmpty ? nil : $0 }
         touch = Self.stored(touch: (try? c.decodeIfPresent(TouchSettings.self, forKey: .touch)) ?? nil, owner: device)
+        var foundLayers: [Int: [String: ControlOutput]] = [:]
+        if let raw = (try? c.decodeIfPresent([String: [String: String]].self, forKey: .layers)) ?? nil {
+            for (key, picks) in raw {
+                guard let n = Int(key), key == String(n) else { print("Profile: dropped layer \"\(key)\": not a number."); continue }
+                for (control, text) in picks {
+                    guard let o = ControlOutput(string: text) else { print("Profile: dropped layer \(n) output for \"\(control)\": not a known value."); continue }
+                    foundLayers[n, default: [:]][control] = o
+                }
+            }
+        }
+        layers = Self.normalised(layers: foundLayers, owner: device)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -145,6 +196,13 @@ struct Profile: Equatable, Sendable, Codable {
         try c.encodeIfPresent(folder, forKey: .folder)         // left out at the top level: a file without folders keeps its bytes
         try c.encodeIfPresent(device, forKey: .device)         // left out for the Envision's: a file with none of another controller's keeps its bytes
         try c.encodeIfPresent(Self.stored(touch: touch, owner: device), forKey: .touch)     // left out unless it differs from the standard ones
+        // Left out unless a layer has a pick: a profile with no layers keeps its bytes. Layer numbers are text keys, as JSON has no other.
+        let stored = Self.normalised(layers: layers, owner: device)
+        if !stored.isEmpty {
+            var raw: [String: [String: String]] = [:]
+            for (n, picks) in stored { raw[String(n)] = picks.mapValues(\.string) }
+            try c.encode(raw, forKey: .layers)
+        }
     }
 }
 
@@ -173,11 +231,40 @@ enum ControlSet {
         return descriptions.first { $0.id == owner }?.ownDefaultOutputs ?? [:]
     }
 
+    /// How many Button Shifters controller `owner` has (its description's `capabilities.buttonShifters`; nil = the Envision: none).
+    static func buttonShifters(of owner: String?, descriptions: [DeviceDescription] = DeviceRegistry.all) -> Int {
+        guard let owner = Profile.stored(device: owner) else { return 0 }
+        return descriptions.first { $0.id == owner }?.buttonShifters ?? 0
+    }
+
+    /// May control `id` of controller `owner` hold `output` in a Button Shifter layer (O7e)? The Base rules, except that a layer holds no
+    /// Button Shifter (a shifter is one in Base only and stays one in every layer) and no `.builtIn` ("As in Base" is the absence of an entry);
+    /// a stick takes its choices and `.nothing` (the pad's stick, when Base gave it to the pointer); the touchpad's halves take what a button does.
+    static func acceptsInLayer(_ output: ControlOutput, for id: String, owner: String?, extraControls: Set<String>? = nil,
+                               ownDefaults: [String: ControlOutput]? = nil) -> Bool {
+        switch output {
+        case .shifter, .builtIn: return false
+        default: break
+        }
+        if ControlMapping.stickIDs.contains(id) {
+            switch output {
+            case .pointer, .stickKeys, .nothing: return true
+            default: return false
+            }
+        }
+        if output.isStickOnly { return false }
+        let defaults = ownDefaults ?? Self.ownDefaults(of: owner)
+        if defaults[id] != nil { return true }
+        if Self.ownFunctionControls(of: owner).contains(id) { return true }
+        if (extraControls ?? Self.extraControls(of: owner)).contains(id) { return output != .nothing }
+        return ControlMapping.remappableIDs.contains(id)
+    }
+
     /// A control with a default output of its own takes the pad's outputs, Nothing, keys, mouse buttons, wheel steps (it is mapped, so what it sent
-    /// is off): no stick choice, and not `.builtIn`.
+    /// is off): no stick choice, no Button Shifter, and not `.builtIn`.
     static func acceptsOnOwnDefaultControl(_ output: ControlOutput) -> Bool {
         switch output {
-        case .pointer, .stickKeys, .builtIn: return false
+        case .pointer, .stickKeys, .builtIn, .shifter: return false
         default: return true
         }
     }
@@ -191,11 +278,11 @@ enum ControlSet {
         }
     }
 
-    /// An extra control takes the pad's outputs, keys, mouse buttons and wheel steps: no stick choice, no built-in function, and not `.nothing`
-    /// (its default, as for any control: it is not stored).
+    /// An extra control takes the pad's outputs, keys, mouse buttons and wheel steps: no stick choice, no built-in function, no Button Shifter, and not
+    /// `.nothing` (its default, as for any control: it is not stored).
     static func acceptsOnExtraControl(_ output: ControlOutput) -> Bool {
         switch output {
-        case .pointer, .stickKeys, .builtIn, .nothing: return false
+        case .pointer, .stickKeys, .builtIn, .nothing, .shifter: return false
         default: return true
         }
     }
@@ -374,6 +461,29 @@ struct ProfilesFile: Equatable, Sendable, Codable {
     mutating func setTouch(_ touch: TouchSettings, for id: String) -> Bool {
         guard let i = profiles.firstIndex(where: { $0.id == id }), profiles[i].device != nil else { return false }
         profiles[i].touch = Profile.stored(touch: touch, owner: profiles[i].device)
+        return true
+    }
+
+    /// Replaces the layers of profile `id` (what the controller's description allows is kept); false when there is no such profile or it is the
+    /// Envision's (nothing is stored there).
+    @discardableResult
+    mutating func setLayers(_ layers: [Int: [String: ControlOutput]], for id: String) -> Bool {
+        guard let i = profiles.firstIndex(where: { $0.id == id }), profiles[i].device != nil else { return false }
+        profiles[i].layers = Profile.normalised(layers: layers, owner: profiles[i].device)
+        return true
+    }
+
+    /// Makes control `id` Button Shifter `n` in profile `profile`: the control that was `n` loses it, `id` loses its own pick and its picks in every
+    /// layer (it sends nothing in any of them). False when there is no such profile or its controller has fewer than `n` Button Shifters.
+    @discardableResult
+    mutating func assignShifter(_ n: Int, to id: String, in profile: String) -> Bool {
+        guard let i = profiles.firstIndex(where: { $0.id == profile }), n >= 1, n <= ControlSet.buttonShifters(of: profiles[i].device) else { return false }
+        let outputs = Profile.normalised(Profile.outputs(assigningShifter: n, to: id, in: profiles[i].outputs), owner: profiles[i].device)
+        guard outputs[id] == .shifter(n) else { return false }              // a stick, the touchpad's halves, an unknown control: nothing changes
+        profiles[i].outputs = outputs
+        var layers = profiles[i].layers
+        for k in layers.keys { layers[k]?[id] = nil }
+        profiles[i].layers = Profile.normalised(layers: layers, owner: profiles[i].device)
         return true
     }
 

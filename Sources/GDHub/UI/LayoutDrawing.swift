@@ -360,7 +360,7 @@ struct LayoutCalloutLayer: View {
         let words = m.model.label(for: c)
         let isNote: Bool = { if case .note? = m.model.roles.role(of: c.id) { return true }; return false }()
         let fs = fontSize
-        let dimmed = stepPointsAtSomething && overlay?.highlights[c.id] == nil
+        let dimmed = (stepPointsAtSomething && overlay?.highlights[c.id] == nil) || words.asInBase       // "As in Base" in a Shift layer is dimmed (O7e)
         let click = { m.click(c, side: side, at: CGPoint(x: geometry.pillRect(c.id, pl).minX, y: geometry.pillRect(c.id, pl).maxY + 4)) }
         let pill = ListedMappingPill(label: words, isNote: isNote, mapping: m.isMapping, selected: m.selected == c.id, fontSize: fs, dimmed: dimmed,
                                      pressed: isPressed(c))

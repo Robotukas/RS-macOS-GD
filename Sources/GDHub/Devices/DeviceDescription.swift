@@ -60,6 +60,10 @@ struct DeviceCapabilities: Codable, Equatable, Sendable {
     /// The device has a vendor control channel (the Envision's interface 4, the Bragi requests): only then may anything be sent to it, and
     /// only then are a control, a link, a controller host and an interface-4 reader built for it (`ControlChannelSenders`).
     var controlChannel: Bool?
+    /// How many Button Shifters (docs/plans/omega-plan.md, O7e) a profile of this controller may have: any button can be Button Shifter 1...n, and
+    /// while it is held the other controls send their picks from layer n. Missing or 0: none (the Envision's, whose pages are unchanged). At most
+    /// `ControlOutput.maxShifters`.
+    var buttonShifters: Int?
 }
 
 /// What the Developer input monitor reads of a device besides its HID interfaces, as data (`listen` in a description file): the USB
@@ -220,6 +224,9 @@ struct DeviceDescription: Codable, Equatable, Sendable {
 
     /// The device has a vendor control channel (see `DeviceCapabilities`).
     var hasControlChannel: Bool { capabilities?.controlChannel ?? false }
+
+    /// How many Button Shifters a profile of this controller can have (0: the layers are not offered; the code is generic, the description enables it).
+    var buttonShifters: Int { max(0, min(ControlOutput.maxShifters, capabilities?.buttonShifters ?? 0)) }
 
     /// GDHub can set this controller's light: only through its vendor control channel (the Omega's needs the vendor channel, O10, which does not
     /// exist yet). The profile chip's Colour ▸ is shown only where this is true (hidden, not greyed).

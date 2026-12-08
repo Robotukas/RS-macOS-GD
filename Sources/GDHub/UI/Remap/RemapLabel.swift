@@ -41,6 +41,8 @@ struct RemapLabel: Equatable {
     var symbolOnly = false
     /// The words for the tooltip ("A sends: ⇧ Shift + W"), also what VoiceOver says.
     var tooltip: String
+    /// The label is a Button Shifter layer's and the control has no pick there ("As in Base", docs/plans/omega-plan.md, O7e): shown dimmed.
+    var asInBase = false
 
     /// "G1 → Y", or just the label; for accessibility (a symbol pick reads as the tooltip's words).
     var fullText: String {
@@ -85,7 +87,7 @@ struct RemapLabel: Equatable {
                 suffix = Suffix(text: "→ Nothing", style: .nothing)
             }
         case .builtIn: break      // the factory function of g2-g4: never stored as a remap
-        case .key, .mouse, .wheel, .pointer, .stickKeys:
+        case .key, .mouse, .wheel, .pointer, .stickKeys, .shifter:
             if let glyph = RemapGlyph(output: output) {
                 suffix = Suffix(text: "→", style: .remapped, glyph: glyph)
                 symbolOnly = symbolKey
@@ -116,12 +118,18 @@ struct RemapLabel: Equatable {
         case .wheel(let w): words = w.name
         case .pointer(let s): words = "Mouse pointer, \(s.word) speed"
         case .stickKeys(let k): words = k.name
+        case .shifter(let n):
+            // A Button Shifter sends nothing itself: it turns layer n on while it is held (the symbol ⇧n is on the label, these words are the tooltip).
+            return "\(label): \(shifterWords(n)). Hold it for layer \(n); it sends nothing by itself."
         }
         if output.isKeyboardOrMouse, isTrigger { words += " (when pulled past half)" }
         if !remapped { words += " (default)" }
         if let key = ownFunction[id], remapped { words += " · \(keyPhrase(key)) is switched off" }
         return "\(label) sends: \(words)"
     }
+
+    /// "Button Shifter 3".
+    static func shifterWords(_ n: Int) -> String { "Button Shifter \(n)" }
 
     /// "the digit 1" for a digit, "the key Q" for anything else.
     static func keyPhrase(_ key: String) -> String { key.count == 1 && key.first!.isNumber ? "the digit \(key)" : "the key \(key)" }

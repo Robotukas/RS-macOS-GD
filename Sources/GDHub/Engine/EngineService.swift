@@ -191,7 +191,13 @@ final class EngineService: @unchecked Sendable {
                                       mapping: own.composed(), learned: firstPlan)
             parts.pad.deliver = { [router, engineCore] frame, t in
                 if router.isActive { router.step(frame) }
-                engineCore.sink.submit(frame: frame, mapping: engineCore.mapping, revision: engineCore.mappingRevision, tK: t, tC: t)
+                // O7e: with Button Shifter layers in play the pad runs the mapping of this frame (Base with the picks of the layers the controls that are
+                // down are latched to), and its number goes into the revision, so a frame equal to the last is dropped only under the same mapping.
+                if let layered = router.layered {
+                    engineCore.sink.submit(frame: frame, mapping: layered.mapping, revision: engineCore.mappingRevision &* 4096 &+ (layered.id & 4095), tK: t, tC: t)
+                } else {
+                    engineCore.sink.submit(frame: frame, mapping: engineCore.mapping, revision: engineCore.mappingRevision, tK: t, tC: t)
+                }
             }
             // O7d: the touchpad as a trackpad: its mouse output goes through the poster (its gates, its permission rules), never while a Developer
             // pad trial runs, and what it does is the Omega's active profile's (pushed whenever the composed mapping changes).
@@ -201,6 +207,8 @@ final class EngineService: @unchecked Sendable {
             omega = parts
             let sources = GKeySources.derive(from: omegaPlan)
             omegaGKeySources = sources
+            // O7e: the keys the controls send by themselves, which the engine types where a Button Shifter layer leaves a bound control "as sent".
+            router.setOwnKeys(OwnKeys.make(sources: sources, learned: firstPlan.controlUsages))
             let keyMute = KeyMute.match(for: omegaPlan).map { KeyMute(match: $0, sources: sources, watcher: KeyServiceWatcher(match: $0)) }
             omegaKeyMute = keyMute
             if let keyMute { keyProbeTargets[omegaPlan.id] = EngineKeyMuteProbe.Target(keyMute: keyMute, sources: sources) }
@@ -551,6 +559,7 @@ final class EngineService: @unchecked Sendable {
                                owning: Set(plan.usages.map(KeyMute.learnedUsage)))
         vhidQueue.async { [weak self] in
             omega.applyLearned(plan)
+            if let self { self.router.setOwnKeys(OwnKeys.make(sources: self.omegaGKeySources, learned: plan.controlUsages)) }
             self?.applyOmegaMapping()
         }
     }

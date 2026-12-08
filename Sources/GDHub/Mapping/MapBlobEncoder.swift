@@ -178,6 +178,11 @@ enum MapBlobEncoder {
         guard !mapping.outputs.isEmpty else { return nil }
         func control(_ id: String) -> String { words ? (controlWords[id] ?? id) : id }
         func item(_ o: PadOutput) -> String { words ? o.shortName : label(o) }
+        // A Button Shifter (O7e) turns a layer of picks on while it is held: the driver's blob has no layers, so GDHub's own mapper (and the engine's
+        // router) does it, with the held shifter and the latch of each control.
+        if let n = mapping.activeLayers.first, let id = mapping.shifterControl(n) {
+            return "\(control(id)) is Button Shifter \(n): layers are done by GDHub, not the driver"
+        }
         // A key, a mouse button, a wheel step or a stick choice first: the driver cannot post keys, so GDHub's own engine drives (the same
         // way the hold's echo composition forces it). The sticks are checked after the buttons, in the layout's order.
         for id in ControlMapping.remappableIDs + ControlMapping.stickIDs {
@@ -229,6 +234,7 @@ enum MapBlobEncoder {
         case .nothing: return "Nothing"
         case .builtIn: return "its built-in function"
         case .key, .mouse, .wheel, .pointer, .stickKeys: return o.inputName ?? o.string
+        case .shifter(let n): return "Button Shifter \(n)"
         }
     }
 

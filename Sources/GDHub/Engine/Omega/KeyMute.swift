@@ -81,11 +81,12 @@ final class KeyMute: @unchecked Sendable {
     /// Every usage a G-key can arrive as (the universe `KeyMute` ever writes).
     static func allUsages(of sources: [GKeySource]) -> Set<UInt64> { Set(sources.map(usage(of:))) }
 
-    /// The usages to switch off: those of the G-keys whose control the mapping binds (`isRemapped`: a pick, Nothing included), and those of the
-    /// learned controls it binds (`learned`: each control with the page 7 usage of its key). An unbound control keeps typing its key.
+    /// The usages to switch off: those of the G-keys whose control the mapping binds (`isBound`: a pick in Base or in any Button Shifter layer that has a
+    /// shifter, Nothing included; the engine types the key itself where a layer leaves it "as sent"), and those of the learned controls it binds
+    /// (`learned`: each control with the page 7 usage of its key). An unbound control keeps typing its key.
     static func usages(for mapping: ControlMapping, sources: [GKeySource], learned: [(control: String, usage: Int)] = []) -> Set<UInt64> {
-        Set(sources.filter { mapping.isRemapped("g\($0.gKey)") }.map(usage(of:)))
-            .union(learned.filter { mapping.isRemapped($0.control) }.map { learnedUsage($0.usage) })
+        Set(sources.filter { mapping.isBound("g\($0.gKey)") }.map(usage(of:)))
+            .union(learned.filter { mapping.isBound($0.control) }.map { learnedUsage($0.usage) })
     }
 
     /// A learned control's key as `(7 << 32) | usage`.

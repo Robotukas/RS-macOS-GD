@@ -44,6 +44,8 @@ struct ProfileComposer: Equatable, Sendable {
         m.ownDefaults = ownDefaults
         // A controller with a touchpad (its halves have a pad output of their own): the profile's touch settings (O7d). The Envision has none.
         m.touch = ownDefaults.isEmpty ? nil : active.touchSettings
+        // The Button Shifter layers (O7e): what the profile holds (only another controller's profile holds any; the Envision's composes none).
+        m.layers = active.layers
         return m
     }
 

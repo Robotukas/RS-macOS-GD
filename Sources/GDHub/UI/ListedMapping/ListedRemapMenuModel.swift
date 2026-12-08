@@ -47,11 +47,26 @@ struct ListedRemapMenuModel: Equatable {
     var profileName: String?
     var touchSetting: String?
     var vendorApp: String?
+    /// The Button Shifter layer this menu edits (docs/plans/omega-plan.md, O7e; mockup F v2): 0 is Base, n is Shift n. In a layer `mapping` holds the
+    /// layer's own picks as its `outputs` (no pick is "As in Base"), the menu is the full one with "As in Base" in place of "As the controller sends it",
+    /// and it has no Shifter ▸.
+    var layer = 0
+    /// How many Button Shifters the controller has (0: none, no Shifter ▸), and the label of the control that is each one now.
+    var shifters = 0
+    var shifterOwners: [Int: String] = [:]
+    /// The number of the Button Shifter this control is in Base, when it is one (a layer then only says so, and where to change it).
+    var baseShifter: Int?
 
+    static let asInBaseTitle = "As in Base"
+    static let shifterTitle = "Shifter"
+
+    private var inLayer: Bool { layer != 0 }
     private var isOwnFunction: Bool { ownFunctionKey != nil }
     private var isRemapped: Bool { mapping.isRemapped(control.id) }
-    /// What the control sends now: its pick, or (not mapped) its own function / default.
-    private var current: ControlOutput? { isRemapped ? mapping.outputs[control.id] : (isOwnFunction ? nil : mapping.defaultOutput(control.id)) }
+    /// What the control sends now: its pick, or (not mapped) its own function / default. In a layer: its pick there, or nil ("As in Base").
+    private var current: ControlOutput? {
+        isRemapped ? mapping.outputs[control.id] : ((isOwnFunction || inLayer) ? nil : mapping.defaultOutput(control.id))
+    }
 
     func itemSpecs() -> [RemapMenuItemSpec] {
         switch role {
@@ -66,15 +81,19 @@ struct ListedRemapMenuModel: Equatable {
         case .touch:
             return touchSpecs()
         case .stick:
-            return RemapMenuModel(controlID: control.id, label: control.label, kind: control.kind, mapping: mapping,
-                                  keysAllowed: keysAllowed, recentKeys: recentKeys).itemSpecs()
+            let specs = RemapMenuModel(controlID: control.id, label: control.label, kind: control.kind, mapping: mapping,
+                                       keysAllowed: keysAllowed, recentKeys: recentKeys).itemSpecs()
+            return inLayer ? stickSpecsInLayer(specs) : specs
         case .mappable:
+            if inLayer, let n = baseShifter { return shifterNote(n) }
             return mappableSpecs()
         }
     }
 
-    /// The header: "G1 (sends the key 1 now)" for a control with a key of its own (or "(the key 1 is switched off)" once mapped), else "✕ sends".
+    /// The header: "G1 (sends the key 1 now)" for a control with a key of its own (or "(the key 1 is switched off)" once mapped), else "✕ sends". In a
+    /// layer: "✕ in Shift 1 sends".
     var header: String {
+        if inLayer { return "\(control.label) in Shift \(layer) sends" }
         if let half = touchHalf, ownFunctionKey == nil { return "\(control.label) (the click on the \(half) half)" }
         guard let key = ownFunctionKey else { return "\(control.label) sends" }
         return isRemapped ? "\(control.label) (\(RemapLabel.keyPhrase(key)) is switched off)" : "\(control.label) (sends the key \(key) now)"
@@ -91,7 +110,7 @@ struct ListedRemapMenuModel: Equatable {
             if i > 0 { controller.append(RemapMenuItemSpec(kind: .separator)) }
             for p in group where names.offers(p) {
                 var tags: [String] = []
-                if !isOwnFunction, fallback == .pad(p) { tags.append(Self.defaultTag) }
+                if !isOwnFunction, !inLayer, fallback == .pad(p) { tags.append(Self.defaultTag) }
                 controller.append(RemapMenuItemSpec(kind: .entry, title: names.menu(p), tags: tags, isOn: currentOutput == .pad(p), pick: .output(.pad(p))))
             }
         }
@@ -104,6 +123,9 @@ struct ListedRemapMenuModel: Equatable {
         out.append(picks.keyboard())
         out.append(picks.mouse())
         out.append(picks.media())
+        // Shifter ▸ (O7e): in Base only, on a button of a controller that has Button Shifters (hidden, not greyed, for a layer, the sticks and the
+        // touchpad's halves, which never get here or have a default of their own).
+        if !inLayer, shifters > 0, mapping.ownDefaults[control.id] == nil { out.append(shifterMenu()) }
 
         if control.kind == .trigger { out.append(RemapMenuItemSpec(kind: .footer, title: RemapMenuModel.triggerNote, isEnabled: false)) }
         if !keysAllowed { out.append(RemapMenuItemSpec(kind: .warning, title: RemapMenuModel.permissionWarning, isEnabled: false)) }
@@ -116,9 +138,51 @@ struct ListedRemapMenuModel: Equatable {
             // In Trackpad mode a half that is not mapped is the trackpad's click: a left click (two fingers on the pad: a right click).
             defaultWords = mapping.touch?.mode == .trackpad ? TouchSettings.trackpadClickWords : names.menu(p).lowercased()
         }
-        out.append(RemapMenuItemSpec(kind: .reset, title: Self.resetTitle(ownFunctionKey: ownFunctionKey, default: defaultWords), isOn: !isRemapped, pick: .reset))
+        let resetTitle = inLayer ? Self.asInBaseTitle : Self.resetTitle(ownFunctionKey: ownFunctionKey, default: defaultWords)
+        out.append(RemapMenuItemSpec(kind: .reset, title: resetTitle, isOn: !isRemapped, pick: .reset))
         // A learnable control with a learned key can be taught another one (the pick belongs to the control, not to the key).
         if canLearn, learnable { out.append(RemapMenuItemSpec(kind: .entry, title: Self.learnAgainTitle, pick: .learnKey)) }
+        return out
+    }
+
+    // MARK: Button Shifters and layers (O7e)
+
+    /// Shifter ▸ Button Shifter 1 … Button Shifter n, each with the control that has it now in grey; the one this control is ticked. (A TrackPad Shifter
+    /// row is O7f's: it is not offered until that is built.)
+    private func shifterMenu() -> RemapMenuItemSpec {
+        var rows: [RemapMenuItemSpec] = []
+        for n in 1...shifters {
+            let owner = shifterOwners[n].map { [$0] } ?? []
+            rows.append(RemapMenuItemSpec(kind: .entry, title: "Button Shifter \(n)", tags: owner, isOn: current == .shifter(n), pick: .output(.shifter(n))))
+        }
+        var detail: RemapGlyph?
+        if case .shifter(let n)? = current { detail = RemapGlyph(output: .shifter(n)) }
+        return RemapMenuItemSpec(kind: .submenu, title: Self.shifterTitle, isOn: detail != nil, detail: detail, children: rows)
+    }
+
+    /// A Button Shifter in a layer: it stays one in every layer and sends nothing; it is changed in Base.
+    private func shifterNote(_ n: Int) -> [RemapMenuItemSpec] {
+        [RemapMenuItemSpec(kind: .header, title: control.label, isEnabled: false),
+         RemapMenuItemSpec(kind: .footer, title: Self.shifterNoteLine(label: control.label, n: n, layer: layer), isEnabled: false)]
+    }
+
+    static func shifterNoteLine(label: String, n: Int, layer: Int) -> String {
+        n == layer ? "\(label): holding it turns Shift \(layer) on. It has no pick in Shift \(layer). Change it in Base."
+                   : "\(label): Button Shifter \(n), in every layer. It sends nothing by itself. Change it in Base."
+    }
+
+    /// The stick's menu in a layer: its own entry (the pad's stick) ticked only when the layer gives it explicitly, the pointer and the keys, and
+    /// "As in Base" (always offered, ticked while the layer has no pick) in place of "Reset to default".
+    private func stickSpecsInLayer(_ specs: [RemapMenuItemSpec]) -> [RemapMenuItemSpec] {
+        var out = specs.filter { $0.kind != .reset }
+        if let i = out.firstIndex(where: { $0.kind == .entry && $0.pick == .output(.nothing) }) {
+            out[i].isOn = isRemapped && mapping.outputs[control.id] == .nothing
+            out[i].tags = []
+        }
+        // The header says where the pick is made.
+        if let h = out.firstIndex(where: { $0.kind == .header }) { out[h].title = "\(control.label) in Shift \(layer) sends" }
+        if let last = out.last, last.kind != .separator { out.append(RemapMenuItemSpec(kind: .separator)) }
+        out.append(RemapMenuItemSpec(kind: .reset, title: Self.asInBaseTitle, isOn: !isRemapped, pick: .reset))
         return out
     }
 

@@ -10,6 +10,9 @@ struct ListedMappingDrawing {
     let mapping: ControlMapping
     let isMapping: Bool
     let selected: String?
+    /// The Button Shifter layer the labels show (`ListedMappingModel.displayedLayer`, O7e): a value of the drawing, so that it is redrawn when the layer shown
+    /// changes (the Layer chip, or a shifter held on the controller), as it is for the mapping and the mode.
+    var layer = 0
 
     var labelMode: RemapLabel.Mode { isMapping ? .mapping : .live }
 
@@ -121,7 +124,42 @@ struct ListedMappingToolbar: View {
             if profiles.chipAvailable, !model.isEditingProfiles {
                 ProfileChipView(controller: profiles)
             }
+            if model.layerChipShown, !model.isEditingProfiles {
+                LayerChipView(model: model)
+            }
         }
+    }
+}
+
+/// The Layer chip next to the profile chip (docs/plans/omega-plan.md, O7e; mockup F v2): "Layer: Base ▾". Its menu lists Base and only the Shift layers
+/// that have a shifter, each with its shifter's name, and says how to make one. It chooses which layer the labels show and the menus edit.
+struct LayerChipView: View {
+    @ObservedObject var model: ListedMappingModel
+
+    var body: some View {
+        Menu {
+            Text("Layer to show and edit")
+            ForEach(model.layerChoices) { choice in
+                Button {
+                    model.setViewLayer(choice.layer)
+                } label: {
+                    if choice.isOn { Label(choice.title, systemImage: "checkmark") } else { Text(choice.title) }
+                }
+                .accessibilityIdentifier("listed.layerChoice.\(choice.layer)")
+            }
+            Divider()
+            Text(ListedMappingModel.layerChipNote)
+        } label: {
+            HStack(spacing: 6) {
+                Text(model.layerChipText).fontWeight(.medium)
+            }
+        }
+        .menuStyle(.button)
+        .menuIndicator(.visible)
+        .fixedSize()
+        .help(model.layerChipHelp)
+        .accessibilityLabel(model.layerChipText)
+        .accessibilityIdentifier("listed.layerChip")
     }
 }
 
@@ -154,6 +192,7 @@ struct ListedMappingHint: View {
     static func text(_ model: ListedMappingModel) -> String? {
         if model.isRemapping, let learn = model.learnHint { return learn }
         if model.mapping.sendsKeyboardOrMouse, !model.keysNeedNoPermission { return RemapHint.needsOK }
+        if model.isRemapping, model.displayedLayer != 0 { return model.layerHint }
         if model.isRemapping { return RemapHint.mappingOn }
         return model.mappingSwitchShown ? RemapHint.live : nil
     }

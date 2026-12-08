@@ -130,7 +130,8 @@ final class ListedLearnTests: XCTestCase {
         let m = ready(model(learned: [(0, f13)]))
         let specs = menuSpecs(m, "paddle_outer_left")
         XCTAssertEqual(specs.first?.title, "Paddle outer left (sends the key F13 now)")
-        XCTAssertEqual(titles(specs), ["Controller", "Keyboard", "Mouse", "Media", "Nothing", "As the controller sends it (types F13)", "Learn its key again…"])
+        // O7e: Shifter ▸ is in every button's Base menu on a controller that has Button Shifters, a learned control's included.
+        XCTAssertEqual(titles(specs), ["Controller", "Keyboard", "Mouse", "Media", "Shifter", "Nothing", "As the controller sends it (types F13)", "Learn its key again…"])
         XCTAssertEqual(specs.first { $0.kind == .reset }?.isOn, true)
         XCTAssertEqual(specs.last?.pick, .learnKey)
         XCTAssertFalse(specs.contains { $0.tags.contains("default") }, "a key of its own has no pad default")
