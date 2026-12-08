@@ -26,7 +26,7 @@ final class TestProfileSetTests: XCTestCase {
         dir = FileManager.default.temporaryDirectory.appendingPathComponent("gdhub-testset-\(UUID().uuidString)")
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         mappingStore = MappingStore(url: dir.appendingPathComponent("envision-pro-mapping.json"))
-        profilesStore = ProfilesStore(besides: mappingStore)
+        profilesStore = ProfilesStore(besides: mappingStore, files: .envision)
         stateURL = dir.appendingPathComponent(ProfilesState.fileName)
         markerURL = dir.appendingPathComponent(TestSetMarkerStore.fileName)
         announced = []
@@ -52,7 +52,7 @@ final class TestProfileSetTests: XCTestCase {
         if let state { stateStore.save(state) }
         let marker = TestSetMarkerStore(url: markerURL)
         if let withMarkerAlready { marker.save(withMarkerAlready) }
-        profiles = EngineProfiles(shared: .default, mapping: mappingStore, profiles: profilesStore, state: stateStore, marker: marker,
+        profiles = EngineProfiles(shared: .default, device: DeviceRegistry.envisionID, mapping: mappingStore, profiles: profilesStore, state: stateStore, marker: marker,
                                   queue: queue, debounce: 0.03)
         profiles.onChange = { [self] _, p in lock.lock(); announced.append(p); lock.unlock() }
         switcher = ProfileSwitcher(profiles: profiles, queue: switchQueue)

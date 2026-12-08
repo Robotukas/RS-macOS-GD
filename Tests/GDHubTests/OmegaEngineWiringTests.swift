@@ -70,15 +70,15 @@ final class OmegaEngineWiringTests: XCTestCase {
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
         let mappingStore = MappingStore(url: dir.appendingPathComponent("m.json"))
-        let profilesStore = ProfilesStore(besides: mappingStore)
+        let profilesStore = ProfilesStore(besides: mappingStore, files: .envision)
         var remap = Profile(id: "A", name: "Remap")
         var m = ControlMapping.default
         m.setOutput(.pad(.y), for: "a")
         m.setOutput(.pad(.dpad_down), for: "g1")
         remap.outputs = m.outputs
         profilesStore.save(ProfilesFile(profiles: [remap], apps: [], otherApps: ["A"]))
-        let e = EngineProfiles(shared: .default, mapping: mappingStore, profiles: profilesStore, state: ProfilesStateStore(url: dir.appendingPathComponent("s.json")),
-                               queue: DispatchQueue(label: "t"), debounce: 0.03)
+        let e = EngineProfiles(shared: .default, device: DeviceRegistry.envisionID, mapping: mappingStore, profiles: profilesStore, state: ProfilesStateStore(url: dir.appendingPathComponent("s.json")),
+                               marker: .forDevice(.envision), queue: DispatchQueue(label: "t"), debounce: 0.03)
         defer { e.stop() }
         XCTAssertNotEqual(e.composed(holdEngaged: false), .default, "the Envision's active profile remaps A and G1")
         XCTAssertEqual(e.composed(bindings: .default), .default, "the Omega runs its own Default: ControlMapping.default as a whole")

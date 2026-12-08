@@ -4,8 +4,22 @@ import os
 /// Persists a ControlMapping as JSON under ~/Library/Application Support/GDHub/.
 struct MappingStore {
     let url: URL
+    /// What a missing or unreadable file gives (docs/plans/omega-plan.md §5: a mapping store has a factory mapping of its own). The Envision's is
+    /// `ControlMapping.default`; so is the Omega's (its factory mapping as O3a runs it), but a controller whose factory differs says so here.
+    let factory: ControlMapping
 
-    static let envisionPro = MappingStore(url: defaultURL(fileName: "envision-pro-mapping.json"))
+    init(url: URL, factory: ControlMapping = .default) {
+        self.url = url
+        self.factory = factory
+    }
+
+    /// The store of the mapping file `files` names.
+    init(files: DeviceFiles, factory: ControlMapping = .default) {
+        self.init(url: files.mappingURL, factory: factory)
+    }
+
+    /// The Envision's file, `envision-pro-mapping.json`.
+    static let envisionPro = MappingStore(files: .envision)
 
     static func defaultURL(fileName: String) -> URL {
         // Dev aid for scripted checks: `GDHUB_SUPPORT_DIR=<dir>` replaces ~/Library/Application Support/GDHub.
@@ -37,13 +51,13 @@ struct MappingStore {
             return try loadStrict()
         } catch {
             Self.log.error("could not read \(url.path, privacy: .public): \(String(describing: error), privacy: .public). Using defaults.")
-            return .default
+            return factory
         }
     }
 
-    /// Missing file gives `.default`; a file that cannot be decoded throws.
+    /// Missing file gives the factory mapping; a file that cannot be decoded throws.
     func loadStrict() throws -> ControlMapping {
-        guard FileManager.default.fileExists(atPath: url.path) else { return .default }
+        guard FileManager.default.fileExists(atPath: url.path) else { return factory }
         return try JSONDecoder().decode(ControlMapping.self, from: Data(contentsOf: url))
     }
 
@@ -56,7 +70,7 @@ struct MappingStore {
             let name = moveAside(now: now)
             Self.log.error("mapping file could not be read (\(String(describing: error), privacy: .public)); kept as \(name ?? "(move failed)", privacy: .public)")
             note("Mapping file could not be read; kept as \(name ?? "(move failed)"), using defaults")
-            return .default
+            return factory
         }
     }
 
@@ -83,7 +97,7 @@ struct MappingStore {
 
     static let backupsKept = 40
 
-    var backupsDirectory: URL { url.deletingLastPathComponent().appendingPathComponent("mapping-backups", isDirectory: true) }
+    var backupsDirectory: URL { url.deletingLastPathComponent().appendingPathComponent(DeviceFiles.mappingBackupsName, isDirectory: true) }
 
     func backups() -> [URL] {
         let urls = (try? FileManager.default.contentsOfDirectory(at: backupsDirectory, includingPropertiesForKeys: nil)) ?? []

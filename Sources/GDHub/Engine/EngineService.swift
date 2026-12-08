@@ -41,6 +41,11 @@ final class EngineService: @unchecked Sendable {
     private var identityPolicy: DriverPadIdentity?
     private let padEffects: EnginePadEffects
     private let omega: OmegaPadParts?
+    /// docs/plans/omega-plan.md §5, V3-Q2: the Omega's view of the one profile library (its own profiles only, its own active profile and state
+    /// file; its Default is its factory mapping until the owner makes a profile), and the switcher that follows the game in front for it (V3-Q8).
+    private let omegaProfiles: EngineProfiles?
+    private let omegaSwitcher: ProfileSwitcher?
+    private let omegaSwitchQueue = DispatchQueue(label: "com.interlinked.gdhub.switcher.omega", qos: .userInitiated)
     private let deviceStatus = Locked<[EngineDeviceStatus]?>(nil)
     private let poller: DextStatusPoller
     private let tapSupervisor: TapSupervisor
@@ -93,7 +98,9 @@ final class EngineService: @unchecked Sendable {
             EngineService.log.error("mapping file cannot be read (\(String(describing: error), privacy: .public)); running with defaults")
             mapping = .default
         }
-        let profiles = EngineProfiles(shared: mapping, mapping: store, queue: controlQueue)
+        // The one profile library is the Envision's file (`ProfilesStore.envisionPro`); this is the Envision's view of it, with its own state and marker.
+        let profiles = EngineProfiles(shared: mapping, device: DeviceRegistry.envisionID, mapping: store, profiles: .envisionPro,
+                                      state: .forDevice(.envision), marker: .forDevice(.envision), queue: controlQueue)
         self.profiles = profiles
         let switcher = ProfileSwitcher(profiles: profiles, queue: switchQueue)
         self.switcher = switcher
@@ -142,10 +149,18 @@ final class EngineService: @unchecked Sendable {
         }
         if let omegaPlan {
             let cable = omegaPlan.identities.filter { $0.role.hasPrefix("cable") }.map(\.productId)
+            // The Omega's own files (`devices/omega/...`, read only here: a missing or unreadable mapping file is its factory mapping, and nothing
+            // of the Omega is written until the owner makes a profile of its own).
+            let omegaFiles = DeviceFiles.device(omegaPlan.id)
+            let omegaStore = MappingStore(files: omegaFiles, factory: .default)
+            let own = EngineProfiles(shared: omegaStore.load(), device: omegaPlan.id, mapping: omegaStore, profiles: .envisionPro,
+                                     state: .forDevice(omegaFiles), marker: .forDevice(omegaFiles), watchesMapping: false, queue: controlQueue)
+            omegaProfiles = own
+            omegaSwitcher = ProfileSwitcher(profiles: own, queue: omegaSwitchQueue)
             let parts = OmegaPadParts(description: omegaPlan, queue: vhidQueue, arbiter: padArbiter,
                                       scheduler: DispatchSinkScheduler(queue: vhidQueue),
                                       backend: XInputUSBHostBackend(queue: vhidQueue, seenNotRead: cable),
-                                      mapping: profiles.composed(bindings: .default))
+                                      mapping: own.composed())
             parts.pad.deliver = { [router, engineCore] frame, t in
                 if router.isActive { router.step(frame) }
                 engineCore.sink.submit(frame: frame, mapping: engineCore.mapping, revision: engineCore.mappingRevision, tK: t, tC: t)
@@ -153,6 +168,8 @@ final class EngineService: @unchecked Sendable {
             omega = parts
         } else {
             omega = nil
+            omegaProfiles = nil
+            omegaSwitcher = nil
         }
         // The Driver menu (a separate process) reads this file; the write is off vhidQueue, and only when the report changed.
         let publisher = TapStatusPublisher(queue: controlQueue)
@@ -164,7 +181,10 @@ final class EngineService: @unchecked Sendable {
         let instance = EngineInstanceID.current()
         let if4 = InterfaceFourReader()
         // The engine is the only sender: the control's sender is the interface-4 reader's one output call.
+        // docs/plans/omega-plan.md §5: only a device whose description has a control channel gets a sender (the Envision's; the Omega's has none).
+        let envisionSenders = ControlChannelSenders.sinks(for: DeviceRegistry.envision)
         let controllerHost: EngineControllerHost? = options.foreground ? nil
+            : !envisionSenders.contains(.engineControllerHost) ? nil
             : EngineControllerHost(send: { packet in if4.sendOutputReport(packet) }, holdStore: .standard)
         self.controllerHost = controllerHost
         let up = linkUp
@@ -289,7 +309,7 @@ final class EngineService: @unchecked Sendable {
         padEffects.mappingFor = { [weak self] id in
             guard let self else { return .default }
             if id == DeviceRegistry.envisionID { return self.profiles.composed(holdEngaged: self.holdEngaged) }
-            return self.omega?.mapping ?? .default
+            return self.omegaProfiles?.composed() ?? self.omega?.mapping ?? .default
         }
         padEffects.onDriverChanged = { [weak self] from, to in
             self?.identityPolicy?.driverChanged(from: from, to: to)
@@ -354,11 +374,23 @@ final class EngineService: @unchecked Sendable {
             self.controllerHost?.activeProfileChanged(profile)
         }
         profiles.start()
+        // The Omega's own profiles (V3-Q2): when its active profile or its library changes while it drives the pad, the pad runs the new mapping. While
+        // the Envision drives, the Omega's mapping is taken from here when it drives again (`mappingFor`).
+        if let omegaProfiles {
+            let first = Locked(true)
+            omegaProfiles.onChange = { [weak self] _, _ in
+                guard let self else { return }
+                if first.update({ f in defer { f = false }; return f }) { return }
+                self.vhidQueue.async { self.applyOmegaMapping() }
+            }
+            omegaProfiles.start()
+        }
         // P4: the app in front, from the window list once a second (off `vhidQueue`). The status carries it; the switcher acts on it.
         let watcher = FrontAppWatcher(queue: frontAppQueue)
         watcher.onChange = { [weak self] app in
             self?.controllerHost?.frontAppChanged(app.readout)
             self?.switcher.frontAppChanged(app)
+            self?.omegaSwitcher?.frontAppChanged(app)             // the game in front picks the Omega's profile for that game (V3-Q8), from its own profiles
         }
         watcher.onSelfFrontChange = { [weak self] front in self?.poster.setGUIFront(front) }
         watcher.start()
@@ -415,6 +447,15 @@ final class EngineService: @unchecked Sendable {
         if arbiter.hasRivals, arbiter.mappingOwner != DeviceRegistry.envisionID { return }
         core.setMapping(profiles.composed(holdEngaged: holdEngaged))
         router.setMapping(core.mapping)                  // K: lets go of what the old mapping held
+        tapSupervisor.invalidateMapping()
+    }
+
+    /// On `vhidQueue`: the Omega's profile or library changed: when the Omega's mapping is the pad's, the pad runs the new one (the router lets go of
+    /// what the old one held, the driver is told). The files are never touched.
+    private func applyOmegaMapping() {
+        guard let omega, let omegaProfiles, arbiter.mappingOwner == omega.pad.id else { return }
+        core.setMapping(omegaProfiles.composed())
+        router.setMapping(core.mapping)
         tapSupervisor.invalidateMapping()
     }
 

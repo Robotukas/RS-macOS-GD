@@ -39,8 +39,11 @@ enum TestProfileSet {
 /// file while the set is held, so the copy changes nothing on a normal end; it is what the next start puts back after a crash (and then removes
 /// the marker). With no URL it keeps the marker in memory (a test).
 final class TestSetMarkerStore: @unchecked Sendable {
-    static let fileName = "state/profiles-testset.json"
-    static var standard: TestSetMarkerStore { TestSetMarkerStore(url: MappingStore.defaultURL(fileName: fileName)) }
+    static let fileName = DeviceFiles.envision.profilesTestSet
+    static var standard: TestSetMarkerStore { forDevice(.envision) }
+
+    /// The marker file of the controller `files` names.
+    static func forDevice(_ files: DeviceFiles) -> TestSetMarkerStore { TestSetMarkerStore(url: files.profilesTestSetURL) }
 
     struct Marker: Codable, Equatable, Sendable {
         var schema = 1

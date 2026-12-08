@@ -33,6 +33,8 @@ final class EngineIsolationTests: XCTestCase {
                     // decoded with, and the description the engine reads (Engine/Omega/ is scanned with the rest of Engine/)
                     "Devices/Input/XInputPadDecoder.swift", "Devices/Input/GKeySources.swift", "Developer/HIDReportDescriptor.swift",
                     "Devices/DeviceDescription.swift",
+                    // docs/plans/omega-plan.md §5 (O5a): every path a controller owns, and which controller may have a sender
+                    "Mapping/DeviceFiles.swift", "Devices/ControlChannelSenders.swift",
                 ] + Self.controllerFiles {
             urls.append(root.appendingPathComponent(rel))
         }
@@ -80,7 +82,9 @@ final class EngineIsolationTests: XCTestCase {
                   // O3a (docs/plans/omega-plan.md V3.10): the arbiter, the Omega's pad, its two readers, their backend, presence and the leases
                   "PadArbiter.swift", "OmegaPad.swift", "OmegaPadParts.swift", "XInputPresence.swift", "XInputInterfaceReader.swift",
                   "XInputUSBHostBackend.swift", "KeyListReader.swift", "EnginePadEffects.swift", "EngineInterfaceLeases.swift",
-                  "XInputPadDecoder.swift", "GKeySources.swift", "HIDReportDescriptor.swift", "DeviceDescription.swift"] {
+                  "XInputPadDecoder.swift", "GKeySources.swift", "HIDReportDescriptor.swift", "DeviceDescription.swift",
+                  // O5a: the per-device paths and the control-channel senders
+                  "DeviceFiles.swift", "ControlChannelSenders.swift"] {
             XCTAssertTrue(names.contains(n), "\(n) is not in the scanned set")
         }
     }

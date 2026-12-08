@@ -33,7 +33,7 @@ final class ProfilesViewsSmokeTests: XCTestCase {
 
     private func make() throws -> (EnvisionProDevice, ControllerStatusModel, ProfilesController) {
         let store = MappingStore(url: dir.appendingPathComponent("envision-pro-mapping.json"))
-        ProfilesStore(besides: store).save(longLibrary())
+        ProfilesStore(besides: store, files: .envision).save(longLibrary())
         let device = EnvisionProDevice(layout: nil, store: store)
         let control = ControllerStatusModel(lights: .bundled, remote: nil)
         var r = EngineControllerReadout()

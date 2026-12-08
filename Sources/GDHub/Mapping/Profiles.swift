@@ -41,27 +41,53 @@ struct Profile: Equatable, Sendable, Codable {
     /// The folder the profile sits in (`ProfilesFile.folders`); nil = at the top level. The engine ignores it. An id that names no folder reads as
     /// the top level (`ProfilesFile` fixes it when it is made).
     var folder: String?
+    /// The id of the controller the profile was created for (docs/plans/omega-plan.md §5, V3-Q2: "each profile belongs to the controller it was
+    /// created for"). nil = the Envision, so every profile of today's file is the Envision's and an older build reads the same entries. It is
+    /// written only when it is another controller's (`Profile.encode`), so a file with no profile of another controller keeps its bytes.
+    /// Never "envision-pro" itself: the initialisers turn that into nil.
+    var device: String?
 
     init(id: String = UUID().uuidString, name: String, colour: String = ProfileColours.green, outputs: [String: ControlOutput] = [:],
-         folder: String? = nil) {
+         folder: String? = nil, device: String? = nil) {
         self.id = id
         self.name = name
         self.colour = ProfileColours.normalised(colour) ?? ProfileColours.green
-        self.outputs = Self.normalised(outputs)
+        let owner = Self.stored(device: device)
+        self.device = owner
+        self.outputs = Self.normalised(outputs, owner: owner)
         self.folder = folder
     }
 
-    /// The outputs as the mapping would keep them (`ControlMapping.setOutput` drops what it cannot hold).
-    static func normalised(_ outputs: [String: ControlOutput]) -> [String: ControlOutput] {
+    /// The controller this profile belongs to, as an id (the Envision's when none is stored).
+    var ownerID: String { device ?? DeviceRegistry.envisionID }
+
+    /// What is stored for an owner: nil for the Envision (and for an empty id), the id otherwise.
+    static func stored(device: String?) -> String? {
+        guard let device, !device.isEmpty, device != DeviceRegistry.envisionID else { return nil }
+        return device
+    }
+
+    /// The outputs as the mapping would keep them (`ControlMapping.setOutput` drops what it cannot hold), against the control set of the
+    /// controller `owner` (nil = the Envision): a control only that controller has (an Omega-only output such as the touchpad, named by its
+    /// description's `extraControls`) is kept the way a control of the Envision is, not dropped.
+    static func normalised(_ outputs: [String: ControlOutput], owner: String? = nil, extraControls: Set<String>? = nil) -> [String: ControlOutput] {
+        let extra = extraControls ?? ControlSet.extraControls(of: owner)
         var m = ControlMapping()
-        for (id, o) in outputs { m.setOutput(o, for: id) }
-        return m.outputs
+        var own: [String: ControlOutput] = [:]
+        for (id, o) in outputs {
+            if extra.contains(id) {
+                if ControlSet.acceptsOnExtraControl(o) { own[id] = o }
+            } else {
+                m.setOutput(o, for: id)
+            }
+        }
+        return own.isEmpty ? m.outputs : m.outputs.merging(own) { a, _ in a }
     }
 
     /// What the engine reports and the screens show of it.
     var readout: ProfileReadout { ProfileReadout(id: id, name: name, colour: colour) }
 
-    private enum CodingKeys: String, CodingKey { case id, name, colour, outputs, folder }
+    private enum CodingKeys: String, CodingKey { case id, name, colour, outputs, folder, device }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -81,7 +107,8 @@ struct Profile: Equatable, Sendable, Codable {
                 found[control] = o
             }
         }
-        outputs = Self.normalised(found)
+        device = Self.stored(device: (try? c.decodeIfPresent(String.self, forKey: .device)) ?? nil)
+        outputs = Self.normalised(found, owner: device)
         folder = ((try? c.decodeIfPresent(String.self, forKey: .folder)) ?? nil).flatMap { $0.isEmpty ? nil : $0 }
     }
 
@@ -92,6 +119,27 @@ struct Profile: Equatable, Sendable, Codable {
         try c.encode(colour, forKey: .colour)
         try c.encode(outputs.mapValues(\.string), forKey: .outputs)
         try c.encodeIfPresent(folder, forKey: .folder)         // left out at the top level: a file without folders keeps its bytes
+        try c.encodeIfPresent(device, forKey: .device)         // left out for the Envision's: a file with none of another controller's keeps its bytes
+    }
+}
+
+/// The control ids a controller's profiles may hold an output for, beyond the Envision's (`ControlMapping`'s lists). An Omega-only control
+/// (the touchpad) is named by its description's `extraControls`; until a controller names any, its set is the Envision's (the ids are reused
+/// by role, docs/plans/omega-plan.md §6).
+enum ControlSet {
+    /// The extra control ids of controller `owner` (nil = the Envision: none).
+    static func extraControls(of owner: String?, descriptions: [DeviceDescription] = DeviceRegistry.all) -> Set<String> {
+        guard let owner = Profile.stored(device: owner) else { return [] }
+        return Set(descriptions.first { $0.id == owner }?.extraControls ?? [])
+    }
+
+    /// An extra control takes the pad's outputs, keys, mouse buttons and wheel steps: no stick choice, no built-in function, and not `.nothing`
+    /// (its default, as for any control: it is not stored).
+    static func acceptsOnExtraControl(_ output: ControlOutput) -> Bool {
+        switch output {
+        case .pointer, .stickKeys, .builtIn, .nothing: return false
+        default: return true
+        }
     }
 }
 
@@ -231,8 +279,8 @@ struct ProfilesFile: Equatable, Sendable, Codable {
 
     /// The first launch with profiles: "Default" holds the mapping's outputs (today's remaps, unchanged), colour Green, for every app.
     /// The mapping file keeps its meaning; nothing is taken out of it.
-    static func migrated(from mapping: ControlMapping, id: String = UUID().uuidString) -> ProfilesFile {
-        let d = Profile(id: id, name: "Default", colour: ProfileColours.green, outputs: mapping.outputs)
+    static func migrated(from mapping: ControlMapping, id: String = UUID().uuidString, device: String? = nil) -> ProfilesFile {
+        let d = Profile(id: id, name: "Default", colour: ProfileColours.green, outputs: mapping.outputs, device: device)
         return ProfilesFile(profiles: [d], apps: [], otherApps: [d.id])
     }
 
@@ -248,8 +296,81 @@ struct ProfilesFile: Equatable, Sendable, Codable {
     @discardableResult
     mutating func setOutputs(_ outputs: [String: ControlOutput], for id: String) -> Bool {
         guard let i = profiles.firstIndex(where: { $0.id == id }) else { return false }
-        profiles[i].outputs = Profile.normalised(outputs)
+        profiles[i].outputs = Profile.normalised(outputs, owner: profiles[i].device)
         return true
+    }
+
+    // MARK: One library, a view per controller (docs/plans/omega-plan.md §5, V3-Q2)
+
+    /// The controllers that own a profile of this file (the Envision's id when a profile names none).
+    var owners: Set<String> { Set(profiles.map(\.ownerID)) }
+
+    /// What controller `device` sees of the library: its own profiles only, the app lists and `otherApps` cut to them, the folders as they are.
+    /// The file itself when every profile is `device`'s (so the Envision's view of today's file is the file, exactly); nil when `device` owns
+    /// no profile (the controller then runs its Default, made in memory).
+    func view(for device: String) -> ProfilesFile? {
+        let owner = Profile.stored(device: device)
+        let mine = profiles.filter { $0.device == owner }
+        guard !mine.isEmpty else { return nil }
+        if mine.count == profiles.count { return self }
+        let ids = Set(mine.map(\.id))
+        let cutApps: [ProfileApp] = apps.compactMap { app in
+            var a = app
+            a.profiles = a.profiles.filter { ids.contains($0) }
+            return a.profiles.isEmpty ? nil : a
+        }
+        return ProfilesFile(profiles: mine, apps: cutApps, otherApps: otherApps.filter { ids.contains($0) }, folders: folders)
+    }
+
+    /// The library after controller `device` has changed its view of it (`edited`, made from `view(for: device)`): the profiles of every other
+    /// controller are kept as they were, with their places in the app lists and in `otherApps`; `device`'s own take the new ones. With no
+    /// profile of another controller in the file the result is `edited` itself (the Envision's file keeps its bytes).
+    func replacingView(of device: String, with edited: ProfilesFile) -> ProfilesFile {
+        let owner = Profile.stored(device: device)
+        let others = profiles.filter { $0.device != owner }
+        guard !others.isEmpty else { return edited }
+        let otherIDs = Set(others.map(\.id))
+        let known = Set(profiles.map(\.id))
+        let folderIDs = Set(edited.folders.map(\.id))
+        // A folder the controller took away: what was in it moves up, as `deleteFolder` does for its own profiles.
+        func surviving(_ folder: String?) -> String? {
+            var at = folder
+            var steps = 0
+            while let f = at, !folderIDs.contains(f), steps <= folders.count { at = self.folder(id: f)?.parent; steps += 1 }
+            return at.flatMap { folderIDs.contains($0) ? $0 : nil }
+        }
+        var merged: [Profile] = []
+        for p in profiles {
+            if p.device != owner { var q = p; q.folder = surviving(q.folder); merged.append(q) }
+            else if let e = edited.profile(id: p.id) { merged.append(e) }
+        }
+        merged += edited.profiles.filter { !known.contains($0.id) }
+        // Lists: the controller's entries fill the places its own entries had, in its order; the rest are appended; the other controllers'
+        // entries stay where they were.
+        func mix(_ old: [String], _ new: [String]) -> [String] {
+            var fresh = new.makeIterator()
+            var out: [String] = []
+            for id in old {
+                if otherIDs.contains(id) || !known.contains(id) { out.append(id) } else if let n = fresh.next() { out.append(n) }
+            }
+            while let n = fresh.next() { out.append(n) }
+            return out
+        }
+        var mergedApps: [ProfileApp] = []
+        for old in apps {
+            if let e = edited.apps.first(where: { $0.key == old.key }) {
+                var a = e
+                a.profiles = mix(old.profiles, e.profiles)
+                mergedApps.append(a)
+            } else {
+                var a = old
+                a.profiles = old.profiles.filter { otherIDs.contains($0) }        // the controller's own entry for this app is gone
+                a.folder = surviving(a.folder)
+                if !a.profiles.isEmpty { mergedApps.append(a) }
+            }
+        }
+        mergedApps += edited.apps.filter { e in !apps.contains { $0.key == e.key } }
+        return ProfilesFile(profiles: merged, apps: mergedApps, otherApps: mix(otherApps, edited.otherApps), folders: edited.folders)
     }
 
     // MARK: Folders (the library's tree; the engine ignores them)
@@ -432,7 +553,7 @@ struct ProfilesFile: Equatable, Sendable, Codable {
 /// The engine's own memory, `state/profiles-state.json`: which profile is active, and the one last used in each app. A switch writes
 /// this file and never the profiles file, so it races no edit and pushes out no backup.
 struct ProfilesState: Equatable, Sendable, Codable {
-    static let fileName = "state/profiles-state.json"
+    static let fileName = DeviceFiles.envision.profilesState
 
     var schema = 1
     /// The active profile's id; nil until the engine has chosen one.
@@ -462,8 +583,11 @@ struct ProfilesState: Equatable, Sendable, Codable {
 
 /// Reads and writes the state file. With no URL it keeps the state in memory (a test, and an engine without a data folder).
 final class ProfilesStateStore: @unchecked Sendable {
-    /// The owner's file (`GDHUB_SUPPORT_DIR`, a throw-away folder under the unit tests).
-    static var standard: ProfilesStateStore { ProfilesStateStore(url: MappingStore.defaultURL(fileName: ProfilesState.fileName)) }
+    /// The Envision's file (`GDHUB_SUPPORT_DIR`, a throw-away folder under the unit tests).
+    static var standard: ProfilesStateStore { ProfilesStateStore(url: DeviceFiles.envision.profilesStateURL) }
+
+    /// The state file of the controller `files` names: its own active profile and last-used profiles (each controller has its own).
+    static func forDevice(_ files: DeviceFiles) -> ProfilesStateStore { ProfilesStateStore(url: files.profilesStateURL) }
 
     private let url: URL?
     private let lock = NSLock()

@@ -17,7 +17,7 @@ final class EngineProfilesTests: XCTestCase {
         dir = FileManager.default.temporaryDirectory.appendingPathComponent("gdhub-engprof-\(UUID().uuidString)")
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         mappingStore = MappingStore(url: dir.appendingPathComponent("envision-pro-mapping.json"))
-        profilesStore = ProfilesStore(besides: mappingStore)
+        profilesStore = ProfilesStore(besides: mappingStore, files: .envision)
         stateURL = dir.appendingPathComponent(ProfilesState.fileName)
         changes = []
     }
@@ -28,8 +28,8 @@ final class EngineProfilesTests: XCTestCase {
     }
 
     private func make(shared: ControlMapping) -> EngineProfiles {
-        let e = EngineProfiles(shared: shared, mapping: mappingStore, profiles: profilesStore, state: ProfilesStateStore(url: stateURL),
-                               queue: queue, debounce: 0.03)
+        let e = EngineProfiles(shared: shared, device: DeviceRegistry.envisionID, mapping: mappingStore, profiles: profilesStore, state: ProfilesStateStore(url: stateURL),
+                               marker: .forDevice(.envision), queue: queue, debounce: 0.03)
         e.onChange = { [self] m, p in lock.lock(); changes.append((m, p)); lock.unlock() }
         engine = e
         return e

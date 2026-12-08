@@ -81,7 +81,7 @@ final class EnvisionProDevice: ObservableObject, DeviceModule {
     func autosaveLayoutNow() {
         editor.closeUndoBurst()
         guard let l = layout else { return }
-        if case .written = l.writeUserLayout(backup: !editSessionBackedUp) { editSessionBackedUp = true }
+        if case .written = layoutStore.write(l, backup: !editSessionBackedUp) { editSessionBackedUp = true }
     }
 
     /// What the screen draws: the controller's report with the button the controller adds for a remapped paddle or SAX key
@@ -222,12 +222,18 @@ final class EnvisionProDevice: ObservableObject, DeviceModule {
     @Published private(set) var dev: DevSession?
 
     private let store: MappingStore
-    /// The profiles file beside the mapping file.
+    /// This device's layout files (docs/plans/omega-plan.md §5): the snapshot, the backups and the layout itself are read and written only
+    /// through it, so this device's recovery can never touch another device's.
+    private let layoutStore: LayoutStore
+    /// The profile library (the one file of every controller, which is the Envision's `envision-pro-profiles.json`).
     private let profilesStore: ProfilesStore
     /// The mapping file as it is: the learned bindings are the shared ones. Its own `outputs` stay as the file has them (the migration's
     /// source); the profiles hold the outputs that count.
     private var sharedMapping: ControlMapping
-    /// The profiles file as this copy has it (the screens' chip and Profiles mode read it; edits go through `editProfiles`).
+    /// The whole library as this copy has it: the profiles of every controller. Only `profiles` (this controller's view) is shown and edited;
+    /// a save writes the library with this controller's edits merged in, so the profiles of another controller are never lost.
+    private var library: ProfilesFile
+    /// The Envision's own profiles, out of the library (the screens' chip and Profiles mode read it; edits go through `editProfiles`).
     @Published private(set) var profiles: ProfilesFile
     /// The active profile's id (the engine's status says it; before it does, the engine's state file's, else the default profile).
     private var activeProfileID: String?
@@ -259,24 +265,28 @@ final class EnvisionProDevice: ObservableObject, DeviceModule {
     /// The device's lights description (what Developer mode names the profile slots from).
     let lights: LightsDescription
 
-    init(layout: ControlLayout?, store: MappingStore = .envisionPro, lights: LightsDescription = .bundled) {
+    init(layout: ControlLayout?, store: MappingStore = .envisionPro, lights: LightsDescription = .bundled,
+         layoutStore: LayoutStore = .envision) {
         self.lights = lights
         self.profileButtonId = lights.profile?.button
         self.layout = layout
         self.zoneGeometry = ZoneGeometry.cache(for: layout)
         self.store = store
+        self.layoutStore = layoutStore
         var startNotes: [String] = []
         let shared = store.loadMovingUnreadableAside { startNotes.append($0) }
-        let profilesStore = ProfilesStore(besides: store)
+        let profilesStore = ProfilesStore(besides: store, files: layoutStore.files)
         // The first launch with profiles copies the mapping file and makes "Default" from its outputs (`ProfilesStore.migrate`).
         let file = profilesStore.loadOrMigrate(mapping: store) { startNotes.append($0) }
-        let stateStore = ProfilesStateStore(url: store.url.deletingLastPathComponent().appendingPathComponent(ProfilesState.fileName))
+        let stateStore = ProfilesStateStore(url: store.url.deletingLastPathComponent().appendingPathComponent(layoutStore.files.profilesState))
         let active = stateStore.load().active
+        let own = Self.view(of: file, for: layoutStore.files.deviceID, shared: shared)
         self.profilesStore = profilesStore
         self.sharedMapping = shared
-        self.profiles = file
+        self.library = file
+        self.profiles = own
         self.activeProfileID = active
-        self.mapping = ProfileComposer(shared: shared, profiles: file, activeID: active).composed()
+        self.mapping = ProfileComposer(shared: shared, profiles: own, activeID: active).composed()
         refreshRemapCaches()
         let t = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.timerTick() } }
@@ -330,10 +340,17 @@ final class EnvisionProDevice: ObservableObject, DeviceModule {
         log("mapping file changed outside this window; adopted")
     }
 
+    /// This controller's view of the library (`ProfilesFile.view(for:)`); a library with none of its profiles gives its Default, made from the mapping
+    /// file as the first launch does.
+    private static func view(of file: ProfilesFile, for device: String, shared: ControlMapping) -> ProfilesFile {
+        file.view(for: device) ?? ProfilesFile.migrated(from: shared)
+    }
+
     /// The same for the profiles file (another copy, a script, a backup put back).
     private func adoptExternalProfiles(_ file: ProfilesFile) {
-        guard file != profiles, (try? profilesStore.loadStrict()) == file else { return }
-        profiles = file
+        guard file != library, (try? profilesStore.loadStrict()) == file else { return }
+        library = file
+        profiles = Self.view(of: file, for: layoutStore.files.deviceID, shared: sharedMapping)
         showComposed()
         log("profiles file changed outside this window; adopted")
     }
@@ -360,7 +377,7 @@ final class EnvisionProDevice: ObservableObject, DeviceModule {
     /// to the mapping file. A change in only one of them writes only that file.
     private func persistEdit(from old: ControlMapping, to new: ControlMapping) {
         if new.outputs != old.outputs {
-            if profiles.setOutputs(new.outputs, for: composer.resolvedActiveID) { profilesStore.save(profiles) }
+            if profiles.setOutputs(new.outputs, for: composer.resolvedActiveID) { saveLibrary() }
         }
         let learned = ProfileComposer.shared(applying: new, to: sharedMapping)
         if learned != sharedMapping {
@@ -480,10 +497,17 @@ final class EnvisionProDevice: ObservableObject, DeviceModule {
         guard !displayOnly else { return false }
         var f = profiles
         guard change(&f), f != profiles else { return false }
-        profilesStore.save(f)
         profiles = f
+        saveLibrary()
         showComposed()
         return true
+    }
+
+    /// Writes the library with this controller's view merged into it (the profiles of every other controller stay as they were). With none of
+    /// another controller's in the file this is exactly `profiles`, as it always was.
+    private func saveLibrary() {
+        library = library.replacingView(of: layoutStore.files.deviceID, with: profiles)
+        profilesStore.save(library)
     }
 
     /// Switches "Re-learn a control…" on (it switches Mapping off first). Refused while Developer mode or Edit layout is on, while a
@@ -654,7 +678,7 @@ final class EnvisionProDevice: ObservableObject, DeviceModule {
     func beginEditingLayout() {
         guard modeGate.canBeginEditing else { return }
         layoutBeforeEdit = layout
-        layout?.writePreEditSnapshot()
+        if let layout { layoutStore.writePreEditSnapshot(layout) }
         editSessionBackedUp = false
         editor.endEditSession()
         editor.isEditing = true
@@ -664,22 +688,19 @@ final class EnvisionProDevice: ObservableObject, DeviceModule {
     /// in-progress state. Offer the layout from before that session instead and keep the autosaved
     /// one as a backup. Called once at startup.
     func recoverInterruptedEditIfNeeded() {
-        guard let snapshot = ControlLayout.load(from: ControlLayout.preEditSnapshotURL) else { return }
-        layout?.saveAsUserLayout()          // keeps a backup of the autosaved in-progress state
+        guard let snapshot = layoutStore.recoverInterruptedEdit(current: layout) else { return }      // this device's own snapshot only
         layout = snapshot
         editor.endEditSession()
-        snapshot.saveAsUserLayout()
-        ControlLayout.clearPreEditSnapshot()
         log("recovered the layout from before an interrupted edit session (the in-progress one is in layout-backups)")
     }
 
     func restoreLayout(from url: URL) {
-        guard let l = ControlLayout.load(from: url) else { return }
+        guard let l = layoutStore.load(from: url) else { return }
         editor.isEditing = false
         editor.selection = []
         editor.endEditSession()
         layout = l
-        l.saveAsUserLayout()
+        layoutStore.save(l)
         log("layout restored from \(url.lastPathComponent)")
     }
 
@@ -687,8 +708,8 @@ final class EnvisionProDevice: ObservableObject, DeviceModule {
     func cancelEditingLayout() {
         editor.isEditing = false
         autosaveWork?.cancel()
-        if let l = layoutBeforeEdit { layout = l; l.saveAsUserLayout() }
-        ControlLayout.clearPreEditSnapshot()
+        if let l = layoutBeforeEdit { layout = l; layoutStore.save(l) }
+        layoutStore.clearPreEditSnapshot()
         editor.selection = []
         editor.zoom = 1
         editor.endEditSession()
@@ -752,12 +773,12 @@ final class EnvisionProDevice: ObservableObject, DeviceModule {
         editor.endEditSession()
         // Done keeps one more backup (the state the last autosave wrote). The before-edit snapshot is deleted only once
         // the file really holds the layout; otherwise it stays, so the next start can offer the layout from before.
-        if layout?.saveAsUserLayout(backup: true) == false {
+        if let l = layout, !layoutStore.save(l, backup: true) {
             Self.layoutLog.error("Layout could not be saved; the before-edit snapshot is kept")
             log("Layout could not be saved")
             return
         }
-        ControlLayout.clearPreEditSnapshot()
+        layoutStore.clearPreEditSnapshot()
         log("layout saved")
     }
 
@@ -772,8 +793,8 @@ final class EnvisionProDevice: ObservableObject, DeviceModule {
 
     func resetLayout() {
         editor.closeUndoBurst()          // while editing the reset is a step of its own (Undo puts the layout back)
-        ControlLayout.deleteUserLayout()
-        layout = ControlLayout.loadFromBundle()
+        layoutStore.deleteUserLayout()
+        layout = layoutStore.loadFromBundle()
         editor.selection = []
         editor.switchTarget(editor.editTarget)      // drops a selected point, an outline being redrawn and a drag
         log("layout reset to built-in")

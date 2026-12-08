@@ -29,7 +29,7 @@ final class SelectProfileLinkTests: XCTestCase {
         dir = FileManager.default.temporaryDirectory.appendingPathComponent("gdhub-select-\(UUID().uuidString)")
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         mappingStore = MappingStore(url: dir.appendingPathComponent("envision-pro-mapping.json"))
-        profilesStore = ProfilesStore(besides: mappingStore)
+        profilesStore = ProfilesStore(besides: mappingStore, files: .envision)
         stateURL = dir.appendingPathComponent(ProfilesState.fileName)
     }
 
@@ -45,8 +45,8 @@ final class SelectProfileLinkTests: XCTestCase {
                                 apps: [ProfileApp(match: AppMatch(bundleID: "com.example.game", path: nil, name: "Game"), profiles: ["C", "D"])],
                                 otherApps: ["A", "B"])
         profilesStore.save(file)
-        profiles = EngineProfiles(shared: .default, mapping: mappingStore, profiles: profilesStore, state: ProfilesStateStore(url: stateURL),
-                                  queue: queue, debounce: 0.03)
+        profiles = EngineProfiles(shared: .default, device: DeviceRegistry.envisionID, mapping: mappingStore, profiles: profilesStore, state: ProfilesStateStore(url: stateURL),
+                                  marker: .forDevice(.envision), queue: queue, debounce: 0.03)
         switcher = ProfileSwitcher(profiles: profiles, queue: switchQueue)
     }
 

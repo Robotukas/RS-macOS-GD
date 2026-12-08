@@ -55,7 +55,9 @@ struct HardwareDescription: Equatable, Decodable {
         var keys: [String: Int]
     }
 
-    /// The names of the files this device keeps in the data folder (beside the mapping and layout files).
+    /// The names of the files this device keeps in the data folder, as its description says them. **Not a source any more**
+    /// (docs/plans/omega-plan.md §5): every path comes from `DeviceFiles`, and a test pins the Envision's value here equal to it. It stays
+    /// in the JSON, and is read, so an older build reads the same file.
     struct Files: Equatable {
         /// The profiles file (`ProfilesStore`): the profiles, their apps and the colour of each.
         var profiles: String
@@ -78,11 +80,8 @@ struct HardwareDescription: Equatable, Decodable {
         self.lighting = lighting; self.keyTable = keyTable; self.files = files
     }
 
-    /// The profiles file's name when a description names none (the Envision Pro's).
-    static let defaultProfilesFileName = "envision-pro-profiles.json"
-
-    /// The name of the device's profiles file in the data folder.
-    var profilesFileName: String { files?.profiles ?? Self.defaultProfilesFileName }
+    /// The profiles name the description gives, or nil when it gives none (there is no silent fallback to the Envision's name).
+    var profilesFileName: String? { files?.profiles }
 
     // MARK: Reading
 

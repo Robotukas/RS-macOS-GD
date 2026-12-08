@@ -23,6 +23,9 @@ struct ControllerChangeState: Codable, Equatable {
 /// after a good read-back. A crash leaves it behind and the next launch gives the controller back its settings. The
 /// pid and process start tell a file of a running copy from one of a dead process (`DevInputPathControl.processIsAlive`).
 struct ControllerInflightFile: Codable, Equatable {
+    /// The controller whose change this file records (docs/plans/omega-plan.md §5). A file without it is the Envision's, so a file an older build
+    /// wrote still reads; an older build ignores it. The takeover of another controller refuses to adopt or restore this file.
+    var deviceID: String
     var pid: Int32
     /// Seconds since 1970 at which that process started: tells a reused pid from the process that wrote the file.
     var processStart: Double?
@@ -33,7 +36,8 @@ struct ControllerInflightFile: Codable, Equatable {
     var softwareMode: Bool
     var opened: [UInt8]
 
-    init(pid: Int32, processStart: Double?, state: ControllerChangeState) {
+    init(pid: Int32, processStart: Double?, state: ControllerChangeState, deviceID: String = DeviceRegistry.envisionID) {
+        self.deviceID = deviceID
         self.pid = pid; self.processStart = processStart
         keyTableCopy = state.keyTableCopy; keyTableCopyRead = state.keyTableCopyRead
         keyTableWritten = state.keyTableWritten; softwareMode = state.softwareMode; opened = state.opened
@@ -43,13 +47,32 @@ struct ControllerInflightFile: Codable, Equatable {
         ControllerChangeState(keyTableCopy: keyTableCopy, keyTableCopyRead: keyTableCopyRead,
                               keyTableWritten: keyTableWritten, softwareMode: softwareMode, opened: opened)
     }
+
+    private enum CodingKeys: String, CodingKey {
+        case deviceID, pid, processStart, keyTableCopy, keyTableCopyRead, keyTableWritten, softwareMode, opened
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        deviceID = (try c.decodeIfPresent(String.self, forKey: .deviceID)).flatMap { $0.isEmpty ? nil : $0 } ?? DeviceRegistry.envisionID
+        pid = try c.decode(Int32.self, forKey: .pid)
+        processStart = try c.decodeIfPresent(Double.self, forKey: .processStart)
+        keyTableCopy = try c.decodeIfPresent([UInt8].self, forKey: .keyTableCopy)
+        keyTableCopyRead = try c.decodeIfPresent(Bool.self, forKey: .keyTableCopyRead)
+        keyTableWritten = try c.decode(Bool.self, forKey: .keyTableWritten)
+        softwareMode = try c.decode(Bool.self, forKey: .softwareMode)
+        opened = try c.decode([UInt8].self, forKey: .opened)
+    }
 }
 
 /// Reads and writes the file; the folder is the support folder (`GDHUB_SUPPORT_DIR`, a throw-away folder under the unit tests).
 struct ControllerInflightStore {
     let url: URL
 
-    static var defaultURL: URL { MappingStore.defaultURL(fileName: "dev-runs/.controller-inflight") }
+    static var defaultURL: URL { DeviceFiles.envision.inflightURL }
+
+    /// The in-flight file of the controller `files` names.
+    static func forDevice(_ files: DeviceFiles) -> ControllerInflightStore { ControllerInflightStore(url: files.inflightURL) }
 
     init(url: URL = ControllerInflightStore.defaultURL) { self.url = url }
 

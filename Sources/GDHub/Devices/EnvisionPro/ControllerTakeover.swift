@@ -187,6 +187,9 @@ final class ControllerTakeover {
 
     nonisolated let control: EnvisionProControl
     nonisolated let hardware: HardwareDescription
+    /// The controller this takeover guards (docs/plans/omega-plan.md §5). An in-flight file of another controller is never adopted, restored,
+    /// shown as something to give back, or removed.
+    nonisolated let deviceID: String
     private(set) var lease: ControllerLease?
     /// The controller-hold's lease is the one held (it keeps software mode, the key table and the bar colour for as long as it lives).
     var holdActive: Bool { lease.map { $0.isHold && !$0.isEnded } ?? false }
@@ -198,6 +201,8 @@ final class ControllerTakeover {
     private(set) var heartbeatsUnanswered = 0
 
     private let store: ControllerInflightStore
+    /// The file at `store` names another controller (`refreshFile` found it): it is not ours, whatever process wrote it.
+    private var foreignFile = false
     private let scheduler: ControlScheduler
     private let now: @Sendable () -> TimeInterval
     private let nowNs: @Sendable () -> UInt64
@@ -223,6 +228,7 @@ final class ControllerTakeover {
     nonisolated init(control: EnvisionProControl,
          hardware: HardwareDescription = .bundled,
          store: ControllerInflightStore = ControllerInflightStore(),
+         deviceID: String = DeviceRegistry.envisionID,
          scheduler: ControlScheduler = .real,
          now: @escaping @Sendable () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
          pid: Int32 = getpid(),
@@ -232,6 +238,7 @@ final class ControllerTakeover {
         self.nowNs = nowNs
         self.control = control
         self.hardware = hardware
+        self.deviceID = deviceID
         self.store = store
         self.scheduler = scheduler
         self.now = now
@@ -337,11 +344,19 @@ final class ControllerTakeover {
     /// active. A file that cannot be read is removed.
     func refreshFile() {
         defer { updateHold() }
+        foreignFile = false
         guard store.exists else { externallyChanged = false; return }
         guard let f = store.read() else {
             store.remove()
             externallyChanged = false
             Self.log.notice("takeover: removed an unreadable in-flight file")
+            return
+        }
+        // Another controller's file is none of this takeover's business: nothing is adopted or restored from it, and it is left where it is.
+        guard f.deviceID == deviceID else {
+            foreignFile = true
+            externallyChanged = false
+            Self.log.notice("takeover: the in-flight file belongs to another controller (\(f.deviceID, privacy: .public)); left alone")
             return
         }
         // Ours only when the start time matches too: a new process can be given the pid of the one that crashed.
@@ -366,8 +381,13 @@ final class ControllerTakeover {
     }
 
     private func writeFile() {
+        // The file at this path names another controller: it is not overwritten (nor removed, `persist` removes only what this copy wrote).
+        if foreignFile {
+            Self.log.error("takeover: the in-flight file belongs to another controller; this copy's change is not recorded over it")
+            return
+        }
         do {
-            try store.write(ControllerInflightFile(pid: pid, processStart: processStart, state: state))
+            try store.write(ControllerInflightFile(pid: pid, processStart: processStart, state: state, deviceID: deviceID))
             weWroteFile = true
         } catch {
             Self.log.error("takeover: could not write the in-flight file: \(String(describing: error), privacy: .public)")
@@ -387,7 +407,7 @@ final class ControllerTakeover {
 
     private func updateHold() {
         let changed = state.isChanged
-        let fileOfDeadOther = store.exists && !externallyChanged
+        let fileOfDeadOther = store.exists && !externallyChanged && !foreignFile
         let next = TakeoverStatus(isChanged: changed, externallyChanged: externallyChanged,
                                   showsGiveBack: changed || fileOfDeadOther,
                                   // The hold's own change, and its own file, do not hide the sleep presets: they are written inside it.

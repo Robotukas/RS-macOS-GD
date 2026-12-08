@@ -1,0 +1,68 @@
+{
+  "apps" : [
+    {
+      "folder" : "f1",
+      "match" : {
+        "bundleID" : "com.example.racer",
+        "name" : "Racer",
+        "path" : "\/Applications\/Racer.app"
+      },
+      "profiles" : [
+        "racing",
+        "default-1"
+      ]
+    },
+    {
+      "match" : {
+        "name" : "Shooter",
+        "path" : "\/Applications\/Shooter.app"
+      },
+      "profiles" : [
+        "shooter"
+      ]
+    }
+  ],
+  "folders" : [
+    {
+      "id" : "f1",
+      "name" : "Games"
+    }
+  ],
+  "otherApps" : [
+    "default-1",
+    "shooter"
+  ],
+  "profiles" : [
+    {
+      "colour" : "#00FF00",
+      "id" : "default-1",
+      "name" : "Default",
+      "outputs" : {
+        "g1" : "y",
+        "view" : "nothing"
+      }
+    },
+    {
+      "colour" : "#FF8000",
+      "folder" : "f1",
+      "id" : "racing",
+      "name" : "Racing",
+      "outputs" : {
+        "g2" : "key:7:26+shift",
+        "g3" : "x",
+        "left_stick" : "pointer:slow",
+        "paddle_inner_right" : "dpad_down"
+      }
+    },
+    {
+      "colour" : "#0000FF",
+      "id" : "shooter",
+      "name" : "Shooter",
+      "outputs" : {
+        "lb" : "wheel:up",
+        "rt" : "mouse:left"
+      }
+    }
+  ],
+  "schema" : 1
+}

@@ -66,8 +66,12 @@ final class HIDMonitor {
         dropsControlReplies && hasControlChannel && reportID == UInt32(BragiPacket.inputReportID)
     }
 
-    init(matchList: [(vendorId: Int, productId: Int)]) {
+    /// The descriptions that say which devices have a control channel (`sendOutputReport`).
+    private let descriptions: [DeviceDescription]
+
+    init(matchList: [(vendorId: Int, productId: Int)], descriptions: [DeviceDescription] = DeviceRegistry.all) {
         self.matchList = matchList
+        self.descriptions = descriptions
     }
 
     /// Cached vendor/product/usage page for a device that has been matched.
@@ -133,10 +137,17 @@ final class HIDMonitor {
         return only ? nil : controlDevice()
     }
 
-    /// Sends an output report. `bytes` includes the report ID as byte 0 (the on-wire form).
+    /// Sends an output report. `bytes` includes the report ID as byte 0 (the on-wire form). Refused (`kIOReturnNotPermitted`, nothing is
+    /// sent) for a device that is not matched here, has no control interface, or whose description has no control channel
+    /// (docs/plans/omega-plan.md §5, `ControlChannelSenders.maySend`).
     @discardableResult
     func sendOutputReport(device: IOHIDDevice, reportID: UInt8, bytes: [UInt8]) -> IOReturn {
-        IOHIDDeviceSetReport(device, kIOHIDReportTypeOutput, CFIndex(reportID), bytes, bytes.count)
+        guard let info = contexts[ObjectIdentifier(device)]?.info,
+              ControlChannelSenders.maySend(vendorId: info.vendorId, productId: info.productId, hasControlPage: info.hasControlChannel,
+                                            descriptions: descriptions) else {
+            return kIOReturnNotPermitted
+        }
+        return IOHIDDeviceSetReport(device, kIOHIDReportTypeOutput, CFIndex(reportID), bytes, bytes.count)
     }
 
     private func intProperty(_ device: IOHIDDevice, _ key: String) -> Int {

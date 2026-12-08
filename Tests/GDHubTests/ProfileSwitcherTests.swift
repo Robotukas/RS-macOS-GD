@@ -25,7 +25,7 @@ final class ProfileSwitcherTests: XCTestCase {
         dir = FileManager.default.temporaryDirectory.appendingPathComponent("gdhub-switch-\(UUID().uuidString)")
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         mappingStore = MappingStore(url: dir.appendingPathComponent("envision-pro-mapping.json"))
-        profilesStore = ProfilesStore(besides: mappingStore)
+        profilesStore = ProfilesStore(besides: mappingStore, files: .envision)
         stateURL = dir.appendingPathComponent(ProfilesState.fileName)
         announced = []
     }
@@ -52,7 +52,7 @@ final class ProfileSwitcherTests: XCTestCase {
     private func make(active: String? = nil, lastUsed: [String: String] = [:], lastOther: String? = nil) {
         let stateStore = ProfilesStateStore(url: stateURL)
         if active != nil || !lastUsed.isEmpty { stateStore.save(ProfilesState(active: active, lastUsed: lastUsed, lastOther: lastOther)) }
-        profiles = EngineProfiles(shared: .default, mapping: mappingStore, profiles: profilesStore, state: stateStore, queue: queue, debounce: 0.03)
+        profiles = EngineProfiles(shared: .default, device: DeviceRegistry.envisionID, mapping: mappingStore, profiles: profilesStore, state: stateStore, marker: .forDevice(.envision), queue: queue, debounce: 0.03)
         profiles.onChange = { [self] _, p in lock.lock(); announced.append(p); lock.unlock() }
         switcher = ProfileSwitcher(profiles: profiles, queue: switchQueue)
     }

@@ -1,7 +1,9 @@
 import Foundation
 import os
 
-/// Persists the profiles as JSON in the data folder (`envision-pro-profiles.json`, the name from the device's hardware description).
+/// Persists the profiles as JSON in the data folder (`envision-pro-profiles.json`, the name from `DeviceFiles`). It is **the one library of every
+/// controller** (docs/plans/omega-plan.md §5, V3-Q2): each profile says which controller it belongs to (`Profile.device`), and each controller
+/// reads and edits only its own through `ProfilesFile.view(for:)` and `replacingView(of:with:)`. This store is the one writer.
 /// The app is the writer; the engine only reads (it watches the file the way `MappingWatcher` watches the mapping).
 ///
 /// - **Backups** (`profile-backups/`, `profiles <yyyy-MM-dd HH-mm-ss-SSS>.json`): the file as it was, whenever a save changes its
@@ -12,22 +14,25 @@ import os
 struct ProfilesStore {
     let url: URL
 
-    static let envisionPro = ProfilesStore(url: MappingStore.defaultURL(fileName: HardwareDescription.bundled.profilesFileName))
+    /// The library, which is the Envision's file (`DeviceFiles.sharedProfiles`) and the file of every other controller.
+    static let envisionPro = ProfilesStore(url: DeviceFiles.envision.profilesURL)
 
     private static let log = Logger(subsystem: GDHubID.subsystem, category: "profiles")
 
     init(url: URL) { self.url = url }
 
-    /// The profiles file of the device `hardware` describes, in the same folder as `mapping`'s file.
-    init(besides mapping: MappingStore, hardware: HardwareDescription = .bundled) {
-        url = mapping.url.deletingLastPathComponent().appendingPathComponent(hardware.profilesFileName)
+    /// The library file that `files` names, in the same folder as `mapping`'s file: the Envision's own layout of the data folder (its mapping and
+    /// the library are side by side), or a test's throw-away folder. Another controller's mapping file is in `devices/<id>/`, where the library
+    /// is not: it takes `.envisionPro`, the one library, and never this.
+    init(besides mapping: MappingStore, files: DeviceFiles) {
+        url = mapping.url.deletingLastPathComponent().appendingPathComponent(files.profiles)
     }
 
     static let backupsKept = 40
     static let backupPrefix = "profiles "
     static let migrationPrefix = "migration-"
 
-    var backupsDirectory: URL { url.deletingLastPathComponent().appendingPathComponent("profile-backups", isDirectory: true) }
+    var backupsDirectory: URL { url.deletingLastPathComponent().appendingPathComponent(DeviceFiles.sharedProfileBackups, isDirectory: true) }
 
     var exists: Bool { FileManager.default.fileExists(atPath: url.path) }
 

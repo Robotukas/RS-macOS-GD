@@ -266,81 +266,26 @@ struct ControlLayout: Codable, Equatable {
         return images.info(for: side).width * (1 + g.left + g.right)
     }
 
-    // MARK: User layout (edit mode)
-
-    static var userLayoutURL: URL {
-        // Same folder rule as the mapping: `GDHUB_SUPPORT_DIR`, a throw-away folder under the unit tests, else
-        // ~/Library/Application Support/GDHub.
-        MappingStore.defaultURL(fileName: "envision-pro-layout.json")
-    }
-
     private static let log = Logger(subsystem: GDHubID.subsystem, category: "layout")
 
-    /// The user's edited layout if one was saved, otherwise the bundled one. A file that cannot be decoded is copied to
-    /// `layout-backups/unreadable <date>.json` (and logged) before the bundled layout is used, so a later save, which
-    /// replaces the file, can never be the end of the only copy. `note` receives the event-log line when that happened.
-    static func load(note: ((String) -> Void)? = nil) -> ControlLayout? {
-        if let data = try? Data(contentsOf: userLayoutURL) {
-            do {
-                return try JSONDecoder().decode(ControlLayout.self, from: data).mergingDescribedLights(.bundled)
-            } catch {
-                let name = keepUnreadable(data)
-                log.error("layout file could not be read (\(String(describing: error), privacy: .public)); kept as \(name ?? "(copy failed)", privacy: .public)")
-                note?("Layout file could not be read; a copy was kept as \(name ?? "(copy failed)"), using the built-in layout")
-            }
-        }
-        return loadFromBundle()
-    }
+    // MARK: User layout (edit mode)
+    //
+    // The Envision's files, as before (`LayoutStore.envision`); another controller's go through its own `LayoutStore`
+    // (docs/plans/omega-plan.md §5).
 
-    static var backupsDirectory: URL { userLayoutURL.deletingLastPathComponent().appendingPathComponent("layout-backups", isDirectory: true) }
+    static var userLayoutURL: URL { LayoutStore.envision.userLayoutURL }
+
+    /// The user's edited layout if one was saved, otherwise the bundled one (`LayoutStore.load`).
+    static func load(note: ((String) -> Void)? = nil) -> ControlLayout? { LayoutStore.envision.load(note: note) }
+
+    static var backupsDirectory: URL { LayoutStore.envision.backupsDirectory }
     /// Snapshot of the layout as it was when edit mode began; present on disk only while editing.
-    static var preEditSnapshotURL: URL { userLayoutURL.deletingLastPathComponent().appendingPathComponent("envision-pro-layout.before-edit.json") }
+    static var preEditSnapshotURL: URL { LayoutStore.envision.preEditSnapshotURL }
     /// The layout as it was before the first build with zones saved one. Written once, never overwritten, never pruned.
-    static var beforeZonesURL: URL { backupsDirectory.appendingPathComponent(beforeZonesName) }
-    private static let beforeZonesName = "layout before zones.json"
-    private static let unreadablePrefix = "unreadable "
+    static var beforeZonesURL: URL { LayoutStore.envision.beforeZonesURL }
 
-    private static func encode(_ layout: ControlLayout) throws -> Data {
-        let enc = JSONEncoder()
-        enc.outputFormatting = [.prettyPrinted, .sortedKeys]
-        return try enc.encode(layout)
-    }
-
-    private static func stamp(_ date: Date = Date()) -> String {
-        let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd HH-mm-ss"
-        return f.string(from: date)
-    }
-
-    /// A file name in `backupsDirectory` for `prefix` + stamp, numbered when that second is taken.
-    private static func freshBackupURL(prefix: String, now: Date = Date()) -> URL {
-        let fm = FileManager.default
-        var url = backupsDirectory.appendingPathComponent("\(prefix)\(stamp(now)).json")
-        var n = 2
-        while fm.fileExists(atPath: url.path) {
-            url = backupsDirectory.appendingPathComponent("\(prefix)\(stamp(now)) \(n).json")
-            n += 1
-        }
-        return url
-    }
-
-    /// Copies bytes of a layout that cannot be decoded into the backups folder (once per distinct content); returns the
-    /// file name, or nil when the copy failed.
     @discardableResult
-    static func keepUnreadable(_ data: Data, now: Date = Date()) -> String? {
-        let fm = FileManager.default
-        do {
-            try fm.createDirectory(at: backupsDirectory, withIntermediateDirectories: true)
-            let kept = (try? fm.contentsOfDirectory(at: backupsDirectory, includingPropertiesForKeys: nil)) ?? []
-            for url in kept where url.lastPathComponent.hasPrefix(unreadablePrefix) && (try? Data(contentsOf: url)) == data {
-                return url.lastPathComponent          // already kept (the app was started again with the same file)
-            }
-            let url = freshBackupURL(prefix: unreadablePrefix, now: now)
-            try data.write(to: url, options: .atomic)
-            return url.lastPathComponent
-        } catch {
-            return nil
-        }
-    }
+    static func keepUnreadable(_ data: Data, now: Date = Date()) -> String? { LayoutStore.envision.keepUnreadable(data, now: now) }
 
     enum WriteOutcome: Equatable {
         /// The file was written; `backedUp` says whether the previous file was copied to `layout-backups`.
@@ -350,112 +295,26 @@ struct ControlLayout: Codable, Equatable {
         case failed
     }
 
-    /// Saves the layout and reports whether the file now holds it (an unchanged layout counts as saved). The previous
-    /// file is kept as a timestamped copy (last 40 kept) unless the content is unchanged or `backup` is false: while
-    /// editing, the device asks for a backup only on the first write of a session (the state before the edit) and at
-    /// Done, so an hour of autosaves cannot push every older layout out of the 40.
-    ///
-    /// The first save by a build with zones also writes the pinned copy `layout before zones.json`, once, from the file
-    /// as it was (or the bundled layout when there was none).
     @discardableResult
-    func saveAsUserLayout(backup: Bool = true) -> Bool { writeUserLayout(backup: backup) != .failed }
+    func saveAsUserLayout(backup: Bool = true) -> Bool { LayoutStore.envision.save(self, backup: backup) }
 
-    func writeUserLayout(backup: Bool = true) -> WriteOutcome {
-        do {
-            let fm = FileManager.default
-            let dir = Self.userLayoutURL.deletingLastPathComponent()
-            try fm.createDirectory(at: dir, withIntermediateDirectories: true)
-            let data = try Self.encode(self)
-            let existing = try? Data(contentsOf: Self.userLayoutURL)
-            Self.pinBeforeZonesIfNeeded(existing: existing)
-            var backedUp = false
-            if let existing {
-                if existing == data { return .unchanged }
-                if backup {
-                    try fm.createDirectory(at: Self.backupsDirectory, withIntermediateDirectories: true)
-                    try existing.write(to: Self.freshBackupURL(prefix: "layout "), options: .atomic)
-                    backedUp = true
-                    Self.pruneBackups(keep: 40)
-                }
-            }
-            try data.write(to: Self.userLayoutURL, options: .atomic)
-            return .written(backedUp: backedUp)
-        } catch {
-            Self.log.error("failed to save the user layout: \(String(describing: error), privacy: .public)")
-            return .failed
-        }
-    }
-
-    /// Writes `layout before zones.json` if it is not there yet: the layout file as it is now when it has no zones or
-    /// placement flags (a file that already has them is not "before"), else the bundled layout. Best effort.
-    private static func pinBeforeZonesIfNeeded(existing: Data?) {
-        let fm = FileManager.default
-        guard !fm.fileExists(atPath: beforeZonesURL.path) else { return }
-        var bytes: Data?
-        if let existing {
-            guard let old = try? JSONDecoder().decode(ControlLayout.self, from: existing),
-                  !old.controls.contains(where: { $0.zone != nil || $0.placed != nil }) else { return }
-            bytes = existing
-        } else if let bundled = loadFromBundle() {
-            bytes = try? encode(bundled)
-        }
-        guard let bytes else { return }
-        do {
-            try fm.createDirectory(at: backupsDirectory, withIntermediateDirectories: true)
-            try bytes.write(to: beforeZonesURL, options: .atomic)
-        } catch {
-            log.error("could not write \(beforeZonesName, privacy: .public): \(String(describing: error), privacy: .public)")
-        }
-    }
+    func writeUserLayout(backup: Bool = true) -> WriteOutcome { LayoutStore.envision.write(self, backup: backup) }
 
     /// The rotating backups, newest first. Not the pinned copy and not the `unreadable` copies.
-    static func backups() -> [URL] {
-        let urls = (try? FileManager.default.contentsOfDirectory(at: backupsDirectory, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
-        func date(_ u: URL) -> Date { (try? u.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast }
-        return urls.filter { $0.pathExtension == "json" && $0.lastPathComponent.hasPrefix("layout ") && $0.lastPathComponent != beforeZonesName }
-            .sorted { a, b in
-                let da = date(a), db = date(b)
-                return da != db ? da > db : a.lastPathComponent > b.lastPathComponent
-            }
-    }
+    static func backups() -> [URL] { LayoutStore.envision.backups() }
 
     /// What "Restore layout from backup" lists: the pinned `layout before zones` first (when it exists), then the newest
     /// `limit` rotating backups.
-    static func restorableBackups(limit: Int = 15) -> [URL] {
-        (FileManager.default.fileExists(atPath: beforeZonesURL.path) ? [beforeZonesURL] : []) + backups().prefix(limit)
-    }
+    static func restorableBackups(limit: Int = 15) -> [URL] { LayoutStore.envision.restorableBackups(limit: limit) }
 
-    private static func pruneBackups(keep: Int) {
-        for url in backups().dropFirst(keep) { try? FileManager.default.removeItem(at: url) }
-    }
+    static func load(from url: URL) -> ControlLayout? { LayoutStore.envision.load(from: url) }
 
-    static func load(from url: URL) -> ControlLayout? {
-        guard let data = try? Data(contentsOf: url) else { return nil }
-        return (try? JSONDecoder().decode(ControlLayout.self, from: data))?.mergingDescribedLights(.bundled)
-    }
+    func writePreEditSnapshot() { LayoutStore.envision.writePreEditSnapshot(self) }
 
-    func writePreEditSnapshot() {
-        try? Self.encode(self).write(to: Self.preEditSnapshotURL, options: .atomic)
-    }
+    static func clearPreEditSnapshot() { LayoutStore.envision.clearPreEditSnapshot() }
 
-    static func clearPreEditSnapshot() { try? FileManager.default.removeItem(at: preEditSnapshotURL) }
+    static func deleteUserLayout() { LayoutStore.envision.deleteUserLayout() }
 
-    static func deleteUserLayout() {
-        try? FileManager.default.removeItem(at: userLayoutURL)
-    }
-
-    /// Loads the bundled layout, or nil (with a console message) if it is missing or malformed.
-    static func loadFromBundle() -> ControlLayout? {
-        guard let url = Bundle.module.url(forResource: "envision-pro-layout", withExtension: "json") else {
-            print("ControlLayout: envision-pro-layout.json not found in bundle")
-            return nil
-        }
-        do {
-            let data = try Data(contentsOf: url)
-            return try JSONDecoder().decode(ControlLayout.self, from: data).mergingDescribedLights(.bundled)
-        } catch {
-            print("ControlLayout: failed to load layout: \(error)")
-            return nil
-        }
-    }
+    /// Loads the Envision's bundled layout, or nil (with a console message) if it is missing or malformed.
+    static func loadFromBundle() -> ControlLayout? { LayoutStore.envision.loadFromBundle() }
 }

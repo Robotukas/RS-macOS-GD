@@ -104,12 +104,15 @@ struct HoldParameters: Equatable, Sendable {
 /// The hold's two files under `state/`: the owner's setting (default off) and the times of the recent set-ups (the counter that
 /// survives an engine respawn). With no URL it keeps both in memory, which is what a test and an engine without a data folder use.
 final class HoldStore: @unchecked Sendable {
-    static let settingFileName = "state/controller-hold.json"
-    static let setUpsFileName = "state/controller-hold-setups.json"
+    static let settingFileName = DeviceFiles.envision.holdSetting
+    static let setUpsFileName = DeviceFiles.envision.holdSetUps
 
-    /// The owner's files (`GDHUB_SUPPORT_DIR`, a throw-away folder under the unit tests).
-    static var standard: HoldStore {
-        HoldStore(settingURL: MappingStore.defaultURL(fileName: settingFileName), setUpsURL: MappingStore.defaultURL(fileName: setUpsFileName))
+    /// The Envision's files (`GDHUB_SUPPORT_DIR`, a throw-away folder under the unit tests).
+    static var standard: HoldStore { forDevice(.envision) }
+
+    /// The hold's two files of the controller `files` names.
+    static func forDevice(_ files: DeviceFiles) -> HoldStore {
+        HoldStore(settingURL: files.holdSettingURL, setUpsURL: files.holdSetUpsURL)
     }
 
     private struct SettingFile: Codable { var schema = 1; var enabled = false }

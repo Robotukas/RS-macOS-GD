@@ -13,7 +13,7 @@ final class ProfilesModeTests: XCTestCase {
         dir = FileManager.default.temporaryDirectory.appendingPathComponent("gdhub-profmode-\(UUID().uuidString)")
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         store = MappingStore(url: dir.appendingPathComponent("envision-pro-mapping.json"))
-        profilesStore = ProfilesStore(besides: store)
+        profilesStore = ProfilesStore(besides: store, files: .envision)
     }
 
     override func tearDown() { try? FileManager.default.removeItem(at: dir) }

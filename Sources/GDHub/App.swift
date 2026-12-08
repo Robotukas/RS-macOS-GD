@@ -219,6 +219,8 @@ final class AppModel: ObservableObject {
     /// mode the engine owns both, and this app has no sender.
     private func startLocalController() {
         guard localController == nil else { return }
+        // docs/plans/omega-plan.md §5: a control, a link and a takeover are built only for a device whose description has a control channel.
+        guard ControlChannelSenders.sinks(for: DeviceRegistry.envision).contains(.envisionProControl) else { return }
         let control = EnvisionProControl()
         let takeover = ControllerTakeover(control: control)
         let controlLink = ControlInterfaceLink()

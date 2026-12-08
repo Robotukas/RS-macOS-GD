@@ -9,6 +9,11 @@ import os
 /// With no profiles file yet (the app has not run since profiles arrived) the engine composes from the mapping file's own `outputs`, as a "Default"
 /// made in memory (`ProfilesFile.migrated`): the mapping it drives is today's, unchanged. The app makes the file.
 ///
+/// **One per controller** (docs/plans/omega-plan.md §5, V3-Q2): the library file is one for every controller, and each `EngineProfiles` sees only
+/// the profiles made for its own (`ProfilesFile.view(for:)`), with its own active profile and its own `state/` file. A controller that owns no
+/// profile yet runs its Default, made in memory from its mapping store's mapping: for the Omega that is its factory mapping, exactly. With no
+/// profile of another controller in the file, the Envision's instance is what it always was.
+///
 /// Any thread may ask what is in force; the watchers deliver on `queue`, which is never the pad's queue.
 final class EngineProfiles: @unchecked Sendable {
     /// The id of the "Default" made in memory while there is no profiles file.
@@ -16,8 +21,14 @@ final class EngineProfiles: @unchecked Sendable {
 
     private static let log = Logger(subsystem: GDHubID.subsystem, category: "engine")
 
+    /// The controller whose profiles these are (`DeviceRegistry.envisionID` for the Envision's instance).
+    let deviceID: String
     private let mappingStore: MappingStore
     private let profilesStore: ProfilesStore
+    /// Whether to watch the mapping file (the Omega's is read once, at start: its watcher would have to make `devices/omega/`; O7 watches it).
+    private let watchesMapping: Bool
+    /// The library as `init` read it (every controller's profiles): what the profiles watcher starts from.
+    private let initialLibrary: ProfilesFile?
     private let stateStore: ProfilesStateStore
     private let queue: DispatchQueue
     private let debounce: TimeInterval
@@ -51,16 +62,23 @@ final class EngineProfiles: @unchecked Sendable {
         var state: ProfilesState
     }
 
-    /// - Parameter shared: the mapping file as the engine read it at launch (its learned bindings are what count here).
-    init(shared: ControlMapping, mapping: MappingStore = .envisionPro, profiles: ProfilesStore = .envisionPro,
-         state: ProfilesStateStore = .standard, marker: TestSetMarkerStore = .standard, queue: DispatchQueue, debounce: TimeInterval = 0.05) {
+    /// - Parameters:
+    ///   - shared: the mapping file as the engine read it at launch (its learned bindings are what count here).
+    ///   - device: the controller these profiles are for. Its mapping store, state store and marker are its own (`DeviceFiles`); the library is
+    ///     the one every controller shares. Every caller passes its own device's: there are no defaults.
+    init(shared: ControlMapping, device: String, mapping: MappingStore, profiles: ProfilesStore, state: ProfilesStateStore,
+         marker: TestSetMarkerStore, watchesMapping: Bool = true, queue: DispatchQueue, debounce: TimeInterval = 0.05) {
+        deviceID = device
         mappingStore = mapping
         profilesStore = profiles
         stateStore = state
         markerStore = marker
+        self.watchesMapping = watchesMapping
         self.queue = queue
         self.debounce = debounce
-        let loaded = profiles.load()
+        let library = profiles.load()
+        initialLibrary = library
+        let loaded = library?.view(for: device)
         // A test set that was held when the last engine died: its marker holds the state as the owner had it. It goes back first, so nothing below
         // reads a test profile.
         if let left = marker.load() {
@@ -71,18 +89,29 @@ final class EngineProfiles: @unchecked Sendable {
         let saved = state.load()
         hasFile = Locked(loaded != nil)
         savedState = Locked(saved)
-        box = Locked(ProfileComposer(shared: shared, profiles: loaded ?? ProfilesFile.migrated(from: shared, id: Self.inMemoryDefaultID),
+        box = Locked(ProfileComposer(shared: shared, profiles: loaded ?? ProfilesFile.migrated(from: shared, id: Self.inMemoryDefaultID, device: device),
                                      activeID: saved.active))
+    }
+
+    /// What this controller sees of `file`, the library as the watcher or a read delivered it: its own profiles, or its Default made in memory
+    /// when it owns none (and then `hasFile` is false).
+    private func ownView(of file: ProfilesFile?, shared: ControlMapping) -> (file: ProfilesFile, has: Bool) {
+        if let own = file?.view(for: deviceID) { return (own, true) }
+        return (ProfilesFile.migrated(from: shared, id: Self.inMemoryDefaultID, device: deviceID), false)
     }
 
     /// The mapping the engine drives: the shared bindings with the active profile's outputs, and, while the hold is engaged, the paddles and SAX
     /// keys composed.
     func composed(holdEngaged: Bool) -> ControlMapping { box.get().composed(holdEngaged: holdEngaged) }
 
+    /// The mapping this controller drives without the hold: the shared bindings with the active profile's outputs (its Default while it owns no
+    /// profile: the mapping store's own mapping, exactly). For a controller that has no hold (the Omega).
+    func composed() -> ControlMapping { box.get().composed() }
+
     /// The mapping another controller drives (docs/plans/omega-plan.md §4, V3-Q2): that device's own bindings under that device's own Default
     /// profile, whose outputs are the bindings' own. Profiles belong to the controller they were made for, so the Envision's active profile
-    /// (and the hold's composition) never act on it. The engine reads and writes no file of that device in O3; `bindings` come from its
-    /// description (`ControlMapping.default` for the Omega).
+    /// (and the hold's composition) never act on it. Kept for the first controller wiring (O3a); the engine now makes an `EngineProfiles` for
+    /// each controller and asks it `composed()`.
     func composed(bindings: ControlMapping) -> ControlMapping {
         ProfileComposer.compose(shared: bindings, profile: Profile(id: "device-default", name: "Default", outputs: bindings.outputs))
     }
@@ -104,7 +133,7 @@ final class EngineProfiles: @unchecked Sendable {
     /// the app said it was in use). Not while a test set is held: the owner's file is not what is composed from then. Any queue but the pad's.
     func knows(id: String) -> Bool {
         if box.get().profiles.profile(id: id) != nil { return true }
-        guard !testSetHeld, let file = profilesStore.load(), file.profile(id: id) != nil else { return false }
+        guard !testSetHeld, let file = profilesStore.load()?.view(for: deviceID), file.profile(id: id) != nil else { return false }
         hasFile.update { $0 = true }
         box.update { $0.profiles = file }
         announce()
@@ -134,21 +163,25 @@ final class EngineProfiles: @unchecked Sendable {
     /// Starts both watchers and says what is in force (`onChange`, once). Call after `onChange` is set.
     func start() {
         let composer = box.get()
-        let m = MappingWatcher(store: mappingStore, initial: composer.shared, queue: queue, debounce: debounce) { [weak self] shared in
-            self?.box.update { $0.shared = shared }
-            self?.announce()
+        if watchesMapping {
+            let m = MappingWatcher(store: mappingStore, initial: composer.shared, queue: queue, debounce: debounce) { [weak self] shared in
+                self?.box.update { $0.shared = shared }
+                self?.announce()
+            }
+            m.start()
+            mappingWatcher = m
         }
-        let p = ProfilesWatcher(store: profilesStore, initial: hasFile.get() ? composer.profiles : nil, queue: queue, debounce: debounce) { [weak self] file in
+        let p = ProfilesWatcher(store: profilesStore, initial: initialLibrary, queue: queue, debounce: debounce) { [weak self] library in
             guard let self else { return }
+            // Only this controller's profiles count: a library that changed only in another controller's profiles changes nothing here.
+            let own = self.ownView(of: library, shared: self.box.get().shared)
             // While a test set is held the owner's file is not what is composed from; a change to it waits for the end of the run.
-            if self.keepForTheEnd(file) { return }
-            self.hasFile.update { $0 = true }
-            self.box.update { $0.profiles = file }
+            if self.keepForTheEnd(own.file, has: own.has) { return }
+            self.hasFile.update { $0 = own.has }
+            self.box.update { $0.profiles = own.file }
             self.announce()
         }
-        m.start()
         p.start()
-        mappingWatcher = m
         profilesWatcher = p
         announce()
     }
@@ -218,11 +251,11 @@ final class EngineProfiles: @unchecked Sendable {
     }
 
     /// While a set is held: keeps the owner's file for the end and returns true. False when none is held.
-    private func keepForTheEnd(_ file: ProfilesFile) -> Bool {
+    private func keepForTheEnd(_ file: ProfilesFile, has: Bool) -> Bool {
         holdLock.lock(); defer { holdLock.unlock() }
         guard held != nil else { return false }
         held?.profiles = file
-        held?.hadFile = true
+        held?.hadFile = has
         return true
     }
 

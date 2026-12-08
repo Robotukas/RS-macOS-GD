@@ -12,7 +12,7 @@ final class ProfilesTests: XCTestCase {
         dir = FileManager.default.temporaryDirectory.appendingPathComponent("gdhub-profiles-\(UUID().uuidString)")
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         mappingStore = MappingStore(url: dir.appendingPathComponent("envision-pro-mapping.json"))
-        store = ProfilesStore(besides: mappingStore)
+        store = ProfilesStore(besides: mappingStore, files: .envision)
     }
 
     override func tearDown() { try? FileManager.default.removeItem(at: dir) }
@@ -37,15 +37,21 @@ final class ProfilesTests: XCTestCase {
 
     // MARK: The file
 
-    func testTheFileNameComesFromTheHardwareDescription() {
-        XCTAssertEqual(HardwareDescription.bundled.profilesFileName, "envision-pro-profiles.json")
+    /// docs/plans/omega-plan.md §5: the description's `files` is not a source any more. `DeviceFiles` names the file; the Envision's value in the
+    /// description's JSON stays and is pinned equal to it; a description without `files` has no profiles name (no silent fallback).
+    func testTheFileNameComesFromDeviceFilesAndTheHardwareDescriptionIsOnlyPinnedEqualToIt() {
+        XCTAssertEqual(DeviceFiles.envision.profiles, "envision-pro-profiles.json")
+        XCTAssertEqual(HardwareDescription.bundled.profilesFileName, DeviceFiles.envision.profiles, "the Envision's value stays in its JSON")
         XCTAssertEqual(store.url.lastPathComponent, "envision-pro-profiles.json")
         XCTAssertEqual(store.url.deletingLastPathComponent(), mappingStore.url.deletingLastPathComponent())
         let other = HardwareDescription.decode(Data(#"{ "files": { "profiles": "other-device-profiles.json" } }"#.utf8))
-        XCTAssertEqual(ProfilesStore(besides: mappingStore, hardware: other).url.lastPathComponent, "other-device-profiles.json")
+        XCTAssertEqual(other.profilesFileName, "other-device-profiles.json", "still read, never used for a path")
+        XCTAssertEqual(ProfilesStore(besides: mappingStore, files: DeviceFiles(deviceID: "other")).url.lastPathComponent, "envision-pro-profiles.json",
+                       "every controller has the one library")
         let bad = HardwareDescription.decode(Data(#"{ "files": { "profiles": "../x.json" } }"#.utf8))
-        XCTAssertEqual(bad.profilesFileName, "envision-pro-profiles.json", "a name with a folder part is left out")
+        XCTAssertNil(bad.profilesFileName, "a name with a folder part is left out, and nothing takes its place")
         XCTAssertFalse(bad.problems.isEmpty)
+        XCTAssertNil(HardwareDescription.empty.profilesFileName, "a description without files has no profiles name")
     }
 
     func testRoundTripKeepsEverything() throws {

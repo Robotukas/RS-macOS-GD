@@ -54,6 +54,14 @@ struct DeviceIdentity: Codable, Equatable, Hashable, Sendable {
     var usbID: USBID { USBID(vendor: vendorId, product: productId) }
 }
 
+/// What a controller can do, as data (docs/plans/omega-plan.md §1, "capabilities"): features read these and never a device id. Only the
+/// ones the code needs so far are here; a missing one is off.
+struct DeviceCapabilities: Codable, Equatable, Sendable {
+    /// The device has a vendor control channel (the Envision's interface 4, the Bragi requests): only then may anything be sent to it, and
+    /// only then are a control, a link, a controller host and an interface-4 reader built for it (`ControlChannelSenders`).
+    var controlChannel: Bool?
+}
+
 /// What the Developer input monitor reads of a device besides its HID interfaces, as data (`listen` in a description file): the USB
 /// interfaces it may open and read by their interrupt IN endpoint (by class triple, as a listening template's `match.usbInterfaces`),
 /// and the words that say what each identity's role is ("PC position").
@@ -125,12 +133,20 @@ struct DeviceDescription: Codable, Equatable, Sendable {
     /// Swift. nil: the controller uses what the engine uses without one (the saved `vhid.pad.identity`, else `PadIdentity.default`); an id
     /// this build does not know falls back the same way, so an older or newer file never breaks the pad.
     var padIdentity: String?
+    /// Control ids this controller has beyond the Envision's lists (an Omega-only output such as the touchpad), so its profiles keep an output
+    /// for them (`ControlSet`, `Profile.normalised`). nil or empty: the controller's controls are the Envision's, by role (§6).
+    var extraControls: [String]?
+    /// nil: no capability (nothing is sent to the device). The Envision's is compiled in.
+    var capabilities: DeviceCapabilities?
 
     init(id: String, displayName: String, identities: [DeviceIdentity], listen: DeviceListen? = nil, signals: [DeviceSignalGroup]? = nil,
-         engineRead: DeviceEngineRead? = nil, padIdentity: String? = nil) {
+         engineRead: DeviceEngineRead? = nil, padIdentity: String? = nil, extraControls: [String]? = nil, capabilities: DeviceCapabilities? = nil) {
         self.id = id; self.displayName = displayName; self.identities = identities; self.listen = listen; self.signals = signals
-        self.engineRead = engineRead; self.padIdentity = padIdentity
+        self.engineRead = engineRead; self.padIdentity = padIdentity; self.extraControls = extraControls; self.capabilities = capabilities
     }
+
+    /// The device has a vendor control channel (see `DeviceCapabilities`).
+    var hasControlChannel: Bool { capabilities?.controlChannel ?? false }
 
     /// The identity `padIdentity` names, or nil (none named, or an id this build does not know).
     var declaredPadIdentity: PadIdentity? { padIdentity.flatMap(PadIdentity.named) }
@@ -145,6 +161,7 @@ struct DeviceDescription: Codable, Equatable, Sendable {
     /// Why this description cannot be used on its own, or nil.
     var problem: String? {
         if id.trimmingCharacters(in: .whitespaces).isEmpty { return "the id is empty" }
+        if !DeviceFiles.isPlainID(id) { return "the id is not a plain name (letters, digits, - and _): it names the device's folder" }
         if displayName.trimmingCharacters(in: .whitespaces).isEmpty { return "the display name is empty" }
         if identities.isEmpty { return "no identities" }
         var seen = Set<USBID>()
@@ -170,7 +187,8 @@ enum DeviceRegistry {
     static let envision = DeviceDescription(
         id: envisionID, displayName: "SCUF Envision Pro",
         identities: [DeviceIdentity(vendorId: 0x1b1c, productId: 0x3a08, role: "linked"),
-                     DeviceIdentity(vendorId: 0x1b1c, productId: 0x3a09, role: "idle")])
+                     DeviceIdentity(vendorId: 0x1b1c, productId: 0x3a09, role: "idle")],
+        capabilities: DeviceCapabilities(controlChannel: true))
 
     /// The Envision first, then every valid bundled description sorted by id.
     static let all: [DeviceDescription] = load(files: bundledFiles())
