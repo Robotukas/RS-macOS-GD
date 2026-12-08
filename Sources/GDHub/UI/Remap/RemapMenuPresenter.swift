@@ -219,7 +219,8 @@ final class RemapMenuPresenter: ObservableObject {
     /// a view whose inputs did not change, so a single slot was left pointing at a view that had gone away.
     private var anchors: [ControlLayout.Side: [WeakAnchor]] = [:]
     private var stripAnchors: [WeakAnchor] = []
-    private var pending = false
+    /// A menu was asked for and is popped on the next run-loop turn.
+    private(set) var pending = false
     private(set) var isOpen = false
 
     /// Where a menu is anchored: one of the drawn views, or the list of controls that are not on the drawing.
@@ -318,6 +319,8 @@ final class RemapMenuPresenter: ObservableObject {
     // MARK: The key window
 
     private var keyWindow: KeyWindowController?
+    /// The open key window's model (nil while none is open).
+    private(set) var keyWindowModel: KeyWindowModel?
 
     /// "Choose on the keyboard…": the key window, as a sheet on the window the menu came from. Use sets the key and remembers it.
     func openKeyWindow(controlID: String, label: String, device: any RemapHosting, over window: NSWindow?) {
@@ -333,12 +336,15 @@ final class RemapMenuPresenter: ObservableObject {
             }
             controller?.close()
             self?.keyWindow = nil
+            self?.keyWindowModel = nil
         }
         model.onCancel = { [weak self, weak controller] in
             controller?.close()
             self?.keyWindow = nil
+            self?.keyWindowModel = nil
         }
         keyWindow = controller
+        keyWindowModel = model
         controller.present(over: window ?? NSApp.keyWindow ?? NSApp.mainWindow)
     }
 }

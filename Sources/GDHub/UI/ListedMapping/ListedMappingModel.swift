@@ -96,7 +96,7 @@ final class ListedMappingModel: ObservableObject {
 
     /// This controller's view of the library, or its Default made in memory (the engine's `EngineProfiles.inMemoryDefaultID`).
     private static func view(of file: ProfilesFile?, for device: String, shared: ControlMapping) -> ProfilesFile {
-        file?.view(for: device) ?? ProfilesFile.migrated(from: shared, id: EngineProfiles.inMemoryDefaultID, device: device)
+        file?.view(for: device) ?? ProfilesFile.inMemoryDefault(from: shared, id: EngineProfiles.inMemoryDefaultID, device: device, in: file)
     }
 
     /// The controller owns a profile in the library (not only the Default made in memory).
@@ -219,14 +219,15 @@ final class ListedMappingModel: ObservableObject {
             // Its Default, made in memory until now, is written into the library with the id the engine and the screens already know (a profile that
             // already has that id, another controller's, is never reused).
             let free = library?.profile(id: EngineProfiles.inMemoryDefaultID) == nil
-            f = ProfilesFile.migrated(from: sharedMapping, id: free ? EngineProfiles.inMemoryDefaultID : UUID().uuidString, device: deviceID)
+            f = ProfilesFile.inMemoryDefault(from: sharedMapping, id: free ? EngineProfiles.inMemoryDefaultID : UUID().uuidString, device: deviceID, in: library)
         }
+        let base = f                                                    // the view the change starts from (what the controller had of the folders)
         guard change(&f), f != before else { return false }
         profiles = f
         activeProfileID = activeProfileID.flatMap { f.profile(id: $0) == nil ? nil : $0 }
         // The library as it is on disk now, not as this copy last saw it: another page (the Envision's) may have saved its own profiles since, and
         // they are kept as they are (`replacingView`).
-        let merged = (stores.profiles.load() ?? library ?? f).replacingView(of: deviceID, with: f)
+        let merged = (stores.profiles.load() ?? library ?? f).replacingView(of: deviceID, with: f, from: base)
         library = merged
         stores.profiles.save(merged)
         showComposed()

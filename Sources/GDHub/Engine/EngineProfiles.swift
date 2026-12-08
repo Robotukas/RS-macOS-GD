@@ -89,7 +89,7 @@ final class EngineProfiles: @unchecked Sendable {
         let saved = state.load()
         hasFile = Locked(loaded != nil)
         savedState = Locked(saved)
-        box = Locked(ProfileComposer(shared: shared, profiles: loaded ?? ProfilesFile.migrated(from: shared, id: Self.inMemoryDefaultID, device: device),
+        box = Locked(ProfileComposer(shared: shared, profiles: loaded ?? ProfilesFile.inMemoryDefault(from: shared, id: Self.inMemoryDefaultID, device: device, in: library),
                                      activeID: saved.active))
     }
 
@@ -97,7 +97,7 @@ final class EngineProfiles: @unchecked Sendable {
     /// when it owns none (and then `hasFile` is false).
     private func ownView(of file: ProfilesFile?, shared: ControlMapping) -> (file: ProfilesFile, has: Bool) {
         if let own = file?.view(for: deviceID) { return (own, true) }
-        return (ProfilesFile.migrated(from: shared, id: Self.inMemoryDefaultID, device: deviceID), false)
+        return (ProfilesFile.inMemoryDefault(from: shared, id: Self.inMemoryDefaultID, device: deviceID, in: file), false)
     }
 
     /// The mapping the engine drives: the shared bindings with the active profile's outputs, and, while the hold is engaged, the paddles and SAX

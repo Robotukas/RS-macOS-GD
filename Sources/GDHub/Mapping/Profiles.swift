@@ -303,6 +303,16 @@ struct ProfilesFile: Equatable, Sendable, Codable {
         return ProfilesFile(profiles: [d], apps: [], otherApps: [d.id])
     }
 
+    /// The Default a controller runs while it owns no profile of the library: made in memory from `mapping`, in a view that carries the library's
+    /// folders like `view(for:)` does. A view with none would make `replacingView` read every folder as taken away (2026-12-08: the Omega's first
+    /// profile wiped the folders of the whole library). `library` is nil while there is no file.
+    static func inMemoryDefault(from mapping: ControlMapping, id: String = UUID().uuidString, device: String? = nil,
+                                in library: ProfilesFile?) -> ProfilesFile {
+        var file = migrated(from: mapping, id: id, device: device)
+        file.folders = library?.folders ?? []
+        return file
+    }
+
     func profile(id: String?) -> Profile? { id.flatMap { id in profiles.first { $0.id == id } } }
 
     /// The profile an app with no list of its own starts on: the first of `otherApps`.
@@ -343,14 +353,22 @@ struct ProfilesFile: Equatable, Sendable, Codable {
 
     /// The library after controller `device` has changed its view of it (`edited`, made from `view(for: device)`): the profiles of every other
     /// controller are kept as they were, with their places in the app lists and in `otherApps`; `device`'s own take the new ones. With no
-    /// profile of another controller in the file the result is `edited` itself (the Envision's file keeps its bytes).
-    func replacingView(of device: String, with edited: ProfilesFile) -> ProfilesFile {
+    /// profile of another controller in the file the result is `edited` itself (the Envision's file keeps its bytes). `base` is the view `edited` was
+    /// made from, when the caller still has it: it says which folders the view had (see the rule below).
+    func replacingView(of device: String, with edited: ProfilesFile, from base: ProfilesFile? = nil) -> ProfilesFile {
         let owner = Profile.stored(device: device)
         let others = profiles.filter { $0.device != owner }
         guard !others.isEmpty else { return edited }
         let otherIDs = Set(others.map(\.id))
         let known = Set(profiles.map(\.id))
-        let folderIDs = Set(edited.folders.map(\.id))
+        // The rule for folders: a folder is taken away only by a view that HAD it (it is in `base`, the view the edit started from) and no longer
+        // has it; a folder the view never had (made without the library's folders, or by another page after the view was read) is never removed
+        // by it. With no `base` every folder of the library counts as had (a view from `view(for:)` carries them all). What was in a taken-away
+        // folder moves up, other controllers' profiles included: the controller removed the folder on purpose, and no profile is lost.
+        let editedIDs = Set(edited.folders.map(\.id))
+        let had = Set((base?.folders ?? folders).map(\.id))
+        let mergedFolders = edited.folders + folders.filter { !editedIDs.contains($0.id) && !had.contains($0.id) }
+        let folderIDs = Set(mergedFolders.map(\.id))
         // A folder the controller took away: what was in it moves up, as `deleteFolder` does for its own profiles.
         func surviving(_ folder: String?) -> String? {
             var at = folder
@@ -389,7 +407,7 @@ struct ProfilesFile: Equatable, Sendable, Codable {
             }
         }
         mergedApps += edited.apps.filter { e in !apps.contains { $0.key == e.key } }
-        return ProfilesFile(profiles: merged, apps: mergedApps, otherApps: mix(otherApps, edited.otherApps), folders: edited.folders)
+        return ProfilesFile(profiles: merged, apps: mergedApps, otherApps: mix(otherApps, edited.otherApps), folders: mergedFolders)
     }
 
     // MARK: Folders (the library's tree; the engine ignores them)

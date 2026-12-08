@@ -343,7 +343,7 @@ final class EnvisionProDevice: ObservableObject, DeviceModule {
     /// This controller's view of the library (`ProfilesFile.view(for:)`); a library with none of its profiles gives its Default, made from the mapping
     /// file as the first launch does.
     private static func view(of file: ProfilesFile, for device: String, shared: ControlMapping) -> ProfilesFile {
-        file.view(for: device) ?? ProfilesFile.migrated(from: shared)
+        file.view(for: device) ?? ProfilesFile.inMemoryDefault(from: shared, in: file)
     }
 
     /// The same for the profiles file (another copy, a script, a backup put back).

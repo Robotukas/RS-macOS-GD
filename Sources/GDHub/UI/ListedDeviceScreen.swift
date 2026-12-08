@@ -147,9 +147,6 @@ private struct ListedDrawingArea: View {
         DevObserved(session: developer ? device.dev : nil) { stepOverlay in
             // The monitor's orange on top of a step's purple; with nothing lit the overlay is the step's alone (or nil).
             let overlay = Self.overlay(stepOverlay, lit: developer ? lights.lit : [:])
-            let mapping = model.map {
-                ListedMappingDrawing(model: $0, presenter: menuPresenter, mapping: $0.mapping, isMapping: $0.isRemapping, selected: $0.remapMenuControl)
-            }
             VStack(spacing: 6) {
                 ZStack {
                     LayoutTabPicker(tab: SwiftUI.Binding<ViewTab>(get: { ViewTab(rawValue: savedTab) ?? .all },
@@ -167,9 +164,33 @@ private struct ListedDrawingArea: View {
                     .padding(.horizontal, 20)
                 }
                 if let model { ListedMappingHint(model: model) }
-                LayoutDrawingView(layout: layout, zoneGeometry: device.zoneGeometry, overlay: overlay,
-                                  tab: ViewTab(rawValue: savedTab) ?? .all, mapping: mapping)
+                if let model {
+                    ListedMappedDrawing(model: model, presenter: menuPresenter, layout: layout, zoneGeometry: device.zoneGeometry, overlay: overlay,
+                                        tab: ViewTab(rawValue: savedTab) ?? .all)
+                } else {
+                    LayoutDrawingView(layout: layout, zoneGeometry: device.zoneGeometry, overlay: overlay, tab: ViewTab(rawValue: savedTab) ?? .all)
+                }
             }
         }
+    }
+}
+
+/// The drawing of a page that can be mapped. It holds the model itself, so it is redrawn by the model's own changes (the mode, a pick, the control
+/// whose menu is open), whatever the views around it do. The values the drawing reads (`ListedMappingDrawing`) are made here, from the model, and
+/// not by a closure further up: `DevObserved` and `MappingObserver` take their content as closures, which SwiftUI cannot compare, so a drawing
+/// made inside one kept the values of its last evaluation until something else (the view tab) redrew it (2026-12-08: Mapping switched on, the
+/// labels still in the live style and a click opening nothing). The drawing keeps its identity, so the measured pill sizes stay.
+private struct ListedMappedDrawing: View {
+    @ObservedObject var model: ListedMappingModel
+    let presenter: RemapMenuPresenter
+    let layout: ControlLayout
+    let zoneGeometry: [String: ZoneGeometry]
+    let overlay: DevOverlay?
+    let tab: ViewTab
+
+    var body: some View {
+        LayoutDrawingView(layout: layout, zoneGeometry: zoneGeometry, overlay: overlay, tab: tab,
+                          mapping: ListedMappingDrawing(model: model, presenter: presenter, mapping: model.mapping, isMapping: model.isRemapping,
+                                                        selected: model.remapMenuControl))
     }
 }

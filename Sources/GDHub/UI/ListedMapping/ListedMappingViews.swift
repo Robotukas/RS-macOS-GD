@@ -3,7 +3,7 @@ import AppKit
 
 /// What a listed controller's drawing needs while it can be mapped (docs/plans/omega-plan.md O7, mockup D): the model that says what each label
 /// shows and what a click does, the one menu presenter of the page, and the values that change the picture (so SwiftUI redraws when they do).
-/// Rebuilt by the page on every change of the model; the drawing itself only reads it.
+/// Made by `ListedMappedDrawing`, which observes the model, so it is rebuilt on every change of the model; the drawing itself only reads it.
 struct ListedMappingDrawing {
     let model: ListedMappingModel
     let presenter: RemapMenuPresenter
@@ -21,7 +21,8 @@ struct ListedMappingDrawing {
     }
 }
 
-/// Re-renders its content whenever `model` changes (the drawing's inputs are values, so the page rebuilds them from here).
+/// Re-renders its content whenever `model` changes. Only for what the model changes by itself (which screen is open); a view that reads the model
+/// must observe it (`@ObservedObject`) and not rely on this closure being evaluated again.
 struct MappingObserver<Content: View>: View {
     @ObservedObject var model: ListedMappingModel
     @ViewBuilder let content: (ListedMappingModel) -> Content
