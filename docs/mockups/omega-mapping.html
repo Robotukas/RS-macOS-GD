@@ -3,14 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>GDHub SCUF Omega Mapping Mockup D v1</title>
+<title>GDHub SCUF Omega Mapping Mockup D v2</title>
 <!-- data-source: the Omega's drawing, pictures and label places are mockup B v2's / mockup C's (docs/mockups/omega-input-monitor.html,
      SCUF's quick-start-guide pictures cleaned, label places copied from the owner's Envision layout). The menus, symbols, tooltip rule,
      the orange of a remapped G key and the grey ⊘ follow the owner's approved Mapping mockups (docs/mockups/remap-buttons.html,
      keyboard-mouse.html v8). The Omega's facts: G1–G5 send keys 1–5 by the owner's SCUF-app setting (measured 2026-12-05 23:22);
      the paddles and side buttons copy other buttons by the controller's own profile (measured 2026-12-06 00:43); Profile sends nothing;
      in the PC position the touchpad click is the same signal as Create (2026-12-06 01:09); GDHub's pad for the Omega is a DualSense
-     (2026-12-08 13:00), so outputs are named the PlayStation way; profiles belong to one controller (the owner, 2026-12-07 18:43). -->
+     (2026-12-08 13:00), so outputs are named the PlayStation way; profiles belong to one controller (the owner, 2026-12-07 18:43).
+     v2 (2026-12-08 18:40): the owner, 18:18, wants the paddles, side buttons and touchpad in remap and will give them keys in SCUF's app
+     (18:32); the keys shown (F13, F16, F17, F18, F19, F20) are examples until a listening row or Learn reads the real ones. -->
 <style>
 :root{--bg:#141416;--panel:#1c1c1f;--line:#34343a;--text:#ececf0;--muted:#9a9aa6;--chip:#2a2a2f;--new:#4c9dff;--new-soft:#16283f;
 --ok:#39c16c;--bad:#ff5d5d;--map:#ff9f40;--map-soft:rgba(255,159,64,.18);--menu:#2a2a30;--hl:#2f5bd8}
@@ -62,20 +64,21 @@ ul{padding-left:1.3em;margin:6px 0}li{margin:5px 0}
 </head>
 <body>
 <main>
-<p class="small">GDHub · mockup D · version 1 · 8 December 2026 · Mapping on the SCUF Omega · you, 13:05: "Yes, G-key mapping" · nothing here is built yet</p>
-<h1>Mapping mode on the Omega's page</h1>
-<p class="lead">The same Mapping mode as your Envision's, on the Omega's own drawing and with the Omega's own profiles. Click any label (or a button on the picture) for its menu. Try G1: pick a key, and its label turns orange with the key's symbol; the digit 1 it used to type is switched off while it is bound.</p>
+<p class="small">GDHub · mockup D · version 2 · 8 December 2026 · Mapping on the SCUF Omega · you, 18:18: "Paddles, side buttons and touchpad buttons are supposed to be included in remap." · v1 (approved 13:09) is built; what is new in v2 is not built yet</p>
+<h1>Mapping mode on the Omega's page — v2: the paddles, side buttons and touchpad</h1>
+<p class="lead"><b>What changes from v1:</b> once you give a paddle, a side button or the touchpad a key in SCUF's app (as you did for G1–G5), GDHub can tell it apart from every other button, so it gets <b>the same full menu as G1–G5</b>. GDHub finds out which key it sends by itself: click its label, choose <b>Learn its key…</b> and press it once. In this example the four paddles have learned their keys (F13, F16, F17, F18 — examples only) and the two side buttons have not yet. Everything else is as v1.</p>
 
 <h2 id="s1">1. Mapping mode</h2>
-<div class="demo"><div class="t">Try it</div><span class="small">Click G1 → Keyboard ▸ → Q. Then G2 → Mouse ▸ → Right click. Then a paddle, the touchpad or Profile to see what they say. The profile chip at the top switches between the Omega's profiles.</span></div>
+<div class="demo"><div class="t">Try it</div><span class="small">Click <b>Paddle outer left</b> → Controller ▸ → ✕ Cross (the paddle is now ✕ again, through GDHub, and its key F13 is switched off). Then <b>Side button left</b> → <b>Learn its key…</b> (in the app you would press the side button once; here it learns F19), then give it a pick. Then the touchpad or Profile to see what they say.</span></div>
 <div class="win" id="win1"></div>
 
 <h2 id="s2">2. What each label does on the Omega</h2>
 <ul>
 <li><b>Every standard control</b> (✕ ○ □ △, L1 R1 L2 R2, L3 R3, Create, Options, PS, the D-pad and the sticks) has the full menu: <b>Controller ▸</b> (named the PlayStation way, because the Omega's pad is a DualSense), <b>Keyboard ▸</b>, <b>Mouse ▸</b>, <b>Media ▸</b>, <b>Nothing</b>, and <b>As the controller sends it</b>.</li>
 <li><b>G1–G5</b> have the same menu. <b>As the controller sends it</b> means the key your SCUF-app setting gives it (G1 types 1). Any other pick <b>switches that digit off</b> (as you chose: only while GDHub maps that G key). A remapped G key shows only its pick's symbol in orange; unchanged it says "G1"; set to Nothing it shows a grey ⊘; the words are in the tooltip.</li>
-<li><b>The paddles and side buttons</b> open a short note, not a menu: in the PC position they copy another button (which one depends on the controller's own profile), so GDHub cannot map them on their own. The note says what to do (map the button they copy, or give them keys in SCUF's app as you did for G1–G5).</li>
-<li><b>The touchpad</b> opens a note: in the PC position its click is the same signal as Create, so mapping Create maps both.</li>
+<li><b>A paddle or side button with its own key</b> (set in SCUF's app, learned by GDHub) has <b>G1–G5's menu</b>: the header says which key it sends now, <b>As the controller sends it</b> means that key, and any other pick <b>switches that key off</b> while GDHub maps it. Its label works like a G key's: the pick's symbol in orange, a grey ⊘ for Nothing, the words in the tooltip.</li>
+<li><b>A paddle or side button without its own key yet</b> (it still copies another button, which depends on the controller's own profile) has a short menu: a note saying so, and <b>Learn its key…</b>. Learn waits for the next key from the Omega's keyboard channel (not G1–G5's), shows it ("Learned: F19"), and keeps it for the Omega. If you change the key in SCUF's app later, Learn it again. If it still copies a button, Learn says "it sent no key; it still copies a button".</li>
+<li><b>The touchpad</b> opens a note: in the PC position its click is the same signal as Create. If SCUF's app can give the touchpad click a key, <b>Learn its key…</b> works for it too; both halves then share that key (the PC position cannot tell the left half from the right), so they map together. Telling the halves apart needs the finger position, which "Omega 9. The touchpad's touch" checks with your "Mobile Settings" on.</li>
 <li><b>Profile</b> opens a note: GDHub cannot see that button (it changes only the controller's own profile).</li>
 </ul>
 
@@ -89,10 +92,12 @@ ul{padding-left:1.3em;margin:6px 0}li{margin:5px 0}
 <h2 id="s4">4. Choices to check</h2>
 <ul>
 <li>Outputs named the PlayStation way (✕ for A, Create for View) because the Omega's pad is a DualSense.</li>
-<li>The paddles, side buttons, touchpad and Profile show a note instead of a menu (they cannot be mapped on their own in the PC position).</li>
+<li>The paddles, side buttons and touchpad get G1–G5's menu once they send a key of their own; until then a note and <b>Learn its key…</b>. Profile keeps its note.</li>
+<li>GDHub learns each key by itself (Learn), so nothing needs a new GDHub version when you change a key in SCUF's app.</li>
 <li>Your G-key digits are switched off only for a G key you bind; an unbound G key keeps typing its digit.</li>
 </ul>
-<div class="q"><b>Is this the Mapping mode you want on the Omega?</b><div class="opts"><span>Yes, build it</span><span>Change something (say what)</span><span>Something else</span><span>Not sure</span></div></div>
+<div class="q"><b>Is this how the paddles, side buttons and touchpad should be mapped?</b><div class="opts"><span>Yes, build it</span><span>Change something (say what)</span><span>Something else</span><span>Not sure</span></div></div>
+<div class="q"><b>A paddle that has its own key but no pick in the profile: what should it do in a game?</b><div class="opts"><span>Type its key (as G1 types 1)</span><span>Nothing until I map it</span><span>Something else</span><span>Not sure</span></div></div>
 </main>
 <script>
 (function(){
@@ -102,8 +107,10 @@ ul{padding-left:1.3em;margin:6px 0}li{margin:5px 0}
   var PS={a:'✕',b:'○',x:'□',y:'△',lb:'L1',rb:'R1',lt:'L2',rt:'R2',l3:'L3',r3:'R3',view:'Create',menu:'Options',start:'PS',
     dpad_up:'D-pad up',dpad_down:'D-pad down',dpad_left:'D-pad left',dpad_right:'D-pad right',left_stick:'Left stick',right_stick:'Right stick'};
   var G={g1:'1',g2:'2',g3:'3',g4:'4',g5:'5'};
-  var INFO={paddle_outer_left:'copies',paddle_inner_left:'copies',paddle_inner_right:'copies',paddle_outer_right:'copies',
-            sax_left:'copies',sax_right:'copies',touchpad_left:'touch',touchpad_right:'touch',profile:'profile'};
+  var KEYS={paddle_outer_left:'F13',paddle_inner_left:'F16',paddle_inner_right:'F17',paddle_outer_right:'F18'};
+  var LEARN={sax_left:'F19',sax_right:'F20'};
+  var INFO={sax_left:'copies',sax_right:'copies',touchpad_left:'touch',touchpad_right:'touch',profile:'profile'};
+  function own(id){return G[id]||KEYS[id];}
   var PROFILES={'Default':{},'Elden Ring':{g1:{t:'key',sym:'⇧',words:'⇧ Shift'},g5:{t:'mouse',sym:'🖱R',words:'Right click'}}};
   var S={view:'all',profile:'Default',open:null,openSub:null,tip:null,hint:''};
   function $(id){return document.getElementById(id);}
@@ -112,20 +119,20 @@ ul{padding-left:1.3em;margin:6px 0}li{margin:5px 0}
   function labelOf(c){
     var b=cur()[c.id];
     if(INFO[c.id]) return {text:c.label,cls:'info'};
-    if(G[c.id]){ if(!b) return {text:c.label,cls:''}; if(b.t==='none') return {text:'⊘',cls:'none'}; return {text:b.sym,cls:'mapped'}; }
+    if(own(c.id)){ if(!b) return {text:c.label,cls:''}; if(b.t==='none') return {text:'⊘',cls:'none'}; return {text:b.sym,cls:'mapped'}; }
     if(!b) return {text:c.label,cls:''};
     if(b.t==='none') return {text:c.label+' ⊘',cls:'none'};
     return {text:c.label+' '+b.sym,cls:'mapped'};
   }
   function words(c){
     var b=cur()[c.id];
-    if(INFO[c.id]==='copies') return c.label+': copies another button (the controller\'s own profile decides which). Not mapped on its own.';
-    if(INFO[c.id]==='touch') return 'Touchpad: in the PC position its click is the same signal as Create. Map Create.';
+    if(INFO[c.id]==='copies') return c.label+': copies another button now (the controller\'s own profile decides which). Give it a key in SCUF\'s app, then Learn its key.';
+    if(INFO[c.id]==='touch') return 'Touchpad: in the PC position its click is the same signal as Create. With a key from SCUF\'s app, Learn its key (both halves share it).';
     if(INFO[c.id]==='profile') return 'Profile: GDHub cannot see this button.';
-    if(G[c.id]&&!b) return c.label+' sends: the key '+G[c.id]+' (your SCUF-app setting). Bind it to switch the digit off.';
+    if(own(c.id)&&!b) return c.label+' sends: the key '+own(c.id)+' (your SCUF-app setting). Bind it to switch the key off.';
     if(!b) return c.label+' sends: '+(PS[c.id]||c.label)+' (as the controller sends it)';
     if(b.t==='none') return c.label+' sends: Nothing';
-    return c.label+' sends: '+b.words+(G[c.id]?' · the digit '+G[c.id]+' is switched off':'');
+    return c.label+' sends: '+b.words+(own(c.id)?' · the key '+own(c.id)+' is switched off':'');
   }
   function winbar(t){return '<div class="winbar"><span class="dot"></span><span class="dot"></span><span class="dot"></span>&nbsp; '+esc(t)+'</div>';}
   function side(){return '<div class="side"><div class="sec">Devices</div><div class="drow"><span class="sd" style="background:#8a8a94"></span><div><div class="nm">SCUF Envision Pro</div><div class="st">Disconnected</div></div></div><div class="drow sel"><span class="sd" style="background:#39c16c"></span><div><div class="nm">SCUF Omega</div><div class="st">PC position</div></div></div></div>';}
@@ -162,7 +169,8 @@ ul{padding-left:1.3em;margin:6px 0}li{margin:5px 0}
   }
   function menuFor(id){
     var c=L.controls.filter(function(x){return x.id===id;})[0];
-    if(INFO[id]) return '<div class="menu" id="menu"><div class="note">'+esc(words(c))+'</div>'+(INFO[id]==='copies'?'<div class="note">To use it on its own, give it a key in SCUF\'s app (as for G1–G5); a listening row then shows what arrives.</div>':'')+'</div>';
+    if(INFO[id]&&INFO[id]!=='profile') return '<div class="menu" id="menu"><div class="hd">'+esc(c.label)+'</div><div class="note">'+esc(words(c))+'</div><hr><div class="it" data-a="learn" data-p="'+id+'"><span>Learn its key… (press it once)</span><span class="g"></span></div></div>';
+    if(INFO[id]) return '<div class="menu" id="menu"><div class="note">'+esc(words(c))+'</div></div>';
     var pad=[['✕ Cross',{t:'pad',sym:'→ ✕',words:'✕ Cross'}],['○ Circle',{t:'pad',sym:'→ ○',words:'○ Circle'}],['□ Square',{t:'pad',sym:'→ □',words:'□ Square'}],['△ Triangle',{t:'pad',sym:'→ △',words:'△ Triangle'}],'-',
       ['L1',{t:'pad',sym:'→ L1',words:'L1'}],['R1',{t:'pad',sym:'→ R1',words:'R1'}],['L2',{t:'pad',sym:'→ L2',words:'L2'}],['R2',{t:'pad',sym:'→ R2',words:'R2'}],['L3',{t:'pad',sym:'→ L3',words:'L3'}],['R3',{t:'pad',sym:'→ R3',words:'R3'}],'-',
       ['Create',{t:'pad',sym:'→ Create',words:'Create'}],['Options',{t:'pad',sym:'→ Options',words:'Options'}],['PS',{t:'pad',sym:'→ PS',words:'PS'}],'-',
@@ -172,10 +180,11 @@ ul{padding-left:1.3em;margin:6px 0}li{margin:5px 0}
     var media=[['Volume up',{t:'media',sym:'🔊+',words:'Volume up'}],['Volume down',{t:'media',sym:'🔊−',words:'Volume down'}],['Mute',{t:'media',sym:'🔇',words:'Mute'}],['Play / Pause',{t:'media',sym:'⏯',words:'Play / Pause'}],['Next track',{t:'media',sym:'⏭',words:'Next track'}],['Previous track',{t:'media',sym:'⏮',words:'Previous track'}]];
     var b=cur()[id];
     function row(name,k,items){var g=(b&&b.t===k)?b.sym:'';return '<div class="it'+(S.openSub===k?' open':'')+'" data-a="sub" data-p="'+k+'"><span>'+name+'</span><span class="g">'+esc(g)+' ▸</span>'+sub(name,items)+'</div>';}
-    var h='<div class="menu" id="menu"><div class="hd">'+esc(c.label)+(G[id]?' (sends the key '+G[id]+' now)':'')+'</div>';
+    var h='<div class="menu" id="menu"><div class="hd">'+esc(c.label)+(own(id)?' (sends the key '+own(id)+' now)':'')+'</div>';
     h+=row('Controller','pad',pad)+row('Keyboard','key',keys)+row('Mouse','mouse',mouse)+row('Media','media',media)+'<hr>';
     h+='<div class="it" data-a="pick" data-p="'+esc(JSON.stringify({t:'none'}))+'"><span>Nothing</span><span class="g">⊘'+(b&&b.t==='none'?' ✓':'')+'</span></div>';
-    h+='<div class="it" data-a="pick" data-p="'+esc(JSON.stringify({t:'reset'}))+'"><span>As the controller sends it'+(G[id]?' (types '+G[id]+')':'')+'</span><span class="g">'+(!b?'✓':'')+'</span></div>';
+    h+='<div class="it" data-a="pick" data-p="'+esc(JSON.stringify({t:'reset'}))+'"><span>As the controller sends it'+(own(id)?' (types '+own(id)+')':'')+'</span><span class="g">'+(!b?'✓':'')+'</span></div>';
+    if(KEYS[id]) h+='<div class="it" data-a="learn" data-p="'+id+'"><span>Learn its key again…</span><span class="g"></span></div>';
     return h+'</div>';
   }
   function render(){
@@ -204,6 +213,7 @@ ul{padding-left:1.3em;margin:6px 0}li{margin:5px 0}
     else if(a==='pick'){var v=JSON.parse(p),id=S.open,c=L.controls.filter(function(x){return x.id===id;})[0];
       if(v.t==='reset') delete cur()[id]; else cur()[id]=v;
       S.open=null;S.openSub=null;S.hint=words(c);}
+    else if(a==='learn'){var c2=L.controls.filter(function(x){return x.id===p;})[0];var k=KEYS[p]||LEARN[p]||'F21';if(p.indexOf('touchpad')===0){KEYS.touchpad_left=k;KEYS.touchpad_right=k;delete INFO.touchpad_left;delete INFO.touchpad_right;}else{KEYS[p]=k;delete INFO[p];}S.open=null;S.openSub=null;S.hint='Learned: '+c2.label+' sends the key '+k+'. Click it again to give it a pick.';}
     else if(a==='chip'){S.open=(S.open==='__chip'?null:'__chip');}
     else if(a==='prof'){S.profile=p;S.open=null;S.hint='Profile: '+p+' (the Omega\'s)';}
     else if(a==='view'){S.view=p;}
