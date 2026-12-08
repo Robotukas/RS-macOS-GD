@@ -610,6 +610,9 @@ extension DriverManager {
     /// The Developer-only Driver menu's line "Game pad driven by: SCUF Omega (App)" (docs/plans/omega-plan.md §4, status `devices`), or nil.
     var gamePadDrivenByText: String? { EngineControllerStatusMenu.gamePadDrivenBy(report: engineControllerStatus) }
 
+    /// The Developer-only Driver menu's line "Game pad: DualSense (PlayStation), for the SCUF Omega" (PS5a), or nil.
+    var gamePadIdentityText: String? { EngineControllerStatusMenu.gamePadIdentity(report: engineControllerStatus) }
+
     var inputPathStatusText: String { InputPathMenu.status(mode: mode, engineRunningPid: runningEnginePid, report: tapStatus) }
 
     /// Which radio item is on.

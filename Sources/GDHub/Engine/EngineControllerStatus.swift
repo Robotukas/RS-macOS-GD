@@ -186,6 +186,9 @@ struct EngineControllerStatus: Codable, Equatable, Sendable {
     /// Xbox pad, another pad with its IDs). The app's Developer reader and judge follow `padIdentity`; Developer shows `padNote`.
     var padIdentity: String?
     var padNote: String?
+    /// Whose identity `padIdentity` is (a `DeviceRegistry` id): the controller that drives the pad, while the pad shows its identity (additive; nil
+    /// with the Envision alone, during a pad trial and while a refused PlayStation pad is replaced by the Xbox one).
+    var padIdentityDevice: String?
     /// Every controller the engine reads for the pad, with who drives it (additive; nil while the Envision is the only one registered).
     var devices: [EngineDeviceStatus]?
     /// Seconds since 1970 at the write; the publisher sets it. Not part of "did it change".
@@ -213,6 +216,7 @@ struct EngineControllerStatus: Codable, Equatable, Sendable {
         mouseDevice = (try? c.decodeIfPresent(KeyDeviceState.self, forKey: .mouseDevice)) ?? .off
         padIdentity = try? c.decodeIfPresent(String.self, forKey: .padIdentity)
         padNote = try? c.decodeIfPresent(String.self, forKey: .padNote)
+        padIdentityDevice = try? c.decodeIfPresent(String.self, forKey: .padIdentityDevice)
         devices = try? c.decodeIfPresent([EngineDeviceStatus].self, forKey: .devices)
         updatedAt = try c.decodeIfPresent(Double.self, forKey: .updatedAt) ?? 0
     }

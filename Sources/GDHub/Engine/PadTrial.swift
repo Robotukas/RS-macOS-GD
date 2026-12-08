@@ -23,7 +23,8 @@ final class PadTrialController: PadTrialing, @unchecked Sendable {
 
     private let core: EngineCore
     private let scheduler: SinkScheduler
-    private var owner: ObjectIdentifier?
+    /// Who runs the trial. The core is told whether one is in force: while it is, the driving controller's identity waits (PS5a).
+    private var owner: ObjectIdentifier? { didSet { core.padTrialActive = owner != nil } }
     private var before: Before?
     private var pattern: PadTrialPattern = .off
     /// The identity the trial asked for. A pattern runs only on that pad: if the Xbox pad stands in for a refused one, there is no pattern.
@@ -90,6 +91,7 @@ final class PadTrialController: PadTrialing, @unchecked Sendable {
         } else {
             core.unpublishTrial(heldOff: b.heldOff)
         }
+        core.padTrialEnded()                // PS5a: the driving controller's identity applies again (after its churn guard)
     }
 
     private var settled: Bool {

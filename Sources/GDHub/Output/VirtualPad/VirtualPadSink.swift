@@ -242,6 +242,9 @@ final class VirtualPadSink: @unchecked Sendable {
     private var keepAliveDueAt: UInt64 = 0
     private var lastAnyPostAt: UInt64?                  // the last post of ANY kind (change or keep-alive): the silence is measured from it
     private var systemAsleep = false
+    /// PS5a (docs/plans/ps-pad-identity-plan.md, PS1-F1's mitigation): the controller that drives the pad is active. An explicit input, set by the
+    /// engine core from the arbiter's status; a sink nobody tells (the app's own, the tests') behaves as before, true.
+    private var controllerActive = true
     private var stampSequence: UInt8 = 0
     private var stampTimestamp: UInt32 = 0
     private var stampStartedAt: UInt64 = 0
@@ -540,11 +543,27 @@ final class VirtualPadSink: @unchecked Sendable {
     /// True while a keep-alive timer is armed (for the tests).
     var keepAliveRunning: Bool { keepAliveTimer != nil }
 
-    /// Whether the keep-alive may run now: a created pad whose identity asks for one, the driver not driving it (the posting gate is open) and
-    /// the Mac awake.
+    /// Whether the keep-alive may run now: a created pad whose identity asks for one, the driver not driving it (the posting gate is open), the
+    /// Mac awake and the driving controller active (PS5a: a controller that is off or asleep gives the Mac its sleep back).
     private var keepAliveWanted: Bool {
-        created && createdIdentity?.keepAlive != nil && !driverDrives && !systemAsleep
+        created && createdIdentity?.keepAlive != nil && !driverDrives && !systemAsleep && controllerActive
     }
+
+    /// The driving controller's presence (PS5a): true while it is active. The keep-alive stops when it goes false (asleep, disconnected, or
+    /// nobody drives) and starts again when it goes true. The caller has already sent the neutral that goes with a controller going quiet.
+    func setControllerActive(_ on: Bool) {
+        dispatchPrecondition(condition: .onQueue(queue))
+        guard on != controllerActive else { return }
+        controllerActive = on
+        if on { startKeepAliveIfWanted() } else { stopKeepAlive() }
+    }
+
+    /// The engine core's start state, set once while it is built and before anything runs: no controller is active yet (the sink alone, which
+    /// nobody tells, assumes one).
+    func setInitialControllerActive(_ on: Bool) { controllerActive = on }
+
+    /// True while the last state sent (or waiting to go out) is not the neutral one: a button, stick or trigger is in use. Queue-confined.
+    var padInUse: Bool { (pending ?? lastSentState).map { $0 != .neutral } ?? false }
 
     private func startKeepAliveIfWanted() {
         guard keepAliveTimer == nil, keepAliveWanted, let silence = createdIdentity?.keepAlive?.silenceNs else { return }

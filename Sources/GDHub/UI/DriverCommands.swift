@@ -101,6 +101,7 @@ struct DriverCommands: View {
         Text(driver.controllerLinkText)
         if let note = driver.padNoteText { Text(note) }
         if let by = driver.gamePadDrivenByText { Text(by) }
+        if let pad = driver.gamePadIdentityText { Text(pad) }
         if let keys { KeyDeviceLines(status: keys) }
         if let device {
             DevRunWatcher(device: device) { inputPathMenu(devRunActive: $0) }

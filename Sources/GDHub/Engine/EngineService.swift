@@ -28,7 +28,7 @@ final class EngineService: @unchecked Sendable {
     private let core: EngineCore
     /// The PlayStation pad trial (`EngineCommand.padTrial`), and what the status says of the published pad.
     private let padTrial: PadTrialController
-    private let padReadout = Locked<(id: String?, note: String?)>((nil, nil))
+    private let padReadout = Locked<(id: String?, note: String?, device: String?)>((nil, nil, nil))
     private let presence: ControllerPresence
     /// K: keys and mouse from the controls (docs/plans/app-profiles-plan.md): the poster (its own queue) and the router the frame path calls.
     private let poster: OutputPoster
@@ -37,6 +37,8 @@ final class EngineService: @unchecked Sendable {
     /// docs/plans/omega-plan.md §4: which controller drives the one pad, and what it does to the engine when that changes. With only the
     /// Envision registered (no controller that the engine reads besides it, or `disabledDevices` names it) it never stands in the way.
     private let arbiter: PadArbiter
+    /// PS5a: the pad shows the identity of the controller that drives it (docs/plans/ps-pad-identity-plan.md). nil with the Envision alone.
+    private var identityPolicy: DriverPadIdentity?
     private let padEffects: EnginePadEffects
     private let omega: OmegaPadParts?
     private let deviceStatus = Locked<[EngineDeviceStatus]?>(nil)
@@ -127,6 +129,11 @@ final class EngineService: @unchecked Sendable {
         if let omegaPlan { padDevices.append(PadArbiter.Device(id: omegaPlan.id, displayName: omegaPlan.displayName, hasDriverPath: false)) }
         let padArbiter = PadArbiter(devices: padDevices, scheduler: DispatchSinkScheduler(queue: vhidQueue), effects: effects)
         arbiter = padArbiter
+        // A pad the options publish by hand (`--publish-pad`, `--switch-pad-after`) is the owner's explicit choice: the driver's identity never replaces it.
+        if padArbiter.hasRivals, options.publishPad == nil, options.switchPadAfter == nil {
+            identityPolicy = DriverPadIdentity(core: engineCore, scheduler: DispatchSinkScheduler(queue: vhidQueue),
+                                               declared: { id in DeviceRegistry.all.first { $0.id == id }?.declaredPadIdentity })
+        }
         if padArbiter.hasRivals {
             let envisionID = DeviceRegistry.envisionID
             reader.driveGate = padArbiter.gate(for: envisionID)
@@ -184,6 +191,7 @@ final class EngineService: @unchecked Sendable {
             let pad = padReadout.get()
             r.padIdentity = pad.id
             r.padNote = pad.note
+            r.padIdentityDevice = pad.device
             r.devices = devicesSnapshot.get()
             return r
         }
@@ -259,7 +267,7 @@ final class EngineService: @unchecked Sendable {
         // D4 (PlayStation pad): the published identity and the note go to the app as an event and into the status, on every change.
         core.onPadIdentity = { [weak self] id, note in
             guard let self else { return }
-            self.padReadout.update { $0 = (id, note) }
+            self.padReadout.update { $0 = (id, note, self.core.padIdentityDevice) }
             self.controllerStatus.changed()
             self.linkHost.broadcast(.padIdentity(id: id, note: note))
         }
@@ -284,6 +292,7 @@ final class EngineService: @unchecked Sendable {
             return self.omega?.mapping ?? .default
         }
         padEffects.onDriverChanged = { [weak self] from, to in
+            self?.identityPolicy?.driverChanged(from: from, to: to)
             self?.omega?.pad.driverChanged(from: from, to: to)
             self?.refreshDeviceStatus()
         }

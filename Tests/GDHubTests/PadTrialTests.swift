@@ -287,6 +287,9 @@ final class PadTrialTests: XCTestCase {
         queue.sync { core.start(); core.handleDextState(connected) }
         XCTAssertEqual(core.padState, .published(ps), "idle, no controller needed")
         XCTAssertNil(defaults.object(forKey: VirtualPadSink.identityKey), "nothing saved")
+        queue.sync { env.advance(by: 1000) }
+        XCTAssertFalse(queue.sync { core.sink.keepAliveRunning }, "PS5a: no keep-alive until the driving controller is active (PS1-F1)")
+        queue.sync { core.controllerStatus(.active) }
         transport.clear()
         queue.sync { env.advance(by: 1000) }
         XCTAssertGreaterThan(transport.posts.count, 100, "about 125 a second while idle")

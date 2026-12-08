@@ -32,6 +32,14 @@ final class EngineCore: @unchecked Sendable {
     /// Called (on `queue`) with each pad state, for the trial controller.
     var onPadStateForTrial: ((PadPublishState) -> Void)?
     private(set) var controllerActive = false
+    /// PS5a (docs/plans/ps-pad-identity-plan.md): the identity of the controller that drives the pad, as `DriverPadIdentity` settled it, and whose
+    /// it is (a `DeviceRegistry` id). Auto-publish uses it; it is never saved (`vhid.pad.identity` keeps meaning "the Envision's identity").
+    private(set) var driverIdentity: PadIdentity?
+    private(set) var driverIdentityDevice: String?
+    /// True while a Developer pad trial runs (`PadTrialController` sets it, on `queue`): the trial's identity wins until it ends.
+    var padTrialActive = false
+    /// Called (on `queue`) when a pad trial ended and put the earlier pad back: the driver's identity applies again.
+    var onPadTrialEnded: (() -> Void)?
     private(set) var autoPublishHeldOff = false
     private(set) var autoPublish: Bool
 
@@ -75,6 +83,7 @@ final class EngineCore: @unchecked Sendable {
         self.mapping = mapping
         self.options = options
         self.pendingTestPattern = options.testPattern
+        sink.setInitialControllerActive(false)          // PS5a: no keep-alive until the driving controller is active
         self.autoPublish = (defaults.object(forKey: Self.autoPublishKey) as? Bool) ?? true
         dext.onState = { [weak self] new in self?.handleDextState(new) }
         // The heartbeat is the core's, not the pad sink's: a held key with no pad must not be let go by the driver's watchdog.
@@ -315,6 +324,7 @@ final class EngineCore: @unchecked Sendable {
         dispatchPrecondition(condition: .onQueue(queue))
         controllerActive = (status == .active)
         if status != .active { sink.neutral(force: false) }       // LIVE: the driver's silence / Stop neutrals cover it
+        sink.setControllerActive(status == .active)               // PS5a: a PlayStation pad's keep-alive runs only while the driver is active
         evaluateAutoPublish(retryBlocked: true)
     }
 
@@ -353,6 +363,40 @@ final class EngineCore: @unchecked Sendable {
         if !heldOff { evaluateAutoPublish() }
     }
 
+    /// The identity a controller that drives the pad has when it declares none: what the engine used before there were identities per
+    /// controller, the saved `vhid.pad.identity`, else `PadIdentity.default`.
+    var storedIdentity: PadIdentity { PadIdentity.named(defaults.string(forKey: VirtualPadSink.identityKey) ?? "") ?? .default }
+
+    /// PS5a: the driving controller's identity is settled. Only notes it (auto-publish uses it, the status says whose it is); the pad changes
+    /// through `publishForDriver`.
+    func setDriverIdentity(_ identity: PadIdentity, forDevice device: String?) {
+        dispatchPrecondition(condition: .onQueue(queue))
+        let changed = driverIdentity != identity || driverIdentityDevice != device
+        driverIdentity = identity
+        driverIdentityDevice = device
+        if changed { onPadIdentity?(publishedIdentityID, padNote) }
+    }
+
+    /// The device whose identity the published pad is: set while the pad shows exactly the identity the driving controller settled on; nil
+    /// while a trial, a refused-publish fallback or a hand-published identity runs.
+    var padIdentityDevice: String? {
+        guard let d = driverIdentity, publishedIdentityID == d.id else { return nil }
+        return driverIdentityDevice
+    }
+
+    /// PS5a: switches the pad to the driving controller's identity (destroy, 300 ms, create: the sink's own path). Never saved.
+    func publishForDriver(_ identity: PadIdentity) {
+        dispatchPrecondition(condition: .onQueue(queue))
+        setPadNote(nil)
+        sink.publish(identity, persist: false)
+    }
+
+    /// A pad trial ended (`PadTrialController`).
+    func padTrialEnded() {
+        dispatchPrecondition(condition: .onQueue(queue))
+        onPadTrialEnded?()
+    }
+
     /// An explicit unpublish holds auto-publish off until the next `publish` or an engine restart.
     func unpublish() {
         dispatchPrecondition(condition: .onQueue(queue))
@@ -367,7 +411,7 @@ final class EngineCore: @unchecked Sendable {
         guard autoPublish, controllerActive, !autoPublishHeldOff, isConnected else { return }
         let blocked: Bool = { if case .blockedDuplicate = padState { return true } else { return false } }()
         guard padState == .off || (retryBlocked && blocked) else { return }
-        let id = PadIdentity.named(defaults.string(forKey: VirtualPadSink.identityKey) ?? "") ?? .default
+        let id = driverIdentity ?? storedIdentity
         Self.log.notice("auto-publish: controller connected, publishing \(id.id, privacy: .public)")
         sink.publish(id, persist: false)
     }

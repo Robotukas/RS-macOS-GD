@@ -76,6 +76,15 @@ enum EngineControllerStatusMenu {
         return "Game pad driven by: \(name) (App)"
     }
 
+    /// "Game pad: DualSense (PlayStation), for the SCUF Omega" while the pad shows the identity of the controller that drives it (docs/plans/
+    /// ps-pad-identity-plan.md, PS5a); nil with the Envision alone, while a trial or a hand-published identity runs, and with no pad.
+    static func gamePadIdentity(report: EngineControllerStatus?) -> String? {
+        guard let r = report, let id = r.padIdentity, let device = r.padIdentityDevice else { return nil }
+        let pad = PadIdentity.named(id)?.menuName ?? id
+        let name = DeviceRegistry.all.first { $0.id == device }?.displayName ?? device
+        return "Game pad: \(pad), for the \(name)"
+    }
+
     /// - Parameters:
     ///   - mode: only `.engine` has an engine to ask.
     ///   - engineRunningPid: the pid launchd reports for the running engine, nil when it is not running.

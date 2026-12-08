@@ -121,12 +121,19 @@ struct DeviceDescription: Codable, Equatable, Sendable {
     /// What the engine reads of the device to drive GDHub's pad with it; nil for a device the engine does not read (the Envision's own
     /// reader is compiled in).
     var engineRead: DeviceEngineRead?
+    /// The `PadIdentity` id of the game pad this controller drives (docs/plans/ps-pad-identity-plan.md, PS5a): data, never a device test in
+    /// Swift. nil: the controller uses what the engine uses without one (the saved `vhid.pad.identity`, else `PadIdentity.default`); an id
+    /// this build does not know falls back the same way, so an older or newer file never breaks the pad.
+    var padIdentity: String?
 
     init(id: String, displayName: String, identities: [DeviceIdentity], listen: DeviceListen? = nil, signals: [DeviceSignalGroup]? = nil,
-         engineRead: DeviceEngineRead? = nil) {
+         engineRead: DeviceEngineRead? = nil, padIdentity: String? = nil) {
         self.id = id; self.displayName = displayName; self.identities = identities; self.listen = listen; self.signals = signals
-        self.engineRead = engineRead
+        self.engineRead = engineRead; self.padIdentity = padIdentity
     }
+
+    /// The identity `padIdentity` names, or nil (none named, or an id this build does not know).
+    var declaredPadIdentity: PadIdentity? { padIdentity.flatMap(PadIdentity.named) }
 
     /// The signal rows of an identity's role (every group that names it, later groups over earlier ones); empty when there are none.
     func signalRows(forRole role: String) -> [String: DeviceSignalRow] {
