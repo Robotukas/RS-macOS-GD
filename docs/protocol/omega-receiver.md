@@ -231,6 +231,31 @@ halves cannot be told apart** (they can in the PlayStation position, by the touc
 Rates in these runs: the app measured about 1750–1950 reports a second over all interfaces, of which report 0x02 was
 about 780–950, so the Xbox channel ran at about 900–1000 a second (650 in the 20:23 run, 490 in the probe at rest).
 
+## The touchpad with SCUF's "Mobile Settings" on, PC position (Omega 9, 2026-12-08 18:48)
+
+The owner turned on "Mobile Settings" in SCUF's app (2026-12-07/08) and ran "Omega 9. The touchpad's touch" again (touch
+each half, click each half, slide across; answer: the Mac's pointer did not move). **The keyboard interface's report 0x02
+now carries the touchpad**, as its descriptor says (a Windows-style precision touchpad, Digitizer page 0x0D, usage 0x05,
+two fingers). Bytes after the report id:
+
+| Bytes | Field |
+|---|---|
+| 1 | finger 1: bit 0 Confidence (0x0D:0x47), bit 1 Tip switch (0x0D:0x42) — both on while the finger is on the pad; bits 2–4 contact id (steps 2, 3, 4 … with each new touch) |
+| 2–3 | finger 1 X, little-endian; seen 0 (left edge) to about 1890 (right edge): **the DualSense's own range, 0–1919** |
+| 4–5 | finger 1 Y, little-endian; seen 0 to 1079: **0–1079** (the descriptor says 900 at most; the data does not) |
+| 6–10 | finger 2, the same layout; `18 ff 0f ff 0f` with no second finger (X and Y 0x0FFF) |
+| 11–12 | scan time, a counter (this is what earlier runs saw "moving by itself" at about 770–950 a second) |
+| 13 | contact count, 0 or 1 here |
+| 14 | bit 0 **Button 1: the touchpad's click** (on 0.2–0.25 s per click, both halves) |
+
+- **The click is now its own signal.** In the click steps the Xbox channel showed **no** press (on 2026-12-06, without
+  Mobile Settings, the same click arrived as Back, Create's bit). So with Mobile Settings on, a touchpad click can be told
+  from Create, and the left half from the right by finger 1's X at the moment of the click (left below 960).
+- Report 0x02 runs at about 750–770 a second whether or not a finger is on the pad (the scan-time counter changes every
+  report).
+- The Mac does nothing with it (the pointer did not move): WindowServer holds the interface but does not use it as a
+  trackpad.
+
 ## G1–G5 set to keys 1–5 in SCUF's app (Omega 8, 2026-12-05 23:22, complete)
 
 The owner's own setting in SCUF's phone app: G1–G5 = keyboard keys 1–5. In the PC position (receiver 3A2A) each G-key
