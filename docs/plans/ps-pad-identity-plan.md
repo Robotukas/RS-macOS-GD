@@ -149,6 +149,15 @@ Steps (each question lists every answer, then "Something else" and "Not sure"; B
 
 - **Finding PS1-F1, it keeps the Mac awake:** while the PlayStation pad sat idle, `pmset -g assertions` showed a **UserIsActive** assertion named "com.apple.powermanagement.kernel.useractive GDHubVirtualPad:kIOHIDSystemActivityTickle": the keep-alive's reports count as user activity, so with the PlayStation pad published the display would not sleep on its timer. (`HIDIdleTime` could not be judged: the owner's mouse was in use.) Acceptable for a test row while the owner sits at the Mac (PS2); **not acceptable for everyday use: PS5 cannot start until it is solved.** To find out before PS5, in this order: whether identical reports (no stamped sequence and timestamps) still tickle; whether the keep-alive can stop once the pad has been idle a while without SDL 2.32 (GeForce NOW) disconnecting it (it drops a "Bluetooth" pad after 500 ms of silence, which only happens when its 16 ms probe at open missed); whether the driver can publish the pad so that its reports do not tickle user activity (a driver step, PS4). Each is tried as a no-hands check like this one.
 
+## The owner, 2026-12-08 12:33 (after O3a)
+
+"You are using an Xbox driver for a PlayStation-certified controller in PC mode. macOS know when is Playsation dirver or Xbox". **Answered PS-Q1: the Omega shows PlayStation buttons** (the Envision stays an Xbox pad and keeps its Driver path). Built now, as **PS5a** (before PS5's menu choice and its mockup):
+- the identity is **a setting of the controller as data**: `omega-device.json` gains `padIdentity: "dualsense-usb"`; a controller without one uses the saved or default identity (the Envision: Xbox);
+- when the driving controller changes (Omega plan's arbiter), the sink publishes the driver's identity, after the churn guard (the new controller has driven 2 s with nothing held), never while a Developer pad trial runs;
+- **PS1-F1's mitigation:** the keep-alive runs only while the driving controller is active (its presence); when the Omega is off or asleep it stops and the Mac sleeps as usual. Re-measured after the install;
+- the status and the Driver menu say which identity runs.
+PS2 (the host check) then runs with the Omega as planned. PS5's menu choice (with its mockup) comes later.
+
 ## Working beside the other plans
 
 - **PS phases install only between Omega phases**, never with half-done Omega code on `main` (the Omega plan's install rules); Remap-step2's S5–S6 stay on their branch while any PS phase needs `--same-build`.
