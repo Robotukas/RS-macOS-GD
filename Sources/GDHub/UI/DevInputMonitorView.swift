@@ -316,41 +316,73 @@ struct DevWindowCloseObserver: NSViewRepresentable {
 
 // MARK: - The menu
 
-/// The Developer menu while a listed controller that has an input monitor is selected: "Input monitor" (⌥⌘I, ticked while it is shown,
-/// wherever it is) and "Input monitor in its own window" (⇧⌥⌘I).
+/// The Developer menu while a listed controller is selected: the same items in the same order as the Envision's (`DeveloperMenuItems`), acting on it.
+/// Its own are the input monitor's two items (when it has a monitor): "Input monitor" (⌥⌘I, ticked while it is shown, wherever it is) and "Input monitor in
+/// its own window" (⇧⌥⌘I). A controller with a Mapping mode also has its model observed here, so that Learn all and Re-learn are greyed and ticked as it
+/// changes (the menu is rebuilt by what the views observe, and a view whose inputs are equal is not rebuilt).
 struct ListedDeveloperCommands: View {
     @ObservedObject var device: ListedDevice
 
     var body: some View {
-        if let monitor = device.inputMonitor { Items(monitor: monitor) }
+        if let mapping = device.mapping {
+            WithMapping(device: device, mapping: mapping)
+        } else {
+            DeveloperMenuItems(host: device) { item in ListedMonitorItem(device: device, item: item) }
+        }
     }
 
-    private struct Items: View {
+    private struct WithMapping: View {
+        @ObservedObject var device: ListedDevice
+        @ObservedObject var mapping: ListedMappingModel
+
+        var body: some View {
+            DeveloperMenuItems(host: device) { item in ListedMonitorItem(device: device, item: item) }
+        }
+    }
+}
+
+/// One of the input monitor's items (the monitor is observed here; nothing when the controller has none).
+private struct ListedMonitorItem: View {
+    let device: ListedDevice
+    let item: DeveloperMenuItem
+
+    var body: some View {
+        if let monitor = device.inputMonitor { Item(monitor: monitor, item: item) }
+    }
+
+    private struct Item: View {
         @ObservedObject var monitor: DevInputMonitor
+        let item: DeveloperMenuItem
         @AppStorage(DevInputMonitorWindow.showKey) private var showMonitor = true
         @Environment(\.openWindow) private var openWindow
         @Environment(\.dismissWindow) private var dismissWindow
 
         var body: some View {
-            Toggle("Input monitor", isOn: SwiftUI.Binding(
-                get: { showMonitor || monitor.inOwnWindow },
-                set: { on in
-                    showMonitor = on
-                    if !on, monitor.inOwnWindow {
-                        monitor.setOwnWindow(false)
-                        dismissWindow(id: DevInputMonitorWindow.id)
-                    }
-                }))
-                .keyboardShortcut("i", modifiers: [.command, .option])
-                .accessibilityIdentifier("developer.inputMonitor")
-            Toggle("Input monitor in its own window", isOn: SwiftUI.Binding(
-                get: { monitor.inOwnWindow },
-                set: { on in
-                    monitor.setOwnWindow(on)
-                    if on { showMonitor = true; openWindow(id: DevInputMonitorWindow.id) } else { dismissWindow(id: DevInputMonitorWindow.id) }
-                }))
-                .keyboardShortcut("i", modifiers: [.command, .option, .shift])
-                .accessibilityIdentifier("developer.inputMonitorWindow")
+            switch item {
+            case .inputMonitor:
+                Toggle("Input monitor", isOn: SwiftUI.Binding(
+                    get: { showMonitor || monitor.inOwnWindow },
+                    set: { on in
+                        showMonitor = on
+                        if !on, monitor.inOwnWindow {
+                            monitor.setOwnWindow(false)
+                            dismissWindow(id: DevInputMonitorWindow.id)
+                        }
+                    }))
+                    .keyboardShortcut("i", modifiers: [.command, .option])
+                    .accessibilityIdentifier(item.accessibilityID)
+            case .inputMonitorWindow:
+                Toggle("Input monitor in its own window", isOn: SwiftUI.Binding(
+                    get: { monitor.inOwnWindow },
+                    set: { on in
+                        monitor.setOwnWindow(on)
+                        if on { showMonitor = true; openWindow(id: DevInputMonitorWindow.id) } else { dismissWindow(id: DevInputMonitorWindow.id) }
+                    }))
+                    .keyboardShortcut("i", modifiers: [.command, .option, .shift])
+                    .accessibilityIdentifier(item.accessibilityID)
+            default:
+                EmptyView()
+            }
         }
     }
 }

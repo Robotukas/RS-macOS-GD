@@ -87,6 +87,13 @@ final class ListedMappingModel: ObservableObject {
     /// How long Learn waits for a key.
     var learnTimeout: TimeInterval = 10
     private var learnTimer: DispatchWorkItem?
+    /// "Learn all (guided)" while it walks the learnable groups, else nil; and "Re-learn a control…" while that mode is on (O7i-2; the logic is in
+    /// `ListedMappingLearnAll.swift`, which is the only writer of these). Both need Mapping on and end with it.
+    @Published var walk: LearnWalk?
+    @Published var isRelearning = false
+    /// How long the result of a step of Learn all is left to be read before the next control's turn starts.
+    var walkPause: TimeInterval = 1
+    var walkTimer: DispatchWorkItem?
 
     // What the engine says
     @Published private(set) var profile: ProfileReadout?
@@ -353,6 +360,7 @@ final class ListedMappingModel: ObservableObject {
         isRemapping = false
         viewLayer = 0
         remapMenuControl = nil
+        endLearnTools()
         cancelLearn()
         learnHint = nil
     }
@@ -382,17 +390,25 @@ extension ListedMappingModel {
     func setMirror(up: Bool) {
         guard up != mirrorUp else { return }
         mirrorUp = up
-        if !up { cancelLearn(); if !heldShifters.isEmpty { heldShifters = [] } }
+        if !up { endLearnTools(); cancelLearn(); if !heldShifters.isEmpty { heldShifters = [] } }
         objectWillChange.send()
     }
 
-    private func learnName(_ id: String) -> String { roles.learnLabels[id] ?? layout.control(id: id)?.label ?? id }
+    func learnName(_ id: String) -> String { roles.learnLabels[id] ?? layout.control(id: id)?.label ?? id }
 
     /// "Learn its key…" chosen for `id` (RemapHosting): the hint says what to press, and the next key that arrives from the controller's keyboard
     /// channel and no G-key's is the control's (`receive(input:)`), for `learnTimeout` seconds.
     func learnKey(for id: String) {
         guard canLearn, description.learnableGroup(of: id) != nil else { return }
-        cancelLearn()
+        endLearnAll()                                    // a pick of the menu takes over from a walk (Re-learn stays: it is only a way to click)
+        beginLearn(of: id)
+    }
+
+    /// The wait for the key of `id` (its group): the walk of Learn all and a click of Re-learn start theirs through here, a pick of the menu through
+    /// `learnKey(for:)`.
+    func beginLearn(of id: String) {
+        guard canLearn, description.learnableGroup(of: id) != nil else { return }
+        stopLearnWait()
         learning = id
         learnHint = KeyLearning.waitingText(learnName(id))
         let work = DispatchWorkItem { [weak self] in
@@ -404,6 +420,12 @@ extension ListedMappingModel {
 
     /// Escape, leaving Mapping, the mirror going: the wait ends and the hint is cleared.
     func cancelLearn() {
+        endLearnAll()                                    // Escape, a zone editor opening, the mirror going: a walk of Learn all ends with the wait
+        stopLearnWait()
+    }
+
+    /// Ends the wait for a key, if there is one, and clears its hint; the walk of Learn all (if any) is not touched.
+    func stopLearnWait() {
         learnTimer?.cancel()
         learnTimer = nil
         guard learning != nil else { return }
@@ -416,6 +438,7 @@ extension ListedMappingModel {
         learnTimer = nil
         learning = nil
         learnHint = KeyLearning.timeoutText
+        walkStepEnded(learned: false)
     }
 
     /// What the engine's mirror says (`EngineEvent.inputChanges`), while Learn waits: the first thing that counts ends the wait.
@@ -438,18 +461,19 @@ extension ListedMappingModel {
             }
             let name = learnName(id)
             if let before, before != group, let first = before.first {
-                finishLearn(KeyLearning.movedText(usage: usage, from: learnName(first), to: name))
+                finishLearn(KeyLearning.movedText(usage: usage, from: learnName(first), to: name), learned: true)
             } else {
-                finishLearn(KeyLearning.learnedText(name, usage: usage))
+                finishLearn(KeyLearning.learnedText(name, usage: usage), learned: true)
             }
         }
     }
 
-    private func finishLearn(_ words: String) {
+    private func finishLearn(_ words: String, learned: Bool = false) {
         learnTimer?.cancel()
         learnTimer = nil
         learning = nil
         learnHint = words
+        walkStepEnded(learned: learned)
     }
 
     /// The keys learned changed (a Learn here, or the file changed): the roles, the buttons the controls are and the mapping shown follow.
@@ -467,7 +491,7 @@ extension ListedMappingModel {
 
 extension ListedMappingModel: RemapHosting {
     var remapLayout: ControlLayout? { layout }
-    var clickOpensMenu: Bool { isRemapping && !displayOnly }
+    var clickOpensMenu: Bool { isRemapping && !displayOnly && !isRelearning }
     var keysNeedNoPermission: Bool { keysAllowed || !(keysPath?.needsPermission ?? true) }
 
     func setRemapMenuControl(_ id: String?) {

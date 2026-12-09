@@ -9,6 +9,7 @@
     ["sax_left"], ["sax_right"]
   ],
   "vendorApp": "SCUF's app",
+  "learnableWords": "a paddle or side button",
   "capabilities": { "buttonShifters": 8, "trackpadShifters": true },
   "identities": [
     { "vendorId": "0x1b1c", "productId": "0x3a29", "role": "linked" },

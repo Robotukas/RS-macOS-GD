@@ -20,6 +20,7 @@ struct ListedMappingDrawing {
     @MainActor
     func click(_ control: ControlLayout.Control, side: ControlLayout.Side, at point: CGPoint) {
         guard isMapping else { return }
+        if model.isRelearning { model.relearnClick(control.id); return }          // Re-learn: a click is a learn (or a word that there is none), not a menu
         presenter.present(controlID: control.id, side: side, at: point, device: model)
     }
 }
@@ -164,26 +165,37 @@ struct LayerChipView: View {
 }
 
 /// The line under the toolbar: what a click does now, or (in the warning colour) that keys and mouse need macOS's OK first. Hidden where there is
-/// nothing to say (a page without a Mapping mode).
+/// nothing to say (a page without a Mapping mode). While Learn all walks, its Back / Skip / Cancel are at its end; while Re-learn is on, its Done (the
+/// way out of a mode is at the top); Escape ends either.
 struct ListedMappingHint: View {
     @ObservedObject var model: ListedMappingModel
 
     var body: some View {
         if let text = Self.text(model) {
-            Text(text).font(.caption)
-                .foregroundStyle(text == RemapHint.needsOK ? RemapColors.warning : Color.secondary)
-                .lineLimit(1).truncationMode(.tail)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 20)
-                .background(alignment: .leading) {
-                    // Escape ends a Learn that is waiting (the way out of a wait is the key the owner expects).
-                    if model.isLearning {
-                        Button("") { model.cancelLearn() }
-                            .keyboardShortcut(.escape, modifiers: [])
-                            .frame(width: 0, height: 0).opacity(0).accessibilityHidden(true)
-                    }
+            HStack(spacing: 8) {
+                Text(text).font(.caption)
+                    .foregroundStyle(text == RemapHint.needsOK ? RemapColors.warning : Color.secondary)
+                    .lineLimit(1).truncationMode(.tail)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("listed.mappingHint")
+                if let walk = model.walk {
+                    Button("Back") { model.backWalkStep() }.disabled(!walk.canGoBack).accessibilityIdentifier("listed.learnAllBack")
+                    Button("Skip") { model.skipWalkStep() }.accessibilityIdentifier("listed.learnAllSkip")
+                    Button("Cancel") { model.endLearnAll() }.accessibilityIdentifier("listed.learnAllCancel")
+                } else if model.isRelearning {
+                    Button("Done") { model.endRelearn() }.accessibilityIdentifier("listed.relearnDone")
                 }
-                .accessibilityIdentifier("listed.mappingHint")
+            }
+            .controlSize(.small)
+            .padding(.horizontal, 20)
+            .background(alignment: .leading) {
+                // Escape ends a Learn that is waiting, a walk of Learn all and Re-learn (the way out of a wait is the key the owner expects).
+                if model.learnToolsShown {
+                    Button("") { model.escapeLearn() }
+                        .keyboardShortcut(.escape, modifiers: [])
+                        .frame(width: 0, height: 0).opacity(0).accessibilityHidden(true)
+                }
+            }
         }
     }
 
@@ -191,6 +203,7 @@ struct ListedMappingHint: View {
     /// may, else what Mapping or the live view does.
     static func text(_ model: ListedMappingModel) -> String? {
         if model.isRemapping, let learn = model.learnHint { return learn }
+        if model.isRemapping, model.isRelearning { return KeyLearning.relearnText(model.description) }
         if model.mapping.sendsKeyboardOrMouse, !model.keysNeedNoPermission { return RemapHint.needsOK }
         if model.isRemapping, model.displayedLayer != 0 { return model.layerHint }
         if model.isRemapping { return RemapHint.mappingOn }

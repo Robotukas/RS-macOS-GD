@@ -160,17 +160,21 @@ struct DeviceDescription: Codable, Equatable, Sendable {
     /// What the controller's own app is called in words on its page ("SCUF's app"): where a button that GDHub cannot map on its own can be given a
     /// key of its own. nil: "the controller's own app".
     var vendorApp: String?
+    /// What the controls that can learn a key are called in a line of words ("a paddle or side button"): the hint of Re-learn a control… says "Click
+    /// <this> to learn its key again". nil: "a control that has a key to learn".
+    var learnableWords: String?
     /// nil: no capability (nothing is sent to the device). The Envision's is compiled in.
     var capabilities: DeviceCapabilities?
 
     init(id: String, displayName: String, identities: [DeviceIdentity], listen: DeviceListen? = nil, signals: [DeviceSignalGroup]? = nil,
          engineRead: DeviceEngineRead? = nil, padIdentity: String? = nil, extraControls: [String]? = nil, capabilities: DeviceCapabilities? = nil,
-         ownFunctionControls: [String]? = nil, vendorApp: String? = nil, learnableControls: [[String]]? = nil) {
+         ownFunctionControls: [String]? = nil, vendorApp: String? = nil, learnableControls: [[String]]? = nil, learnableWords: String? = nil) {
         self.id = id; self.displayName = displayName; self.identities = identities; self.listen = listen; self.signals = signals
         self.engineRead = engineRead; self.padIdentity = padIdentity; self.extraControls = extraControls; self.capabilities = capabilities
         self.ownFunctionControls = ownFunctionControls
         self.vendorApp = vendorApp
         self.learnableControls = learnableControls
+        self.learnableWords = learnableWords
     }
 
     /// The groups of controls that can learn a key (empty: none).

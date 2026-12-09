@@ -441,7 +441,8 @@ struct GDHubApp: App {
                 Divider()
             }
             // Controller, then (only while Developer is ticked) Developer, Driver and Layout. While a listed device is selected, the
-            // menus that act on the Envision (Controller, Developer, Layout) are hidden, not greyed; the Envision keeps its state.
+            // menus that act on the Envision (Controller, Layout) are hidden, not greyed; the Envision keeps its state. The Developer menu acts
+            // on the controller selected, whichever it is (O7i).
             let envisionSelected = DeviceSelection.resolved(selectedDevice, listed: model.listed.map(\.id)) == DeviceRegistry.envisionID
             if envisionSelected {
                 CommandMenu("Controller") { ControllerCommands(control: model.controllerStatus) }
@@ -454,8 +455,8 @@ struct GDHubApp: App {
                 if envisionSelected {
                     CommandMenu("Layout") { LayoutCommands(device: model.envision, editor: model.envision.editor) }
                 }
-                // A listed controller that has an input monitor: its Developer menu holds the monitor's two items.
-                if let listedDevice = selectedListed, listedDevice.inputMonitor != nil {
+                // A listed controller: the same Developer menu, acting on it (O7i).
+                if let listedDevice = selectedListed {
                     CommandMenu("Developer") { ListedDeveloperCommands(device: listedDevice) }
                 }
             }
@@ -485,7 +486,7 @@ struct RootView: View {
             .onChange(of: developer) { _, on in
                 if !on {
                     model.envision.endDeveloperTools()
-                    model.listed.forEach { $0.endDeveloper() }
+                    model.listed.forEach { $0.endDeveloper(); $0.mapping?.endLearnTools() }
                 }
             }
             // Leaving a listed controller's page ends its Developer mode (as unticking does); the Envision's mode is not touched.
@@ -698,55 +699,32 @@ struct ControllerCommands: View {
 
 /// The Developer menu (shown only while GDHub ▸ Developer is ticked): Developer mode, Edit layout, Learn all (guided) and Re-learn a control….
 /// What was in the toolbar and in each control's menu moved here. An item that cannot start now is greyed (a menu-bar item keeps its place).
+/// The order and the rows that are the same for every controller are `DeveloperMenuItems` (UI/DeveloperMenu.swift); Edit layout and the input monitor
+/// are this controller's own.
 struct DeveloperCommands: View {
     @ObservedObject var device: EnvisionProDevice
     @AppStorage(DevInputMonitorWindow.showKey) private var showMonitor = true
 
     var body: some View {
         let gate = device.modeGate
-        Toggle("Developer mode", isOn: SwiftUI.Binding(
-            get: { device.dev != nil },
-            set: { on in
-                if on { _ = device.beginDeveloper() }
-                else if let dev = device.dev {
-                    if dev.isRunning { dev.stop() }
-                    device.endDeveloper()
-                }
-            }))
-            .disabled(device.dev == nil && !gate.canBeginDeveloper)
-            .accessibilityIdentifier("developer.mode")
-        Divider()
-        Toggle("Edit layout", isOn: SwiftUI.Binding(
-            get: { device.editor.isEditing },
-            set: { on in
-                if on { device.beginEditingLayout() } else { device.lockLayout() }
-            }))
-            .disabled(!device.editor.isEditing && !gate.canBeginEditing)
-            .accessibilityIdentifier("developer.editLayout")
-        Button("Learn all (guided)") { device.startGuidedLearn() }
-            .disabled(!gate.learnAllEnabled)
-            .accessibilityIdentifier("developer.learnAll")
-        Toggle("Re-learn a control…", isOn: SwiftUI.Binding(
-            get: { device.isRelearning },
-            set: { on in
-                if on { _ = device.beginRelearn() } else { device.endRelearn() }
-            }))
-            .disabled(!device.isRelearning && !gate.canBeginRelearn)
-            .accessibilityIdentifier("developer.relearn")
-        Divider()
-        // D8c's stuck-key measurement: the engine holds F18 for 10 s through the way keys go out (the driver's keyboard), then lets go; with
-        // `kill -STOP` on the engine meanwhile, the driver's watchdog must let it go within about 2.25 s.
-        Button("Hold a test key for 10 s") {
-            device.developerEngine?.holdTestKey(seconds: 10) { ok, why in
-                if !ok { NSLog("GDHub: the test key was not held: %@", why ?? "no answer") }
+        DeveloperMenuItems(host: device) { item in
+            switch item {
+            case .editLayout:
+                Toggle("Edit layout", isOn: SwiftUI.Binding(
+                    get: { device.editor.isEditing },
+                    set: { on in
+                        if on { device.beginEditingLayout() } else { device.lockLayout() }
+                    }))
+                    .disabled(!device.editor.isEditing && !gate.canBeginEditing)
+                    .accessibilityIdentifier(item.accessibilityID)
+            case .inputMonitor:
+                // The Envision's own input monitor (the panel under its drawing): the same switch as its button, and the same setting.
+                Toggle("Input monitor", isOn: $showMonitor)
+                    .keyboardShortcut("i", modifiers: [.command, .option])
+                    .accessibilityIdentifier(item.accessibilityID)
+            default:
+                EmptyView()
             }
         }
-        .disabled(device.developerEngine == nil)
-        .accessibilityIdentifier("developer.holdTestKey")
-        Divider()
-        // The Envision's own input monitor (the panel under its drawing): the same switch as its button, and the same setting.
-        Toggle("Input monitor", isOn: $showMonitor)
-            .keyboardShortcut("i", modifiers: [.command, .option])
-            .accessibilityIdentifier("developer.inputMonitor")
     }
 }

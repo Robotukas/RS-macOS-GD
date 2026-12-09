@@ -68,4 +68,27 @@ struct KeyLearning: Equatable {
     static func movedText(usage: Int, from old: String, to name: String) -> String {
         "\(LearnedKeyNames.name(ofUsage: usage)) was \(old)'s; now \(name)'s"
     }
+
+    // MARK: Learn all (guided) and Re-learn a control… (O7i-2)
+
+    /// "Learn 2 of 6 · Paddle inner left — press it once…"
+    static func walkWaitingText(index: Int, count: Int, name: String) -> String {
+        "Learn \(index + 1) of \(count) · \(name) — press it once…"
+    }
+
+    /// What the description calls the controls that can learn a key ("a paddle or side button").
+    private static func learnableWords(_ d: DeviceDescription) -> String { d.learnableWords ?? "a control that has a key to learn" }
+
+    /// The hint while Re-learn is on and nothing waits: "Click a paddle or side button to learn its key again".
+    static func relearnText(_ d: DeviceDescription) -> String { "Click \(learnableWords(d)) to learn its key again" }
+
+    /// A click in Re-learn on a control that has no key to learn.
+    static func nothingToLearnText(_ name: String, description d: DeviceDescription) -> String {
+        "\(name) has no key to learn. Click \(learnableWords(d))."
+    }
+
+    /// The end of Learn all: "Learn all done: 3 learned, 1 skipped, 2 kept."
+    static func walkSummaryText(learned: Int, skipped: Int, kept: Int) -> String {
+        "Learn all done: \(learned) learned, \(skipped) skipped, \(kept) kept."
+    }
 }
