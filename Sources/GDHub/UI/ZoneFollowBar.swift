@@ -5,7 +5,7 @@ import SwiftUI
 /// the window (the first row overflowed once). Controls that cannot be used right now are not shown (the owner's rule), so
 /// the mirror and Position selects appear only once a leader is chosen.
 struct ZoneFollowBar: View {
-    @ObservedObject var device: EnvisionProDevice
+    @ObservedObject var edit: EditableLayout
     @ObservedObject var editor: LayoutEditor
 
     /// Follow the first selected: the choices next to the button (kept while the selection changes; checked when used).
@@ -17,17 +17,17 @@ struct ZoneFollowBar: View {
 
     var body: some View {
         ZoneChipFlow(spacing: 8) {
-            Button("+ \u{2194} line") { device.addLine(axis: .vertical) }
+            Button("+ \u{2194} line") { edit.addLine(axis: .vertical) }
                 .help("Add a vertical mirror line (mirrors left \u{2194} right) to the selected zone's picture")
                 .accessibilityIdentifier("zones.addLineV")
-            Button("+ \u{2195} line") { device.addLine(axis: .horizontal) }
+            Button("+ \u{2195} line") { edit.addLine(axis: .horizontal) }
                 .help("Add a horizontal mirror line (mirrors top \u{2195} bottom) to the selected zone's picture")
                 .accessibilityIdentifier("zones.addLineH")
-            if let info = device.selectedLineInfo {
+            if let info = edit.selectedLineInfo {
                 lineBox(info.side, info.line)
-            } else if let control = device.selectedZoneControl {
+            } else if let control = edit.selectedZoneControl {
                 followBox(control)
-            } else if device.selectedZoneIDs.count > 1 {
+            } else if edit.selectedZoneIDs.count > 1 {
                 severalBox()
             }
         }
@@ -42,7 +42,7 @@ struct ZoneFollowBar: View {
             .font(.callout.weight(.bold))
             .foregroundStyle(Self.purple)
             .accessibilityIdentifier("zones.selectedLine")
-        Button("Remove line") { device.removeSelectedLine() }
+        Button("Remove line") { edit.removeSelectedLine() }
             .help("Remove this line; zones that mirror across it stop mirroring")
             .accessibilityIdentifier("zones.removeLine")
     }
@@ -55,29 +55,29 @@ struct ZoneFollowBar: View {
         Text("Follow").font(.caption.weight(.bold)).foregroundStyle(.secondary)
         Picker("Follows", selection: SwiftUI.Binding<String?>(
             get: { control.follow?.of },
-            set: { device.changeLeader(of: id, to: $0) })) {
+            set: { edit.changeLeader(of: id, to: $0) })) {
             Text("Follows: nobody").tag(String?.none)
-            ForEach(device.followLeaderChoices(for: id), id: \.id) { Text("Follows: \($0.label)").tag(String?.some($0.id)) }
+            ForEach(edit.followLeaderChoices(for: id), id: \.id) { Text("Follows: \($0.label)").tag(String?.some($0.id)) }
         }
         .labelsHidden()
         .fixedSize()
         .accessibilityIdentifier("zones.follow")
         if let f = control.follow {
             Text("Mirror left \u{2194} right across").font(.caption).foregroundStyle(.secondary)
-            mirrorPicker(device.mirrorChoices(for: id, axis: .vertical), current: f.mirrorV, id: "zones.mirrorV") {
-                device.changeMirror(of: id, axis: .vertical, to: $0)
+            mirrorPicker(edit.mirrorChoices(for: id, axis: .vertical), current: f.mirrorV, id: "zones.mirrorV") {
+                edit.changeMirror(of: id, axis: .vertical, to: $0)
             }
             Text("Mirror top \u{2195} bottom across").font(.caption).foregroundStyle(.secondary)
-            mirrorPicker(device.mirrorChoices(for: id, axis: .horizontal), current: f.mirrorH, id: "zones.mirrorH") {
-                device.changeMirror(of: id, axis: .horizontal, to: $0)
+            mirrorPicker(edit.mirrorChoices(for: id, axis: .horizontal), current: f.mirrorH, id: "zones.mirrorH") {
+                edit.changeMirror(of: id, axis: .horizontal, to: $0)
             }
             positionPicker(selection: SwiftUI.Binding<ZoneFollow.Position>(
-                get: { f.position }, set: { device.changePosition(of: id, to: $0) }))
+                get: { f.position }, set: { edit.changePosition(of: id, to: $0) }))
             // The summary and Unlink are on the first row (ZoneEditBar), where the shape tools would be.
         } else {
             Text("choose who it follows first").font(.caption).foregroundStyle(.secondary)
         }
-        if let by = device.followedByText(for: id) {
+        if let by = edit.followedByText(for: id) {
             Text(by).font(.callout).foregroundStyle(Self.purple).accessibilityIdentifier("zones.followedBy")
         }
     }
@@ -86,21 +86,21 @@ struct ZoneFollowBar: View {
 
     @ViewBuilder
     private func severalBox() -> some View {
-        let ids = device.selectedZoneControls
+        let ids = edit.selectedZoneControls
         let first = ids.first
         let v = Self.usable(allV, in: batchChoices(.vertical))
         let h = Self.usable(allH, in: batchChoices(.horizontal))
         Menu("Align") {
             ForEach(ZoneAlignAction.allCases, id: \.self) { action in
-                Button(action.title) { device.alignSelectedZones(action) }
-                    .disabled(!device.canAlignZones(action))
+                Button(action.title) { edit.alignSelectedZones(action) }
+                    .disabled(!edit.canAlignZones(action))
                     .accessibilityIdentifier("zones.align.\(action.key)")
             }
         }
         .fixedSize()
         .accessibilityIdentifier("zones.align")
         Button("Follow the first selected") {
-            device.followFirstSelected(mirrorV: v, mirrorH: h, position: allPosition)
+            edit.followFirstSelected(mirrorV: v, mirrorH: h, position: allPosition)
         }
         .help("The other selected zones follow \(first?.label ?? "the first one"): same shape, size and turn")
         .accessibilityIdentifier("zones.followFirst")
@@ -117,8 +117,8 @@ struct ZoneFollowBar: View {
     /// The mirror choices next to Follow the first selected: the lines of the first zone's picture, and "picture edges" when
     /// some selected zone is on another picture.
     private func batchChoices(_ axis: MirrorLine.Axis) -> [(id: String?, title: String)] {
-        let ids = device.selectedZoneControls
-        guard let l = device.layout, let first = ids.first else { return [(nil, "none")] }
+        let ids = edit.selectedZoneControls
+        guard let l = edit.layout, let first = ids.first else { return [(nil, "none")] }
         var out: [(id: String?, title: String)] = [(nil, "none")]
         out += l.lines(on: first.view).filter { $0.axis == axis }.map { (Optional($0.id), $0.name) }
         if axis == .vertical, ids.contains(where: { $0.view != first.view }) { out.append((ZoneFollow.pictureEdges, "picture edges")) }

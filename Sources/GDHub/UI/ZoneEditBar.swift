@@ -4,7 +4,7 @@ import SwiftUI
 /// and Undo. Controls that cannot be used right now are not shown (the owner's rule), except Remove point, which stays
 /// (disabled, with a tooltip) while a polygon is selected.
 struct ZoneEditBar: View {
-    @ObservedObject var device: EnvisionProDevice
+    @ObservedObject var edit: EditableLayout
     @ObservedObject var editor: LayoutEditor
 
     /// The least heights of the two Zones rows (row one holds a two-line hint, row two a line of controls).
@@ -18,9 +18,9 @@ struct ZoneEditBar: View {
     ]
 
     var body: some View {
-        let control = device.selectedZoneControl
-        let geometry = device.selectedZoneGeometry
-        let several = device.selectedZoneControls
+        let control = edit.selectedZoneControl
+        let geometry = edit.selectedZoneGeometry
+        let several = edit.selectedZoneControls
         HStack(spacing: 10) {
             Text("Selected:").font(.caption).foregroundStyle(.secondary)
             if several.count > 1 {
@@ -29,7 +29,7 @@ struct ZoneEditBar: View {
                     .font(.callout.weight(.bold))
                     .foregroundStyle(Color(red: 0.55, green: 0.76, blue: 1.0))
                     .accessibilityIdentifier("zones.selectionCount")
-            } else if let info = device.selectedLineInfo {
+            } else if let info = edit.selectedLineInfo {
                 Text("\(info.line.axis == .vertical ? "\u{2194}" : "\u{2195}") \(info.line.name) (mirror line)")
                     .font(.callout.weight(.bold))
                     .foregroundStyle(Color(red: 0.79, green: 0.72, blue: 1.0))
@@ -45,17 +45,17 @@ struct ZoneEditBar: View {
             }
             if let control, let geometry {
                 if editor.redraw != nil {
-                    if device.canCloseRedraw {
-                        Button("Close outline") { device.closeRedraw() }
+                    if edit.canCloseRedraw {
+                        Button("Close outline") { edit.closeRedraw() }
                             .help("Closes the outline at the points clicked so far (Return)")
                             .accessibilityIdentifier("zones.redraw.close")
                     }
-                    Button("Cancel outline") { device.cancelRedraw() }
+                    Button("Cancel outline") { edit.cancelRedraw() }
                         .help("Stops redrawing and keeps the zone as it was (Esc)")
                         .accessibilityIdentifier("zones.redraw.cancel")
                 } else if control.follow != nil {
                     // A follower has no shape tools: its shape is its leader's. Its summary and Unlink take their place.
-                    if let summary = device.followSummary(for: control.id) {
+                    if let summary = edit.followSummary(for: control.id) {
                         Text(summary).font(.callout)
                             .foregroundStyle(Color(red: 0.79, green: 0.72, blue: 1.0))
                             .lineLimit(1).truncationMode(.tail)
@@ -63,46 +63,46 @@ struct ZoneEditBar: View {
                             .help(summary)
                             .accessibilityIdentifier("zones.followSummary")
                     }
-                    Button("Unlink") { device.unlink(control.id) }
+                    Button("Unlink") { edit.unlink(control.id) }
                         .help("Keep the zone as it is now and let it change on its own again")
                         .accessibilityIdentifier("zones.unlink")
                 } else {
                     HStack(spacing: 4) {
                         ForEach(Self.shapes, id: \.shape) { item in
                             let on = geometry.zone.shape == item.shape
-                            Button(item.title) { device.setZoneShape(item.shape) }
+                            Button(item.title) { edit.setZoneShape(item.shape) }
                                 .buttonStyle(ZoneShapeButtonStyle(on: on))
                                 .accessibilityAddTraits(on ? .isSelected : [])
                                 .accessibilityIdentifier("zones.shape.\(item.shape.rawValue)")
                                 .help(on ? "\(item.title) is the current shape" : "Change the zone to a \(item.title.lowercased())")
                         }
                     }
-                    Button("Redraw outline") { device.beginRedraw() }
+                    Button("Redraw outline") { edit.beginRedraw() }
                         .help("Click the corners of the \(control.isLight ? "light" : "button")'s outline in order, then click the first point to close it")
                         .accessibilityIdentifier("zones.redraw")
                     if geometry.zone.shape == .polygon {
-                        Button("Remove point") { device.removeSelectedPoint() }
-                            .disabled(!device.canRemoveSelectedPoint)
+                        Button("Remove point") { edit.removeSelectedPoint() }
+                            .disabled(!edit.canRemoveSelectedPoint)
                             .help(editor.selectedPoint == nil ? "Select a point first"
-                                  : (device.canRemoveSelectedPoint ? "Remove the selected point (⌫)" : "A polygon keeps at least three points"))
+                                  : (edit.canRemoveSelectedPoint ? "Remove the selected point (⌫)" : "A polygon keeps at least three points"))
                             .accessibilityIdentifier("zones.removePoint")
                     }
                     if ZoneListModel.canReset(control) {
-                        Button("Reset zone") { device.resetSelectedZone() }
+                        Button("Reset zone") { edit.resetSelectedZone() }
                             .help(control.isLight ? "Back to the thin default shape this light starts with"
                                                   : "Back to the place and size this button had before zones")
                             .accessibilityIdentifier("zones.reset")
                     }
                 }
                 if editor.redraw == nil {
-                    Button("Back to the list") { device.sendSelectedZoneBackToList() }
+                    Button("Back to the list") { edit.sendSelectedZoneBackToList() }
                         .help(control.isLight ? "Take this light off the drawing; it waits in the list to be dropped on a view again"
                                               : "Take this zone off the drawing; the button stays learned and waits in the list to be dropped on a view")
                         .accessibilityIdentifier("zones.unplace")
                 }
             }
-            if device.canUndoEdit {
-                Button("Undo") { device.undoEdit() }
+            if edit.canUndoEdit {
+                Button("Undo") { edit.undoEdit() }
                     .help("Put back the last change, labels too (⌘Z in the Layout menu)")
                     .accessibilityIdentifier("zones.undo")
             }
@@ -120,22 +120,22 @@ struct ZoneEditBar: View {
     }
 
     /// The line at the right of the bar: what the current state lets the owner do.
-    static func hint(device: EnvisionProDevice, editor: LayoutEditor) -> String {
+    static func hint(edit: EditableLayout, editor: LayoutEditor) -> String {
         if let note = editor.zoneNote { return note }
         if let r = editor.redraw {
-            let name = device.layout?.zoneItem(id: r.id)?.label ?? ""
+            let name = edit.layout?.zoneItem(id: r.id)?.label ?? ""
             return "Redraw outline of \(name): click the corners in order, then click the first point to close it (Return closes, Esc cancels)."
         }
-        if let info = device.selectedLineInfo {
+        if let info = edit.selectedLineInfo {
             return "\(info.line.axis == .vertical ? "Vertical line: mirrors left \u{2194} right" : "Horizontal line: mirrors top \u{2195} bottom"). Drag its tag to move it; Remove line deletes it."
         }
-        if device.selectedZoneControls.count > 1 {
+        if edit.selectedZoneControls.count > 1 {
             return "Several selected: Align them, or make them follow the first one. Shift-click adds or removes a zone."
         }
-        guard let g = device.selectedZoneGeometry else {
-            return hintWithNothingSelected(buttonsWaiting: device.unplacedControls.count, lightsWaiting: device.unplacedLights.count)
+        guard let g = edit.selectedZoneGeometry else {
+            return hintWithNothingSelected(buttonsWaiting: edit.unplacedControls.count, lightsWaiting: edit.unplacedLights.count)
         }
-        if device.selectedZoneControl?.follow != nil {
+        if edit.selectedZoneControl?.follow != nil {
             return "This zone follows another: move it, or Unlink to change its shape."
         }
         switch g.zone.shape {
@@ -168,12 +168,12 @@ struct ZoneShapeButtonStyle: ButtonStyle {
 
 /// Under the drawing while Zones is showing: which zones are too close (overlap without one holding the other).
 struct ZoneOverlapLine: View {
-    @ObservedObject var device: EnvisionProDevice
+    @ObservedObject var edit: EditableLayout
 
     var body: some View {
-        if device.isEditingZones, let layout = device.layout {
+        if edit.isEditingZones, let layout = edit.layout {
             // The one-line height is kept when there is nothing to say, so the line appearing does not move the drawing.
-            if let line = ZoneEditModel.tooCloseLine(device.zoneTooClose, label: { layout.zoneItem(id: $0)?.label ?? $0 }) {
+            if let line = ZoneEditModel.tooCloseLine(edit.zoneTooClose, label: { layout.zoneItem(id: $0)?.label ?? $0 }) {
                 Text(line)
                     .font(.caption)
                     .foregroundStyle(Color(red: 1.0, green: 0.36, blue: 0.36))

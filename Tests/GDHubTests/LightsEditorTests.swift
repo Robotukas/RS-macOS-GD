@@ -211,7 +211,7 @@ final class LightsEditorTests: XCTestCase {
                        "Zones: click a zone to change it; Shift-click or drag a box to pick several.")
         // Through the device: the six lights of the bundled description wait and no button does.
         let d = try zonesDevice([button("a")])
-        XCTAssertEqual(ZoneEditBar.hint(device: d, editor: d.editor), lightsOnly)
+        XCTAssertEqual(ZoneEditBar.hint(edit: d.layoutEdit, editor: d.editor), lightsOnly)
     }
 
     func testASelectedLightGetsTheShapeToolsAndItsOwnHint() throws {
@@ -219,7 +219,7 @@ final class LightsEditorTests: XCTestCase {
         drop(d, "light.profile", at: CGPoint(x: 300, y: 240))
         XCTAssertEqual(d.selectedZoneControl?.isLight, true)
         XCTAssertEqual(d.selectedZoneGeometry?.zone.shape, .pill)
-        XCTAssertTrue(ZoneEditBar.hint(device: d, editor: d.editor).contains("white handles for length and thickness"))
+        XCTAssertTrue(ZoneEditBar.hint(edit: d.layoutEdit, editor: d.editor).contains("white handles for length and thickness"))
         XCTAssertTrue(ZoneListModel.canReset(try XCTUnwrap(d.selectedZoneControl)) == false, "still the default pill")
         d.setZoneShape(.rect)
         XCTAssertEqual(d.selectedZoneGeometry?.zone.shape, .rect)

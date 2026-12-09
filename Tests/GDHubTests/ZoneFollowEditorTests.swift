@@ -242,7 +242,7 @@ final class ZoneFollowEditorTests: XCTestCase {
         let note = d.alignSelectedZones(.leftEdges)
         XCTAssertEqual(note, "1 follower kept: it follows C.")
         XCTAssertEqual(d.editor.zoneNote, note)
-        XCTAssertEqual(ZoneEditBar.hint(device: d, editor: d.editor), note)
+        XCTAssertEqual(ZoneEditBar.hint(edit: d.layoutEdit, editor: d.editor), note)
         // A refusal is shown.
         let d2 = editing(l, selected: ["c", "b"])
         XCTAssertEqual(d2.alignSelectedZones(.mirrorPositions), "The second zone follows the first; unlink it first.")

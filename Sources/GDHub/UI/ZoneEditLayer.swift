@@ -8,14 +8,14 @@ import SwiftUI
 /// ×, handles, points and + marks, then the smallest zone under the pointer, from the cached geometry); the drawn handles
 /// and zones are only there to be seen and to be accessibility elements (`allowsHitTesting(false)`). The gesture runs in
 /// the side view's named space (`ZoneEditLayer.spaceName`) and is turned into image pixels with `ViewGeometry`. A drag only
-/// updates `editor.liveZone` (drawn here); the layout is written once on release, through `device.commitZone`.
+/// updates `editor.liveZone` (drawn here); the layout is written once on release, through `edit.commitZone`.
 struct ZoneEditLayer: View {
     let side: ControlLayout.Side
     let layout: ControlLayout
     /// Where the view image sits inside the framed area and how big it is drawn (shared with the label layer).
     let view: ViewGeometry
     let frameSize: CGSize
-    @ObservedObject var device: EnvisionProDevice
+    @ObservedObject var edit: EditableLayout
     @ObservedObject var editor: LayoutEditor
     /// What the controller's lights show now, by light id: the colour a placed light is filled with here.
     var lightPaints: [String: LightPaint] = [:]
@@ -53,24 +53,24 @@ struct ZoneEditLayer: View {
             m.zone = live
             return ZoneGeometry(control: m, in: layout)
         }
-        return ZoneDrawing.geometry(of: c, layout: layout, cache: device.zoneGeometry)
+        return ZoneDrawing.geometry(of: c, layout: layout, cache: edit.zoneGeometry)
     }
 
     // MARK: Gesture
 
-    /// A press, drag and release of one pointer; the work is the device's (`zonePress`, `zoneDragged`, `zoneReleased`).
+    /// A press, drag and release of one pointer; the work is the layout edit's (`zonePress`, `zoneDragged`, `zoneReleased`).
     private var pressGesture: some Gesture {
         DragGesture(minimumDistance: 0, coordinateSpace: .named(Self.spaceName(side)))
             .onChanged { v in
                 if !editor.zoneGestureActive {
                     editor.zoneGestureActive = true
-                    device.zonePress(at: v.startLocation, side: side, view: view, frameSize: frameSize)
+                    edit.zonePress(at: v.startLocation, side: side, view: view, frameSize: frameSize)
                 } else {
-                    device.zoneDragged(to: v.location, side: side, view: view)
+                    edit.zoneDragged(to: v.location, side: side, view: view)
                 }
             }
             .onEnded { v in
-                if editor.zoneGestureActive { device.zoneReleased(at: v.location, side: side, view: view) }
+                if editor.zoneGestureActive { edit.zoneReleased(at: v.location, side: side, view: view) }
                 editor.zoneGestureActive = false
             }
     }
@@ -78,11 +78,11 @@ struct ZoneEditLayer: View {
     // MARK: Body
 
     var body: some View {
-        let controls = ZoneDrawing.zoneDrawOrder(layout: layout, side: side, cache: device.zoneGeometry)
+        let controls = ZoneDrawing.zoneDrawOrder(layout: layout, side: side, cache: edit.zoneGeometry)
         // A light is never "too close" (the model leaves lights out of it); the filter keeps it so on any path.
-        let bad = Set(device.zoneTooClose.flatMap { [$0.0, $0.1] }.filter { layout.zoneItem(id: $0)?.isLight != true })
-        let selectedIDs = Set(device.selectedZoneIDs)
-        let single = device.selectedZoneControl
+        let bad = Set(edit.zoneTooClose.flatMap { [$0.0, $0.1] }.filter { layout.zoneItem(id: $0)?.isLight != true })
+        let selectedIDs = Set(edit.selectedZoneIDs)
+        let single = edit.selectedZoneControl
         let followersOfSelected = Set(single.map { c in layout.followers(of: c.id).map(\.id) } ?? [])
         let redrawing = editor.redraw
         ZStack(alignment: .topLeading) {
@@ -144,8 +144,8 @@ struct ZoneEditLayer: View {
         .accessibilityLabel(access.label)
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
         .accessibilityIdentifier(access.id)
-        .accessibilityAction(.default) { device.selectZone(c.id) }
-        .accessibilityAction(named: "Add to selection") { device.addToZoneSelection(c.id) }
+        .accessibilityAction(.default) { edit.selectZone(c.id) }
+        .accessibilityAction(named: "Add to selection") { edit.addToZoneSelection(c.id) }
         .allowsHitTesting(false)
         .position(x: f.midX, y: f.midY)
     }
@@ -176,8 +176,8 @@ struct ZoneEditLayer: View {
 
     /// The light under the pointer, for the tooltip.
     private func lightHover(at p: CGPoint) -> String? {
-        ZoneEditModel.lightHoverName(at: p, view: view, info: info, side: side, layout: layout, cache: device.zoneGeometry,
-                                     selected: Set(device.selectedZoneIDs))
+        ZoneEditModel.lightHoverName(at: p, view: view, info: info, side: side, layout: layout, cache: edit.zoneGeometry,
+                                     selected: Set(edit.selectedZoneIDs))
     }
 
     // MARK: Selection box
@@ -198,8 +198,8 @@ struct ZoneEditLayer: View {
     /// uses and the selected line are bright; a used line's tag says "(used)". A line being dragged is drawn at its live place.
     @ViewBuilder
     private func lines() -> some View {
-        let tags = device.lineTags(side: side, view: view, frameSize: frameSize)
-        let used = device.usedLineIDs
+        let tags = edit.lineTags(side: side, view: view, frameSize: frameSize)
+        let used = edit.usedLineIDs
         ForEach(layout.lines(on: side)) { line in
             let at = editor.liveLine.flatMap { $0.id == line.id ? $0.at : nil } ?? line.at
             let bright = used.contains(line.id) || editor.selectedLine == line.id
@@ -232,7 +232,7 @@ struct ZoneEditLayer: View {
                     .accessibilityLabel("Mirror line \(line.name)")
                     .accessibilityAddTraits(editor.selectedLine == line.id ? [.isButton, .isSelected] : .isButton)
                     .accessibilityIdentifier("zones.lineTag.\(line.id)")
-                    .accessibilityAction(.default) { device.selectLine(line.id) }
+                    .accessibilityAction(.default) { edit.selectLine(line.id) }
                     .allowsHitTesting(false)
                     .position(x: tag.frame.midX, y: tag.frame.midY)
             }
@@ -317,7 +317,7 @@ struct ZoneEditLayer: View {
             .accessibilityLabel("Add a point after point \(i + 1)")
             .accessibilityAddTraits(.isButton)
             .accessibilityIdentifier("zones.add.\(i)")
-            .accessibilityAction(.default) { device.insertPoint(after: i) }
+            .accessibilityAction(.default) { edit.insertPoint(after: i) }
             .allowsHitTesting(false)
             .position(mids[i])
         }
@@ -331,7 +331,7 @@ struct ZoneEditLayer: View {
                 .accessibilityLabel("Point \(i + 1)")
                 .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
                 .accessibilityIdentifier("zones.point.\(i)")
-                .accessibilityAction(.default) { device.selectPoint(i) }
+                .accessibilityAction(.default) { edit.selectPoint(i) }
                 .allowsHitTesting(false)
                 .position(pts[i])
         }
@@ -348,7 +348,7 @@ struct ZoneEditLayer: View {
             .accessibilityLabel(ok ? "Remove the selected point" : "Remove the selected point (at least three points stay)")
             .accessibilityAddTraits(.isButton)
             .accessibilityIdentifier("zones.pointRemove")
-            .accessibilityAction(.default) { device.removeSelectedPoint() }
+            .accessibilityAction(.default) { edit.removeSelectedPoint() }
             .allowsHitTesting(false)
             .position(x: pts[s].x + Metrics.removeOffset.width, y: pts[s].y + Metrics.removeOffset.height)
         }
@@ -377,7 +377,7 @@ struct ZoneEditLayer: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(first ? "First point of the outline: click it to close the outline" : "Outline point \(i + 1)")
                 .accessibilityIdentifier(first ? "zones.redraw.first" : "zones.redraw.point.\(i)")
-                .accessibilityAction(.default) { if first { device.closeRedraw() } }
+                .accessibilityAction(.default) { if first { edit.closeRedraw() } }
                 .allowsHitTesting(false)
                 .position(fp[i])
         }

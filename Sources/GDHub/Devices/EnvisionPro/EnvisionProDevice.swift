@@ -204,7 +204,6 @@ final class EnvisionProDevice: ObservableObject, DeviceModule {
     private var lastRawText: String?
     private var timer: Timer?
     private var learnForward: AnyCancellable?
-    private var editorForward: AnyCancellable?
 
     // Frame publishing is limited to ~125 Hz; events and learning see every frame.
     private var lastPublish = Date.distantPast
@@ -245,20 +244,10 @@ final class EnvisionProDevice: ObservableObject, DeviceModule {
         timer = t
         layoutEdit.log = { [weak self] text in self?.log(text) }
         layoutEdit.onChange = { [weak self] in self?.refreshRemapConflict() }
-        // A change of the layout (it will change: before it is set) tells this device's views, as the device's own `layout` did.
+        // A change of the layout (it will change: before it is set) tells this device's views, as the device's own `layout` did; so does
+        // the editor state that changes the row layout (edit mode, zoom, Labels / Zones, a zone drag), which `layoutEdit` re-publishes.
         layoutEditForward = layoutEdit.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         for n in startNotes { log(n) }
-        // Views observe the device for the row layout; re-publish only for the editor state that
-        // changes it (edit mode and zoom), not for every selection or drag update.
-        // The Zones editor also needs the side views to redraw when Labels / Zones is switched and when a zone drag starts
-        // or ends (the dragged control's own hotspot is hidden meanwhile).
-        editorForward = editor.$isEditing.map { _ in () }
-            .merge(with: editor.$zoom.map { _ in () },
-                   editor.$editTarget.map { _ in () },
-                   editor.$liveZone.map { $0?.id }.removeDuplicates().map { _ in () },
-                   editor.$liveZones.map { Set($0.keys) }.removeDuplicates().map { _ in () })
-            .dropFirst(5)
-            .sink { [weak self] _ in self?.objectWillChange.send() }
     }
 
     deinit { timer?.invalidate() }

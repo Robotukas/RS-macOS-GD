@@ -7,9 +7,13 @@ import UniformTypeIdentifiers
 /// `onDrop` of `ControllerSideView`). Mapping: a click on a chip opens that control's menu at the chip, because a control
 /// that is not drawn has no label or button to click. The caller shows the strip only when `ZoneListModel.stripShown`.
 struct ZoneListStrip: View {
-    @ObservedObject var device: EnvisionProDevice
+    @ObservedObject var edit: EditableLayout
     @ObservedObject var editor: LayoutEditor
+    /// The menu pops up from an anchor that fills the strip (`RemapStripAnchor`), which registers itself with this presenter.
     let presenter: RemapMenuPresenter
+    /// A click (or an accessibility press) on a chip, with where the control's menu's top left goes: the Envision opens its Mapping menu
+    /// (after its click rules, `handleClick`).
+    let onOpen: (ControlLayout.Control, CGPoint) -> Void
 
     /// The strip's own coordinate space: chip frames are read in it and the menu pops up from an anchor that fills it.
     static let spaceName = "zoneListStrip"
@@ -24,10 +28,10 @@ struct ZoneListStrip: View {
     private static let lightText = Color(red: 1.0, green: 0.886, blue: 0.659)
 
     var body: some View {
-        let items = device.unplacedControls
-        let editingZones = device.isEditingZones
+        let items = edit.unplacedControls
+        let editingZones = edit.isEditingZones
         // Lights wait in a second group, in Edit layout → Zones only: Mapping's strip never shows one.
-        let lights = editingZones ? device.unplacedLights : []
+        let lights = editingZones ? edit.unplacedLights : []
         VStack(alignment: .leading, spacing: 4) {
             if !items.isEmpty {
                 group(title: editingZones ? ZoneListModel.zonesTitle(count: items.count) : ZoneListModel.mappingTitle(count: items.count),
@@ -115,9 +119,7 @@ struct ZoneListStrip: View {
     /// The menu's top left goes at the chip's bottom left (or, for an accessibility press, the strip's origin).
     private func open(_ c: ControlLayout.Control, below frame: CGRect?) {
         let point = frame.map { CGPoint(x: $0.minX, y: $0.maxY + 4) } ?? .zero
-        device.handleClick(on: .label, controlID: c.id) {
-            presenter.presentFromStrip(controlID: c.id, at: point, device: device)
-        }
+        onOpen(c, point)
     }
 }
 

@@ -51,11 +51,23 @@ final class EditableLayout: ObservableObject {
     private var editSessionBackedUp = false
     private var layoutBeforeEdit: ControlLayout?
     private static let layoutLog = Logger(subsystem: GDHubID.subsystem, category: "layout")
+    private var editorForward: AnyCancellable?
 
     init(layout: ControlLayout?, store: LayoutStore) {
         self.store = store
         self.layout = layout
         self.zoneGeometry = ZoneGeometry.cache(for: layout)
+        // The views that observe this object (the zone bars, the strip, the label layer) redraw for the editor state that changes what
+        // they show: edit mode, zoom, Labels / Zones, and a zone drag starting or ending (the dragged control's own hotspot is hidden
+        // meanwhile). Not for every selection or drag update: those views observe the editor itself for those. (This was the Envision
+        // device's `editorForward`; the device now hears it through this object.)
+        editorForward = editor.$isEditing.map { _ in () }
+            .merge(with: editor.$zoom.map { _ in () },
+                   editor.$editTarget.map { _ in () },
+                   editor.$liveZone.map { $0?.id }.removeDuplicates().map { _ in () },
+                   editor.$liveZones.map { Set($0.keys) }.removeDuplicates().map { _ in () })
+            .dropFirst(5)
+            .sink { [weak self] _ in self?.objectWillChange.send() }
     }
 
     private func scheduleLayoutAutosave() {
