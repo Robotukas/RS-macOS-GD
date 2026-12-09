@@ -46,6 +46,31 @@ final class EditableLayoutTests: XCTestCase {
 
     // MARK: The session
 
+    /// A restore ends the edit session as Done does (found while building O7i-3 S4, 2026-12-09): the before-edit snapshot is gone once the restored
+    /// layout is on disk, and the pending autosave does not write the edited layout over it — so the next start keeps the restored layout instead of
+    /// taking the snapshot for an interrupted edit and putting the old layout back.
+    func testARestoreDuringAnEditIsWhatTheNextStartKeeps() throws {
+        let drawing = try omegaDrawing()
+        let id = try XCTUnwrap(drawing.controls.first(where: { $0.labelX != nil })?.id)
+        let e = try edit(omega, layout: drawing)
+        XCTAssertTrue(omega.save(drawing))
+        e.begin()
+        e.updateControl(id) { $0.labelX = ($0.labelX ?? 0) + 0.1 }
+        e.autosaveNow()                                                     // the session's first write keeps a backup of the drawing
+        let backup = try XCTUnwrap(omega.backups().first)
+        e.updateControl(id) { $0.labelX = ($0.labelX ?? 0) + 0.1 }         // another edit: an autosave is pending
+        e.restore(from: backup)
+        XCTAssertFalse(e.editor.isEditing)
+        XCTAssertFalse(fm.fileExists(atPath: omega.preEditSnapshotURL.path), "the before-edit snapshot is gone after a restore")
+        let restored = try XCTUnwrap(e.layout)
+        RunLoop.current.run(until: Date().addingTimeInterval(0.7))         // past the autosave's delay
+        XCTAssertEqual(omega.load(from: omega.userLayoutURL), restored, "no pending autosave wrote the edited layout over the restore")
+        // The next start: a new editing model over the same files.
+        let next = EditableLayout(layout: omega.load(from: omega.userLayoutURL), store: omega)
+        next.recoverInterruptedEditIfNeeded()
+        XCTAssertEqual(next.layout, restored, "the next start keeps the restored layout")
+    }
+
     func testBeginWritesTheSnapshotEvenWithNoOmegaFolderYet() throws {
         XCTAssertFalse(fm.fileExists(atPath: root.appendingPathComponent("devices").path), "nothing of the Omega exists yet")
         let e = try edit(omega)

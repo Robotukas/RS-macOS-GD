@@ -176,12 +176,22 @@ final class EditableLayout: ObservableObject {
         log("layout restored to the built-in drawing")
     }
 
+    /// A restore ends any edit session as Done does: the pending autosave is cancelled (it would write the edited layout over the restored one), and
+    /// the before-edit snapshot is deleted once the file really holds the restored layout — left behind, the next start would take it for an
+    /// interrupted edit and put the old layout back over the restored one. A failed write keeps the snapshot, as Done does.
     private func adopt(restored l: ControlLayout) {
+        autosaveWork?.cancel()
+        arrangementBeforeEdit = nil
         editor.isEditing = false
         editor.selection = []
         editor.endEditSession()
         layout = l
-        store.save(l)
+        guard store.save(l) else {
+            Self.layoutLog.error("Restored layout could not be saved; the before-edit snapshot is kept")
+            log("Layout could not be saved")
+            return
+        }
+        store.clearPreEditSnapshot()
     }
 
     /// Leave edit mode and throw away everything changed since it was entered.
