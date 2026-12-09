@@ -49,7 +49,7 @@ final class OutputRouter {
     /// in some layer "as the controller sends it", the engine types that key itself (its own is switched off: `KeyMute`).
     private var ownKeys: [String: KeyChord] = [:]
     /// Which layer each control is in (O7e); the pad's mapper reads the mapping it makes (`layered`).
-    private let tracker = LayerTracker()
+    private let tracker: LayerTracker
     private var entries: [Entry] = []
     private var sticks: [StickEntry] = []
     // State, one slot per entry / stick (reallocated only when the plan changes).
@@ -67,7 +67,16 @@ final class OutputRouter {
     /// poster is needed (its permission watched) though no control sends a key.
     private(set) var trackpadNeeded = false
 
-    init(poster: OutputPosting) { self.poster = poster }
+    init(poster: OutputPosting, clock: @escaping () -> UInt64 = LatencyMeter.nowNs) {
+        self.poster = poster
+        tracker = LayerTracker(clock: clock)
+    }
+
+    /// Called with the text of each `shift:` log line of the layer tracker, besides the log (tests).
+    var onShiftNotice: ((String) -> Void)? {
+        get { tracker.onNotice }
+        set { tracker.onNotice = newValue }
+    }
 
     /// The mapping the pad runs for the frame `step` saw last, with a number of it, when a layer is in play (the mapper's own `isActive` then reads
     /// the controls that are down in the layers they are latched to); nil when there are no layers, and the engine's own mapping runs.
