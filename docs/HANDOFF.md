@@ -44,8 +44,8 @@ the old chat. Read in this order:
   layout), and a listening step lights the button it asks for. Next: O2, the owner's sittings (Omega 2 rerun first). Rollback copy: `~/GDHub-rollback/pre-omega-O1-1205-1431/`. Read a run with
   `python3 -I scripts/tools/raw-survey.py <run.json>`. Nothing has been sent to the Omega or its receiver.
   **2026-12-05 evening:** listening rows read the XInput interface (read only, owner's OK 19:43); presses during a step's
-  countdown and analogue triggers past half count (43e4d12, installed 22:45 from a clean worktree; rollback
-  `~/GDHub-rollback/pre-omega-earlypress-1205-2244/`); a middle-resting axis stays a stick (9118deb). The Developer input
+  countdown and analogue triggers past half count (7988125, installed 22:45 from a clean worktree; rollback
+  `~/GDHub-rollback/pre-omega-earlypress-1205-2244/`); a middle-resting axis stays a stick (7d60f7f). The Developer input
   monitor on a listed controller's page (mockup C `docs/mockups/omega-input-monitor.html`, owner's OK 21:07, XInput read
   included) is committed and waits for its install after the owner's Omega 8 run in the PC position (G1–G5 set to keys 1–5
   in the SCUF app).

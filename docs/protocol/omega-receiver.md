@@ -262,7 +262,7 @@ The owner's own setting in SCUF's phone app: G1–G5 = keyboard keys 1–5. In t
 sends its **top-row digit** on the receiver's HID keyboard interface, report 1, in the key list (bytes 2–16, one
 byte per key held): G1 = 0x1E (key 1), G2 = 0x1F, G3 = 0x20, G4 = 0x21, G5 = 0x22 (key 5). Down while held (G3 held
 for 1.3 s stays down 1.3 s), up on release. No volume key, no XInput change, nothing the owner could see on the Mac.
-The app of commit 105e425 counted every one as a press, including presses made before the step said Go (G2's first
+The app of commit 35df7e5 counted every one as a press, including presses made before the step said Go (G2's first
 press at −0.63 s). **Profile** still sends nothing on any channel; it only changes the light (blue → another colour,
 and back at the end of the run). So with this setting the five G-keys have an identity of their own in the PC
 position; Profile, the paddles and the side buttons still do not (the paddles copy the D-pad and the side buttons
@@ -275,11 +275,11 @@ The owner set G1–G5 to the keyboard keys 1–5 in SCUF's phone app. In the PC 
 one-byte key slots (`01 00 21 00 …` while held, back to all zero on release). It no longer sends Consumer volume down/up,
 and the Mac's volume did not move. The run was cut short by an app install after G4 (the report says "the app was quit
 during the run"), so G1, G2, G3 and G5 are still to be read. The app of that run did not yet count key lists as presses
-(the steps say "0 presses"); `raw-survey.py` of commit 105e425 reads the key from the header's descriptor.
+(the steps say "0 presses"); `raw-survey.py` of commit 35df7e5 reads the key from the header's descriptor.
 
 ## G-keys and Profile in the PC position, every channel recorded (Omega 8, 2026-12-05 20:23)
 
-Second PC-position run of "Omega 8", now also reading the XInput interface (installed e55b62b) and both of the
+Second PC-position run of "Omega 8", now also reading the XInput interface (installed 420468d) and both of the
 receiver's sound devices (output and input). All three channels delivered: the XInput stream (about 6,500 reports in a
 10 s step), the HID keyboard/digitizer interface (its digitizer report 0x02 runs at about 900 a second and its bytes
 11–12 move by themselves — touchpad noise), and the vendor interface (silent).

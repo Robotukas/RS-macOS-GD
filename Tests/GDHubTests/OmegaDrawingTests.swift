@@ -109,7 +109,7 @@ final class OmegaDrawingTests: XCTestCase {
         XCTAssertNil(none.layout); XCTAssertTrue(none.zoneGeometry.isEmpty)
     }
 
-    /// The Envision's bundled layout and pictures are byte for byte what they were at 6e3418f.
+    /// The Envision's bundled layout and pictures are byte for byte what they were at a593a74.
     func testTheEnvisionsBundledLayoutAndPicturesAreByteIdentical() throws {
         let pins = ["envision-pro-layout.json": "fff05aa7ef89706184c39a77fdaa4ccb71e8bb80bc6faf457edfd9280fe2b545",
                     "envision-pro-back.png": "23409484fc5fa6db2f1c15446026e97144f8714937dffc1fe9610339a9b63f57",
@@ -124,7 +124,7 @@ final class OmegaDrawingTests: XCTestCase {
 
     // MARK: CalloutGeometry is the Envision's code, moved
 
-    /// The label and leader code of the Envision page's `CalloutLayer` as it was at 6e3418f, frozen here as the reference (the bodies are
+    /// The label and leader code of the Envision page's `CalloutLayer` as it was at a593a74, frozen here as the reference (the bodies are
     /// the old ones, with `editor.pillSizes` and `editor.liveAnchors` as plain properties).
     private struct FrozenCalloutLayer {
         struct Placed { var anchor: CGPoint; var kind: ControlLayout.LabelAnchor }
@@ -277,7 +277,7 @@ final class OmegaDrawingTests: XCTestCase {
 
     // MARK: DevHighlightOutline is the Envision's code, moved
 
-    /// The zone mark of `HotspotView.devOverlay` as it was at 6e3418f (frozen).
+    /// The zone mark of `HotspotView.devOverlay` as it was at a593a74 (frozen).
     private struct FrozenOutline: View {
         let highlight: DevHighlight?
         let paused: Bool

@@ -14,7 +14,7 @@ The transcript is exported and redacted. Now writing the handoff notes with the 
 
 ### Claude — 2026-11-08 21:20
 
-Pushed to GitHub as commit ae43316 on https://github.com/Robotukas/RS-macOS-GD, branch main.
+Pushed to GitHub as commit 1dbae47 on https://github.com/Robotukas/RS-macOS-GD, branch main.
 
 **What went up**
 
@@ -78,7 +78,7 @@ xcodegen 2.46.0 is installed and supports the driver-extension product type, so 
 
 ### Claude — 2026-11-08 23:03
 
-The design document is committed and pushed as e3cf329. The D0 implementation agent is building the Xcode project, root dext, and build script now; I'll pick up when it reports back.
+The design document is committed and pushed as 7d3d028. The D0 implementation agent is building the Xcode project, root dext, and build script now; I'll pick up when it reports back.
 
 ### Claude — 2026-11-08 23:09
 
@@ -86,7 +86,7 @@ The D1 agent is implementing the activation flow and will stop at the point wher
 
 ### Claude — 2026-11-08 23:19
 
-Our own driver is now loaded and registered in the IORegistry, and D1 is pushed (6e5dcb0). Starting D2: the user client and the app-to-driver protocol.
+Our own driver is now loaded and registered in the IORegistry, and D1 is pushed (c631c57). Starting D2: the user client and the app-to-driver protocol.
 
 ### Claude — 2026-11-08 23:20
 
@@ -98,7 +98,7 @@ Progress on the driver tonight:
 
 - **Signing works on this user.** The Apple Development certificate is in your keychain, and the build script signs with it. The one gotcha was a missing Apple intermediate certificate, which I imported from Xcode's own copy.
 - **The design is done and committed.** `docs/plans/driverkit-dext-design.md` covers the whole extension, researched against the DriverKit SDK headers, Apple's GameController matching rules, the SDL versions inside Steam, Shadow PC and GeForce NOW, and the Razer and Corsair virtual drivers already on this Mac.
-- **Our extension loads.** `com.interlinked.gdhub.VirtualHID` is built from the repo, embedded in /Applications/GDHub.app, and you approved it in System Settings. It runs as its own process and its root service is registered in the IORegistry. Steps D0 to D2 are pushed as commits b1bdb68, 6e5dcb0 and a3432ff.
+- **Our extension loads.** `com.interlinked.gdhub.VirtualHID` is built from the repo, embedded in /Applications/GDHub.app, and you approved it in System Settings. It runs as its own process and its root service is registered in the IORegistry. Steps D0 to D2 are pushed as commits 5ea81e2, c631c57 and f79c7ce.
 - **One problem found and fixed on the way.** Xcode had created the driver's provisioning profile before registering this Mac, so macOS refused to launch the driver. Regenerating the profile fixed it, and the build script now checks for that.
 
 **What is pending.** Build 10 of the driver, which adds the app-to-driver connection, is installed and enabled, but macOS cannot replace the running build 9 process without a restart. Until then the app reports that an older driver build is still running. Meanwhile D3 is being written in the background: the first virtual gamepad, presented as an Xbox controller so that System Settings, Steam, Shadow PC and GeForce NOW should all accept it. After the restart I will verify the connection, publish the pad, and check System Settings → Game Controllers.
@@ -141,7 +141,7 @@ macOS now sees a game controller published by our own driver. System Settings �
 - **Pad adopted by macOS.** Apple's GameController driver bound to our device, and a test pattern drove every button, the D-pad, both triggers and both sticks correctly. The Guide button does not reach GameController, which the design predicted for this identity.
 - **Safe failure.** Freezing the app releases held inputs after about two seconds, and quitting the app removes the pad.
 - **No more restarts for driver updates.** A development-only "Restart driver" action lets a new driver build take over without rebooting.
-- **Tests.** 44 unit tests pass. Everything is pushed as commit ed66504.
+- **Tests.** 44 unit tests pass. Everything is pushed as commit afa1f98.
 
 **Now is when I need the controller.** The next step, already being written, forwards the real SCUF's sticks, buttons, triggers, paddles and SAX buttons into the virtual pad, sending only on change and capped at 250 reports per second. Once it is on I will check that every control arrives, then move to Steam, Shadow PC and GeForce NOW.
 
@@ -180,7 +180,7 @@ Yes, and it is done: the controller's sleep timer is now 60 minutes instead of 1
 
 **Never sleep is also possible.** It is a separate on/off flag next to the timer. The cost is battery: if you put the controller down switched on, it will drain until empty. I kept sleep enabled at 60 minutes for that reason, and I recommend keeping it.
 
-Once the passthrough work lands, I will add this to the app: a sleep timer choice, including Never, and a battery readout. The probe tool and the protocol notes are pushed as commit 994f7c6.
+Once the passthrough work lands, I will add this to the app: a sleep timer choice, including Never, and a battery readout. The probe tool and the protocol notes are pushed as commit dfeb3c2.
 
 ### Owner — 2026-11-09 00:03
 
@@ -215,7 +215,7 @@ Added. The presets will be **Off**, **5 min**, **10 min**, **15 min**, **30 min*
 
 ### Claude — 2026-11-09 00:12
 
-The real SCUF now feeds the virtual pad. The passthrough is built, installed and pushed as commit 3eef792, and the sleep timer feature has started.
+The real SCUF now feeds the virtual pad. The passthrough is built, installed and pushed as commit d045894, and the sleep timer feature has started.
 
 **Passthrough results so far, all without touching the controller**
 
@@ -244,7 +244,7 @@ The sleep timer is in the app and working. The screenshot I sent shows the new s
 - On launch the app read the controller's real values: sleep enabled, 60 min, battery 55%.
 - Clicking 30 min, then Off, then 60 min each changed the controller. I confirmed every change with a separate probe, not through the app.
 - The controller is back in its normal hardware mode after each change and is now set to 60 min.
-- The same presets are in a new Controller menu. 98 unit tests pass, pushed as commit e91d9cc.
+- The same presets are in a new Controller menu. 98 unit tests pass, pushed as commit 5bc734b.
 
 **Now I need you at the controller.** A recorder is running and capturing what the virtual pad reports to macOS. You do not need to watch anything. Please press each control once, in this order, holding each for about half a second:
 
@@ -286,7 +286,7 @@ Three things worth knowing:
 - **Paddles and SAX arrived as X, A, Y, B and LB, RB.** Yesterday, during mapping, they arrived as D-pad directions and A, B. So the controller is on a different onboard profile now. The passthrough forwards whatever the controller's own profile sends, and the Profile button switches it. You pressed Profile once during the test, so it may have changed again.
 - **Fixing that properly** is the mapping engine: GDHub reads the paddles' own identity bits, so your assignments will hold regardless of the onboard profile. That is the next big feature after the host tests.
 
-The results are recorded in `docs/research/host-identity-matrix.md` and pushed as commit 33f7d18.
+The results are recorded in `docs/research/host-identity-matrix.md` and pushed as commit b497569.
 
 For the Shadow PC test, one thing must change first: Shadow's USB forwarding of the SCUF receiver has to be off, otherwise Windows sees the laggy forwarded controller as well as our pad. Its background service is running on this Mac and noticed the receiver tonight.
 
@@ -319,7 +319,7 @@ Shadow PC now sees our controller. Your Shadow session is running, and its Gamep
 
 **Your turn.** The Shadow quick menu is still open on the stream. Close it with Alt+Cmd+O, start any game or Steam Big Picture in Windows, and try the sticks and buttons. I need to know whether it responds and whether the lag is gone.
 
-Not built yet: rumble, and the Guide button is untested in Windows. Findings are in `docs/research/host-identity-matrix.md`, pushed as commit c63ddc7.
+Not built yet: rumble, and the Guide button is untested in Windows. Findings are in `docs/research/host-identity-matrix.md`, pushed as commit 68f67d9.
 
 ### Owner — 2026-11-09 00:28
 
@@ -411,7 +411,7 @@ All three are being fixed right now, together with a built-in latency meter in t
 3. **In games.** Turn V-Sync off.
 4. **Controller choice.** If a game lets you pick, choose controller 1.
 
-The full plan with evidence is in `docs/plans/latency-plan.md`, pushed as commit f6e0d40.
+The full plan with evidence is in `docs/plans/latency-plan.md`, pushed as commit 6c2dd58.
 
 ### Owner — 2026-11-09 01:03
 
@@ -475,7 +475,7 @@ The GDHub latency fixes are installed, and one of them turned out to be only hal
 - **Leaner input path.** One hand-off and one memory allocation removed per report.
 - **Release build.** CPU at rest dropped from about 11% to about 7%.
 - **Duplicate pad warning.** The Driver menu now says when macOS has made its Xbox 360 copy of our pad, and it has.
-- 120 unit tests pass. Pushed as commit 1e3337c.
+- 120 unit tests pass. Pushed as commit ee98a5f.
 
 **What did not work as planned**
 
@@ -525,7 +525,7 @@ So the plan is to move the controller forwarding out of the app window and into 
 
 Run Shadow in a window, not fullscreen, on the same desktop as the GDHub window. Shadow's shortcut is Alt+Cmd+F. With GDHub's window on the same desktop, even hidden behind Shadow, macOS does not throttle it, and the delay should drop to a few milliseconds. I have not tested that with you playing, so tell me if it feels different.
 
-The measurements are in `docs/plans/latency-plan.md`, pushed as commit 1f51714.
+The measurements are in `docs/plans/latency-plan.md`, pushed as commit 7bc4703.
 
 ### Claude — 2026-11-09 02:24
 
@@ -545,7 +545,7 @@ The design work pinned down the exact trigger, and the fix is now being built.
 1. Keep Shadow in a window, not fullscreen. Game Mode only engages in fullscreen. It has been off since 01:47, so you may already be doing this.
 2. Or stay fullscreen and switch Game Mode off from its icon in the menu bar.
 
-The plan is in `docs/plans/engine-agent-plan.md`, pushed as commit 1eb189f. I will tell you when the engine is installed and ready for the fullscreen test.
+The plan is in `docs/plans/engine-agent-plan.md`, pushed as commit 5249ec5. I will tell you when the engine is installed and ready for the fullscreen test.
 
 ### Claude — 2026-11-09 02:48
 

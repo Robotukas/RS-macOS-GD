@@ -139,7 +139,7 @@ Steps (each question lists every answer, then "Something else" and "Not sure"; B
 
 ## PS1 results (2026-12-07)
 
-- **Built and installed 2026-12-07 20:32** (commit 5f62f5c and its review fix; app-only, driver build 25, `--same-build`; rollback copy `~/GDHub-rollback/pre-ps1-1207-2031/`). Engine steady for 30 s, the owner's files equal to their copies. Not yet done: "1. Full check" on Driver with the Envision (its receiver was not plugged in at the install).
+- **Built and installed 2026-12-07 20:32** (commit 786e7dd and its review fix; app-only, driver build 25, `--same-build`; rollback copy `~/GDHub-rollback/pre-ps1-1207-2031/`). Engine steady for 30 s, the owner's files equal to their copies. Not yet done: "1. Full check" on Driver with the Envision (its receiver was not plugged in at the install).
 - **The no-hands check of D3** (the engine run by hand with `--engine-foreground --publish-pad <identity>`, the pad idle 30 s, then the LaunchAgent restored):
 
 | Pad published, idle | Engine CPU | Idle wake-ups a second (`top`) | Energy (`top`) |
@@ -160,7 +160,7 @@ PS2 (the host check) then runs with the Omega as planned. PS5's menu choice (wit
 
 ## PS5a results (2026-12-08)
 
-- **Installed 2026-12-08 12:58** (commit d9d5d51; app-only, driver build 25; rollback `~/GDHub-rollback/pre-ps5a-1208-1257/`). Engine steady for 30 s, the owner's files equal to their copies.
+- **Installed 2026-12-08 12:58** (commit 5d2770c; app-only, driver build 25; rollback `~/GDHub-rollback/pre-ps5a-1208-1257/`). Engine steady for 30 s, the owner's files equal to their copies.
 - **First light with the Omega (13:00:11):** the Omega woke, "pad driven by: omega", the engine published `dualsense-usb` at once (the Omega was the first controller on). Registry: VendorID 1356 (054C), ProductID 3302 (0CE6), Transport "USB", bound to `AppleGCHIDUserEventDriver` with `GameControllerSupport = Yes` and `GameControllerCategory = "ps5"`; no `isVirtual` property seen.
 - **The owner's System Settings ▸ Game Controllers:** "DualSense Wireless Controller — Connected"; the controller's page shows the PlayStation logo, Cross / Circle / Square / Triangle, L1, R1, the light-bar colours and haptic feedback. The list's icon showed the Xbox logo at first (macOS keeps the icon it drew for the same device); the owner, 13:03: "it all good".
 

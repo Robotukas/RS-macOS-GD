@@ -212,7 +212,7 @@ None.
   "driver path or permission", the journal schema 2 `{path, held}`, the core's one heartbeat, `keysPath`, the "Hold a test key
   for 10 s" Developer item (F18), the strip line and the Driver menu's Keyboard and Mouse lines. While the devices are not up yet
   and the permission is there, keys go as events meanwhile (`keysPath` still says `waitingForDriver`).
-- **D8c, installed 2026-12-01 19:38–19:41** (main at 5654020; backup and the driver-24 app in
+- **D8c, installed 2026-12-01 19:38–19:41** (main at e1d50d8; backup and the driver-24 app in
   `~/GDHub-rollback/pre-d8-1201-1938/`): U1–U5 replaced driver 24 by 25 in 5 s, no approval asked ("replacing dext 24 -> 25");
   the tap was attached before and after the owner's power-cycle (L1: `if3-child=GDHubReceiverTap`); U7 engine back, connected to
   build 25, runs = 1 for 30 s, no new crash report (app or driver), layout, mapping and profiles unchanged. Measured:

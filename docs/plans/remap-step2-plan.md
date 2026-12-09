@@ -109,10 +109,10 @@ During R6 the progress line counts this S0–S9 ledger (Phase n/10); S2b shows a
 | Phase | Title | Driver replacement? | Exit | Status |
 |---|---|---|---|---|
 | S0 | Plan review and the owner's answers to "Questions for the owner" | No | Review folded in (plan v2, 2026-11-10): done. Outstanding: the owner's answers to Q1–Q9, quoted in "S0 answers"; then plan v2 committed, the remap-plan R6 row and HANDOFF point here | ✅ done 2026-11-10: "OK all" (see "S0 answers") |
-| S1 | Safety net, build guard, receiver recorder, survey template, mockup v7 (app-only install) | No | Pins committed; build-24 source hash seeded; `--check` works; v7 approved (quoted) before the `record` display was coded; `swift test` + Python green; installed with `--same-build`; layout and mapping equal to their copies | ✅ done 2026-11-10 21:05 (see "S1 notes"). Deviation: `fb83ebd` (21:01) coded an interim, neutral "recorded" display before the v7 OK (21:56, during S2); S4(a) aligns it with v7 |
+| S1 | Safety net, build guard, receiver recorder, survey template, mockup v7 (app-only install) | No | Pins committed; build-24 source hash seeded; `--check` works; v7 approved (quoted) before the `record` display was coded; `swift test` + Python green; installed with `--same-build`; layout and mapping equal to their copies | ✅ done 2026-11-10 21:05 (see "S1 notes"). Deviation: `2590a35` (21:01) coded an interim, neutral "recorded" display before the v7 OK (21:56, during S2); S4(a) aligns it with v7 |
 | S2 | Owner sitting 1: run row 10 (survey) | No | "S2 result" written: echoes per key and state, each key's bit, timing, hat behaviour, Profile during a hold; row 11's probe and picks checked; gate passed, or the owner's decision recorded (S2b opened when needed) | ✅ done 2026-11-10 23:29: survey run 23:14; **gate failed on the opposite-direction cancel**; the owner chose "Rework the rule"; mockup v7 approved 21:56 ("v7 OK"); row 11's probe (D-pad up) and picks (R3, L3, Nothing, View, Menu) are outside every echo seen (`echo-survey.py`) (see "S2 result") |
 | S2b | Plan v3: new hiding rule, reviewed | No | Plan v3 written; an independent read-only review against the code and the recording folded in (choices under "Design choices") | ✅ done 2026-11-11: 33 findings raised, 33 confirmed, all folded in, none a blocker |
-| S3 | Model, Swift echo filter, menus, labels, lighting (App path only) | No | Before any S3 code: the owner's answers to "Questions for the owner (v3)" quoted in "S2b answers" and plan v3 committed. Tests green; S1 pins byte-identical; echo cases V1–V27 pass in Swift (their Swift halves); V22, V23, V25 and the survey replay pass in Python (`echo_rule.py`); the survey replay passes in Swift; `echo-survey.py` fixed; v7b approved (quoted) before the UI code of S3(c), which includes the remapped-key note | ✅ done 2026-11-11 10:00: (a) `cf357e3`, (b) `109b613`, (c) `3e8f223`; 1101 Swift and 115 Python tests green; nothing installed yet, so nothing seen on screen |
+| S3 | Model, Swift echo filter, menus, labels, lighting (App path only) | No | Before any S3 code: the owner's answers to "Questions for the owner (v3)" quoted in "S2b answers" and plan v3 committed. Tests green; S1 pins byte-identical; echo cases V1–V27 pass in Swift (their Swift halves); V22, V23, V25 and the survey replay pass in Python (`echo_rule.py`); the survey replay passes in Swift; `echo-survey.py` fixed; v7b approved (quoted) before the UI code of S3(c), which includes the remapped-key note | ✅ done 2026-11-11 10:00: (a) `b3f12cd`, (b) `0266f19`, (c) `0922ef2`; 1101 Swift and 115 Python tests green; nothing installed yet, so nothing seen on screen |
 | S4 | Developer mode judges triggers, `builtInEcho`, "cannot judge"; rows 11 and 12; app-only install; owner runs them on App | No | Rows 11 and 12 pass on App with a conclusive hiding verdict per remapped key; row 11's receiver reports read for the paddle-first cancel; their Driver pass stands down quietly on build 24; rows 4, 1 and 7 pass on App and Driver; layout and mapping equal to their copies; no before-edit file | ✅ done 2026-11-28 13:45 (see "S4 result"): rows 4, 1 and 7 pass on App and Driver; row 11 13 of 14 on App (the miss a hand slip, the receiver shows it), row 12 8 of 9 on App (the miss the known first-step "pad state unknown"); every remapped key's hiding verdict conclusive where one can be; paddle-first cancel read: the rule stands; files equal to their copies |
 | S5 | GDHM v2 in the shared C translator and the encoder | No (shared C; reaches the driver in S7) | Tests green; v1 bytes, golden vectors and existing `GDHubDefaults.h` arrays unchanged; C equals Swift on V1–V27 (`GDHubXlateEchoTests`), on random sequences and on the survey replay; `swift build` of `GDHubDextCore` with the sequence runner; `build-xcode.sh --check` passes | ▶ current |
 | S6 | Driver code, capability bit, §7.1/§7.2 text fixes, independent pre-install review | Prepares it | Tests green; `--check` passes before and after the review; Start, Stop, SetPowerState and `syncMode` source unchanged; review findings fixed | pending |
@@ -803,7 +803,7 @@ control's menu and the status line; the toolbar and a Front menu with nothing re
 showing that remapping A leaves a remapped SAX key alone; a signal-conflict note and hint line. A Developer-mode part
 shows a `record` step, a judged trigger step, a `builtInEcho` step naming the button it saw, a "cannot judge" verdict,
 the `built_in` wording for a paddle and the trigger-remap skip gone. The owner's OK was to come before any UI code,
-including S1's `record` display; it came during S2 ("v7 OK", 2026-11-10 21:56), after `fb83ebd` had coded an interim,
+including S1's `record` display; it came during S2 ("v7 OK", 2026-11-10 21:56), after `2590a35` had coded an interim,
 neutral display (the S1 deviation in the ledger; S4(a) aligns it with v7).
 
 Mockup v7b (`docs/mockups/remap-buttons-v7b.html`, copy kept in `docs/mockups`, sent in chat for the phone) is v7 with
@@ -1044,8 +1044,8 @@ works), S7 (driver 25, the rollback path, the archive), and the test counts at e
   mapping with `physicalBits` on `lt` (1) and `rt` (0x20) encoding byte-identical to the default blob; existing
   `randomOutputs` seeds keep a frozen 23-id draw; random mappings sometimes put `physicalBits` on `lt` and `rt`.
   (c) Build guard in `scripts/build-xcode.sh`, with a Python test on a temporary folder:
-  - Seed `Xcode/dext-source.hash` = `24 <sha256>` once, only after `git diff --quiet 1fabee0 -- Dext Shared project.yml`
-    succeeds (1fabee0 is the T7 commit build 24 was built from) and `git status --porcelain -- Dext Shared` is empty;
+  - Seed `Xcode/dext-source.hash` = `24 <sha256>` once, only after `git diff --quiet 5d9c95e -- Dext Shared project.yml`
+    succeeds (5d9c95e is the T7 commit build 24 was built from) and `git status --porcelain -- Dext Shared` is empty;
     otherwise stop and ask. The hash covers the tracked files under `Dext/` and `Shared/` and the `GDHubVirtualHID`
     target block of `project.yml`, sorted paths and contents; untracked files there make it refuse. The file is ignored
     by git, next to `Xcode/build-number`. Every bump rewrites it.
@@ -1117,7 +1117,7 @@ works), S7 (driver 25, the rollback path, the archive), and the test counts at e
   wordings and "not exercised" by the raw reports, the Developer-mode run-long filter, `DevExpectation` for the six, the
   `built_in` wording, the template checks, `dev-run-compare.py`, the echo counters before and after each step in the run
   report; the `record` display per v7 (Expected "—", Seen "receiver frames kept: N", the word "recorded" in grey),
-  replacing `fb83ebd`'s interim "recording only" (`DevSession.swift:604`) and the "○" chip
+  replacing `2590a35`'s interim "recording only" (`DevSession.swift:604`) and the "○" chip
   (`DeveloperRun.swift:50`, `ControllerView.swift:707`), or keeping the chip if v7b says so.
   (b) After the v7b OK: rows 11 and 12 from `DevBuiltins`, row 11 as in v7b; row 4's notes reworded. (c) App-only
   install (copy, `--same-build`, compare).
@@ -1707,13 +1707,13 @@ Q9. **Buttons an old learn tied to a paddle's signal** (only if S1 finds any in 
 - (a) Layout and mapping copied to the rollback folder under `S1-pre`. In the copy only the six keys carry
   `physicalBits`, with the table's values (paddle outer right 1, inner right 2, inner left 4, outer left 8, SAX left 16,
   SAX right 32). No other control has any, so Q9 does not apply: nothing to re-learn.
-- (b) `339354f`: today's GDHM v1 bytes pinned (`gdhm-v1-pins.json`): factory blob, learned sets A and B, 200 seeded
+- (b) `daa7a15`: today's GDHM v1 bytes pinned (`gdhm-v1-pins.json`): factory blob, learned sets A and B, 200 seeded
   remapped mappings, the step-1 limit messages; stray trigger bits encode byte-identical.
-- (c) `62426ae`: build guard. `Xcode/dext-source.hash` seeded for build 24 after `Dext/`, `Shared/` and the driver's
-  block of `project.yml` were shown equal to `1fabee0`. Deviation: the hash is recorded in the **app's** Info.plist as
+- (c) `a63933c`: build guard. `Xcode/dext-source.hash` seeded for build 24 after `Dext/`, `Shared/` and the driver's
+  block of `project.yml` were shown equal to `5d9c95e`. Deviation: the hash is recorded in the **app's** Info.plist as
   `GDHubDextSourceHash` (a key in the dext's plist would have changed `Dext/`). New `--check` (compile only) and
   `--seed-source-hash`.
-- (e) `fb83ebd`: receiver recorder, `record` step kind, row 10 "Paddles and SAX: what the controller adds (survey)"
+- (e) `2590a35`: receiver recorder, `record` step kind, row 10 "Paddles and SAX: what the controller adds (survey)"
   (41 steps; the rest step is last, because a first rest step cannot know the pad's state), `scripts/tools/echo-survey.py`
   (on the committed capture it finds 16 of 16 key edges with the echo in the same report). The owner's local template
   moved from row 10 to row 11.
@@ -1782,9 +1782,9 @@ answer, 08:19: "apprall" (approve all).
 
 ## S4 notes (2026-11-11)
 
-- Code: S4(a,b) `a90a4c1`; an independent read-only review of `5d217b4..a90a4c1` before the install raised 16 findings,
+- Code: S4(a,b) `c9cf82e`; an independent read-only review of `f8c1982..c9cf82e` before the install raised 16 findings,
   13 confirmed (no blocker, 3 major: the result table and finished text after a stood-down Driver pass, and the template
-  notes never shown), all fixed in `c59bda8`. 1158 Swift and 129 Python tests green; the survey gate on the S2 fixture
+  notes never shown), all fixed in `c75f34c`. 1158 Swift and 129 Python tests green; the survey gate on the S2 fixture
   passes.
 - Installed app-only at 11:21 with `--same-build` (driver build 24, activated enabled; engine connected). Layout and
   mapping equal to their `pre-install-1120` copies after the relaunch; no before-edit file.
@@ -1794,14 +1794,14 @@ answer, 08:19: "apprall" (approve all).
 
 ## S4 result (2026-11-27 and 2026-11-28)
 
-The owner's sitting, on the S4 build with driver build 24 (app-only installs only; `2193428` went in during the sitting).
+The owner's sitting, on the S4 build with driver build 24 (app-only installs only; `4e9ab6f` went in during the sitting).
 Run files in the app's `dev-runs` folder, named by start time.
 
 | Row | Path | Run | Result |
 |---|---|---|---|
 | 11 "Remap check: paddles and SAX" | App | 2026-11-27 19:41 | 13 of 14 pass. Every remapped key's ten-press step passes with a conclusive hiding verdict (outer right, outer left, inner left, SAX left, SAX right; outer right and SAX left on their second try). Step "hold A, press SAX left twice" fails on Menu and A dropping: a hand slip, the receiver itself shows A let go twice (10.3 s, 12.2 s) and one SAX right press at 1.2 s, and the pad followed the controller frame by frame; not re-run. Latency about 0.3 ms |
-| 11 | Driver | same run | Stopped by the owner at the "Run anyway?" prompt (before `2193428`) |
-| 12 "Remap check: triggers and three sources" | App | 19:56, 20:11, 20:13 | The 19:56 run lost steps to the clock (the owner was still reading); fixed in `2193428` (no time limit before the first press). 20:13: 8 of 9 pass; "Hands off" says "pad state unknown" because it comes first and the pad had posted nothing yet (known). G1 → LT, LT → RT, X / G5 / A → A and both holds pass; latency 0.2–0.4 ms |
+| 11 | Driver | same run | Stopped by the owner at the "Run anyway?" prompt (before `4e9ab6f`) |
+| 12 "Remap check: triggers and three sources" | App | 19:56, 20:11, 20:13 | The 19:56 run lost steps to the clock (the owner was still reading); fixed in `4e9ab6f` (no time limit before the first press). 20:13: 8 of 9 pass; "Hands off" says "pad state unknown" because it comes first and the pad had posted nothing yet (known). G1 → LT, LT → RT, X / G5 / A → A and both holds pass; latency 0.2–0.4 ms |
 | 12 | Driver | 20:13 | Stood down by itself ("three buttons send A"), no prompt, path put back |
 | 4 "Paddles and SAX echo" | App, Driver | 20:15 | 6 of 6 on each; latency 0.25–0.31 ms App, 0.09 ms Driver |
 | 1 "Full check" | App | 2026-11-28 13:12 | 32 of 32, every step on the first try; hands-off clean; latency 0.13–0.29 ms |
