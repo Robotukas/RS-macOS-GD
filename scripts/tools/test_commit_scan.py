@@ -96,16 +96,16 @@ class RuleTests(unittest.TestCase):
             self.assertEqual(rules(ok), [], ok)
 
     def test_udid(self):
-        self.assertEqual(rules("device REDACTED-PROVISIONING-UDID here")[0], "udid")  # commit-scan: ok
+        self.assertEqual(rules("device 00001234-0123456789ABCDEF here")[0], "udid")  # commit-scan: ok
         self.assertEqual(rules("uuid 123e4567-e89b-12d3-a456-426614174000"), [])
 
     def test_suppression_marker(self):
-        self.assertEqual(rules("REDACTED-PROVISIONING-UDID  # commit-scan: ok"), [])
+        self.assertEqual(rules("00001234-0123456789ABCDEF  # commit-scan: ok"), [])
 
     def test_line_numbers_and_binary_skip(self):
-        self.assertEqual([h[0] for h in scan.scan_text("a\nb\nREDACTED-PROVISIONING-UDID\n", PLAIN)], [3])
-        self.assertEqual(scan.scan_bytes(b"\x89PNG\0\0 REDACTED-PROVISIONING-UDID", PLAIN), [])  # commit-scan: ok
-        self.assertEqual(len(scan.scan_bytes(b"REDACTED-PROVISIONING-UDID", PLAIN)), 1)  # commit-scan: ok
+        self.assertEqual([h[0] for h in scan.scan_text("a\nb\n00001234-0123456789ABCDEF\n", PLAIN)], [3])
+        self.assertEqual(scan.scan_bytes(b"\x89PNG\0\0 00001234-0123456789ABCDEF", PLAIN), [])  # commit-scan: ok
+        self.assertEqual(len(scan.scan_bytes(b"00001234-0123456789ABCDEF", PLAIN)), 1)  # commit-scan: ok
 
     def test_mask(self):
         self.assertEqual(ids.mask("ABCDEFGHIJKLXJ"), "AB…XJ (14 chars)")

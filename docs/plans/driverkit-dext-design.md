@@ -47,7 +47,7 @@ This document turns P7 of `docs/plans/output-layer-plan.md` into a buildable des
 |---|---|---|
 | Account / team | Paid personal ADP, team `79XF6HYX8A`, certificate "Apple Development: Robertas Suminskas (P2B3MZTPX8)" (OU 79XF6HYX8A, expires 2027-11-08) | *local*, xcode-project §1 |
 | Signing | Automatic, development-only capabilities, no Apple request: DriverKit (development), Family HID Device (development), Allow Any UserClient (development), Transport HID (development, fallback only), System Extension | Xcode 27.1 `DVTPortalCachedPortalCapabilities.json`: `isPublic:true, editable:true, developmentOnly:true` (xcode-project §3). DTS: "available on all paid developer accounts without any special approval" (forum 809202) |
-| Devices | Development builds run only on registered Macs. This Mac's provisioning UDID is `REDACTED-PROVISIONING-UDID` | xcode-project §1 |
+| Devices | Development builds run only on registered Macs. This Mac's provisioning UDID is in System Information ▸ Hardware ("Provisioning UDID"); it is not written here, the repository is public | xcode-project §1 |
 | SIP | ON. No `systemextensionsctl developer`, `reset` or `uninstall`. Replacement works by bumping `CFBundleVersion` | DTS forum 804191 ("The old disable SIP process is no longer necessary"), 773002 |
 | Install location | The app must run from `/Applications/GDHub.app`. Anywhere else gives `OSSystemExtensionErrorDomain` 3 (`unsupportedParentBundleLocation`) | Apple "Installing System Extensions and Drivers" |
 | App deployment target | macOS 14.0 (unchanged, `Package.swift` `.v14`) | existing |
@@ -1451,7 +1451,7 @@ targets:
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
-DEXT_ID=com.interlinked.gdhub.VirtualHID; UDID=REDACTED-PROVISIONING-UDID; NUMFILE=Xcode/build-number
+DEXT_ID=com.interlinked.gdhub.VirtualHID; UDID=<this Mac's provisioning UDID, read at build time>; NUMFILE=Xcode/build-number
 installed=$(systemextensionsctl list 2>/dev/null | sed -nE "s/.*${DEXT_ID//./\\.} \([^/]*\/([0-9]+)\).*/\1/p" | sort -n | tail -1)
 last=$(cat "$NUMFILE" 2>/dev/null || echo 1); installed=${installed:-0}
 BUILD=$(( (installed > last ? installed : last) + 1 ))
@@ -1513,7 +1513,7 @@ echo "installed /Applications/GDHub.app (build $BUILD)"
    - **DriverKit Family HID Device (development)**
    - **DriverKit Allow Any UserClient (development)**
    - optionally **DriverKit Transport HID (development)**
-3. **Device.** Devices: make sure Provisioning UDID `REDACTED-PROVISIONING-UDID` (macOS) is registered.
+3. **Device.** Devices: make sure this Mac's Provisioning UDID (System Information ▸ Hardware) is registered.
 4. **Dext profile.** Profiles › + › Development › **DriverKit App Development** › `com.interlinked.gdhub.VirtualHID` › certificate P2B3MZTPX8 › this Mac. Name it "GDHub VirtualHID Dev".
 5. **App profile.** Profiles › + › **macOS App Development** › `com.interlinked.gdhub` › same certificate and Mac. Name it "GDHub App Dev".
 6. **Install the profiles.** Double-click both downloads, or copy them to `~/Library/Developer/Xcode/UserData/Provisioning Profiles/`.
