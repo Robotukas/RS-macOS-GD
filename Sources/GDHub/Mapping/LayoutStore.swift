@@ -209,6 +209,8 @@ struct LayoutStore {
     // MARK: Edit layout
 
     func writePreEditSnapshot(_ layout: ControlLayout) {
+        // The controller's folder may not exist yet (a controller that never saved a layout).
+        try? FileManager.default.createDirectory(at: preEditSnapshotURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? Self.encode(layout).write(to: preEditSnapshotURL, options: .atomic)
     }
 

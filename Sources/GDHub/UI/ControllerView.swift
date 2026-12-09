@@ -1442,14 +1442,7 @@ private struct FontToolbar: View {
 
     private var font: ControlLayout.LabelFont { device.layout?.font ?? .standard }
 
-    private func update(_ change: (inout ControlLayout.LabelFont) -> Void) {
-        guard var l = device.layout else { return }
-        var f = l.font
-        change(&f)
-        if f.minSize > f.maxSize { f.minSize = f.maxSize }
-        l.labelFont = f
-        device.layout = l
-    }
+    private func update(_ change: (inout ControlLayout.LabelFont) -> Void) { device.layoutEdit.setFont(change) }
 
     var body: some View {
         HStack(spacing: 10) {
@@ -1483,14 +1476,7 @@ private struct GutterSliders: View {
     let side: ControlLayout.Side
     let gutters: ControlLayout.LabelGutters
 
-    private func set(left: Double? = nil, right: Double? = nil) {
-        guard var l = device.layout else { return }
-        var g = l.gutters(for: side)
-        if let left { g.left = left }
-        if let right { g.right = right }
-        l.setGutters(g, for: side)
-        device.layout = l
-    }
+    private func set(left: Double? = nil, right: Double? = nil) { device.layoutEdit.setGutters(for: side, left: left, right: right) }
 
     var body: some View {
         HStack(spacing: 6) {

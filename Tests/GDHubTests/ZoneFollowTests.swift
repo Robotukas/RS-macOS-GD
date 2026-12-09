@@ -104,7 +104,7 @@ final class ZoneFollowTests: XCTestCase {
     /// Counts the assignments of the device's `layout`.
     private func countAssignments(_ d: EnvisionProDevice, _ bag: inout Set<AnyCancellable>) -> () -> Int {
         var n = 0
-        d.$layout.dropFirst().sink { _ in n += 1 }.store(in: &bag)
+        d.layoutEdit.$layout.dropFirst().sink { _ in n += 1 }.store(in: &bag)
         return { n }
     }
 

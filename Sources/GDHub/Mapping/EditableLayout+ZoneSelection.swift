@@ -2,9 +2,9 @@ import Foundation
 import CoreGraphics
 
 /// The Zones editor's selection (several zones, or one mirror line), the Follow box's actions and the mirror line actions
-/// (zones plan, part 2, Z7). The model is `ZoneFollowModel` and `ZoneAlign`; the writes are `EnvisionProDevice+ZoneFollow`'s.
+/// (zones plan, part 2, Z7). The model is `ZoneFollowModel` and `ZoneAlign`; the writes are `EditableLayout+ZoneFollow`'s.
 /// Every action here is one undo step.
-extension EnvisionProDevice {
+extension EditableLayout {
     // MARK: Selection
 
     /// The selected zones that are on a view, in the order they were picked (the first is the reference). Empty outside

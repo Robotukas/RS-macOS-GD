@@ -5,7 +5,7 @@ import CoreGraphics
 /// one write: it changes a copy of the layout, the followers are propagated once on that copy (`editLayout`), and `layout` is
 /// assigned once. They do nothing outside Edit layout. The pure rules are `ZoneFollowModel`, `ZoneAlign` and
 /// `ControlLayout.applyingFollows`.
-extension EnvisionProDevice {
+extension EditableLayout {
     private func discreteLayoutEdit(_ body: (inout ControlLayout) -> Set<String>) -> Bool {
         var changed = false
         discreteEdit { changed = editLayout(body) }

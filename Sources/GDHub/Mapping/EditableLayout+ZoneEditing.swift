@@ -4,7 +4,7 @@ import AppKit
 
 /// The Zones editor's actions (Edit layout, Zones). Each discrete action writes the layout at once and is one undo step; a
 /// drag writes once, on release (`commitZone`). The arithmetic is `ZoneEditModel`'s; the selection state is the editor's.
-extension EnvisionProDevice {
+extension EditableLayout {
     /// True while the Zones part of Edit layout is showing.
     var isEditingZones: Bool { editor.isEditing && editor.editTarget == .zones }
 
