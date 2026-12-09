@@ -70,7 +70,7 @@
       "controls" : [
         "dpad_up"
       ],
-      "detail" : "D-pad up is on the front. Press it, let go, press it again, let go. ",
+      "detail" : "D-pad up is on the top. Press it, let go, press it again, let go. ",
       "id" : "dpad_up",
       "kind" : "digital",
       "seconds" : 3,
@@ -80,7 +80,7 @@
       "controls" : [
         "dpad_right"
       ],
-      "detail" : "D-pad right is on the front. Press it, let go, press it again, let go. ",
+      "detail" : "D-pad right is on the top. Press it, let go, press it again, let go. ",
       "id" : "dpad_right",
       "kind" : "digital",
       "seconds" : 3,
@@ -90,7 +90,7 @@
       "controls" : [
         "dpad_down"
       ],
-      "detail" : "D-pad down is on the front. Press it, let go, press it again, let go. ",
+      "detail" : "D-pad down is on the top. Press it, let go, press it again, let go. ",
       "id" : "dpad_down",
       "kind" : "digital",
       "seconds" : 3,
@@ -100,7 +100,7 @@
       "controls" : [
         "dpad_left"
       ],
-      "detail" : "D-pad left is on the front. Press it, let go, press it again, let go. ",
+      "detail" : "D-pad left is on the top. Press it, let go, press it again, let go. ",
       "id" : "dpad_left",
       "kind" : "digital",
       "seconds" : 3,
@@ -110,7 +110,7 @@
       "controls" : [
         "l3"
       ],
-      "detail" : "L3 is on the front. Press it, let go, press it again, let go. ",
+      "detail" : "L3 is on the top. Press it, let go, press it again, let go. ",
       "id" : "l3",
       "kind" : "digital",
       "seconds" : 3,
@@ -120,7 +120,7 @@
       "controls" : [
         "view"
       ],
-      "detail" : "View is on the front. Press it, let go, press it again, let go. ",
+      "detail" : "View is on the top. Press it, let go, press it again, let go. ",
       "id" : "view",
       "kind" : "digital",
       "seconds" : 3,
@@ -130,7 +130,7 @@
       "controls" : [
         "start"
       ],
-      "detail" : "Start is on the front. Press it, let go, press it again, let go. The pad shows Start as the Guide button.",
+      "detail" : "Start is on the top. Press it, let go, press it again, let go. The pad shows Start as the Guide button.",
       "id" : "start",
       "kind" : "digital",
       "seconds" : 3,
@@ -140,7 +140,7 @@
       "controls" : [
         "g1"
       ],
-      "detail" : "G1 is on the front. Press it, let go, press it again, let go. The pad should send nothing for this key unless a mapping routes it.",
+      "detail" : "G1 is on the top. Press it, let go, press it again, let go. The pad should send nothing for this key unless a mapping routes it.",
       "id" : "g1",
       "kind" : "digital",
       "seconds" : 3,
@@ -150,7 +150,7 @@
       "controls" : [
         "g2"
       ],
-      "detail" : "G2 is on the front. Press it, let go, press it again, let go. The pad should send nothing for this key unless a mapping routes it.",
+      "detail" : "G2 is on the top. Press it, let go, press it again, let go. The pad should send nothing for this key unless a mapping routes it.",
       "id" : "g2",
       "kind" : "digital",
       "seconds" : 3,
@@ -160,7 +160,7 @@
       "controls" : [
         "g3"
       ],
-      "detail" : "G3 is on the front. Press it, let go, press it again, let go. The pad should send nothing for this key unless a mapping routes it.",
+      "detail" : "G3 is on the top. Press it, let go, press it again, let go. The pad should send nothing for this key unless a mapping routes it.",
       "id" : "g3",
       "kind" : "digital",
       "seconds" : 3,
@@ -170,7 +170,7 @@
       "controls" : [
         "g4"
       ],
-      "detail" : "G4 is on the front. Press it, let go, press it again, let go. The pad should send nothing for this key unless a mapping routes it.",
+      "detail" : "G4 is on the top. Press it, let go, press it again, let go. The pad should send nothing for this key unless a mapping routes it.",
       "id" : "g4",
       "kind" : "digital",
       "seconds" : 3,
@@ -180,7 +180,7 @@
       "controls" : [
         "g5"
       ],
-      "detail" : "G5 is on the front. Press it, let go, press it again, let go. The pad should send nothing for this key unless a mapping routes it.",
+      "detail" : "G5 is on the top. Press it, let go, press it again, let go. The pad should send nothing for this key unless a mapping routes it.",
       "id" : "g5",
       "kind" : "digital",
       "seconds" : 3,
@@ -190,7 +190,7 @@
       "controls" : [
         "menu"
       ],
-      "detail" : "Menu is on the front. Press it, let go, press it again, let go. ",
+      "detail" : "Menu is on the top. Press it, let go, press it again, let go. ",
       "id" : "menu",
       "kind" : "digital",
       "seconds" : 3,
@@ -200,7 +200,7 @@
       "controls" : [
         "a"
       ],
-      "detail" : "A is on the front. Press it, let go, press it again, let go. ",
+      "detail" : "A is on the top. Press it, let go, press it again, let go. ",
       "id" : "a",
       "kind" : "digital",
       "seconds" : 3,
@@ -210,7 +210,7 @@
       "controls" : [
         "b"
       ],
-      "detail" : "B is on the front. Press it, let go, press it again, let go. ",
+      "detail" : "B is on the top. Press it, let go, press it again, let go. ",
       "id" : "b",
       "kind" : "digital",
       "seconds" : 3,
@@ -220,7 +220,7 @@
       "controls" : [
         "x"
       ],
-      "detail" : "X is on the front. Press it, let go, press it again, let go. ",
+      "detail" : "X is on the top. Press it, let go, press it again, let go. ",
       "id" : "x",
       "kind" : "digital",
       "seconds" : 3,
@@ -230,7 +230,7 @@
       "controls" : [
         "y"
       ],
-      "detail" : "Y is on the front. Press it, let go, press it again, let go. ",
+      "detail" : "Y is on the top. Press it, let go, press it again, let go. ",
       "id" : "y",
       "kind" : "digital",
       "seconds" : 3,
@@ -240,7 +240,7 @@
       "controls" : [
         "r3"
       ],
-      "detail" : "R3 is on the front. Press it, let go, press it again, let go. ",
+      "detail" : "R3 is on the top. Press it, let go, press it again, let go. ",
       "id" : "r3",
       "kind" : "digital",
       "seconds" : 3,
@@ -281,7 +281,7 @@
       "controls" : [
         "paddle_outer_left"
       ],
-      "detail" : "Paddle outer left is on the back. Press it, let go, press it again, let go. The pad shows a paddle as the button the controller's own profile sends for it.",
+      "detail" : "Paddle outer left is on the bottom. Press it, let go, press it again, let go. The pad shows a paddle as the button the controller's own profile sends for it.",
       "id" : "paddle_outer_left",
       "kind" : "digital",
       "seconds" : 3,
@@ -291,7 +291,7 @@
       "controls" : [
         "paddle_inner_left"
       ],
-      "detail" : "Paddle inner left is on the back. Press it, let go, press it again, let go. The pad shows a paddle as the button the controller's own profile sends for it.",
+      "detail" : "Paddle inner left is on the bottom. Press it, let go, press it again, let go. The pad shows a paddle as the button the controller's own profile sends for it.",
       "id" : "paddle_inner_left",
       "kind" : "digital",
       "seconds" : 3,
@@ -301,7 +301,7 @@
       "controls" : [
         "paddle_inner_right"
       ],
-      "detail" : "Paddle inner right is on the back. Press it, let go, press it again, let go. The pad shows a paddle as the button the controller's own profile sends for it.",
+      "detail" : "Paddle inner right is on the bottom. Press it, let go, press it again, let go. The pad shows a paddle as the button the controller's own profile sends for it.",
       "id" : "paddle_inner_right",
       "kind" : "digital",
       "seconds" : 3,
@@ -311,7 +311,7 @@
       "controls" : [
         "paddle_outer_right"
       ],
-      "detail" : "Paddle outer right is on the back. Press it, let go, press it again, let go. The pad shows a paddle as the button the controller's own profile sends for it.",
+      "detail" : "Paddle outer right is on the bottom. Press it, let go, press it again, let go. The pad shows a paddle as the button the controller's own profile sends for it.",
       "id" : "paddle_outer_right",
       "kind" : "digital",
       "seconds" : 3,

@@ -642,10 +642,11 @@ final class DevTemplateTests: XCTestCase {
             "remap-swap-a-b": "1da25b925a427722b788c981e5b8b2464cfd05f775e10e6b1462f53feb4e5788",
             "t7-rt-hold-toggle": "ade46865ef35704efe98f415254c19892c7d145eae262930d3f8ddffa6c870f0",
             "t8-latency": "d5b889447f85385d388a08729da1b30e12c5dc81377379caadff72fb4b5f25d7",
-            // S4: reworded; L5: row 1's Profile step checks the light colour (version 2)
-            "full": "672e48786b202eb69990e75e92705f02bde1080d9c3642730c028384d1064546",
-            "gkeys": "f710a263e2d659f738ecb3522b9a1bc80276c9d9c9131d3e327ff2f3da64eed2",
-            "paddles-sax-echo": "4321807e1174b6b99e39d352c6598b83827504ac83cb621b43159ddb936213f2",
+            // S4: reworded; L5: row 1's Profile step checks the light colour (version 2); O7i-3 S3: "is on the front" / "on the back" now say
+            // "on the top" / "on the bottom" (the views are named Top and Bottom)
+            "full": "e31113759e7f7f8b8ef2c83b9f03d6df63319f7a597d010c19a550b61f715d51",
+            "gkeys": "9a4e990ff98009c09552e44eb04f62f71ef0968cc07d7aec11904dd85586d9d3",
+            "paddles-sax-echo": "6bf3061fde83af2bb40e933de4ecea2df0e93a3f93abe22cd509b6d3a3a3ee28",
             // rows 7, 10, 11 and 12
             "gkeys-volume": "85d2d9921996c40e1220d10ca83f9a010ac41cef99f97f342c5e4a6a8d031843",
             "echo-survey": "c5018ca6cba3fdbd31f668bd14db83e3d5d3b0e314a7485324382dde99746364",

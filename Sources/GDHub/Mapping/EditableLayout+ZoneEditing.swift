@@ -380,7 +380,8 @@ extension EditableLayout {
     func undoEdit() {
         guard editor.isEditing, let previous = editor.popUndo() else { return }
         editor.isUndoing = true
-        layout = previous
+        layout = previous.layout
+        if let arrangement = previous.arrangement { windowLayout.restore(arrangement) }
         editor.isUndoing = false
         editor.closeUndoBurst()
         editor.selectedPoint = nil

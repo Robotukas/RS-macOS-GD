@@ -186,4 +186,55 @@ final class EnvisionEditViewsHostedTests: XCTestCase {
         XCTAssertFalse(ids.contains { $0.hasPrefix("gutters.") })
         XCTAssertTrue(ids.contains("viewTabs"))
     }
+
+    // MARK: O7i-3 S3: Top and Bottom, and the shared window layout
+
+    private func segmentLabels(in host: NSView) -> [[String]] {
+        var out: [[String]] = []
+        func walk(_ v: NSView) {
+            if let c = v as? NSSegmentedControl { out.append((0..<c.segmentCount).map { c.label(forSegment: $0) ?? "" }) }
+            v.subviews.forEach(walk)
+        }
+        walk(host)
+        return out
+    }
+
+    func testTheTabsAndTheViewCaptionsAreTopAndBottom() throws {
+        let d = try makeDevice()
+        let h = host(d)
+        XCTAssertTrue(segmentLabels(in: h).contains(["All", "Top", "Bottom", "Sides"]), "no Front or Back tab: the Envision has no edge pictures; \(segmentLabels(in: h))")
+        let ids = identifiers(in: h)
+        XCTAssertTrue(ids.contains("Top") && ids.contains("Bottom"), "the captions above the pictures; found \(ids.sorted())")
+        XCTAssertFalse(ids.contains("Front"), "(a Back button of Learn may exist: it is not a view)")
+        // Edit layout is the same words; the stored names (gutter ids) are unchanged.
+        d.beginEditingLayout()
+        settle(h)
+        XCTAssertTrue(identifiers(in: h).contains("gutters.left.front"))
+        d.cancelEditingLayout()
+    }
+
+    func testAViewMovedOnAnotherControllersPageMovesOnTheEnvisionsToo() throws {
+        let window = WindowLayout(store: WindowLayoutStore(root: dir))
+        let layoutStore = LayoutStore(files: DeviceFiles.envision.inFolder(dir), lights: .bundled)
+        let d = EnvisionProDevice(layout: try XCTUnwrap(ControlLayout.loadFromBundle()), store: MappingStore(url: dir.appendingPathComponent("mapping.json")),
+                                  layoutStore: layoutStore, windowLayout: window)
+        let h = host(d)
+        let before = try picture(h)
+        let omega = EditableLayout(layout: ControlLayout.loadBundled(forDevice: "omega"),
+                                   store: LayoutStore(files: DeviceFiles.device("omega").inFolder(dir)), windowLayout: window)
+        omega.begin()
+        omega.moveView(.back, dx: -1, dy: 0)
+        XCTAssertEqual(d.layoutEdit.viewColumns, [[.sideLeft, .back], [.front], [.sideRight]])
+        XCTAssertNotEqual(before, try picture(h), "the Envision's page drew the new arrangement with nothing done on it")
+        omega.cancel()
+        XCTAssertEqual(try picture(h), before)
+        XCTAssertEqual(d.layout, try XCTUnwrap(ControlLayout.loadFromBundle()), "its own layout never changed")
+    }
+
+    private func picture(_ host: NSView) throws -> Data {
+        settle(host)
+        let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        host.cacheDisplay(in: host.bounds, to: rep)
+        return try XCTUnwrap(rep.representation(using: .png, properties: [:]))
+    }
 }

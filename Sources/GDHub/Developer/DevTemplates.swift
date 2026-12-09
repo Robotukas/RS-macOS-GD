@@ -697,10 +697,12 @@ enum DevBuiltins {
 
     private static func placeName(_ side: ControlLayout.Side) -> String {
         switch side {
-        case .front: return "front"
-        case .back: return "back"
+        case .front: return "top"
+        case .back: return "bottom"
         case .sideLeft: return "left side"
         case .sideRight: return "right side"
+        case .frontEdge: return "front edge"
+        case .backEdge: return "back edge"
         }
     }
 }

@@ -48,9 +48,9 @@ struct LayoutEditBar: View {
                 .disabled(editor.selection.isEmpty)
                 Toggle("Orthogonal", isOn: $editor.orthogonal).toggleStyle(.checkbox)
                 Menu("Views") {
-                    Button("Row: left, front, back, right") { edit.setViewColumns([[.sideLeft], [.front], [.back], [.sideRight]]) }
-                    Button("Front over back, sides beside") { edit.setViewColumns([[.sideLeft], [.front, .back], [.sideRight]]) }
-                    Button("Front over back, sides stacked") { edit.setViewColumns([[.sideLeft, .sideRight], [.front, .back]]) }
+                    Button("Row: left, top, bottom, right") { edit.setViewColumns([[.sideLeft], [.front], [.back], [.sideRight]]) }
+                    Button("Top over bottom, sides beside") { edit.setViewColumns([[.sideLeft], [.front, .back], [.sideRight]]) }
+                    Button("Top over bottom, sides stacked") { edit.setViewColumns([[.sideLeft, .sideRight], [.front, .back]]) }
                     Button("Two by two") { edit.setViewColumns([[.front, .sideLeft], [.back, .sideRight]]) }
                 }
                 .fixedSize()

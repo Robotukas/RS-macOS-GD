@@ -11,7 +11,7 @@
       "controls" : [
         "paddle_outer_left"
       ],
-      "detail" : "Paddle outer left is on the back. Press it, let go, press it again, let go. The pad shows a paddle as the button the controller's own profile sends for it.",
+      "detail" : "Paddle outer left is on the bottom. Press it, let go, press it again, let go. The pad shows a paddle as the button the controller's own profile sends for it.",
       "id" : "paddle_outer_left",
       "kind" : "digital",
       "seconds" : 3,
@@ -21,7 +21,7 @@
       "controls" : [
         "paddle_inner_left"
       ],
-      "detail" : "Paddle inner left is on the back. Press it, let go, press it again, let go. The pad shows a paddle as the button the controller's own profile sends for it.",
+      "detail" : "Paddle inner left is on the bottom. Press it, let go, press it again, let go. The pad shows a paddle as the button the controller's own profile sends for it.",
       "id" : "paddle_inner_left",
       "kind" : "digital",
       "seconds" : 3,
@@ -31,7 +31,7 @@
       "controls" : [
         "paddle_inner_right"
       ],
-      "detail" : "Paddle inner right is on the back. Press it, let go, press it again, let go. The pad shows a paddle as the button the controller's own profile sends for it.",
+      "detail" : "Paddle inner right is on the bottom. Press it, let go, press it again, let go. The pad shows a paddle as the button the controller's own profile sends for it.",
       "id" : "paddle_inner_right",
       "kind" : "digital",
       "seconds" : 3,
@@ -41,7 +41,7 @@
       "controls" : [
         "paddle_outer_right"
       ],
-      "detail" : "Paddle outer right is on the back. Press it, let go, press it again, let go. The pad shows a paddle as the button the controller's own profile sends for it.",
+      "detail" : "Paddle outer right is on the bottom. Press it, let go, press it again, let go. The pad shows a paddle as the button the controller's own profile sends for it.",
       "id" : "paddle_outer_right",
       "kind" : "digital",
       "seconds" : 3,

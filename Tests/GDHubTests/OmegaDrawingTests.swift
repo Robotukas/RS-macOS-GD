@@ -36,7 +36,7 @@ final class OmegaDrawingTests: XCTestCase {
 
     func testEveryPictureIsInTheBundleAndEveryPositionIsInsideThePicture() throws {
         let layout = try omega()
-        for side in ControlLayout.Side.allCases {
+        for side in layout.presentSides {
             let info = layout.images.info(for: side)
             XCTAssertTrue(info.file.hasPrefix("omega-"), info.file)
             // Found in the app's bundle the way the drawing finds it (`ControllerImages`), and as wide as the layout says.
@@ -240,7 +240,7 @@ final class OmegaDrawingTests: XCTestCase {
         var compared = 0
         for layout in layouts {
             let cache = ZoneGeometry.cache(for: layout)
-            for side in ControlLayout.Side.allCases {
+            for side in layout.presentSides {
                 let info = layout.images.info(for: side)
                 let gutters = layout.gutters(for: side)
                 let controls = ZoneDrawing.drawOrder(layout: layout, side: side, cache: cache)
@@ -470,7 +470,7 @@ final class OmegaDrawingTests: XCTestCase {
 
     func testTheDrawingDrawsEveryTabAndTheStepsControlChangesThePicture() throws {
         var seen = Set<Data>()
-        for tab in ViewTab.allCases {
+        for tab in ViewTab.tabs(for: try omega()) {
             let png = try drawing(tab: tab)
             snapshot(png, "omega-\(tab.rawValue)")
             XCTAssertTrue(seen.insert(png).inserted, "tab \(tab) draws its own views")

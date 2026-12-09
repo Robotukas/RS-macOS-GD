@@ -229,11 +229,11 @@ final class EnvisionProDevice: ObservableObject, DeviceModule {
     let lights: LightsDescription
 
     init(layout: ControlLayout?, store: MappingStore = .envisionPro, lights: LightsDescription = .bundled,
-         layoutStore: LayoutStore = .envision, recording: InputRecorder.Settings = .real) {
+         layoutStore: LayoutStore = .envision, recording: InputRecorder.Settings = .real, windowLayout: WindowLayout? = nil) {
         self.recorder = InputRecorder(controllerName: displayName, hasColumns: false, settings: recording)
         self.lights = lights
         self.profileButtonId = lights.profile?.button
-        self.layoutEdit = EditableLayout(layout: layout, store: layoutStore)
+        self.layoutEdit = EditableLayout(layout: layout, store: layoutStore, windowLayout: windowLayout)
         self.store = store
         self.layoutStore = layoutStore
         var startNotes: [String] = []

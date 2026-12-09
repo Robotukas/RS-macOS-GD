@@ -157,9 +157,9 @@ private struct ListedDrawingArea: View {
             let overlay = Self.overlay(stepOverlay, lit: developer ? lights.lit : [:])
             VStack(spacing: 6) {
                 ZStack {
-                    LayoutTabPicker(tab: SwiftUI.Binding<ViewTab>(get: { ViewTab(rawValue: savedTab) ?? .all },
+                    LayoutTabPicker(tab: SwiftUI.Binding<ViewTab>(get: { ViewTab.resolved(savedTab, for: layout) },
                                                                    set: { savedTab = $0.rawValue }),
-                                    runChoosesViews: overlay?.isRunning ?? false)
+                                    runChoosesViews: overlay?.isRunning ?? false, tabs: ViewTab.tabs(for: layout))
                     HStack {
                         if let model { ListedMappingToolbar(model: model, profiles: model.profileScreens) }
                         Spacer(minLength: 0)
@@ -174,9 +174,11 @@ private struct ListedDrawingArea: View {
                 if let model { ListedMappingHint(model: model) }
                 if let model {
                     ListedMappedDrawing(model: model, presenter: menuPresenter, layout: layout, zoneGeometry: device.zoneGeometry, overlay: overlay,
-                                        tab: ViewTab(rawValue: savedTab) ?? .all, press: device.pressLights, developerRun: developer && device.dev != nil)
+                                        tab: ViewTab.resolved(savedTab, for: layout), press: device.pressLights, developerRun: developer && device.dev != nil,
+                                        windowColumns: device.layoutEdit?.viewColumns)
                 } else {
-                    LayoutDrawingView(layout: layout, zoneGeometry: device.zoneGeometry, overlay: overlay, tab: ViewTab(rawValue: savedTab) ?? .all)
+                    LayoutDrawingView(layout: layout, zoneGeometry: device.zoneGeometry, overlay: overlay, tab: ViewTab.resolved(savedTab, for: layout),
+                                      windowColumns: device.layoutEdit?.viewColumns)
                 }
             }
         }
@@ -200,12 +202,15 @@ private struct ListedMappedDrawing: View {
     @ObservedObject var press: ListedPressLights
     /// Developer mode is on: it keeps its own overlay and draws no linked (as the Envision's page).
     let developerRun: Bool
+    /// The window layout shared by every controller (`EditableLayout.viewColumns`).
+    let windowColumns: [[ControlLayout.Side]]?
 
     var body: some View {
         LayoutDrawingView(layout: layout, zoneGeometry: zoneGeometry, overlay: overlay, tab: tab,
                           mapping: ListedMappingDrawing(model: model, presenter: presenter, mapping: model.mapping, isMapping: model.isRemapping,
                                                         selected: model.remapMenuControl, layer: model.displayedLayer),
                           press: press.lighting(mapping: model.lightingMapping, controls: layout.controls, developerRun: developerRun,
-                                                touch: model.description.touchLayout, names: model.names))
+                                                touch: model.description.touchLayout, names: model.names),
+                          windowColumns: windowColumns)
     }
 }

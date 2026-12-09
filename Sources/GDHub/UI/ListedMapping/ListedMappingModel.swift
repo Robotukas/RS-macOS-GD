@@ -40,7 +40,8 @@ struct ListedMappingStores {
 @MainActor
 final class ListedMappingModel: ObservableObject {
     let description: DeviceDescription
-    let layout: ControlLayout
+    /// The controller's drawing as it is now: what the menus and the labels read. Follows the device's layout (`adoptLayout`).
+    private(set) var layout: ControlLayout
     /// What each control is for Mapping mode (a menu, a note, a note with "Learn its key…"); follows the keys learned.
     @Published private(set) var roles: ListedControlRoles
     /// What the pad this controller drives calls its buttons.
@@ -474,6 +475,15 @@ extension ListedMappingModel {
         learning = nil
         learnHint = words
         walkStepEnded(learned: learned)
+    }
+
+    /// The device's layout changed (an edit of its drawing): Mapping mode reads the new one. The roles are worked out again only when a
+    /// control's id or label changed (they are made from the labels), not for a move of a label or a zone.
+    func adoptLayout(_ new: ControlLayout) {
+        func names(_ l: ControlLayout) -> Set<String> { Set(l.controls.map { "\($0.id)\u{1}\($0.label)" }) }
+        let renamed = names(new) != names(layout)
+        layout = new
+        if renamed { roles = ListedControlRoles(description: description, layout: new, learned: learned) }
     }
 
     /// The keys learned changed (a Learn here, or the file changed): the roles, the buttons the controls are and the mapping shown follow.

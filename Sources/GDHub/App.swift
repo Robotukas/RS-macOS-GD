@@ -151,6 +151,7 @@ final class AppModel: ObservableObject {
         monitor.start()
         startUSBWatch()
         envision.recoverInterruptedEditIfNeeded()
+        listed.forEach { $0.layoutEdit?.recoverInterruptedEditIfNeeded() }        // each controller's own files only
         envision.driverForDeveloper = driver
         listed.forEach { $0.driverForDeveloper = driver }
         // A Developer run that never finished (crash, kill) left the input path switched: put it back.

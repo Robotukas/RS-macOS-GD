@@ -70,12 +70,19 @@ struct LayoutDrawingView: View {
     var mapping: ListedMappingDrawing? = nil
     /// What is lit for a press (from the engine's mirror); nothing for a page without one.
     var press: PressLighting = .none
+    /// The window layout shared by every controller (`EditableLayout.viewColumns`); nil: this layout's own `viewColumns` (a drawing hosted
+    /// with no controller).
+    var windowColumns: [[ControlLayout.Side]]? = nil
 
     var body: some View {
         GeometryReader { geo in
             let focus = DevFocus.sides(overlay: overlay, layout: layout)
-            let columns = ViewTab.visibleColumns(tab: tab, editing: false, devRunning: overlay?.isRunning ?? false, devFocus: focus,
-                                                 guidedLearn: false, allColumns: layout.columns)
+            let present = Set(layout.presentSides)
+            let all = (windowColumns ?? layout.columns).map { $0.filter(present.contains) }.filter { !$0.isEmpty }
+            let tabbed = ViewTab.visibleColumns(tab: tab, editing: false, devRunning: overlay?.isRunning ?? false, devFocus: focus,
+                                                guidedLearn: false, allColumns: all)
+            // A tab whose view this layout has no picture for draws everything (the page resolves the saved tab before it gets here).
+            let columns = tabbed.flatMap { $0 }.allSatisfy(present.contains) ? tabbed : all
             Group {
                 if !focus.isEmpty {
                     HStack(alignment: .center, spacing: LayoutDrawingMath.spacing) {
@@ -111,17 +118,19 @@ struct LayoutDrawingView: View {
     }
 }
 
-/// The tabs above the drawing, as `ControllerView.viewTabPicker` makes them: All / Front / Back / Sides, disabled while a Developer run
+/// The tabs above the drawing, as `ControllerView.viewTabPicker` makes them: All / Top / Bottom / (Front / Back) / Sides, disabled while a Developer run
 /// chooses the views (the saved tab is untouched and comes back afterwards).
 struct LayoutTabPicker: View {
     /// `SwiftUI.Binding`: the app has a type of its own called Binding.
     let tab: SwiftUI.Binding<ViewTab>
     let runChoosesViews: Bool
+    /// The tabs to show (`ViewTab.tabs(for:)`): Front and Back only for a layout with those pictures.
+    var tabs: [ViewTab] = ViewTab.tabs(for: nil)
 
     var body: some View {
         let enabled = ViewTab.tabPickerEnabled(editing: false, devRunning: runChoosesViews, guidedLearn: false)
         Picker("Views", selection: tab) {
-            ForEach(ViewTab.allCases, id: \.self) { Text($0.title).tag($0) }
+            ForEach(tabs, id: \.self) { Text($0.title).tag($0) }
         }
         .pickerStyle(.segmented)
         .labelsHidden()

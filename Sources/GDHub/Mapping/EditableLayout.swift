@@ -31,6 +31,12 @@ final class EditableLayout: ObservableObject {
     let editor = LayoutEditor()
     /// This controller's layout files.
     let store: LayoutStore
+    /// The arrangement of the views in the window, shared by every controller (`WindowLayout`): moving a view changes it, not this
+    /// controller's own file, and shows at once on every controller's page.
+    let windowLayout: WindowLayout
+    /// The shared arrangement as it was when this edit session began, for Cancel.
+    private var arrangementBeforeEdit: [[ControlLayout.Side]]?
+    private var windowForward: AnyCancellable?
     /// Where the controller's event log gets what happened (the Envision passes its own).
     var log: (String) -> Void = { _ in }
     /// Called after every change of `layout` (the Envision refreshes its remap conflict from it).
@@ -53,8 +59,10 @@ final class EditableLayout: ObservableObject {
     private static let layoutLog = Logger(subsystem: GDHubID.subsystem, category: "layout")
     private var editorForward: AnyCancellable?
 
-    init(layout: ControlLayout?, store: LayoutStore) {
+    init(layout: ControlLayout?, store: LayoutStore, windowLayout: WindowLayout? = nil) {
         self.store = store
+        let windowLayout = windowLayout ?? WindowLayout.shared
+        self.windowLayout = windowLayout
         self.layout = layout
         self.zoneGeometry = ZoneGeometry.cache(for: layout)
         // The views that observe this object (the zone bars, the strip, the label layer) redraw for the editor state that changes what
@@ -68,7 +76,12 @@ final class EditableLayout: ObservableObject {
                    editor.$liveZones.map { Set($0.keys) }.removeDuplicates().map { _ in () })
             .dropFirst(5)
             .sink { [weak self] _ in self?.objectWillChange.send() }
+        // A move on another controller's page redraws this one's.
+        windowForward = windowLayout.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
     }
+
+    /// The columns of views this controller's page draws: the shared arrangement, with the views it has no picture for skipped.
+    var viewColumns: [[ControlLayout.Side]] { windowLayout.columns(for: layout) }
 
     private func scheduleLayoutAutosave() {
         autosaveWork?.cancel()
@@ -132,6 +145,8 @@ final class EditableLayout: ObservableObject {
     /// now (the Envision asks its `ModeGate` first).
     func begin() {
         layoutBeforeEdit = layout
+        arrangementBeforeEdit = windowLayout.arrangement
+        windowLayout.beginSession()
         if let layout { store.writePreEditSnapshot(layout) }
         editSessionBackedUp = false
         editor.endEditSession()
@@ -163,6 +178,9 @@ final class EditableLayout: ObservableObject {
         editor.isEditing = false
         autosaveWork?.cancel()
         if let l = layoutBeforeEdit { layout = l; store.save(l) }
+        // The shared arrangement is put back too, if this session changed it.
+        if let a = arrangementBeforeEdit { windowLayout.restore(a) }
+        arrangementBeforeEdit = nil
         store.clearPreEditSnapshot()
         editor.selection = []
         editor.zoom = 1
@@ -193,10 +211,9 @@ final class EditableLayout: ObservableObject {
         editor.selection = Set((layout?.controls ?? []).map(\.id))
     }
 
+    /// Moves a view one step in the window layout shared by every controller (not in this controller's file).
     func moveView(_ side: ControlLayout.Side, dx: Int, dy: Int) {
-        guard var l = layout else { return }
-        l.moveView(side, dx: dx, dy: dy)
-        layout = l
+        setViewColumns(ControlLayout.moving(side, dx: dx, dy: dy, in: viewColumns))
     }
 
     /// "Make even" under a view: both label spaces the same (`LabelSpace.even`), never less than the labels `need`. One undo
@@ -212,14 +229,22 @@ final class EditableLayout: ObservableObject {
         editor.closeUndoBurst()
     }
 
+    /// Sets the arrangement of the views for every controller. While editing it is one undo step of its own (Undo puts the arrangement
+    /// back); the views this controller has no picture for keep their places in the saved arrangement.
     func setViewColumns(_ cols: [[ControlLayout.Side]]) {
-        guard var l = layout else { return }
-        l.viewColumns = cols.map { $0.map(\.rawValue) }
-        layout = l
+        guard layout != nil, cols != viewColumns else { return }
+        let before = windowLayout.arrangement
+        if editor.isEditing, let l = layout {
+            editor.closeUndoBurst()
+            editor.recordUndo(l, arrangement: before)
+            editor.closeUndoBurst()
+        }
+        windowLayout.setColumns(cols)
     }
 
     /// Lock the layout: leave edit mode and persist it.
     func lock() {
+        arrangementBeforeEdit = nil
         editor.isEditing = false
         autosaveWork?.cancel()
         editor.selection = []

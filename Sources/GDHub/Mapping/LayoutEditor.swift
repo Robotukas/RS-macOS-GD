@@ -95,20 +95,27 @@ final class LayoutEditor: ObservableObject {
     /// The layouts before each edit, oldest first (labels and zones). While editing, the device pushes the layout it is
     /// about to replace when no burst is open; the burst closes when the autosave fires (or a discrete action ends), so one
     /// drag, or one align across two views, is one step. Undo sets `isUndoing`, so putting a layout back is not a step.
-    @Published private(set) var undoStack: [ControlLayout] = []
+    /// One undo step: the layout before the edit, and, for a change of the window layout shared by every controller (moving a view), the
+    /// arrangement before it (nil for a step that did not touch it: Undo then leaves the shared arrangement alone).
+    struct UndoStep {
+        var layout: ControlLayout
+        var arrangement: [[ControlLayout.Side]]?
+    }
+
+    @Published private(set) var undoStack: [UndoStep] = []
     private(set) var undoBurstOpen = false
     var isUndoing = false
     static let undoLimit = 200
 
-    func recordUndo(_ layout: ControlLayout) {
-        undoStack.append(layout)
+    func recordUndo(_ layout: ControlLayout, arrangement: [[ControlLayout.Side]]? = nil) {
+        undoStack.append(UndoStep(layout: layout, arrangement: arrangement))
         if undoStack.count > Self.undoLimit { undoStack.removeFirst(undoStack.count - Self.undoLimit) }
         undoBurstOpen = true
     }
 
     func closeUndoBurst() { undoBurstOpen = false }
 
-    func popUndo() -> ControlLayout? { undoStack.popLast() }
+    func popUndo() -> UndoStep? { undoStack.popLast() }
 
     func clearUndo() {
         if !undoStack.isEmpty { undoStack = [] }

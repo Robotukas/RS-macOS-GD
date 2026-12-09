@@ -7,7 +7,7 @@
       "controls" : [
         "g1"
       ],
-      "detail" : "G1 is on the front. Press it, let go, press it again, let go. The pad should send nothing for this key unless a mapping routes it.",
+      "detail" : "G1 is on the top. Press it, let go, press it again, let go. The pad should send nothing for this key unless a mapping routes it.",
       "id" : "g1",
       "kind" : "digital",
       "seconds" : 3,
@@ -17,7 +17,7 @@
       "controls" : [
         "g2"
       ],
-      "detail" : "G2 is on the front. Press it, let go, press it again, let go. The pad should send nothing for this key unless a mapping routes it.",
+      "detail" : "G2 is on the top. Press it, let go, press it again, let go. The pad should send nothing for this key unless a mapping routes it.",
       "id" : "g2",
       "kind" : "digital",
       "seconds" : 3,
@@ -27,7 +27,7 @@
       "controls" : [
         "g3"
       ],
-      "detail" : "G3 is on the front. Press it, let go, press it again, let go. The pad should send nothing for this key unless a mapping routes it.",
+      "detail" : "G3 is on the top. Press it, let go, press it again, let go. The pad should send nothing for this key unless a mapping routes it.",
       "id" : "g3",
       "kind" : "digital",
       "seconds" : 3,
@@ -37,7 +37,7 @@
       "controls" : [
         "g4"
       ],
-      "detail" : "G4 is on the front. Press it, let go, press it again, let go. The pad should send nothing for this key unless a mapping routes it.",
+      "detail" : "G4 is on the top. Press it, let go, press it again, let go. The pad should send nothing for this key unless a mapping routes it.",
       "id" : "g4",
       "kind" : "digital",
       "seconds" : 3,
@@ -47,7 +47,7 @@
       "controls" : [
         "g5"
       ],
-      "detail" : "G5 is on the front. Press it, let go, press it again, let go. The pad should send nothing for this key unless a mapping routes it.",
+      "detail" : "G5 is on the top. Press it, let go, press it again, let go. The pad should send nothing for this key unless a mapping routes it.",
       "id" : "g5",
       "kind" : "digital",
       "seconds" : 3,
@@ -57,7 +57,7 @@
       "controls" : [
         "profile"
       ],
-      "detail" : "Profile is on the front. Press it, let go, press it again, let go. The pad should send nothing for this key. Each press also switches the controller's own profile. Paddles and SAX keys left on Controller's profile change with it; remapped ones keep sending only your pick.",
+      "detail" : "Profile is on the top. Press it, let go, press it again, let go. The pad should send nothing for this key. Each press also switches the controller's own profile. Paddles and SAX keys left on Controller's profile change with it; remapped ones keep sending only your pick.",
       "id" : "profile",
       "kind" : "digital",
       "seconds" : 3,
@@ -67,7 +67,7 @@
       "controls" : [
         "start"
       ],
-      "detail" : "Start is on the front. Press it, let go, press it again, let go. The pad shows Start as the Guide button.",
+      "detail" : "Start is on the top. Press it, let go, press it again, let go. The pad shows Start as the Guide button.",
       "id" : "start",
       "kind" : "digital",
       "seconds" : 3,

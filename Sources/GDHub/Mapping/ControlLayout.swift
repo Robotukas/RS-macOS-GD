@@ -20,15 +20,26 @@ struct ControlLayout: Codable, Equatable {
         var back: ImageInfo
         var sideLeft: ImageInfo
         var sideRight: ImageInfo
+        /// The two optional edge pictures (`Side.frontEdge`, `Side.backEdge`): a layout may give them; the Envision's and the Omega's do
+        /// not. Left out of the file when nil, so a layout without them is written byte for byte as before.
+        var frontEdge: ImageInfo? = nil
+        var backEdge: ImageInfo? = nil
 
-        func info(for side: Side) -> ImageInfo {
+        /// The picture of a view, nil for an optional view this layout has no picture for.
+        func picture(for side: Side) -> ImageInfo? {
             switch side {
             case .front: return front
             case .back: return back
             case .sideLeft: return sideLeft
             case .sideRight: return sideRight
+            case .frontEdge: return frontEdge
+            case .backEdge: return backEdge
             }
         }
+
+        /// The size and file of a view's picture. A view the layout has no picture for gets an empty one (zero size): nothing draws such a
+        /// view (`ControlLayout.presentSides`), so the arithmetic of a view that is not drawn is never asked.
+        func info(for side: Side) -> ImageInfo { picture(for: side) ?? ImageInfo(file: "", width: 0, height: 0) }
     }
 
     enum Kind: String, Codable {
@@ -38,15 +49,27 @@ struct ControlLayout: Codable, Equatable {
         case light
     }
 
+    /// The views of a controller. The raw values are what files, ids and tabs store: `front` is the face seen from above and `back` the
+    /// underside with the paddles (the owner calls them Top and Bottom: `title`); `frontEdge` and `backEdge` are optional (a layout gives
+    /// them a picture or not).
     enum Side: String, Codable, CaseIterable {
         case front, back, sideLeft, sideRight
+        /// The edge with the triggers and bumpers (titled Front) and the edge facing the player (titled Back).
+        case frontEdge, backEdge
+
+        /// The four views every layout has pictures for.
+        static let required: [Side] = [.front, .back, .sideLeft, .sideRight]
+
+        var isOptional: Bool { self == .frontEdge || self == .backEdge }
 
         var title: String {
             switch self {
-            case .front: return "Front"
-            case .back: return "Back"
+            case .front: return "Top"
+            case .back: return "Bottom"
             case .sideLeft: return "Left side"
             case .sideRight: return "Right side"
+            case .frontEdge: return "Front"
+            case .backEdge: return "Back"
             }
         }
     }
@@ -131,21 +154,28 @@ struct ControlLayout: Codable, Equatable {
 
     static let defaultViewColumns: [[Side]] = [[.sideLeft], [.front], [.back], [.sideRight]]
 
+    /// The views this layout has a picture for, in the order of `Side.allCases`: the four required ones and the optional edge views whose
+    /// pictures it has.
+    var presentSides: [Side] { Side.allCases.filter { images.picture(for: $0) != nil } }
+
+    /// This layout's own arrangement of its views (the `viewColumns` field). Every controller's page draws the shared window layout
+    /// instead (`WindowLayout.columns(for:)`); this field stays in the file, untouched, for an older build.
     var columns: [[Side]] {
         guard let raw = viewColumns else { return Self.defaultViewColumns }
         let cols = raw.map { $0.compactMap(Side.init(rawValue:)) }.filter { !$0.isEmpty }
         // Every view must appear exactly once; otherwise fall back to the default.
         let all = cols.flatMap { $0 }
-        return Set(all).count == Side.allCases.count && all.count == Side.allCases.count ? cols : Self.defaultViewColumns
+        let present = presentSides
+        return Set(all) == Set(present) && all.count == present.count ? cols : Self.defaultViewColumns
     }
 
-    /// Move a view one step; crossing a column edge moves it into the neighbouring column (or a new one).
-    mutating func moveView(_ side: Side, dx: Int, dy: Int) {
+    /// Moves a view one step in an arrangement; crossing a column edge moves it into the neighbouring column (or a new one).
+    static func moving(_ side: Side, dx: Int, dy: Int, in columns: [[Side]]) -> [[Side]] {
         var cols = columns
-        guard let ci = cols.firstIndex(where: { $0.contains(side) }), let ri = cols[ci].firstIndex(of: side) else { return }
+        guard let ci = cols.firstIndex(where: { $0.contains(side) }), let ri = cols[ci].firstIndex(of: side) else { return columns }
         if dy != 0 {
             let target = ri + dy
-            guard cols[ci].indices.contains(target) else { return }
+            guard cols[ci].indices.contains(target) else { return columns }
             cols[ci].swapAt(ri, target)
         } else if dx != 0 {
             cols[ci].remove(at: ri)
@@ -155,7 +185,12 @@ struct ControlLayout: Codable, Equatable {
             else { cols[target].insert(side, at: min(ri, cols[target].count)) }
             cols.removeAll { $0.isEmpty }
         }
-        viewColumns = cols.map { $0.map(\.rawValue) }
+        return cols
+    }
+
+    /// Move a view one step in this layout's own arrangement (see `moving`).
+    mutating func moveView(_ side: Side, dx: Int, dy: Int) {
+        viewColumns = Self.moving(side, dx: dx, dy: dy, in: columns).map { $0.map(\.rawValue) }
     }
 
     /// Callout text size. Fixed: always `size` points. Scaled: `size` at the image's natural pixel

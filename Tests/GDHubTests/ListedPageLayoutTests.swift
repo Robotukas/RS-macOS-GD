@@ -257,7 +257,7 @@ final class ListedPageLayoutTests: XCTestCase {
 
     private func segmentedTabs(_ p: Placed) -> [NSSegmentedControl] {
         allSubviews(p.host).compactMap { $0 as? NSSegmentedControl }.filter { c in
-            (0..<c.segmentCount).map { c.label(forSegment: $0) } == ViewTab.allCases.map(\.title)
+            (0..<c.segmentCount).map { c.label(forSegment: $0) } == ViewTab.tabs(for: nil).map(\.title)
         }
     }
 

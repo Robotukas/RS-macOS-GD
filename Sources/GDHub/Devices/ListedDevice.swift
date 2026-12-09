@@ -61,10 +61,14 @@ final class ListedDevice: ObservableObject, Identifiable {
     /// How the session is made. nil = the real one; tests set it to give the session fakes for the raw tap and the USB watcher.
     var developerSessionFactory: (@MainActor (ListedDevice, DriverManager) -> DevSession)?
 
-    /// The device's drawing, when the app bundles one for it (`<id>-layout.json`, found by that name and nothing else), and one zone
-    /// geometry per control worked out once. Read-only: nothing on the page changes either of them.
-    let layout: ControlLayout?
-    let zoneGeometry: [String: ZoneGeometry]
+    /// The device's own layout while it may change (docs/plans/omega-plan.md, O7i-3): its saved layout file when it has one, else the drawing the
+    /// app bundles for it (`<id>-layout.json`, found by that name and nothing else); nil when there is no drawing. It reads and writes only this
+    /// controller's files (`devices/<id>/`), never the Envision's. Nothing on the page edits it yet.
+    let layoutEdit: EditableLayout?
+    /// The drawing the page draws, and one zone geometry per control worked out once: what `layoutEdit` holds now.
+    var layout: ControlLayout? { layoutEdit?.layout }
+    var zoneGeometry: [String: ZoneGeometry] { layoutEdit?.zoneGeometry ?? [:] }
+    private var layoutForward: AnyCancellable?
 
     /// The Developer input monitor (page panel and own window), when the description says what to read (`listen`); nil for a device
     /// whose page has none of its own to build. Nothing is opened until somebody shows it.
@@ -95,19 +99,30 @@ final class ListedDevice: ObservableObject, Identifiable {
     nonisolated var id: String { description.id }
     var displayName: String { description.displayName }
 
-    /// A listed device with the bundled drawing of its id, if there is one.
+    /// A listed device with the layout it saved, else the bundled drawing of its id, if there is one.
     convenience init(description: DeviceDescription) {
-        self.init(description: description, layout: ControlLayout.loadBundled(forDevice: description.id))
+        let store = LayoutStore(files: .device(description.id))
+        self.init(description: description, layout: store.load(), layoutStore: store)
     }
 
-    /// A listed device with the given drawing (nil: none; the page says so in words). Tests use this one.
+    /// A listed device with the given drawing (nil: none; the page says so in words). Tests use this one. `layoutStore` is where the device's
+    /// layout is saved (a test gives a folder of its own; nil: the data folder's `devices/<id>/`); `windowLayout` the arrangement of the views
+    /// shared by every controller.
     init(description: DeviceDescription, layout: ControlLayout?, monitorFactories: DevInputMonitor.Factories = .real,
-         mappingStores: ListedMappingStores? = nil) {
+         mappingStores: ListedMappingStores? = nil, layoutStore: LayoutStore? = nil, windowLayout: WindowLayout? = nil) {
         self.description = description
-        self.layout = layout
+        self.layoutEdit = layout.map {
+            EditableLayout(layout: $0, store: layoutStore ?? LayoutStore(files: .device(description.id)), windowLayout: windowLayout)
+        }
         self.mapping = description.allowsMapping ? layout.map { ListedMappingModel(description: description, layout: $0, stores: mappingStores) } : nil
-        self.zoneGeometry = ZoneGeometry.cache(for: layout)
         self.inputMonitor = DevInputMonitor(description: description, layout: layout, factories: monitorFactories)
+        // The page redraws for a change of the layout or of what the editor shows, and for a move of a view on any controller's page.
+        layoutForward = layoutEdit?.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
+        // What Mapping mode reads (its drawing's controls, the roles worked out from their labels) follows the layout.
+        layoutEdit?.onChange = { [weak self] in
+            guard let self, let current = self.layoutEdit?.layout else { return }
+            self.mapping?.adoptLayout(current)
+        }
         stripSub = self.mapping?.$mapping
             .map { $0.trackpadShifterZones.values.contains { $0.showOnScreen && !$0.isEmpty } }
             .removeDuplicates()

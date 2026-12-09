@@ -7,7 +7,8 @@ final class LayoutTests: XCTestCase {
         XCTAssertEqual(layout.controls.count, 31)
         XCTAssertEqual(Set(layout.controls.map(\.id)).count, 31, "control ids are unique")
         XCTAssertEqual(Set(layout.controls.map(\.order)).count, 31, "learn order has no duplicates")
-        XCTAssertEqual(layout.columns.flatMap { $0 }.count, ControlLayout.Side.allCases.count)
+        XCTAssertEqual(layout.columns.flatMap { $0 }.count, layout.presentSides.count)
+        XCTAssertEqual(layout.presentSides, ControlLayout.Side.required, "the bundled drawing has no edge pictures")
     }
 
     func testMoveViewBetweenAndWithinColumns() throws {

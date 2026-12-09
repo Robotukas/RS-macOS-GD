@@ -80,9 +80,9 @@ struct ControllerView: View {
                 GeometryReader { geo in
                     let focus = device.editor.isEditing ? [] : DevFocus.sides(overlay: dev, layout: layout)
                     let columns = ViewTab.visibleColumns(
-                        tab: ViewTab(rawValue: savedTab) ?? .all, editing: device.editor.isEditing,
+                        tab: ViewTab.resolved(savedTab, for: layout), editing: device.editor.isEditing,
                         devRunning: dev?.isRunning ?? false, devFocus: focus,
-                        guidedLearn: device.learn?.mode == .guided, allColumns: layout.columns)
+                        guidedLearn: device.learn?.mode == .guided, allColumns: device.layoutEdit.viewColumns)
                     let spacing: CGFloat = 16
                     // Title above each view, plus the sliders / arrows while the layout is being edited.
                     let titleHeight: CGFloat = 18 + (device.editor.isEditing ? 50 : 0)
@@ -178,16 +178,16 @@ extension ControllerView {
         return device.dev == nil ? all : all.filter { $0.value == .pressed }
     }
 
-    /// The tabs above the drawing: All / Front / Back / Sides. Disabled while something else decides the views (Edit layout
+    /// The tabs above the drawing: All / Top / Bottom / Front / Back / Sides (Front and Back only when the layout has those pictures). Disabled while something else decides the views (Edit layout
     /// and a guided Learn all show All, a Developer run shows its focus); the saved tab comes back afterwards.
     @ViewBuilder
     fileprivate func viewTabPicker(dev: DevOverlay?) -> some View {
         let guided = device.learn?.mode == .guided
         let editing = device.editor.isEditing
         let enabled = ViewTab.tabPickerEnabled(editing: editing, devRunning: dev?.isRunning ?? false, guidedLearn: guided)
-        let shown: ViewTab = (editing || guided) ? .all : (ViewTab(rawValue: savedTab) ?? .all)
+        let shown: ViewTab = (editing || guided) ? .all : ViewTab.resolved(savedTab, for: device.layout)
         Picker("Views", selection: SwiftUI.Binding<ViewTab>(get: { shown }, set: { savedTab = $0.rawValue })) {
-            ForEach(ViewTab.allCases, id: \.self) { Text($0.title).tag($0) }
+            ForEach(ViewTab.tabs(for: device.layout), id: \.self) { Text($0.title).tag($0) }
         }
         .pickerStyle(.segmented)
         .labelsHidden()

@@ -12,8 +12,10 @@ final class ViewTabTests: XCTestCase {
     }
 
     func testRawValuesAndTitles() {
-        XCTAssertEqual(ViewTab.allCases.map(\.rawValue), ["all", "front", "back", "sides"])
-        XCTAssertEqual(ViewTab.allCases.map(\.title), ["All", "Front", "Back", "Sides"])
+        XCTAssertEqual(ViewTab.allCases.map(\.rawValue), ["all", "front", "back", "frontEdge", "backEdge", "sides"],
+                       "the stored raw values of the old tabs are unchanged")
+        XCTAssertEqual(ViewTab.allCases.map(\.title), ["All", "Top", "Bottom", "Front", "Back", "Sides"])
+        XCTAssertEqual(ViewTab.tabs(for: nil).map(\.title), ["All", "Top", "Bottom", "Sides"], "no edge pictures, no edge tabs")
         XCTAssertEqual(ViewTab(rawValue: "sides"), .sides)
         XCTAssertNil(ViewTab(rawValue: "left"))
     }
@@ -73,11 +75,11 @@ final class ViewTabTests: XCTestCase {
 
     func testEveryTabShowsOnlyViewsOfTheLayout() throws {
         let layout = try XCTUnwrap(ControlLayout.loadFromBundle())
-        for tab in ViewTab.allCases {
+        for tab in ViewTab.tabs(for: layout) {
             let shown = Set(columns(tab, allColumns: layout.columns).flatMap { $0 })
             XCTAssertFalse(shown.isEmpty)
-            XCTAssertTrue(shown.isSubset(of: Set(Side.allCases)))
+            XCTAssertTrue(shown.isSubset(of: Set(layout.presentSides)))
         }
-        XCTAssertEqual(Set(columns(.all, allColumns: layout.columns).flatMap { $0 }), Set(Side.allCases))
+        XCTAssertEqual(Set(columns(.all, allColumns: layout.columns).flatMap { $0 }), Set(layout.presentSides))
     }
 }
