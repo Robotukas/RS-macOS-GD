@@ -8,7 +8,7 @@ import SwiftUI
 /// The items of the Developer menu, in the order they stand in.
 enum DeveloperMenuItem: String, CaseIterable {
     case developerMode
-    /// O7i-3 (not built yet): Edit layout for every controller. Its place is here, between Developer mode and Learn all.
+    /// Edit layout, for every controller that has a drawing (O7i-3). Its place is here, between Developer mode and Learn all.
     case editLayout
     case learnAll
     case relearn
@@ -151,17 +151,18 @@ extension EnvisionProDevice: DeveloperMenuHosting {
 // MARK: A listed controller
 
 extension ListedDevice: DeveloperMenuHosting {
-    /// Developer mode, Hold a test key; Learn all and Re-learn only for a controller that has keys to learn (and a Mapping mode to learn them in); the input
-    /// monitor's two items only for one that has a monitor. Edit layout comes with O7i-3.
+    /// Developer mode, Hold a test key; Edit layout only for a controller that has a drawing; Learn all and Re-learn only for a controller that has keys to
+    /// learn (and a Mapping mode to learn them in); the input monitor's two items only for one that has a monitor.
     var developerMenuItems: Set<DeveloperMenuItem> {
         var items: Set<DeveloperMenuItem> = [.developerMode, .holdTestKey]
+        if layoutEdit != nil { items.insert(.editLayout) }
         if let mapping, mapping.hasLearnTools { items.formUnion([.learnAll, .relearn]) }
         if inputMonitor != nil { items.formUnion([.inputMonitor, .inputMonitorWindow]) }
         return items
     }
 
     var developerModeOn: Bool { dev != nil }
-    var canBeginDeveloperMode: Bool { dev == nil && driverForDeveloper != nil }
+    var canBeginDeveloperMode: Bool { dev == nil && !isEditingLayout && driverForDeveloper != nil }
     func setDeveloperMode(_ on: Bool) {
         if on { _ = beginDeveloper() } else { endDeveloper() }
     }

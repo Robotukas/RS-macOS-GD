@@ -187,6 +187,33 @@ final class EnvisionEditViewsHostedTests: XCTestCase {
         XCTAssertTrue(ids.contains("viewTabs"))
     }
 
+    // MARK: O7i-3 S4: the edit bar at the top
+
+    func testTheEditBarIsAtTheTopOfThePageInEditLayoutAndNothingElseMoved() throws {
+        let d = try makeDevice()
+        let h = host(d)
+        let plainIDs = identifiers(in: h)
+        XCTAssertFalse(plainIDs.contains("Done (lock layout)") || plainIDs.contains("Cancel") && plainIDs.contains("zones.switch"), "no edit bar on the plain page")
+        d.beginEditingLayout()
+        d.editor.switchTarget(.zones)
+        settle(h)
+        let f = HostedAccessibility.frames(in: h)
+        let done = try XCTUnwrap(f["Done (lock layout)"]), cancel = try XCTUnwrap(f["Cancel"])
+        let tabs = try XCTUnwrap(f["viewTabs"]), sliders = try XCTUnwrap(f["gutters.left.front"])
+        let rows = try XCTUnwrap(f["zones.addLineV"]), font = try XCTUnwrap(f["Fixed size"])
+        XCTAssertGreaterThan(done.minY, tabs.maxY - 1, "Done is above the view tabs: the top of the page; \(done) \(tabs)")
+        XCTAssertEqual(done.midY, cancel.midY, accuracy: 4)
+        XCTAssertLessThan(done.minX, cancel.minX)
+        XCTAssertGreaterThan(done.minY, sliders.maxY, "and above the drawing")
+        XCTAssertLessThan(rows.maxY, sliders.minY + 1, "the Zones rows stay under the drawing, where they were: \(rows) \(sliders)")
+        XCTAssertLessThan(font.maxY, sliders.minY + 1, "and so does the label font")
+        d.cancelEditingLayout()
+        settle(h)
+        let after = identifiers(in: h)
+        XCTAssertFalse(after.contains("zones.switch"))
+        XCTAssertEqual(after, plainIDs, "back to the plain page")
+    }
+
     // MARK: O7i-3 S3: Top and Bottom, and the shared window layout
 
     private func segmentLabels(in host: NSView) -> [[String]] {

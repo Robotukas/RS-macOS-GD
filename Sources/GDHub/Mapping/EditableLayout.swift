@@ -165,12 +165,23 @@ final class EditableLayout: ObservableObject {
 
     func restore(from url: URL) {
         guard let l = store.load(from: url) else { return }
+        adopt(restored: l)
+        log("layout restored from \(url.lastPathComponent)")
+    }
+
+    /// "Restore layout from backup ▸ Built-in layout" of a controller that is not the Envision: the drawing the app bundles for it, saved as its layout.
+    func restoreBuiltIn() {
+        guard let l = store.loadFromBundle() else { return }
+        adopt(restored: l)
+        log("layout restored to the built-in drawing")
+    }
+
+    private func adopt(restored l: ControlLayout) {
         editor.isEditing = false
         editor.selection = []
         editor.endEditSession()
         layout = l
         store.save(l)
-        log("layout restored from \(url.lastPathComponent)")
     }
 
     /// Leave edit mode and throw away everything changed since it was entered.

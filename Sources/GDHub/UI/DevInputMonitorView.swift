@@ -336,7 +336,7 @@ struct ListedDeveloperCommands: View {
         if let mapping = device.mapping {
             WithMapping(device: device, mapping: mapping)
         } else {
-            DeveloperMenuItems(host: device) { item in ListedMonitorItem(device: device, item: item) }
+            ListedMenuItems(device: device)
         }
     }
 
@@ -345,7 +345,18 @@ struct ListedDeveloperCommands: View {
         @ObservedObject var mapping: ListedMappingModel
 
         var body: some View {
-            DeveloperMenuItems(host: device) { item in ListedMonitorItem(device: device, item: item) }
+            ListedMenuItems(device: device)
+        }
+    }
+}
+
+/// The Developer menu's items of a listed controller: Edit layout is the layout's (`ListedEditLayoutItem`), the two input monitor items the monitor's.
+private struct ListedMenuItems: View {
+    @ObservedObject var device: ListedDevice
+
+    var body: some View {
+        DeveloperMenuItems(host: device) { item in
+            if item == .editLayout { ListedEditLayoutItem(device: device) } else { ListedMonitorItem(device: device, item: item) }
         }
     }
 }

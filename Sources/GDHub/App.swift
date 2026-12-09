@@ -435,7 +435,10 @@ struct GDHubApp: App {
         .defaultSize(width: 1200, height: 860)
         .commands {
             // The app has no editable text field, so ⌘Z is free to undo layout edits (enabled only while editing).
-            CommandGroup(replacing: .undoRedo) { UndoCommand(device: model.envision, editor: model.envision.editor) }
+            // It acts on the controller selected (the Envision's edit can stay open while another page is shown: ⌘Z never undoes it from there).
+            CommandGroup(replacing: .undoRedo) {
+                if let listedDevice = selectedListed { UndoCommand(host: listedDevice) } else { UndoCommand(host: model.envision) }
+            }
             // GDHub ▸ Developer: a tick, off at first.
             CommandGroup(after: .appInfo) {
                 Divider()
@@ -443,9 +446,9 @@ struct GDHubApp: App {
                     .accessibilityIdentifier("app.developer")
                 Divider()
             }
-            // Controller, then (only while Developer is ticked) Developer, Driver and Layout. While a listed device is selected, the
-            // menus that act on the Envision (Controller, Layout) are hidden, not greyed; the Envision keeps its state. The Developer menu acts
-            // on the controller selected, whichever it is (O7i).
+            // Controller, then (only while Developer is ticked) Developer, Driver and Layout. While a listed device is selected, the Controller menu
+            // (it acts on the Envision) is hidden, not greyed; the Envision keeps its state. The Developer and Layout menus act on the controller
+            // selected, whichever it is (O7i, O7i-3); the Layout menu is not there for a controller with no drawing.
             let envisionSelected = DeviceSelection.resolved(selectedDevice, listed: model.listed.map(\.id)) == DeviceRegistry.envisionID
             if envisionSelected {
                 CommandMenu("Controller") { ControllerCommands(control: model.controllerStatus) }
@@ -454,13 +457,16 @@ struct GDHubApp: App {
                 if envisionSelected {
                     CommandMenu("Developer") { DeveloperCommands(device: model.envision) }
                 }
-                CommandMenu("Driver") { DriverCommands(driver: model.driver, device: model.envision, keys: model.controllerStatus) }
-                if envisionSelected {
-                    CommandMenu("Layout") { LayoutCommands(device: model.envision, editor: model.envision.editor) }
-                }
                 // A listed controller: the same Developer menu, acting on it (O7i).
                 if let listedDevice = selectedListed {
                     CommandMenu("Developer") { ListedDeveloperCommands(device: listedDevice) }
+                }
+                CommandMenu("Driver") { DriverCommands(driver: model.driver, device: model.envision, keys: model.controllerStatus) }
+                if envisionSelected, LayoutMenu.isShown(developer: developer, host: model.envision) {
+                    CommandMenu("Layout") { LayoutCommands(host: model.envision) }
+                }
+                if let listedDevice = selectedListed, LayoutMenu.isShown(developer: developer, host: listedDevice) {
+                    CommandMenu("Layout") { LayoutCommands(host: listedDevice) }
                 }
             }
         }
@@ -485,16 +491,17 @@ struct RootView: View {
     @AppStorage(DeviceSelection.key) private var selectedDevice = DeviceRegistry.envisionID
     var body: some View {
         content
-            // Unticking GDHub ▸ Developer also ends Developer mode, Edit layout and Re-learn, if one is on.
+            // Unticking GDHub ▸ Developer also ends Developer mode, Edit layout and Re-learn, if one is on (on every controller).
             .onChange(of: developer) { _, on in
                 if !on {
                     model.envision.endDeveloperTools()
-                    model.listed.forEach { $0.endDeveloper(); $0.mapping?.endLearnTools() }
+                    model.listed.forEach { $0.endDeveloper(); $0.endEditingLayout(); $0.mapping?.endLearnTools() }
                 }
             }
-            // Leaving a listed controller's page ends its Developer mode (as unticking does); the Envision's mode is not touched.
+            // Leaving a listed controller's page ends its Developer mode and its Edit layout (the layout is kept, as Done does; as unticking
+            // does); the Envision's mode is not touched.
             .onChange(of: resolvedSelection) { _, now in
-                model.listed.filter { $0.id != now }.forEach { $0.endDeveloper() }
+                model.listed.filter { $0.id != now }.forEach { $0.endDeveloper(); $0.endEditingLayout() }
             }
     }
 
@@ -590,68 +597,6 @@ private struct EnvisionProScreen: View {
     }
 }
 
-/// Menu-bar commands for the layout editor; a view so the items follow edit-mode state.
-struct LayoutCommands: View {
-    @ObservedObject var device: EnvisionProDevice
-    @ObservedObject var editor: LayoutEditor
-
-    var body: some View {
-        Button(editor.isEditing ? "Done (lock layout)" : "Edit layout") {
-            if editor.isEditing { device.lockLayout() } else { device.beginEditingLayout() }
-        }
-        .keyboardShortcut("e", modifiers: [.command, .shift])
-        .disabled(!editor.isEditing && !device.modeGate.canBeginEditing)
-        Button("Cancel editing") { device.cancelEditingLayout() }
-            .keyboardShortcut(".", modifiers: [.command, .shift])
-            .disabled(!editor.isEditing)
-        Menu("Restore layout from backup") {
-            let backups = ControlLayout.restorableBackups(limit: 15)
-            if backups.isEmpty { Text("No backups yet") }
-            ForEach(backups, id: \.self) { url in
-                Button(url.deletingPathExtension().lastPathComponent) { device.restoreLayout(from: url) }
-            }
-        }
-        Divider()
-        Button("Select all labels") { device.selectAllLabels() }
-            .keyboardShortcut("a", modifiers: [.command, .option])
-            .disabled(!editor.isEditing)
-        Button("Deselect all") { editor.selection = [] }
-            .keyboardShortcut("d", modifiers: [.command, .option])
-            .disabled(!editor.isEditing || editor.selection.isEmpty)
-        Divider()
-        ForEach(LayoutEditor.AlignAction.allCases, id: \.self) { action in
-            // With Zones showing these align the selected zones; otherwise the selected labels.
-            Button("Align: \(action.title)") { device.performAlign(action) }
-                .keyboardShortcut(action.shortcutKey, modifiers: [.command, .option])
-                .disabled(!device.canPerformAlign(action))
-        }
-        Divider()
-        // Zones: keys are menu commands (the app has no focus target for them); each is enabled only when it does something.
-        Button("Remove point") { device.removeSelectedPoint() }
-            .keyboardShortcut(.delete, modifiers: [])
-            .disabled(!device.canRemoveSelectedPoint)
-        Button("Close outline") { device.closeRedraw() }
-            .keyboardShortcut(.return, modifiers: [])
-            .disabled(!device.canCloseRedraw)
-        Button("Cancel outline") { device.cancelRedraw() }
-            .keyboardShortcut(.escape, modifiers: [])
-            .disabled(!device.isEditingZones || editor.redraw == nil)
-    }
-}
-
-/// Edit > Undo (⌘Z): puts the layout back as it was before the last step, labels and zones. Enabled only while editing with
-/// something to undo.
-struct UndoCommand: View {
-    @ObservedObject var device: EnvisionProDevice
-    @ObservedObject var editor: LayoutEditor
-
-    var body: some View {
-        Button("Undo") { device.undoEdit() }
-            .keyboardShortcut("z", modifiers: .command)
-            .disabled(!editor.isEditing || editor.undoStack.isEmpty)
-    }
-}
-
 /// Controller menu: battery readout, the profile line, "Let GDHub run the controller", "Turn off after ▸" and giving the controller back.
 struct ControllerCommands: View {
     @ObservedObject var control: ControllerStatusModel
@@ -715,9 +660,7 @@ struct DeveloperCommands: View {
             case .editLayout:
                 Toggle("Edit layout", isOn: SwiftUI.Binding(
                     get: { device.editor.isEditing },
-                    set: { on in
-                        if on { device.beginEditingLayout() } else { device.lockLayout() }
-                    }))
+                    set: { on in device.setEditingLayout(on) }))
                     .disabled(!device.editor.isEditing && !gate.canBeginEditing)
                     .accessibilityIdentifier(item.accessibilityID)
             case .inputMonitor:

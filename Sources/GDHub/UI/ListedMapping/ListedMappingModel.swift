@@ -205,17 +205,27 @@ final class ListedMappingModel: ObservableObject {
 
     /// The mode switch is offered (hidden, not greyed, where it would do nothing): the controller's mapping is GDHub's to decide, this copy owns
     /// the engine, and nothing else is open on the page.
-    var canBeginRemapping: Bool { description.allowsMapping && !displayOnly && !developerOn && !isEditingProfiles }
+    var canBeginRemapping: Bool { description.allowsMapping && !displayOnly && !developerOn && !isEditingProfiles && !layoutEditingOn }
     var mappingSwitchShown: Bool { isRemapping || canBeginRemapping }
-    var canBeginProfiles: Bool { description.allowsMapping && !displayOnly && !developerOn && !isEditingProfiles }
+    var canBeginProfiles: Bool { description.allowsMapping && !displayOnly && !developerOn && !isEditingProfiles && !layoutEditingOn }
 
     /// Something is open that must not have its profile switched under it: the engine switches nothing while it is set
     /// (`EngineControllerRemote.setEditing`).
-    var editingLevel: Bool { isRemapping || isEditingProfiles || developerOn }
+    var editingLevel: Bool { isRemapping || isEditingProfiles || developerOn || layoutEditingOn }
 
     func developerChanged(on: Bool) {
         developerOn = on
         if on { endRemapping(); endProfiles() }
+        objectWillChange.send()
+    }
+
+    /// Edit layout is on for this controller's drawing (O7i-3): the page's top row is its bar, and Mapping, Profiles, Learn all and Re-learn (which
+    /// begin Mapping) cannot start until it is over. The device only starts it when none of them is on (`ListedDevice.modeGate`), so nothing has to end here.
+    private(set) var layoutEditingOn = false
+
+    func layoutEditingChanged(on: Bool) {
+        guard on != layoutEditingOn else { return }
+        layoutEditingOn = on
         objectWillChange.send()
     }
 

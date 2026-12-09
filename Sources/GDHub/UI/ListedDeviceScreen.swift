@@ -36,6 +36,8 @@ struct ListedDeviceScreen: View {
             // The device's drawing when it has one; otherwise, during a listening run, the step's words take its place, else the plain status text.
             areaOfTheDrawing
                 .frame(minHeight: developer && device.dev != nil ? 140 : 0, maxHeight: .infinity, alignment: .topLeading)
+            // The label check line of Edit layout → Zones (which zones are too close), as under the Envision's drawing.
+            if developer, let edit = device.layoutEdit, edit.isEditingZones { ZoneOverlapLine(edit: edit) }
             if developer, let dev = device.dev, dev.finishedWithResults || !dev.rows.isEmpty {
                 DevResultTable(session: dev)
                     .layoutPriority(1)
@@ -155,32 +157,66 @@ private struct ListedDrawingArea: View {
         DevObserved(session: developer ? device.dev : nil) { stepOverlay in
             // The monitor's orange on top of a step's purple; with nothing lit the overlay is the step's alone (or nil).
             let overlay = Self.overlay(stepOverlay, lit: developer ? lights.lit : [:])
+            let edit = device.layoutEdit
+            let editing = edit?.editor.isEditing ?? false
             VStack(spacing: 6) {
-                ZStack {
-                    LayoutTabPicker(tab: SwiftUI.Binding<ViewTab>(get: { ViewTab.resolved(savedTab, for: layout) },
-                                                                   set: { savedTab = $0.rawValue }),
-                                    runChoosesViews: overlay?.isRunning ?? false, tabs: ViewTab.tabs(for: layout))
-                    HStack {
-                        if let model { ListedMappingToolbar(model: model, profiles: model.profileScreens) }
-                        Spacer(minLength: 0)
-                        if developer, device.dev == nil {
-                            Button("Developer") { device.beginDeveloper() }
-                                .help("Developer mode for this controller: the template picker and the run panel")
-                                .accessibilityIdentifier("listed.developer")
+                if editing, let edit {
+                    // Edit layout: its bar is the page's top row, with the way out (Done, Cancel) first. The picture tabs wait (every view is
+                    // shown), and the profile chip, the Mapping switch and the Developer button are hidden until it is over.
+                    ListedEditBars(edit: edit, editor: edit.editor)
+                } else {
+                    ZStack {
+                        LayoutTabPicker(tab: SwiftUI.Binding<ViewTab>(get: { ViewTab.resolved(savedTab, for: layout) },
+                                                                       set: { savedTab = $0.rawValue }),
+                                        runChoosesViews: overlay?.isRunning ?? false, tabs: ViewTab.tabs(for: layout))
+                        HStack {
+                            if let model { ListedMappingToolbar(model: model, profiles: model.profileScreens) }
+                            Spacer(minLength: 0)
+                            if developer, device.dev == nil {
+                                Button("Developer") { device.beginDeveloper() }
+                                    .help("Developer mode for this controller: the template picker and the run panel")
+                                    .accessibilityIdentifier("listed.developer")
+                            }
                         }
+                        .padding(.horizontal, 20)
                     }
-                    .padding(.horizontal, 20)
                 }
-                if let model { ListedMappingHint(model: model) }
+                if let model, !editing { ListedMappingHint(model: model) }
+                // Controls that are not on the drawing yet: dragged onto a view in Edit layout → Zones, clicked for their menu in Mapping.
+                if let edit, ZoneListModel.stripShown(
+                    unplacedCount: ZoneListModel.stripCount(buttons: edit.unplacedControls.count, lights: edit.unplacedLights.count,
+                                                            editingZones: edit.isEditingZones),
+                    editingZones: edit.isEditingZones, remapping: model?.isRemapping ?? false) {
+                    ZoneListStrip(edit: edit, editor: edit.editor, presenter: menuPresenter) { c, point in
+                        guard let model else { return }
+                        if model.isRelearning { model.relearnClick(c.id) } else { menuPresenter.presentFromStrip(controlID: c.id, at: point, device: model) }
+                    }
+                }
                 if let model {
                     ListedMappedDrawing(model: model, presenter: menuPresenter, layout: layout, zoneGeometry: device.zoneGeometry, overlay: overlay,
                                         tab: ViewTab.resolved(savedTab, for: layout), press: device.pressLights, developerRun: developer && device.dev != nil,
-                                        windowColumns: device.layoutEdit?.viewColumns)
+                                        windowColumns: edit?.viewColumns, edit: edit)
                 } else {
                     LayoutDrawingView(layout: layout, zoneGeometry: device.zoneGeometry, overlay: overlay, tab: ViewTab.resolved(savedTab, for: layout),
-                                      windowColumns: device.layoutEdit?.viewColumns)
+                                      windowColumns: edit?.viewColumns, edit: edit)
                 }
             }
+        }
+    }
+}
+
+/// The tools of Edit layout at the top of a listed controller's page (mockup G): the edit bar first, so the way out is the first thing (Done, Cancel),
+/// then with Zones showing the two Zones rows, then the label font. They are the Envision's own (`LayoutEditBar`, `LayoutZonesRows`, `FontToolbar`),
+/// which read and write only the `EditableLayout` they are given.
+struct ListedEditBars: View {
+    @ObservedObject var edit: EditableLayout
+    @ObservedObject var editor: LayoutEditor
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            LayoutEditBar(edit: edit, editor: editor)
+            if editor.editTarget == .zones { LayoutZonesRows(edit: edit, editor: editor) }
+            FontToolbar(edit: edit).padding(.horizontal)
         }
     }
 }
@@ -204,6 +240,8 @@ private struct ListedMappedDrawing: View {
     let developerRun: Bool
     /// The window layout shared by every controller (`EditableLayout.viewColumns`).
     let windowColumns: [[ControlLayout.Side]]?
+    /// The controller's layout while it can be edited (Edit layout).
+    var edit: EditableLayout? = nil
 
     var body: some View {
         LayoutDrawingView(layout: layout, zoneGeometry: zoneGeometry, overlay: overlay, tab: tab,
@@ -211,6 +249,6 @@ private struct ListedMappedDrawing: View {
                                                         selected: model.remapMenuControl, layer: model.displayedLayer),
                           press: press.lighting(mapping: model.lightingMapping, controls: layout.controls, developerRun: developerRun,
                                                 touch: model.description.touchLayout, names: model.names),
-                          windowColumns: windowColumns)
+                          windowColumns: windowColumns, edit: edit)
     }
 }

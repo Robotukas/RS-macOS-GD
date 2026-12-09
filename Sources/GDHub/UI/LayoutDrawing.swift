@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 // The read-only drawing of a device from its bundled layout (the page of a listed device). It is built from the Envision page's own
 // pure parts, used as they are: `ViewTab` and `ViewTab.visibleColumns` (the tabs and the views a Developer step focuses),
@@ -35,8 +36,15 @@ enum LayoutDrawingMath {
         return layout.images.info(for: side).height * (1 + r.top + r.bottom)
     }
 
-    /// One scale for every view of the grid: the largest that fits `size` (the Envision's arithmetic, `ControllerView.body`).
-    static func gridScale(layout: ControlLayout, columns: [[ControlLayout.Side]], size: CGSize) -> CGFloat {
+    /// The extra height under each view's caption while Edit layout is on: the space sliders, the arrows and Make even (the Envision's 50).
+    static let editChromeHeight: CGFloat = 50
+    /// The room round the arrangement inside the zooming scroll view of Edit layout.
+    static let zoomPadding: CGFloat = 8
+
+    /// One scale for every view of the grid: the largest that fits `size` (the Envision's arithmetic, `ControllerView.body`). `titleHeight` is
+    /// what sits above and below each picture besides the picture: the caption, and in Edit layout the sliders and arrows as well.
+    static func gridScale(layout: ControlLayout, columns: [[ControlLayout.Side]], size: CGSize,
+                          titleHeight: CGFloat = LayoutDrawingMath.titleHeight) -> CGFloat {
         guard !columns.isEmpty else { return 1 }
         let colWidths = columns.map { col in col.map { layout.framedWidth(for: $0) }.max() ?? 1 }
         let totalWidth = max(colWidths.reduce(0, +), 1)
@@ -46,6 +54,20 @@ enum LayoutDrawingMath {
         let availWidth = max(size.width - spacing * CGFloat(columns.count - 1), 1)
         let availHeight = max(size.height - CGFloat(maxRows) * titleHeight - spacing * CGFloat(maxRows - 1), 1)
         return min(availWidth / totalWidth, availHeight / totalHeight)
+    }
+
+    /// The size of the zooming scroll view's content in Edit layout (the Envision's arithmetic, `ControllerView.body`): the arrangement at `scale`
+    /// with its captions and gaps and the padding, never smaller than what is on show (`viewport`).
+    static func zoomContentSize(layout: ControlLayout, columns: [[ControlLayout.Side]], scale: CGFloat, titleHeight: CGFloat,
+                                viewport: CGSize) -> CGSize {
+        let colWidths = columns.map { col in col.map { layout.framedWidth(for: $0) }.max() ?? 1 }
+        let totalWidth = colWidths.reduce(0, +)
+        let colHeights = columns.map { col in col.reduce(0.0) { $0 + framedHeight(layout, $1) } }
+        let totalHeight = colHeights.max() ?? 1
+        let maxRows = columns.map(\.count).max() ?? 1
+        return CGSize(
+            width: max(totalWidth * scale + spacing * CGFloat(max(columns.count - 1, 0)) + zoomPadding * 2, viewport.width),
+            height: max(totalHeight * scale + CGFloat(maxRows) * titleHeight + spacing * CGFloat(max(maxRows - 1, 0)) + zoomPadding * 2, viewport.height))
     }
 
     /// The scale of one focused view (`focusedViews`): one view fills the area up to the cap, two share the width 62 / 38.
@@ -73,13 +95,26 @@ struct LayoutDrawingView: View {
     /// The window layout shared by every controller (`EditableLayout.viewColumns`); nil: this layout's own `viewColumns` (a drawing hosted
     /// with no controller).
     var windowColumns: [[ControlLayout.Side]]? = nil
+    /// This controller's layout while it can be edited (Edit layout, docs/plans/omega-plan.md O7i-3), nil for a drawing hosted with none: nil draws
+    /// exactly what it always did. With one, the drawing follows its editor: while Edit layout is on every view is shown (the tab waits), in a
+    /// zooming scroll view, each view with its space sliders and arrows, its labels and zones editable.
+    var edit: EditableLayout? = nil
 
     var body: some View {
+        if let edit {
+            EditObserved(edit) { content(edit: edit) }
+        } else {
+            content(edit: nil)
+        }
+    }
+
+    private func content(edit: EditableLayout?) -> some View {
         GeometryReader { geo in
-            let focus = DevFocus.sides(overlay: overlay, layout: layout)
+            let editing = edit?.editor.isEditing ?? false
+            let focus = editing ? [] : DevFocus.sides(overlay: overlay, layout: layout)
             let present = Set(layout.presentSides)
             let all = (windowColumns ?? layout.columns).map { $0.filter(present.contains) }.filter { !$0.isEmpty }
-            let tabbed = ViewTab.visibleColumns(tab: tab, editing: false, devRunning: overlay?.isRunning ?? false, devFocus: focus,
+            let tabbed = ViewTab.visibleColumns(tab: tab, editing: editing, devRunning: overlay?.isRunning ?? false, devFocus: focus,
                                                 guidedLearn: false, allColumns: all)
             // A tab whose view this layout has no picture for draws everything (the page resolves the saved tab before it gets here).
             let columns = tabbed.flatMap { $0 }.allSatisfy(present.contains) ? tabbed : all
@@ -88,21 +123,35 @@ struct LayoutDrawingView: View {
                     HStack(alignment: .center, spacing: LayoutDrawingMath.spacing) {
                         ForEach(Array(focus.enumerated()), id: \.element) { i, side in
                             let scale = LayoutDrawingMath.focusScale(layout: layout, sides: focus, index: i, size: geo.size)
-                            sideView(side, scale: scale)
+                            sideView(side, scale: scale, titleHeight: LayoutDrawingMath.titleHeight, edit: edit)
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .transition(.opacity)
                 } else {
-                    let scale = LayoutDrawingMath.gridScale(layout: layout, columns: columns, size: geo.size)
-                    HStack(alignment: .bottom, spacing: LayoutDrawingMath.spacing) {
+                    // Under each view's caption Edit layout has the sliders and the arrows (the Envision's 18 + 50).
+                    let titleHeight = LayoutDrawingMath.titleHeight + (editing ? LayoutDrawingMath.editChromeHeight : 0)
+                    let zoom = editing ? CGFloat(edit?.editor.zoom ?? 1) : 1
+                    let scale = LayoutDrawingMath.gridScale(layout: layout, columns: columns, size: geo.size, titleHeight: titleHeight) * zoom
+                    let grid = HStack(alignment: .bottom, spacing: LayoutDrawingMath.spacing) {
                         ForEach(0..<columns.count, id: \.self) { ci in
                             VStack(spacing: LayoutDrawingMath.spacing) {
-                                ForEach(columns[ci], id: \.self) { side in sideView(side, scale: scale) }
+                                ForEach(columns[ci], id: \.self) { side in sideView(side, scale: scale, titleHeight: titleHeight, edit: edit) }
                             }
                         }
                     }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    if editing, let edit {
+                        // Editing: the grid lives in a scroll view that zooms toward the pointer on mouse wheel (the Envision's). The labels
+                        // report their frames in "grid", so Align works across views.
+                        let contentSize = LayoutDrawingMath.zoomContentSize(layout: layout, columns: columns, scale: scale, titleHeight: titleHeight,
+                                                                            viewport: geo.size)
+                        ZoomScrollView(editor: edit.editor, contentSize: contentSize,
+                                       content: grid.coordinateSpace(name: "grid").padding(LayoutDrawingMath.zoomPadding)
+                                        .frame(width: contentSize.width, height: contentSize.height, alignment: .center))
+                            .frame(width: geo.size.width, height: geo.size.height)
+                    } else {
+                        grid.frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
                 }
             }
             .animation(.easeInOut(duration: 0.2), value: focus)
@@ -111,10 +160,10 @@ struct LayoutDrawingView: View {
         .accessibilityIdentifier("listed.drawing")
     }
 
-    private func sideView(_ side: ControlLayout.Side, scale: CGFloat) -> some View {
-        LayoutSideView(layout: layout, side: side, zoneGeometry: zoneGeometry, overlay: overlay, mapping: mapping, press: press)
+    private func sideView(_ side: ControlLayout.Side, scale: CGFloat, titleHeight: CGFloat, edit: EditableLayout?) -> some View {
+        LayoutSideView(layout: layout, side: side, zoneGeometry: zoneGeometry, overlay: overlay, mapping: mapping, press: press, edit: edit)
             .frame(width: layout.framedWidth(for: side) * scale,
-                   height: CGFloat(LayoutDrawingMath.framedHeight(layout, side)) * scale + LayoutDrawingMath.titleHeight)
+                   height: CGFloat(LayoutDrawingMath.framedHeight(layout, side)) * scale + titleHeight)
     }
 }
 
@@ -149,8 +198,21 @@ struct LayoutSideView: View {
     let overlay: DevOverlay?
     var mapping: ListedMappingDrawing? = nil
     var press: PressLighting = .none
+    /// The controller's layout while it can be edited (nil: the read-only view it always was). While its Edit layout is on the view is the
+    /// Envision's editing view: label space sliders and arrows under it, labels editable, and with Zones showing the zone layer over it and the
+    /// place a chip of the list is dropped on.
+    var edit: EditableLayout? = nil
 
     var body: some View {
+        if let edit {
+            EditObserved(edit) { content(edit: edit) }
+        } else {
+            content(edit: nil)
+        }
+    }
+
+    @ViewBuilder private func content(edit: EditableLayout?) -> some View {
+        let editing = edit?.editor.isEditing ?? false
         let info = layout.images.info(for: side)
         let controls = ZoneDrawing.drawOrder(layout: layout, side: side, cache: zoneGeometry)
         let gutters = layout.gutters(for: side)
@@ -184,6 +246,8 @@ struct LayoutSideView: View {
                                        lit: overlay?.lit[c.id], kind: c.kind, level: press.levels[c.id], trigger: press.triggers[c.id],
                                        stick: press.sticks[c.id])
                             .allowsHitTesting(false)
+                            // Edit layout, Zones: the zone being dragged, and the zones that follow it, are drawn by the zone layer only.
+                            .opacity(editing && edit?.editor.isLive(c.id) == true ? 0 : 1)
                             .position(x: frame.midX, y: frame.midY)
                     }
                     // The zones of a held TrackPad Shifter (O7f), over the pad, the pressed ones lit.
@@ -205,11 +269,48 @@ struct LayoutSideView: View {
                         }
                     }
                     LayoutCalloutLayer(controls: controls, side: side, layout: layout, view: view, frameSize: geo.size,
-                                       zoneGeometry: zoneGeometry, overlay: overlay, mapping: mapping, press: press)
-                        .allowsHitTesting(mapping?.isMapping ?? false)
+                                       zoneGeometry: zoneGeometry, overlay: overlay, mapping: mapping, press: press, edit: edit)
+                        // The labels take clicks in Mapping, and in Edit layout with Labels showing (with Zones showing the zone layer does).
+                        .allowsHitTesting((mapping?.isMapping ?? false) || (editing && edit?.editor.editTarget == .labels))
+                    // Zones: this layer takes every click (it exists only while editing with Zones showing).
+                    if let edit, edit.isEditingZones {
+                        ZoneEditLayer(side: side, layout: layout, view: view, frameSize: geo.size, edit: edit, editor: edit.editor)
+                        ZoneDropHighlight(side: side, editor: edit.editor)
+                            .frame(width: geo.size.width, height: geo.size.height)
+                    }
                 }
+                .modifier(ZoneDropTarget(edit: edit, side: side, view: view))
             }
             .aspectRatio(info.aspectRatio * framedFraction / heightFraction, contentMode: .fit)
+            if editing, let edit {
+                ViewEditChrome(edit: edit, side: side, gutters: gutters)
+            }
+        }
+    }
+}
+
+/// The view's own coordinate space and the place a chip of the list of controls waiting for a zone is dropped on (Edit layout, Zones). The drop
+/// point is in the view's space, the one the `ViewGeometry` describes. Nothing is added to a view with no `EditableLayout`.
+private struct ZoneDropTarget: ViewModifier {
+    let edit: EditableLayout?
+    let side: ControlLayout.Side
+    let view: ViewGeometry
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if let edit {
+            content
+                .coordinateSpace(name: ZoneEditLayer.spaceName(side))
+                .contentShape(Rectangle())
+                .onDrop(of: [UTType.plainText], isTargeted: SwiftUI.Binding<Bool>(
+                    get: { edit.editor.dropTarget == side },
+                    set: { over in
+                        if over, edit.canAcceptZoneDrop { edit.editor.dropTarget = side }
+                        else if !over, edit.editor.dropTarget == side { edit.editor.dropTarget = nil }
+                    })) { providers, location in
+                    edit.acceptZoneDrop(providers: providers, side: side, at: location, view: view)
+                }
+        } else {
+            content
         }
     }
 }
@@ -320,6 +421,10 @@ struct LayoutCalloutLayer: View {
     let overlay: DevOverlay?
     var mapping: ListedMappingDrawing? = nil
     var press: PressLighting = .none
+    /// The controller's layout while it can be edited (nil: the read-only layer it always was). While its Edit layout is on the labels are the
+    /// Envision's editing labels (`CalloutEditing`): dragged, selected, aligned, with their leaders' handles; their sizes and places are kept in
+    /// the editor, and their frames reported in the shared "grid" space.
+    var edit: EditableLayout? = nil
     /// The measured size of each pill (40 by 16 until it has been measured), as the Envision keeps them in its editor.
     @State private var pillSizes: [String: CGSize] = [:]
 
@@ -363,6 +468,106 @@ struct LayoutCalloutLayer: View {
     }
 
     var body: some View {
+        if let edit {
+            // Edit layout is on or off by the editor, which changes much more often than the layout: this layer observes it itself.
+            EditorObserved(edit.editor) {
+                if edit.editor.isEditing { editingLayer(edit) } else { liveLayer }
+            }
+        } else {
+            liveLayer
+        }
+    }
+
+    // MARK: Edit layout
+
+    /// What colour a label and its leader have while Edit layout is on: the selected zone's blue and the selected labels' yellow, over everything
+    /// the press lighting and a step would say.
+    private func editColor(_ c: ControlLayout.Control, _ editor: LayoutEditor) -> Color {
+        if editor.editTarget == .zones && editor.zoneSelection.contains(c.id) { return Color(red: 0.30, green: 0.62, blue: 1.0) }
+        if editor.editTarget == .labels && editor.selection.contains(c.id) { return .yellow }
+        return color(c)
+    }
+
+    @ViewBuilder private func editingLayer(_ edit: EditableLayout) -> some View {
+        let editor = edit.editor
+        let editing = CalloutEditing(edit: edit, controls: controls, side: side, layout: layout, view: view, fontSize: fontSize)
+        // Hidden entirely when the view is too small for the text to be useful, as on the Envision's page.
+        if view.imgW >= 110 {
+            let geo = editing.geo
+            let placed = geo.placements
+            ZStack(alignment: .topLeading) {
+                if editing.labelsEditing { editing.marqueeBackground(placed) }
+                ForEach(controls) { c in
+                    if let pl = placed[c.id] {
+                        let pts = geo.leaderPoints(c, pl)
+                        let col = editColor(c, editor)
+                        Path { path in
+                            path.move(to: pts[0])
+                            for p in pts.dropFirst() { path.addLine(to: p) }
+                        }
+                        .stroke(col.opacity(0.75), lineWidth: 0.75)
+                        Circle().fill(col.opacity(0.95)).frame(width: 3, height: 3).position(pts[0])
+                        if editing.labelsEditing {
+                            editing.leaderHitStrips(c, pts)
+                            editing.cornerHandles(c, pts)
+                        }
+                    }
+                }
+                ForEach(controls) { c in
+                    if let pl = placed[c.id] { editLabel(c, pl, placed, editing: editing) }
+                }
+                editing.marqueeBox
+            }
+            .frame(width: frameSize.width, height: frameSize.height)
+            .coordinateSpace(name: "callouts")
+            .modifier(editing.handlers(alignRequest: editor.alignRequest, evenSpaceRequest: editor.evenSpaceRequest))
+        }
+    }
+
+    /// One label while Edit layout is on: the plain name in a pill with a dashed border in the label's colour (the Envision's), dimmed with Zones
+    /// showing unless its zone is selected. A click selects it (Shift adds); a drag moves it; the right-click menu is `CalloutEditing`'s.
+    @ViewBuilder private func editLabel(_ c: ControlLayout.Control, _ pl: CalloutGeometry.Placed, _ placed: [String: CalloutGeometry.Placed],
+                                        editing: CalloutEditing) -> some View {
+        let editor = editing.editor
+        let col = editColor(c, editor)
+        let fs = fontSize
+        let dimmed = editor.editTarget == .zones && !editor.zoneSelection.contains(c.id)
+        let rl = RemapLabel(label: c.label, id: c.id, mapping: mapping?.mapping ?? ControlMapping(), mode: .editLayout, kind: c.kind)
+        let select = { if editor.editTarget == .labels { editor.toggleSelection(c.id, extend: NSEvent.modifierFlags.contains(.shift)) } }
+        let pill = RemapLabelContent(label: rl, mark: "", color: col, fontSize: fs)
+            .font(.system(size: fs, weight: .medium))
+            .padding(.horizontal, fs * 0.5)
+            .padding(.vertical, fs * 0.2)
+            .background(Color.black.opacity(0.6), in: Capsule())
+            .overlay(Capsule().stroke(col.opacity(0.9), style: StrokeStyle(lineWidth: 1, dash: [3, 2])))
+            .opacity(dimmed ? 0.45 : 1)
+            .fixedSize()
+            .background(GeometryReader { g in Color.clear.preference(key: PillSizeKey.self, value: [c.id: g.frame(in: .named("grid"))]) })
+            .onTapGesture(perform: select)
+            .help(rl.tooltip)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(rl.fullText)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityIdentifier("remap.label.\(c.id)")
+            .accessibilityAction(.default, select)
+            .contextMenu { editing.labelContextMenu(c) }
+            .gesture(editing.labelDragGesture(c, pl, placed))
+        switch pl.kind {
+        case .center:
+            pill.position(pl.anchor).transaction { $0.animation = nil }
+        case .trailing:
+            // Right-aligned: the pill ends on the anchor x.
+            let w = max(pl.anchor.x, 1)
+            pill.frame(width: w, alignment: .trailing).position(x: w / 2, y: pl.anchor.y)
+        case .leading:
+            let w = max(frameSize.width - pl.anchor.x, 1)
+            pill.frame(width: w, alignment: .leading).position(x: pl.anchor.x + w / 2, y: pl.anchor.y)
+        }
+    }
+
+    // MARK: Live and Mapping
+
+    @ViewBuilder private var liveLayer: some View {
         // Hidden entirely when the view is too small for the text to be useful, as on the Envision's page.
         if view.imgW >= 110 {
             let geo = geometry

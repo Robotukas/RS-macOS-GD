@@ -45,6 +45,7 @@ final class ListedDevice: ObservableObject, Identifiable {
         didSet {
             inputMonitor?.setDeveloperMode(dev != nil)
             mapping?.developerChanged(on: dev != nil)           // Developer mode and Mapping exclude each other, as on the Envision's page
+            refreshEditingGate()
         }
     }
     /// What a session runs against (the app's driver manager; set once by `AppModel`). Without it the mode cannot begin.
@@ -69,6 +70,12 @@ final class ListedDevice: ObservableObject, Identifiable {
     var layout: ControlLayout? { layoutEdit?.layout }
     var zoneGeometry: [String: ZoneGeometry] { layoutEdit?.zoneGeometry ?? [:] }
     private var layoutForward: AnyCancellable?
+    private var editingSub: AnyCancellable?
+    private var gateSub: AnyCancellable?
+
+    /// Edit layout may start now (its place in the Developer menu and the Layout menu is greyed when not): `modeGate.canBeginEditing`, kept as a
+    /// published value so that a menu that observes the device follows the modes the page's Mapping model owns (`LayoutEditingHost`).
+    @Published private(set) var canBeginEditingLayout = true
 
     /// The Developer input monitor (page panel and own window), when the description says what to read (`listen`); nil for a device
     /// whose page has none of its own to build. Nothing is opened until somebody shows it.
@@ -123,6 +130,21 @@ final class ListedDevice: ObservableObject, Identifiable {
             guard let self, let current = self.layoutEdit?.layout else { return }
             self.mapping?.adoptLayout(current)
         }
+        // Edit layout excludes the page's other modes (Mapping, Profiles, Developer mode, Learn all, Re-learn), and they exclude it. The Mapping model
+        // is told as it begins and ends; the menus' "can it start" value follows the modes of both.
+        editingSub = layoutEdit?.editor.$isEditing.removeDuplicates().sink { [weak self] on in
+            // `$isEditing` publishes before the value is set: `on` is the new one.
+            MainActor.assumeIsolated {
+                self?.mapping?.layoutEditingChanged(on: on)
+                self?.refreshEditingGate(editing: on)
+            }
+        }
+        if let mapping {
+            gateSub = mapping.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self] _ in
+                MainActor.assumeIsolated { self?.refreshEditingGate() }
+            }
+        }
+        refreshEditingGate()
         stripSub = self.mapping?.$mapping
             .map { $0.trackpadShifterZones.values.contains { $0.showOnScreen && !$0.isEmpty } }
             .removeDuplicates()
@@ -145,7 +167,7 @@ final class ListedDevice: ObservableObject, Identifiable {
     /// Switches Developer mode on for this device. Refused (false) while it is on or when there is no driver manager.
     @discardableResult
     func beginDeveloper() -> Bool {
-        guard dev == nil, let driver = driverForDeveloper else { return false }
+        guard dev == nil, !isEditingLayout, let driver = driverForDeveloper else { return false }
         dev = developerSessionFactory?(self, driver)
             ?? DevSession(listed: self, driver: driver, defaults: developerDefaults, templateFolder: developerTemplateFolder,
                           reportDirectory: developerReportDirectory)
@@ -158,6 +180,33 @@ final class ListedDevice: ObservableObject, Identifiable {
         if session.isRunning { session.stop() }
         session.shutDown()
         dev = nil
+    }
+
+    // MARK: Modes
+
+    /// Edit layout is on for this controller's drawing.
+    var isEditingLayout: Bool { layoutEdit?.editor.isEditing ?? false }
+
+    /// The one place that says which mode may start on this controller's page, built from its own state (the Envision's is `EnvisionProDevice.modeGate`):
+    /// Edit layout from its editor, Developer mode from `dev`, Mapping, Profiles, Learn all and Re-learn from the Mapping model. A listed controller has
+    /// no learn of its own beside those (`learning` is Learn all's walk or a wait for a key), and its Mapping model decides display-only.
+    var modeGate: ModeGate { gate(editing: isEditingLayout) }
+
+    private func gate(editing: Bool) -> ModeGate {
+        let learning: ModeGate.Learning = mapping.map { $0.isWalking ? .guided : ($0.isLearning ? .single : .none) } ?? .none
+        return ModeGate(isEditing: editing, devOn: dev != nil, remapping: mapping?.isRemapping ?? false, learning: learning,
+                        displayOnly: mapping?.displayOnly ?? false, relearning: mapping?.isRelearning ?? false,
+                        profiling: mapping?.isEditingProfiles ?? false)
+    }
+
+    private func refreshEditingGate(editing: Bool? = nil) {
+        let can = gate(editing: editing ?? isEditingLayout).canBeginEditing
+        if can != canBeginEditingLayout { canBeginEditingLayout = can }
+    }
+
+    /// Edit layout ends the way Done does (the layout is kept, as autosaved): leaving the page, unticking GDHub ▸ Developer.
+    func endEditingLayout() {
+        if let edit = layoutEdit, edit.editor.isEditing { edit.lock() }
     }
 
     // MARK: The input mirror

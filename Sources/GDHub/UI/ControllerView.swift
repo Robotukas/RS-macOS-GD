@@ -47,6 +47,11 @@ struct ControllerView: View {
             VStack(alignment: .leading, spacing: 12) {
                 // The way out of Developer mode and of Re-learn is at the top (the owner's rule for modes).
                 ModeBar(device: device)
+                // Edit layout's bar (Done, Cancel first) is at the top too, as on every controller's page (owner, 2026-12-09); the Zones rows
+                // and the label font stay under the drawing.
+                if device.editor.isEditing {
+                    LayoutEditBar(edit: device.layoutEdit, editor: device.editor)
+                }
                 if let dev = device.dev {
                     DevPanel(session: dev, onDone: {
                         if dev.isRunning { dev.stop() }
@@ -820,9 +825,8 @@ private struct LayoutToolbar: View {
     let needsKeysOK: Bool
 
     var body: some View {
-        if editor.isEditing {
-            LayoutEditBar(edit: device.layoutEdit, editor: editor)
-        } else {
+        // While editing, the edit bar is at the top of the page (`ControllerView.body`); under the drawing stay the Zones rows and the label font.
+        if !editor.isEditing {
             HStack(spacing: 10) {
                 // The owner's rule (2026-11-10): a mode that cannot be used right now is not shown at all, instead of a
                 // greyed button that does not say why. Edit layout, Learn all (guided) and Developer live in the Developer menu.
@@ -891,7 +895,7 @@ private struct RemapHintLine: View {
 }
 
 /// The bar at the top while Developer mode or Re-learn is on: what the mode is and its way out (the owner's rule: the way out of a mode is at
-/// the top). Edit layout keeps its own toolbar, which already has Done and Cancel.
+/// the top). Edit layout has its own bar (`LayoutEditBar`, Done and Cancel first), placed right under this one.
 private struct ModeBar: View {
     @ObservedObject var device: EnvisionProDevice
 

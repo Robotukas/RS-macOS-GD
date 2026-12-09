@@ -52,11 +52,12 @@ final class DeveloperMenuTests: XCTestCase {
                         .item(.inputMonitor)])
     }
 
-    func testTheOmegasMenuHasTheSameItemsInTheSameOrderLessEditLayoutWhichComesWithO7i3() {
+    func testTheOmegasMenuHasTheSameItemsInTheSameOrderAsTheEnvisionsAndItsOwnInputMonitor() {
         let d = omegaDevice()
         XCTAssertNotNil(d.inputMonitor)
+        XCTAssertNotNil(d.layoutEdit)
         XCTAssertEqual(DeveloperMenuPlan.entries(d.developerMenuItems),
-                       [.item(.developerMode), .divider, .item(.learnAll), .item(.relearn), .divider, .item(.holdTestKey), .divider,
+                       [.item(.developerMode), .divider, .item(.editLayout), .item(.learnAll), .item(.relearn), .divider, .item(.holdTestKey), .divider,
                         .item(.inputMonitor), .item(.inputMonitorWindow)])
         XCTAssertEqual(DeveloperMenuItem.allCases.map(\.rawValue), ["developerMode", "editLayout", "learnAll", "relearn", "holdTestKey", "inputMonitor", "inputMonitorWindow"],
                        "Edit layout has its place between Developer mode and Learn all")
