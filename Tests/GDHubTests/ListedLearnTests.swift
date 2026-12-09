@@ -67,6 +67,32 @@ final class ListedLearnTests: XCTestCase {
 
     private func wait(_ seconds: TimeInterval) { RunLoop.current.run(until: Date().addingTimeInterval(seconds)) }
 
+    // MARK: A learned key holds in every profile
+
+    /// The owner, 2026-12-09: "make sure you don't ask to learn buttons for every new profile". A key is learned once for the controller (its own file,
+    /// never a profile): a profile made afterwards, with nothing in it, shows every learned control ready to map (no "Learn its key… (press it once)"
+    /// row, only "Learn its key again…"), and its mapping knows their frame buttons exactly as the profile the keys were learned on does.
+    func testALearnedKeyHoldsInEveryProfileMadeAfterItWithNothingToLearnAgain() {
+        let m = ready(model(learned: groups.indices.map { ($0, 0x04 + $0) }))
+        let learnedIDs = groups.flatMap { $0 }
+        let before = m.mapping.ownButtons
+        for id in learnedIDs { XCTAssertNotNil(before[id], "\(id) has a frame button on the first profile") }
+        // A brand-new, empty profile, in force.
+        let fresh = Profile(name: "Brand new", device: "omega")
+        XCTAssertTrue(m.editProfiles { f in f.profiles.append(fresh); return true })
+        m.adoptActiveProfile(id: fresh.id)
+        XCTAssertEqual(m.mapping.ownButtons, before, "the new profile's mapping knows the learned controls' buttons")
+        for id in learnedIDs {
+            guard case .mappable? = m.roles.role(of: id) else { return XCTFail("\(id) is not ready to map in the new profile") }
+            let t = titles(m.menuSpecs(for: control(id), recentKeys: []) ?? [])
+            XCTAssertFalse(t.contains(ListedRemapMenuModel.learnTitle), "\(id) asks to be learned in the new profile")
+            XCTAssertTrue(t.contains(ListedRemapMenuModel.learnAgainTitle), "\(id) can still be taught another key")
+        }
+        // The keys stay in the controller's own file, once; the new profile carries none of them.
+        for (g, group) in groups.enumerated() { XCTAssertEqual(learnedStore.load().usage(of: group[0]), 0x04 + g) }
+        XCTAssertEqual(library.load()?.profile(id: fresh.id)?.outputs, [:])
+    }
+
     // MARK: Roles
 
     func testWithoutAKeyAPaddleAndASideButtonAreNotesThatOfferLearnAndTheTouchpadKeepsItsNote() {

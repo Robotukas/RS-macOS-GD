@@ -312,6 +312,9 @@ scripts/strip-agent.sh bootout_wait
 pkill -x "GDHub Strip" 2>/dev/null || true             # a helper that was started by hand
 pkill -x GDHub 2>/dev/null && sleep 1 || true          # only the GUI is left to match
 rm -rf /Applications/GDHub.app && ditto "$APP" /Applications/GDHub.app
+# One GDHub on the Mac (the owner, 2026-12-09: "only app I want to see"): the built bundle is not left beside the installed one, where Spotlight or
+# LaunchServices could open it. The next build makes it again.
+rm -rf "$APP"
 echo "installed /Applications/GDHub.app (build $BUILD, $CONFIG)"
 if [[ -f $AGENT ]] || (( ENGINE_INSTALL )); then
   scripts/engine-agent.sh install                      # refreshes the plist, bootout_wait, bootstrap_retry, wait_connected; then the strip helper's agent

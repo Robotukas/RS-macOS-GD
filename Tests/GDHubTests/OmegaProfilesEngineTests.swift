@@ -74,6 +74,26 @@ final class OmegaProfilesEngineTests: XCTestCase {
                             otherApps: ["E1", "O1"])
     }
 
+    // MARK: Learned keys hold in every profile
+
+    /// The owner, 2026-12-09: "make sure you don't ask to learn buttons for every new profile". The engine's learned controls belong to the controller,
+    /// not to a profile: a profile made after the keys were learned (the app writes it, then asks for it) composes with every learned control's frame
+    /// button, so a paddle works there at once, with nothing learned again.
+    func testLearnedControlsKeepTheirButtonsInAProfileMadeAfterwards() {
+        library.save(ProfilesFile(profiles: [Profile(id: "O1", name: "Omega Default", device: "omega")], otherApps: ["O1"]))
+        let omega = make("omega")
+        let buttons = ["paddle_outer_left": 20, "paddle_outer_right": 21, "sax_left": 24]
+        omega.setKeyControls(ownButtons: buttons, extra: [])
+        XCTAssertEqual(omega.composed().ownButtons, buttons)
+        var file = library.load()!
+        file.profiles.append(Profile(id: "O9", name: "Brand new", device: "omega"))
+        library.save(file)
+        XCTAssertTrue(omega.knows(id: "O9"), "the new profile is found in the file at once")
+        omega.select(id: "O9", appKey: nil, other: true)
+        XCTAssertEqual(omega.activeProfile.id, "O9")
+        XCTAssertEqual(omega.composed().ownButtons, buttons, "the new profile knows every learned control")
+    }
+
     // MARK: With no Omega profile everything is O3a
 
     func testWithNoOmegaProfileTheOmegaRunsItsFactoryMappingAndNothingOfItsIsWritten() {
