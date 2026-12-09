@@ -38,9 +38,19 @@ final class EnvisionProDevice: ObservableObject, DeviceModule {
     /// The latest report exactly as the controller sent it (the input monitor's line).
     var rawFrame: GamepadFrame { latestFrame }
     @Published private(set) var status: Status = .disconnected {
-        didSet { if status != oldValue { onStatusChange?(status) } }
+        didSet {
+            guard status != oldValue else { return }
+            onStatusChange?(status)
+            // Falling asleep, waking, the receiver going idle or away: a line in a recording of the monitor (not a line of the monitor).
+            recorder.note("Controller status: \(status.label). Recording goes on.")
+        }
     }
     @Published private(set) var eventLog: [LoggedEvent] = []
+    /// Record in the Input monitor: every line `eventLog` gets goes to a file from Record to Stop (`InputRecorder`). Pause does not exist on this
+    /// monitor and Clear does not touch the recording.
+    let recorder: InputRecorder
+    /// Record can start now (not while Developer mode has the monitor stopped); the button is greyed, not hidden, when not.
+    var canRecord: Bool { dev == nil }
     /// The mapping the screens show and the Developer mode runs read: the shared learned bindings with the active profile's outputs
     /// (`ProfileComposer.composed()`). An adopted one (a file changed outside this window, another active profile) is already on disk and
     /// saves nothing; an edit splits (`persistEdit`): outputs to the active profile, learned bindings to the mapping file.
@@ -166,7 +176,10 @@ final class EnvisionProDevice: ObservableObject, DeviceModule {
     /// Engine mode: Developer mode's lease comes from the engine over the link instead (the app has no takeover there).
     var developerLeaseSource: DevLeaseSource?
     /// Developer mode: non-nil while the mode is on. Exclusive with the layout editor and the guided learn.
-    @Published private(set) var dev: DevSession?
+    @Published private(set) var dev: DevSession? {
+        // The monitor steps aside for a run: a recording of it ends (and is saved) the moment Developer mode starts.
+        didSet { if dev != nil, oldValue == nil { recorder.stop(.developerMode) } }
+    }
 
     private let store: MappingStore
     /// This device's layout files (docs/plans/omega-plan.md §5): the snapshot, the backups and the layout itself are read and written only
@@ -216,7 +229,8 @@ final class EnvisionProDevice: ObservableObject, DeviceModule {
     let lights: LightsDescription
 
     init(layout: ControlLayout?, store: MappingStore = .envisionPro, lights: LightsDescription = .bundled,
-         layoutStore: LayoutStore = .envision) {
+         layoutStore: LayoutStore = .envision, recording: InputRecorder.Settings = .real) {
+        self.recorder = InputRecorder(controllerName: displayName, hasColumns: false, settings: recording)
         self.lights = lights
         self.profileButtonId = lights.profile?.button
         self.layoutEdit = EditableLayout(layout: layout, store: layoutStore)
@@ -242,6 +256,8 @@ final class EnvisionProDevice: ObservableObject, DeviceModule {
         }
         RunLoop.main.add(t, forMode: .common)
         timer = t
+        recorder.position = { [weak self] in self?.status.label ?? "" }
+        recorder.profileInForce = { [weak self] in self.map { $0.profiles.active(id: $0.activeProfileID).name } }
         layoutEdit.log = { [weak self] text in self?.log(text) }
         layoutEdit.onChange = { [weak self] in self?.refreshRemapConflict() }
         // A change of the layout (it will change: before it is set) tells this device's views, as the device's own `layout` did; so does
@@ -663,6 +679,7 @@ final class EnvisionProDevice: ObservableObject, DeviceModule {
     func clearLog() { eventLog.removeAll() }
 
     private func log(_ text: String, at time: Date = Date()) {
+        recorder.record(text: text, at: time)
         eventLog.insert(LoggedEvent(time: time, text: text), at: 0)
         if eventLog.count > maxLogEntries { eventLog.removeLast(eventLog.count - maxLogEntries) }
     }

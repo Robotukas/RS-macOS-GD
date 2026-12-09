@@ -34,6 +34,8 @@ final class DevInputMonitor: ObservableObject {
         var usbTap: @MainActor (DevMatch, Int) -> DevUSBInterfaceTapping
         var audio: @MainActor () -> DevAudioWatching
         var nowNs: () -> UInt64
+        /// Where recordings go, and the clock they use (tests give a temporary folder; the real one is Documents ▸ GDHub Recordings).
+        var recording: InputRecorder.Settings = .real
 
         static var real: Factories {
             Factories(rawTap: { DevRawTap(match: $0, firstSource: $1) },
@@ -56,6 +58,11 @@ final class DevInputMonitor: ObservableObject {
     @Published private(set) var inOwnWindow = false
     @Published private(set) var isPaused = false
 
+    /// Record in the monitor's header: every line the monitor makes goes to a file from Record to Stop (`InputRecorder`).
+    let recorder: InputRecorder
+    /// The name of the profile in force on this controller, when something knows it (the app wires it; nil: the file's header leaves it out).
+    var profileInForce: (@MainActor () -> String?)?
+
     private(set) var pageShowing = false
     /// The device's Developer mode is on (the monitor is then stopped, and its panel says so).
     @Published private(set) var developerMode = false
@@ -77,6 +84,20 @@ final class DevInputMonitor: ObservableObject {
         self.deviceName = deviceName
         self.factories = factories
         self.core = DevInputMonitorCore(profile: profile)
+        self.recorder = InputRecorder(controllerName: deviceName, settings: factories.recording)
+        recorder.position = { [weak self] in self?.positionWords ?? "" }
+        recorder.profileInForce = { [weak self] in self?.profileInForce?() }
+        // A recording that ends by itself (60 minutes, 200,000 lines) no longer keeps the taps open. It ends inside a tap's own report, so the
+        // taps are closed a moment later, not from within their callback.
+        recorder.onEnd = { [weak self] _ in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.reconcile() } }
+        }
+    }
+
+    /// The words the monitor's header shows after the name: "PC position · 1B1C:3A2A"; what is the case when it shows none.
+    var positionWords: String {
+        if !snapshot.connection.isEmpty { return snapshot.connection }
+        return receiverPresent ? "waiting for the controller's reports" : "not plugged in"
     }
 
     /// The device's monitor, or nil when its description has no `listen` (the Envision's page has its own).
@@ -88,7 +109,8 @@ final class DevInputMonitor: ObservableObject {
     // MARK: When it reads
 
     /// The taps run while somebody looks, the Developer mode is off and the receiver is there.
-    var shouldRun: Bool { (pageShowing || inOwnWindow) && !developerMode && receiverPresent }
+    /// A recording keeps it reading even when the panel is hidden.
+    var shouldRun: Bool { (pageShowing || inOwnWindow || recorder.isRecording) && !developerMode && receiverPresent }
 
     /// The page shows the panel (GDHub ▸ Developer ticked, the toggle on, the page on screen, no Developer mode).
     func setPageShowing(_ on: Bool) {
@@ -107,6 +129,7 @@ final class DevInputMonitor: ObservableObject {
     func setDeveloperMode(_ on: Bool) {
         guard on != developerMode else { return }
         developerMode = on
+        if on { recorder.stop(.developerMode) }
         reconcile()
     }
 
@@ -114,11 +137,13 @@ final class DevInputMonitor: ObservableObject {
     func setReceiverPresent(_ on: Bool) {
         guard on != receiverPresent else { return }
         receiverPresent = on
+        recorder.note(on ? "Receiver plugged in again. Recording goes on." : "Receiver unplugged. Recording goes on.")
         reconcile()
     }
 
     /// Everything is closed for good (the app is quitting).
     func shutDown() {
+        recorder.stop(.quit)
         pageShowing = false
         inOwnWindow = false
         receiverPresent = false
@@ -127,6 +152,44 @@ final class DevInputMonitor: ObservableObject {
 
     private func reconcile() {
         if shouldRun { startReading() } else { stopReading() }
+    }
+
+    // MARK: Record
+
+    /// Record can start now (not while Developer mode has the monitor stopped); the button is greyed, not hidden, when not.
+    var canRecord: Bool { !developerMode }
+
+    /// Record: the recording starts, and the taps stay open while it runs. Not while Developer mode is on (the monitor is stopped then).
+    func startRecording() {
+        guard canRecord, recorder.start() else { return }
+        reconcile()
+    }
+
+    /// Stop: the file is written; the taps close again when nobody else looks.
+    func stopRecording() {
+        recorder.stop()
+        reconcile()
+    }
+
+    /// The monitor makes a line (before Pause): it goes to the recording with the time of its report.
+    private func recordLine(_ line: DevInputMonitorSnapshot.Line) {
+        guard recorder.isRecording else { return }
+        let delta = Double(Int64(bitPattern: line.tNs &- wall.ns)) / 1e9
+        recorder.record(source: line.source, text: line.text, place: line.place, at: wall.date.addingTimeInterval(delta))
+    }
+
+    /// An interface came or went (a controller falling asleep, waking, being unplugged): a line of GDHub's own in the recording.
+    private func noteInterface(_ change: DevInterfaceChange, t: UInt64) {
+        guard recorder.isRecording else { core.interface(change, tNs: t); return }
+        switch change {
+        case .attached(let info):
+            core.interface(change, tNs: t)
+            recorder.note("\"\(core.interfaceTitle(src: info.src) ?? "An interface")\" is back. Recording goes on.")
+        case .detached(let src):
+            let title = core.interfaceTitle(src: src) ?? "An interface"
+            core.interface(change, tNs: t)
+            recorder.note("\"\(title)\" went away (the controller fell asleep or was unplugged). Recording goes on.")
+        }
     }
 
     // MARK: Pause and clear
@@ -157,15 +220,16 @@ final class DevInputMonitor: ObservableObject {
         isRunning = true
         core = DevInputMonitorCore(profile: profile)
         core.setPaused(isPaused)
-        wall = (factories.nowNs(), Date())
+        wall = (factories.nowNs(), factories.recording.now())
+        core.onLine = { [weak self] line in self?.recordLine(line) }
         let match = profile.match
         let raw = factories.rawTap(match, 0)
-        raw.onInterface = { [weak self] change, t in self?.core.interface(change, tNs: t); self?.dirty = true }
+        raw.onInterface = { [weak self] change, t in self?.noteInterface(change, t: t); self?.dirty = true }
         raw.onReport = { [weak self] src, id, bytes, t in self?.core.report(src: src, id: id, bytes: bytes, tNs: t); self?.dirty = true }
         rawTap = raw
         if !profile.usbInterfaces.isEmpty {
             let usb = factories.usbTap(match, DevUSBInterfaceTap.firstSource)
-            usb.onInterface = { [weak self] change, t in self?.core.interface(change, tNs: t); self?.dirty = true }
+            usb.onInterface = { [weak self] change, t in self?.noteInterface(change, t: t); self?.dirty = true }
             usb.onReport = { [weak self] src, id, bytes, t in self?.core.report(src: src, id: id, bytes: bytes, tNs: t); self?.dirty = true }
             usb.onNote = { [weak self] text, _ in self?.core.note(text); self?.dirty = true }
             usbTap = usb

@@ -166,7 +166,13 @@ struct DevInputMonitorCore {
     static let moveGapNs: UInt64 = 150_000_000
     static let sameDirectionGapNs: UInt64 = 300_000_000
 
+    /// Told of every line the monitor makes, before Pause is looked at (the recording reads here; nothing else does).
+    var onLine: ((DevInputMonitorSnapshot.Line) -> Void)?
+
     init(profile: DevInputMonitorProfile) { self.profile = profile }
+
+    /// The title of an interface the core knows ("Game pad", "Keys and volume"), nil for one it does not.
+    func interfaceTitle(src: Int) -> String? { infos[src]?.title }
 
     private struct SourceInfo {
         /// The interface's report descriptor is the pinned one, so its touch report is decoded as touch.
@@ -446,8 +452,11 @@ struct DevInputMonitorCore {
     }
 
     private mutating func append(source: String, text: String, place: String, tNs: UInt64) {
+        let line = DevInputMonitorSnapshot.Line(id: nextLine, tNs: tNs, source: source, text: text, place: place)
+        // A recording (`InputRecorder`) gets every line, paused or not: Pause freezes only what is shown.
+        onLine?(line)
         guard !paused else { return }
-        log.append(DevInputMonitorSnapshot.Line(id: nextLine, tNs: tNs, source: source, text: text, place: place))
+        log.append(line)
         nextLine += 1
         if log.count > Self.capacity { log.removeFirst(log.count - Self.capacity) }
     }

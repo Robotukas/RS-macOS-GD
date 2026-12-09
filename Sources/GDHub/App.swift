@@ -142,6 +142,8 @@ final class AppModel: ObservableObject {
         listedKeysSub = status.$keysAllowed.combineLatest(status.$keysPath).sink { allowed, path in
             listedMappings.forEach { $0.noteKeys(allowed: allowed, path: path) }
         }
+        // A recording of a listed controller's Input monitor names the profile in force in its header.
+        listed.forEach { l in l.inputMonitor?.profileInForce = { [weak l] in l?.mapping?.activeProfile.name } }
         hostAudio.start()
         // In-app mode: this process holds the control channel and the guard (today's C1 wiring), built here at run time. The Cmd-Q
         // gate and the Mac's sleep and wake observers belong to it; in engine mode the engine has them.

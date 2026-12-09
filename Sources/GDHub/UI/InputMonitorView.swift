@@ -21,8 +21,11 @@ struct InputMonitorView: View {
             HStack {
                 Text("Input monitor").font(.headline)
                 Spacer()
+                InputRecordButton(recorder: device.recorder, canStart: device.canRecord,
+                                  onStart: { device.recorder.start() }, onStop: { device.recorder.stop() })
                 Button("Clear") { device.clearLog() }
             }
+            InputRecordSavedLine(recorder: device.recorder)
             Text(rawLine)
                 .font(.system(.caption, design: .monospaced))
                 .textSelection(.enabled)

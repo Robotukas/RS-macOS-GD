@@ -38,6 +38,12 @@ struct ListedInputMonitorSection: View {
                 .buttonStyle(.borderless)
                 .accessibilityIdentifier("listed.monitor.toggle")
                 Spacer()
+                // A recording goes on when the panel is hidden: its chip and Stop stay here, so that it is never running out of sight.
+                if !(panelWanted && !monitor.inOwnWindow) {
+                    InputRecordButton(recorder: monitor.recorder, showRecord: false,
+                                      onStart: {}, onStop: { monitor.stopRecording() })
+                        .controlSize(.small)
+                }
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 4)
@@ -82,6 +88,7 @@ struct DevInputMonitorView: View {
         let s = monitor.snapshot
         VStack(alignment: .leading, spacing: 6) {
             header(s)
+            InputRecordSavedLine(recorder: monitor.recorder)
             if !s.sources.isEmpty { chips(s) }
             ForEach(s.notes, id: \.self) { Text($0).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
             held(s)
@@ -106,6 +113,8 @@ struct DevInputMonitorView: View {
             Text([monitor.deviceName, s.connection].filter { !$0.isEmpty }.joined(separator: " · "))
                 .font(.caption).foregroundStyle(.secondary).lineLimit(1)
             Spacer(minLength: 8)
+            InputRecordButton(recorder: monitor.recorder, canStart: monitor.canRecord,
+                              onStart: { monitor.startRecording() }, onStop: { monitor.stopRecording() })
             Button(s.paused ? "▶ Go on" : "❚❚ Pause") { monitor.togglePause() }
                 .accessibilityIdentifier("monitor.pause")
             Button("Clear") { monitor.clear() }
