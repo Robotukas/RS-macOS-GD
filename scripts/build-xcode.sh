@@ -23,7 +23,17 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
-DEXT_ID=com.interlinked.gdhub.VirtualHID; UDID=REDACTED-PROVISIONING-UDID; NUMFILE=Xcode/build-number; HASHFILE=Xcode/dext-source.hash
+DEXT_ID=com.interlinked.gdhub.VirtualHID; NUMFILE=Xcode/build-number; HASHFILE=Xcode/dext-source.hash
+# This Mac's provisioning UDID (the id a development profile lists), read at build time and never stored here: the repository
+# is public. Apple silicon reports it as "Provisioning UDID"; an Intel Mac's is its "Hardware UUID". GDHUB_UDID overrides both.
+mac_udid() {
+  local hw; hw=$(system_profiler SPHardwareDataType 2>/dev/null) || true
+  local id; id=$(print -r -- "$hw" | awk -F': ' '/Provisioning UDID/ {print $2; exit}')
+  [[ -n $id ]] || id=$(print -r -- "$hw" | awk -F': ' '/Hardware UUID/ {print $2; exit}')
+  print -r -- "$id"
+}
+UDID=${GDHUB_UDID:-$(mac_udid)}
+[[ -n $UDID ]] || { echo "could not read this Mac's provisioning UDID from system_profiler; set GDHUB_UDID"; exit 1; }
 XCODEGEN=$(command -v xcodegen 2>/dev/null || echo /opt/homebrew/bin/xcodegen)
 
 # The hash of what the driver is built from: every tracked file under Dext/ and Shared/ (sorted by path, path, size and
