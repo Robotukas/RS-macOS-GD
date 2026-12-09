@@ -52,7 +52,7 @@ final class XInputInterfaceReaderTests: XCTestCase {
     private let queue = DispatchQueue(label: "test.xinput")
     private var env = ManualScheduler()
     private var backend = FakeBackend()
-    private var frames: [(GamepadFrame, UInt64, UInt64)] = []
+    private var frames: [(GamepadFrame, UInt64)] = []
     private var openChanges: [Bool] = []
 
     override func setUp() { env = ManualScheduler(); backend = FakeBackend(); frames = []; openChanges = [] }
@@ -60,7 +60,7 @@ final class XInputInterfaceReaderTests: XCTestCase {
     private func make() -> XInputInterfaceReader {
         let r = XInputInterfaceReader(queue: queue, backend: backend, scheduler: env, match: DevUSBInterfaceMatch(interfaceClass: 255, subClass: 93, interfaceProtocol: 1),
                                       vendorId: 0x1b1c, productId: 0x3a2a, packetBytes: 32)
-        r.onFrame = { [unowned self] f, t, fp in frames.append((f, t, fp)) }
+        r.onFrame = { [unowned self] f, t in frames.append((f, t)) }
         r.onOpenChanged = { [unowned self] in openChanges.append($0) }
         return r
     }

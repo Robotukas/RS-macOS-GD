@@ -308,7 +308,9 @@ turbo, layers and long or double presses stay out.
     149 and 150 (subtype 8, data1 = key type << 16 | 0xA or 0xB << 8, data2 = -1), checked against `NSEvent` in `CGEventSinkTests`.
   - The status carries `keysNeeded` and `keysAllowed`; the link has `postTestInput` (row 25's op, an operation with a 30 s deadline); the app has
     `PostEventPermission` for P6. GDHub in front comes from `FrontAppWatcher.onSelfFrontChange` (a look a second, so up to a second late; Mapping
-    mode and the other editing states set the editing level at once and cover that gap).
+    mode and the other editing states set the editing level at once and cover that gap). **The editing level covers only that gap (O7g,
+    2026-12-09):** it holds keys back for 1.5 s after it was set (`OutputPoster.editingGraceNs`: the 1 s look, its 100 ms leeway and a margin); after
+    that GDHub in front decides alone, so Mapping left on while the owner plays posts keys. A Developer run (`setDeveloperRun`) holds keys back whatever the time.
 
 ## Templates (each a Developer-mode template; Back always there; every ask lists every outcome)
 

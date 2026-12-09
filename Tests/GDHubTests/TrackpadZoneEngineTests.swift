@@ -47,7 +47,6 @@ final class TrackpadZoneEngineTests: XCTestCase {
     private var trackpad = TrackpadOutputTests.RecordingTrackpad()
     private var delivered: [GamepadFrame] = []
     private var layout: TouchLayout { desc.touchLayout! }
-    private var fingerprint: UInt64 = 1
     private var buttons: UInt32 = 0
     private let leftBit: UInt32 = 1 << 25
 
@@ -69,7 +68,7 @@ final class TrackpadZoneEngineTests: XCTestCase {
     }
 
     override func setUp() {
-        clock = Clock(); delivered = []; poster = Poster(); trackpad = TrackpadOutputTests.RecordingTrackpad(); buttons = 0; fingerprint = 1
+        clock = Clock(); delivered = []; poster = Poster(); trackpad = TrackpadOutputTests.RecordingTrackpad(); buttons = 0
         arbiter = PadArbiter(devices: [.init(id: envision, displayName: "SCUF Envision Pro", hasDriverPath: true),
                                        .init(id: omega, displayName: "SCUF Omega", hasDriverPath: false)], scheduler: ManualScheduler(), effects: Effects())
         let c = clock
@@ -83,7 +82,7 @@ final class TrackpadZoneEngineTests: XCTestCase {
         pad.xinputOpenChanged(true)
         pad.keyboardOpenChanged(true)
         clock.ns += 2_000_000
-        pad.xinput(frame: GamepadFrame(), atNs: clock.ns, fingerprint: 1)
+        pad.xinput(frame: GamepadFrame(), atNs: clock.ns)
         delivered = []
         _ = poster.take()
     }
@@ -92,15 +91,36 @@ final class TrackpadZoneEngineTests: XCTestCase {
     private func hold(_ bits: UInt32) {
         buttons = bits
         clock.ns += 2_000_000
-        fingerprint += 1
         var f = GamepadFrame()
         f.buttons = bits
-        pad.xinput(frame: f, atNs: clock.ns, fingerprint: fingerprint)
+        pad.xinput(frame: f, atNs: clock.ns)
     }
 
     private func touch(_ f1: (x: Int, y: Int)? = nil, _ f2: (x: Int, y: Int)? = nil, click: Bool = false, ms: Double = 2) {
         clock.ns += UInt64(ms * 1_000_000)
         pad.touch(layout.sample(TouchReportTests.report(f1, f2, click: click))!)
+    }
+
+    // MARK: A held TrackPad Shifter is never let go because the packets repeat (O7g)
+
+    func testATrackPadShifterHeldOnTheKeyListForTenMinutesOfIdenticalPacketsStillPressesItsZones() {
+        var m = ControlMapping.default
+        m.outputs = ["g1": .trackpadShifter]
+        m.zones = ["g1": sixZones]
+        pad.setZoneMapping(m)
+        pad.keys(reportID: 1, bits: 1)                                    // G1 held: a key-list report, no Xbox packet changes
+        XCTAssertTrue(pad.zones!.isEngaged)
+        _ = poster.take()
+        for i in 0..<60_000 {                                             // 10 minutes of identical packets at 100 a second
+            clock.ns += 10_000_000
+            pad.xinput(frame: GamepadFrame(), atNs: clock.ns)
+            if i % 10 == 0 { pad.presence.tick() }
+        }
+        XCTAssertEqual(pad.presence.status, .active)
+        XCTAssertTrue(pad.zones!.isEngaged, "the zones are still the touchpad")
+        XCTAssertEqual(poster.take(), [])
+        touch(Pos.z1)
+        XCTAssertEqual(poster.take(), ["down zone:g1.1 key:7:20"], "Q, from the held shifter's zone")
     }
 
     // MARK: The zones press where the fingers are
@@ -277,9 +297,9 @@ final class TrackpadZoneEngineTests: XCTestCase {
         m.zones = ["lt": gapZones]
         pad.setZoneMapping(m)
         func trigger(_ v: UInt16) {
-            clock.ns += 2_000_000; fingerprint += 1
+            clock.ns += 2_000_000
             var f = GamepadFrame(); f.lt = v
-            pad.xinput(frame: f, atNs: clock.ns, fingerprint: fingerprint)
+            pad.xinput(frame: f, atNs: clock.ns)
         }
         trigger(300)
         XCTAssertFalse(pad.zones!.isEngaged, "a trigger pulled a little is not a press")

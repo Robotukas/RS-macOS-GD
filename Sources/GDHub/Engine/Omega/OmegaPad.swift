@@ -35,7 +35,8 @@ import os
 /// - A frame reaches the pad (`deliver`) only while the arbiter says this device drives; a controller that does not drive fires no key,
 ///   no mouse button and no pad frame. Its activity (a button, hat or G-key change, a trigger change over 80, a stick change over 4000) is
 ///   what makes it the driver.
-/// - Presence is provisional (`XInputPresence`, P3 will set the real rule).
+/// - Presence (`XInputPresence`): active while packets arrive, asleep after 250 ms without one, disconnected when the interface goes. Off is the
+///   interface going away (measured 2026-12-08/09); identical packets, however long, never mean off (a held side button changes none).
 /// - **The input mirror** (`InputMirror`, V3-Q5): `mirrorSink` is set only while a client is subscribed. Every packet, key report and presence
 ///   change that moves the merged state calls it; with nobody subscribed that is one nil check on the hot path and nothing else. The mirror
 ///   sees the G-keys the key list says are down whoever drives the pad (`observedBits`, before the arbiter's gate): it shows the controller,
@@ -136,10 +137,6 @@ final class OmegaPad: @unchecked Sendable {
         gate = arbiter.gate(for: id)
         self.clock = clock
         presence = XInputPresence(queue: queue, clock: clock)
-        presence.heldNow = { [unowned self] in Self.isHeld(self.mergedFrame) }
-        presence.onFrozen = { [displayName] in
-            Self.log.notice("\(displayName, privacy: .public): reports frozen for \(XInputPresence.frozenAfterNs / 1_000_000_000) s with input held; treated as off")
-        }
         presence.onChange = { [unowned self] status in self.presenceChanged(status) }
     }
 
@@ -152,13 +149,6 @@ final class OmegaPad: @unchecked Sendable {
         f.touch = heldTouch
         f.zonePad = zones?.padBits ?? 0
         return f
-    }
-
-    /// Whether anything is held in `f`: a button, the hat, a trigger above its rest, a stick outside a small dead zone.
-    static func isHeld(_ f: GamepadFrame) -> Bool {
-        f.buttons != 0 || f.hat != 8 || Int(f.lt) > XInputPresence.triggerRest || Int(f.rt) > XInputPresence.triggerRest
-            || abs(Int(f.x)) > XInputPresence.stickDeadZone || abs(Int(f.y)) > XInputPresence.stickDeadZone
-            || abs(Int(f.z)) > XInputPresence.stickDeadZone || abs(Int(f.rz)) > XInputPresence.stickDeadZone
     }
 
     /// Wires `mirror` to this pad: it reads the pad's frame (`mirrorFrame`) for a first subscriber's snapshot, and the pad's hook is set only
@@ -206,9 +196,9 @@ final class OmegaPad: @unchecked Sendable {
     }
 
     /// One accepted packet (the hot path): presence, activity, then the pad when this device drives. A refused packet never gets here.
-    func xinput(frame: GamepadFrame, atNs t: UInt64, fingerprint: UInt64) {
+    func xinput(frame: GamepadFrame, atNs t: UInt64) {
         packets &+= 1
-        presence.packet(atNs: t, fingerprint: fingerprint)          // may make this device active, and the driver
+        presence.packet(atNs: t)                                    // may make this device active, and the driver
         packetFrame = frame
         let merged = mergedFrame
         if arbiter.hasRivals, detector.step(merged) { arbiter.activity(id) }

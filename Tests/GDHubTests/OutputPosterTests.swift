@@ -195,17 +195,157 @@ final class OutputPosterTests: XCTestCase {
         XCTAssertEqual(r.calls, [.key("7:5", true)])
     }
 
-    func testNothingIsPostedWhileTheEditingLevelIsSet() {
+    // MARK: The gates of keys (O7g): GDHub in front, a Developer run, and the editing level only for its grace
+
+    func testTheEditingLevelHoldsKeysBackOnlyForItsGraceAndLetsGoOfWhatIsHeldAtOnce() {
         let r = PosterRig()
         r.key("a", 4); r.sink.clear()
         r.poster.setEditing(true); r.flush()
-        XCTAssertEqual(r.calls, [.key("7:4", false)])
+        XCTAssertEqual(r.calls, [.key("7:4", false)], "turning the level on lets go of what is held")
         r.sink.clear()
         r.key("a", 4); r.key("b", 5)
-        XCTAssertEqual(r.calls, [])
+        XCTAssertEqual(r.calls, [], "a press within the grace is not sent")
+        r.advance(ms: 1_400)
+        r.key("c", 6); r.press("d", .mouse(.left)); r.press("e", .wheel(.up))
+        XCTAssertEqual(r.calls, [], "still inside 1.5 s: key, mouse button and wheel are all held back")
+        r.advance(ms: 200)                                      // 1.6 s since it was set
+        r.key("c", 6)
+        XCTAssertEqual(r.calls, [.key("7:6", true)], "after the grace, with GDHub not in front, it is sent")
+        r.press("d", .mouse(.left))
+        XCTAssertEqual(r.calls.last, .mouse(.left, true))
         r.poster.setEditing(false); r.flush()
-        r.key("e", 6)
-        XCTAssertEqual(r.calls, [.key("7:6", true)])
+        r.key("e", 8)
+        XCTAssertEqual(r.calls.last, .key("7:8", true))
+    }
+
+    func testTheEditingGraceIsOneAndAHalfSecondsAndCountsFromWhenTheLevelWasSet() {
+        XCTAssertEqual(OutputPoster.editingGraceNs, 1_500_000_000)
+        XCTAssertGreaterThan(Double(OutputPoster.editingGraceNs) / 1e9, FrontAppWatcher.interval + 0.1, "the front-app look's interval and its leeway are covered")
+        let r = PosterRig()
+        r.advance(ms: 10_000)
+        r.poster.setEditing(true); r.flush()
+        r.advance(ms: 1_499)
+        r.key("a", 4); XCTAssertEqual(r.calls, [], "1499 ms")
+        r.advance(ms: 1)
+        r.key("a", 4); XCTAssertEqual(r.calls, [.key("7:4", true)], "1500 ms: the grace is over")
+        r.key("a", 4, down: false)
+        r.poster.setEditing(true); r.flush()                    // already set: the grace does not start again
+        r.key("b", 5)
+        XCTAssertEqual(r.calls.last, .key("7:5", true))
+        r.key("b", 5, down: false)
+        r.poster.setEditing(false); r.flush(); r.poster.setEditing(true); r.flush()     // off and on again: a new grace
+        r.sink.clear()
+        r.key("b", 5)
+        XCTAssertEqual(r.calls, [], "set again, so held back again")
+    }
+
+    func testGDHubInFrontHoldsKeysBackWhateverTheEditingLevelsAge() {
+        let r = PosterRig()
+        r.poster.setEditing(true); r.flush()
+        r.advance(ms: 5_000)
+        r.poster.setGUIFront(true); r.flush()
+        r.key("a", 4); r.press("b", .mouse(.left)); r.press("c", .wheel(.down))
+        r.advance(ms: 1_000)
+        XCTAssertEqual(r.calls, [], "Mapping with GDHub in front posts nothing")
+        r.poster.setEditing(false); r.flush()
+        r.key("a", 4)
+        XCTAssertEqual(r.calls, [], "no editing level and GDHub still in front")
+        r.poster.setGUIFront(false); r.flush()
+        r.key("a", 4)
+        XCTAssertEqual(r.calls, [.key("7:4", true)])
+    }
+
+    func testMappingLeftOnWithAnotherAppInFrontPostsKeysAfterTheGrace() {
+        let r = PosterRig()
+        r.poster.setEditing(true); r.flush()                    // the owner left Mapping on and switched to the game
+        r.advance(ms: 2_000)
+        r.key("w", 26); r.press("b", .mouse(.right))
+        XCTAssertEqual(r.calls, [.key("7:26", true), .mouse(.right, true)])
+    }
+
+    func testADeveloperRunHoldsKeysBackWhateverTheTime() {
+        let r = PosterRig()
+        r.key("a", 4); r.sink.clear()
+        r.poster.setDeveloperRun(true); r.flush()
+        XCTAssertEqual(r.calls, [.key("7:4", false)], "a run beginning lets go of what is held")
+        r.sink.clear()
+        r.key("a", 4)
+        r.advance(ms: 60_000)
+        r.key("a", 4); r.press("b", .mouse(.left)); r.press("c", .wheel(.up))
+        XCTAssertEqual(r.calls, [], "a minute into the run, with no editing level at all")
+        r.poster.setEditing(true); r.flush(); r.advance(ms: 10_000)
+        r.key("a", 4)
+        XCTAssertEqual(r.calls, [], "and with a stale editing level")
+        r.poster.setDeveloperRun(false); r.flush()
+        r.key("a", 4)
+        XCTAssertEqual(r.calls, [.key("7:4", true)], "the run ended")
+    }
+
+    // MARK: The notice of a held-back press (O7g)
+
+    func testTheHoldBackReasonIsOneFunctionOfTheGates() {
+        func reason(_ rule: OutputPoster.PostingRule = .keys, stopped: Bool = false, route: Bool = true, front: Bool = false, run: Bool = false,
+                    editingFor: UInt64? = nil) -> OutputPoster.HoldBackReason? {
+            OutputPoster.holdBackReason(rule: rule, stopped: stopped, hasRoute: route, guiFront: front, developerRun: run, editingFor: editingFor)
+        }
+        XCTAssertNil(reason())
+        XCTAssertEqual(reason(front: true), .guiFront)
+        XCTAssertEqual(reason(editingFor: 0), .mappingOpen)
+        XCTAssertEqual(reason(editingFor: OutputPoster.editingGraceNs - 1), .mappingOpen)
+        XCTAssertNil(reason(editingFor: OutputPoster.editingGraceNs), "after the grace the editing level alone holds nothing")
+        XCTAssertEqual(reason(front: true, editingFor: 10_000_000_000), .guiFront, "GDHub in front decides alone after the grace")
+        XCTAssertEqual(reason(run: true), .developerRun)
+        XCTAssertEqual(reason(run: true, editingFor: 10_000_000_000), .developerRun)
+        XCTAssertEqual(reason(route: false), .noWayOut)
+        XCTAssertEqual(reason(stopped: true), .stopped)
+        XCTAssertEqual(reason(stopped: true, route: false, front: true), .stopped)
+        // The trackpad: only no way out, stopped and a Developer run.
+        XCTAssertNil(reason(.trackpad, front: true, editingFor: 0))
+        XCTAssertEqual(reason(.trackpad, run: true), .developerRun)
+        XCTAssertEqual(reason(.trackpad, route: false), .noWayOut)
+        XCTAssertEqual(reason(.trackpad, stopped: true), .stopped)
+        XCTAssertEqual(OutputPoster.HoldBackReason.guiFront.rawValue, "GDHub is in front")
+        XCTAssertEqual(OutputPoster.HoldBackReason.mappingOpen.rawValue, "Mapping or Profiles is open in GDHub")
+        XCTAssertEqual(OutputPoster.HoldBackReason.developerRun.rawValue, "a Developer run")
+        XCTAssertEqual(OutputPoster.HoldBackReason.noWayOut.rawValue, "no way out: no permission and no driver keyboard")
+        XCTAssertEqual(OutputPoster.HoldBackReason.stopped.rawValue, "stopped")
+    }
+
+    func testAHeldBackPressLogsOnlyWhenTheReasonChangesAndAfterAPressWentOut() {
+        let r = PosterRig()
+        let notices = Locked<[String]>([])
+        r.poster.onHoldBackNotice = { t in notices.update { $0.append(t) } }
+        r.poster.setGUIFront(true); r.flush()
+        r.key("a", 4); r.key("b", 5); r.press("c", .mouse(.left))
+        XCTAssertEqual(notices.get(), ["keys: a press was held back (GDHub is in front)"], "the same reason three times: one line")
+        r.poster.setGUIFront(false); r.poster.setEditing(true); r.flush()
+        r.key("a", 4)
+        XCTAssertEqual(notices.get().last, "keys: a press was held back (Mapping or Profiles is open in GDHub)")
+        XCTAssertEqual(notices.get().count, 2)
+        r.advance(ms: 2_000)
+        r.key("a", 4)                                           // goes out: the remembered reason is cleared
+        r.key("a", 4, down: false)
+        r.poster.setEditing(false); r.poster.setGUIFront(true); r.flush()
+        r.key("a", 4)
+        XCTAssertEqual(notices.get().count, 3)
+        XCTAssertEqual(notices.get().last, "keys: a press was held back (GDHub is in front)", "logged again because a press went out in between")
+        r.poster.setGUIFront(false); r.poster.setDeveloperRun(true); r.flush()
+        r.key("a", 4)
+        XCTAssertEqual(notices.get().last, "keys: a press was held back (a Developer run)")
+        r.poster.shutdown()
+        r.key("a", 4)
+        XCTAssertEqual(notices.get().last, "keys: a press was held back (stopped)")
+        XCTAssertEqual(notices.get().count, 5)
+    }
+
+    func testReleasesAndTheTrackpadNeverLogAHoldBack() {
+        let r = PosterRig()
+        let notices = Locked<[String]>([])
+        r.poster.onHoldBackNotice = { t in notices.update { $0.append(t) } }
+        r.poster.setGUIFront(true); r.flush()
+        r.key("a", 4, down: false)
+        r.poster.trackpadButton(.left, down: true); r.flush()
+        XCTAssertEqual(notices.get(), [], "an up that was never down, and a trackpad click that goes out")
     }
 
     func testMouseButtonsAndTheDragWhileHeld() {

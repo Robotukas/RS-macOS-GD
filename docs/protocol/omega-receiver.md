@@ -336,6 +336,22 @@ browser) can see; the HID interfaces carry only the touchpad, keyboard-style key
 showed "reports in 0/s" for that reason. The Omega's rows need the **PlayStation position** (receiver 3A29, a standard HID
 game pad). Reading the PC position would need a USB-level driver for interface 5 (its own plan; not in O1–O8).
 
+## The PC position when the controller goes off (engine log, 2026-12-08 and 12-09)
+
+Read from the engine's own log, no extra run. Seven times the controller went off (or slept) while the engine read the
+receiver in the PC position (1B1C:3A2A): 16:27, 16:39, 18:48, 21:52, 22:11, 23:04 and 23:15 on 2026-12-08. Each time,
+within milliseconds:
+
+- the XInput read failed (`a read failed: the read ended with status 0xe00002ed`) and interface 5 closed;
+- the keyboard interface (interface 1) was removed;
+- the receiver's packet count stopped growing until the controller came back (the interface reopened, packets again).
+
+So in the PC position **the receiver does not repeat its last report while the controller is off**: it re-enumerates
+(its idle identity) and the Xbox interface goes away. A controller that is on and lies still keeps streaming at about
+490 reports a second, all bytes identical (sticks exactly 0 at rest, no jitter): on 2026-12-09 at 00:08 and 00:15 the
+packets kept coming at the full rate for minutes with a button held. "Identical reports with input held" is therefore
+a live controller held still, never "off". The repeating receiver is the PlayStation position's (3A29, above).
+
 ## From other people's work (not yet checked on this unit)
 
 Found while planning on 2026-12-05. Confidence in brackets.
@@ -391,5 +407,6 @@ Links: [esp32-procon-bridge](https://github.com/NoxLoveYa/esp32-procon-bridge),
   PS, touchpad (click and touch), mute (if any), the four paddles, the two side buttons, the five G-keys, any profile button.
 - Whether paddles and side buttons have a physical-identity bit (as the Envision's extra bits) besides their echo.
 - What the platform switch's PC position changes (identity, report).
-- What the receiver shows when the controller is off, asleep, or wakes.
+- What the receiver shows when the controller is off, asleep, or wakes. (PC position, off: the Xbox interface and the
+  keyboard interface go away; see "The PC position when the controller goes off". Asleep and waking: not yet told apart.)
 - Whether interface 1 answers Bragi GETs (battery, firmware, mode).

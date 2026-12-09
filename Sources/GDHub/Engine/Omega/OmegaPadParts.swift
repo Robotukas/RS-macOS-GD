@@ -62,7 +62,7 @@ final class OmegaPadParts: @unchecked Sendable {
         let reader = XInputInterfaceReader(queue: queue, backend: backend, scheduler: scheduler, match: read.xinputInterface,
                                            vendorId: identity.vendorId, productId: identity.productId, packetBytes: read.xinputPacketBytes)
         self.reader = reader
-        reader.onFrame = { [unowned pad] frame, t, fingerprint in pad.xinput(frame: frame, atNs: t, fingerprint: fingerprint) }
+        reader.onFrame = { [unowned pad] frame, t in pad.xinput(frame: frame, atNs: t) }
         reader.onOpenChanged = { [unowned pad, unowned reader] open in
             pad.xinputLayoutKnown(reader.layoutKnown)
             pad.xinputOpenChanged(open)

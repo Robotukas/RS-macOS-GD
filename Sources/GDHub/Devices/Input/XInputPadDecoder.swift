@@ -71,15 +71,6 @@ enum XInputPadDecoder {
         return f
     }
 
-    /// A 64-bit FNV-1a of the packet's 20 bytes: two packets with the same bytes have the same fingerprint (and a differing byte
-    /// changes it), so a stream that repeats is told without keeping the bytes. Allocation-free. The caller has checked the length.
-    @inline(__always)
-    static func fingerprint(_ p: UnsafeBufferPointer<UInt8>) -> UInt64 {
-        var h: UInt64 = 0xcbf29ce484222325
-        for i in 0..<minimumPacketBytes { h = (h ^ UInt64(p[i])) &* 0x100000001b3 }
-        return h
-    }
-
     static func decode(_ bytes: [UInt8]) -> GamepadFrame? {
         bytes.withUnsafeBufferPointer { decode($0) }
     }

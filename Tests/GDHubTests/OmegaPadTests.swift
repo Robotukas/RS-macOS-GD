@@ -2,7 +2,7 @@ import XCTest
 @testable import GDHub
 
 /// The Omega's merged state (docs/plans/omega-plan.md V3.3, V3.8): the last Xbox-protocol packet and the G-key bits in one frame, the rule for
-/// when a key change makes a frame, what clears the G-keys, who may put a frame into the pad, and the frozen-stream guard through the arbiter.
+/// when a key change makes a frame, what clears the G-keys, who may put a frame into the pad, and that a held control never makes the Omega "off" (O7g: only the interface going away does).
 final class OmegaPadTests: XCTestCase {
     private let envision = "envision-pro", omega = "omega"
 
@@ -40,15 +40,15 @@ final class OmegaPadTests: XCTestCase {
     }
 
     /// The reader opened and one packet arrived.
-    private func up(_ f: GamepadFrame = GamepadFrame(), fingerprint: UInt64 = 1) {
+    private func up(_ f: GamepadFrame = GamepadFrame()) {
         pad.xinputOpenChanged(true)
         pad.keyboardOpenChanged(true)
-        send(f, fingerprint: fingerprint)
+        send(f)
     }
 
-    private func send(_ f: GamepadFrame, fingerprint: UInt64 = 1) {
+    private func send(_ f: GamepadFrame) {
         clock.ns += 2_000_000
-        pad.xinput(frame: f, atNs: clock.ns, fingerprint: fingerprint)
+        pad.xinput(frame: f, atNs: clock.ns)
     }
 
     // MARK: The merged frame
@@ -111,7 +111,7 @@ final class OmegaPadTests: XCTestCase {
         pad.keys(reportID: 1, bits: 1)
         XCTAssertTrue(delivered.isEmpty); XCTAssertEqual(pad.droppedKeyChanges, 2)
         XCTAssertEqual(pad.mergedFrame, GamepadFrame(), "neutral sticks and nothing held until the first new packet")
-        send(frame(x: 0), fingerprint: 5)
+        send(frame(x: 0))
         XCTAssertEqual(delivered.last?.x, 0); XCTAssertEqual(delivered.last?.buttons, 0)
     }
 
@@ -205,53 +205,89 @@ final class OmegaPadTests: XCTestCase {
         XCTAssertEqual(delivered.count, 1)
     }
 
-    // MARK: The frozen stream through the arbiter
+    // MARK: A held control is never "off" (O7g)
 
-    private func run(seconds: Double, fingerprint: (Int) -> UInt64, f: GamepadFrame) {
+    private final class RouterPoster: OutputPosting {
+        let pointerInput = PointerInput()
+        var events: [String] = []
+        func press(source: String, output: PostedOutput, down: Bool) { events.append("\(down ? "down" : "up") \(source) \(output.controlOutput.string)") }
+        func pointerWake() {}
+        func releaseAll(_ reason: ReleaseReason, wait: Bool) { events.append("release \(reason.rawValue)") }
+        func setNeeded(_ needed: Bool) {}
+        func take() -> [String] { defer { events = [] }; return events }
+    }
+
+    /// `seconds` of identical packets at 100 per second, the presence timer's tick every tenth.
+    private func run(seconds: Double, f: GamepadFrame) {
         let n = Int(seconds * 100)
         for i in 0..<n {
             clock.ns += 10_000_000
-            pad.xinput(frame: f, atNs: clock.ns, fingerprint: fingerprint(i))
+            pad.xinput(frame: f, atNs: clock.ns)
             if i % 10 == 0 { pad.presence.tick() }
         }
     }
 
-    func testAHeldAWithIdenticalPacketsForFiveSecondsLetsGoOnceAndAFreshPacketBringsItBack() {
-        up(frame(a: true), fingerprint: 9)
+    func testAHeldAWithIdenticalPacketsStaysActiveForTenMinutesAndNothingIsLetGo() {
+        up(frame(a: true))
         fx.calls = []
-        run(seconds: 5.5, fingerprint: { _ in 9 }, f: frame(a: true))
-        XCTAssertEqual(fx.take(), ["driver:omega>", "release", "status:asleep"], "neutral once")
-        XCTAssertEqual(pad.presence.status, .asleep)
-        delivered = []
-        run(seconds: 3, fingerprint: { _ in 9 }, f: frame(a: true))
-        XCTAssertTrue(delivered.isEmpty); XCTAssertEqual(fx.take(), [])
-        send(frame(a: true, x: 40), fingerprint: 10)
+        run(seconds: 600, f: frame(a: true))
+        XCTAssertEqual(fx.take(), [], "no neutral, no release, no status change")
         XCTAssertEqual(pad.presence.status, .active)
         XCTAssertEqual(arbiter.driver, omega)
-        XCTAssertEqual(delivered.count, 1, "a fresh frame")
     }
 
-    func testAHeldGKeyWithIdenticalPacketsAlsoCounts() {
-        up(frame(), fingerprint: 3)
+    func testAHeldGKeyWithIdenticalPacketsStaysHeldForTenMinutes() {
+        up(frame())
         pad.keys(reportID: 1, bits: 1)
         fx.calls = []
-        run(seconds: 6, fingerprint: { _ in 3 }, f: frame())
-        XCTAssertEqual(fx.take(), ["driver:omega>", "release", "status:asleep"])
-        XCTAssertEqual(pad.heldGKeys, 0)
+        run(seconds: 600, f: frame())
+        XCTAssertEqual(fx.take(), [])
+        XCTAssertEqual(pad.presence.status, .active)
+        XCTAssertEqual(pad.heldGKeys, 1)
     }
 
-    func testJitteringSticksWithAHeldButtonStayHeldForAMinute() {
-        up(frame(a: true), fingerprint: 0)
+    func testALearnedKeyHeldAloneForTenMinutesKeepsTheSilenceArmedAndTheShifterLayerOn() throws {
+        var armed: [Bool] = []
+        let learnedUsage = 0x68
+        pad.setLearned(buttonsByUsage: [learnedUsage: LearnedKeyPlan.firstButton])
+        up(frame())
+        pad.onArmedChange = { armed.append($0) }
+        pad.keys(reportID: 1, bits: 1)                                   // G1 is Button Shifter 1 below
+        pad.keys(reportID: 1, bits: 1, usages: [learnedUsage])           // and a learned key is held with it: a key-list report, no Xbox change
+        XCTAssertNotEqual(pad.heldLearned, 0)
+        let poster = RouterPoster()
+        let router = OutputRouter(poster: poster)
+        var m = ControlMapping.default
+        m.outputs = ["g1": .shifter(1)]
+        m.layers = [1: ["y": .key(KeyChord.key(20)!)]]
+        router.setMapping(m)
+        router.step(pad.mergedFrame)
+        XCTAssertEqual(router.activeLayer, 1)
+        _ = poster.take()
         fx.calls = []
-        run(seconds: 60, fingerprint: { UInt64($0 % 7) + 1 }, f: frame(a: true))
-        XCTAssertEqual(fx.take(), []); XCTAssertEqual(pad.presence.status, .active); XCTAssertEqual(arbiter.driver, omega)
+        run(seconds: 600, f: frame())
+        XCTAssertEqual(pad.presence.status, .active)
+        XCTAssertTrue(pad.armed)
+        XCTAssertFalse(armed.contains(false), "the key silence is never disarmed while the key is held")
+        XCTAssertEqual(fx.take(), [])
+        XCTAssertNotEqual(pad.heldLearned, 0, "the learned key is still in the pad's state")
+        var y = pad.mergedFrame
+        y.buttons |= 8                                                    // Y
+        router.step(y)
+        XCTAssertEqual(router.activeLayer, 1, "the shifter's layer is still on")
+        XCTAssertEqual(poster.take(), ["down y key:7:20"], "Y is Q in Shift 1")
     }
 
-    func testIdenticalPacketsWithNothingHeldChangeNothing() {
-        up(frame(), fingerprint: 2)
+    func testSilenceStillMakesItAsleepAndLetsGoAndTheInterfaceGoingMakesItDisconnected() {
+        up(frame(a: true))
         fx.calls = []
-        run(seconds: 30, fingerprint: { _ in 2 }, f: frame())
-        XCTAssertEqual(fx.take(), []); XCTAssertEqual(pad.presence.status, .active)
+        clock.ns += 300_000_000; pad.presence.tick()
+        XCTAssertEqual(pad.presence.status, .asleep)
+        XCTAssertEqual(fx.take(), ["driver:omega>", "release", "status:asleep"], "250 ms of silence lets go, as before")
+        send(frame(a: true))
+        XCTAssertEqual(pad.presence.status, .active)
+        pad.xinputOpenChanged(false)
+        XCTAssertEqual(pad.presence.status, .disconnected)
     }
 
     // MARK: Status and the shape of the file
@@ -281,7 +317,7 @@ final class OmegaPadTests: XCTestCase {
         XCTAssertEqual(changes, [], "the Xbox reader alone: not armed")
         pad.keyboardOpenChanged(true)
         XCTAssertEqual(changes, [], "both open but no packet yet: nothing is receiving")
-        send(frame(), fingerprint: 1)
+        send(frame())
         XCTAssertEqual(changes, [true])
         pad.keyboardOpenChanged(false)
         XCTAssertEqual(changes, [true, false], "the key list reader closed: cleared")
@@ -298,7 +334,7 @@ final class OmegaPadTests: XCTestCase {
         XCTAssertTrue(pad.armed)
         pad.didWake()
         XCTAssertEqual(changes, [false], "a wake starts asleep until real packets arrive")
-        send(frame(), fingerprint: 2)
+        send(frame())
         XCTAssertEqual(changes, [false, true])
     }
 

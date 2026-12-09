@@ -109,18 +109,8 @@ final class XInputPadDecoderTests: XCTestCase {
         XCTAssertNotNil(XInputPadDecoder.decode(packet() + [UInt8](repeating: 0, count: 12)), "the endpoint's 32-byte packets are read")
     }
 
-    func testTheFingerprintTellsEqualPacketsAndAnyDifferingByte() {
-        let a = packet(), b = packet()
-        func fp(_ p: [UInt8]) -> UInt64 { p.withUnsafeBufferPointer { XInputPadDecoder.fingerprint($0) } }
-        XCTAssertEqual(fp(a), fp(b))
-        for i in 0..<20 {
-            var c = packet(); c[i] ^= 0x01
-            XCTAssertNotEqual(fp(a), fp(c), "byte \(i)")
-        }
-    }
-
     /// The hot path allocates nothing: the decoder works on the buffer it is given and builds a struct. A source scan keeps arrays and
-    /// strings out of the buffer overload, the fingerprint and the helpers it calls.
+    /// strings out of the buffer overload and the helpers it calls.
     func testTheHotPathHasNoArrayOrStringInItsSource() throws {
         let url = ListenFixtures.repoRoot.appendingPathComponent("Sources/GDHub/Devices/Input/XInputPadDecoder.swift")
         let text = try String(contentsOf: url, encoding: .utf8)

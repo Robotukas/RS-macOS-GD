@@ -40,7 +40,7 @@ final class OmegaTrackpadTests: XCTestCase {
         pad.xinputOpenChanged(true)
         pad.keyboardOpenChanged(true)
         clock.ns += 2_000_000
-        pad.xinput(frame: GamepadFrame(), atNs: clock.ns, fingerprint: 1)
+        pad.xinput(frame: GamepadFrame(), atNs: clock.ns)
         delivered = []
     }
 
@@ -283,7 +283,7 @@ final class OmegaTrackpadTests: XCTestCase {
         fresh.trackpad = TrackpadDriver(poster: posted)
         fresh.xinputOpenChanged(true); fresh.keyboardOpenChanged(true)
         clock.ns += 2_000_000
-        fresh.xinput(frame: GamepadFrame(), atNs: clock.ns, fingerprint: 1)
+        fresh.xinput(frame: GamepadFrame(), atNs: clock.ns)
         out = []
         fresh.touch(layout.sample(TouchReportTests.report((300, 500), click: true))!)
         XCTAssertEqual(out.last?.buttons, leftBit)

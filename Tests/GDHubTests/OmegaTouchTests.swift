@@ -43,7 +43,7 @@ final class OmegaTouchTests: XCTestCase {
         pad.xinputOpenChanged(true)
         pad.keyboardOpenChanged(true)
         clock.ns += 2_000_000
-        pad.xinput(frame: GamepadFrame(), atNs: clock.ns, fingerprint: 1)
+        pad.xinput(frame: GamepadFrame(), atNs: clock.ns)
         delivered = []
     }
 
@@ -79,7 +79,7 @@ final class OmegaTouchTests: XCTestCase {
     func testTheHalvesAreSeparateButtonsInTheMergedFrameAndKeepTheOtherButtons() {
         var f = GamepadFrame(); f.buttons = 1; f.x = 9000
         clock.ns += 2_000_000
-        pad.xinput(frame: f, atNs: clock.ns, fingerprint: 2)
+        pad.xinput(frame: f, atNs: clock.ns)
         touch((100, 100), click: true)
         XCTAssertEqual(delivered.last?.buttons, 1 | leftBit)
         XCTAssertEqual(delivered.last?.x, 9000)
@@ -121,7 +121,7 @@ final class OmegaTouchTests: XCTestCase {
         touch((10, 20))
         clock.ns += 2_000_000
         var f = GamepadFrame(); f.x = 5000
-        pad.xinput(frame: f, atNs: clock.ns, fingerprint: 3)
+        pad.xinput(frame: f, atNs: clock.ns)
         XCTAssertEqual(delivered.last?.touch.first, PadTouchPoint(id: 2, x: 10, y: 20))
         XCTAssertEqual(delivered.last?.x, 5000)
     }
@@ -200,7 +200,7 @@ final class OmegaTouchTests: XCTestCase {
         XCTAssertEqual(pad.mergedFrame.touch, .none); XCTAssertEqual(pad.mergedFrame.buttons, 0, "wake")
         // Live again, held again, then the keyboard interface goes away: a frame without them is delivered.
         clock.ns += 2_000_000
-        pad.xinput(frame: GamepadFrame(), atNs: clock.ns, fingerprint: 5)
+        pad.xinput(frame: GamepadFrame(), atNs: clock.ns)
         touch((300, 500), click: true)
         XCTAssertEqual(delivered.last?.buttons, leftBit)
         delivered = []
@@ -213,11 +213,6 @@ final class OmegaTouchTests: XCTestCase {
         XCTAssertEqual(delivered.last?.buttons, leftBit)
         pad.xinputOpenChanged(false)
         XCTAssertEqual(pad.mergedFrame.touch, .none); XCTAssertEqual(pad.mergedFrame.buttons, 0, "presence lost")
-    }
-
-    func testHeldTouchCountsAsInputHeldForThePresenceGuard() {
-        touch((300, 500), click: true)
-        XCTAssertTrue(OmegaPad.isHeld(pad.mergedFrame), "a clicked pad is held input: the frozen-stream guard knows")
     }
 
     // MARK: The mirror
@@ -256,7 +251,7 @@ final class OmegaTouchTests: XCTestCase {
         // tells the mirror the position the cap held back.
         clock.ns += EngineInputMirrorLimits.analogIntervalNs
         clock.ns += 2_000_000
-        pad.xinput(frame: GamepadFrame(), atNs: clock.ns, fingerprint: 9)
+        pad.xinput(frame: GamepadFrame(), atNs: clock.ns)
         XCTAssertEqual(got.last?.x, 900, "the position the finger rests at always arrives")
         // A second finger touching and both lifting are edges, never capped.
         got = []

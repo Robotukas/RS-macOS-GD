@@ -54,7 +54,7 @@ final class OmegaLearnedKeysTests: XCTestCase {
         pad.xinputOpenChanged(true)
         pad.keyboardOpenChanged(true)
         clock.ns += 2_000_000
-        pad.xinput(frame: GamepadFrame(), atNs: clock.ns, fingerprint: 1)
+        pad.xinput(frame: GamepadFrame(), atNs: clock.ns)
         delivered = []
     }
 

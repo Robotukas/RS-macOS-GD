@@ -92,10 +92,16 @@ struct OutputPostingStatus: Equatable, Sendable {
 ///   keyboard and mouse need no permission** (docs/plans/driver-keyboard-mouse-plan.md): while they are up, everything goes out through them
 ///   (`DriverHIDSink`), and a missing or lost permission changes nothing. Each held output remembers the way it went down on, and its release
 ///   goes the same way; when the way changes, what was held on the old one is let go there first.
-/// - **Nothing is posted while GDHub is in front, or while the app's editing level is set**; either coming on lets go of everything held. **The one
-///   exception is the trackpad** (`PostingRule.trackpad`, O7d): a pointing device the owner uses on GDHub's own window and while Mapping or Profiles is
-///   open, as a real mouse is. The trackpad is held back only by "no way out", the engine stopping and a Developer run (`setDeveloperRun`); GDHub
-///   coming to the front and the editing level letting go leave its held click alone.
+/// - **Keys, mouse buttons and wheel steps are held back while GDHub is in front, while a Developer run is open, and for `editingGraceNs`
+///   (1.5 s) after the app's editing level was set** (Mapping mode, Profiles mode, a learn, Edit layout); each coming on lets go of everything
+///   held. The owner's rule is only "nothing is posted while GDHub itself is in front"; the editing level covers just the gap of the front-app
+///   look (once a second, `FrontAppWatcher.interval` 1 s + 100 ms leeway, so up to a second late). After the grace GDHub in front decides alone:
+///   Mapping left on with a game in front posts keys (O7g; it held every key back in the game before). **The one exception is the trackpad**
+///   (`PostingRule.trackpad`, O7d): a pointing device the owner uses on GDHub's own window and while Mapping or Profiles is open, as a real
+///   mouse is. The trackpad is held back only by "no way out", the engine stopping and a Developer run (`setDeveloperRun`); GDHub coming to the
+///   front and the editing level letting go leave its held click alone.
+/// - **A held-back press says why, once** (`HoldBackReason`): one notice in the engine log when the reason differs from the last one logged, and
+///   the remembered reason is cleared when a press goes out. Only on the poster's queue; nothing per frame.
 /// - **Everything held is let go** (a key-up or button-up each) on `releaseAll`: the controller going away, sleep, a new mapping, the hold
 ///   ending, the engine stopping. The journal (`HeldJournalStoring`) is written before a key goes down, and replayed at the next `start()`.
 /// - A held mouse button makes pointer moves drags. The wheel repeats while held (after 300 ms, every 80 ms). A stick moving the pointer
@@ -106,6 +112,9 @@ final class OutputPoster: OutputPosting, @unchecked Sendable {
     static let wheelRepeatDelayNs: UInt64 = 300_000_000
     static let wheelRepeatEveryNs: UInt64 = 80_000_000
     static let pointerTickNs: UInt64 = 4_000_000
+    /// How long after the editing level was set it holds keys back: the front-app look is once a second (`FrontAppWatcher.interval`, 1 s) with
+    /// 100 ms of leeway, plus a margin, so GDHub coming to the front is seen by then. After it, GDHub in front decides alone.
+    static let editingGraceNs: UInt64 = 1_500_000_000
 
     let queue: DispatchQueue
     let pointerInput = PointerInput()
@@ -150,6 +159,12 @@ final class OutputPoster: OutputPosting, @unchecked Sendable {
     private var needed = false
     private var guiFront = false
     private var editing = false
+    /// When the editing level was set (the poster's clock): keys are held back for `editingGraceNs` after it.
+    private var editingSince: UInt64 = 0
+    /// The reason of the last held-back press that was logged; cleared when a press goes out.
+    private var lastHoldBack: HoldBackReason?
+    /// Called with the text of each hold-back notice, besides the log (tests).
+    var onHoldBackNotice: ((String) -> Void)?
     /// A Developer run is open (the app says so with a level of its own, `EngineCommand.setDeveloperRun`): it holds the trackpad back too.
     private var developerRun = false
     private var stopped = false
@@ -178,21 +193,56 @@ final class OutputPoster: OutputPosting, @unchecked Sendable {
 
     /// Which gates hold an output back. One rule for each kind of output, here and nowhere else (`mayPost(_:)`).
     enum PostingRule {
-        /// Keys, a control's mouse button or wheel, a stick's pointer, a half's own pick: a way out, not stopped, GDHub not in front, no editing level.
+        /// Keys, a control's mouse button or wheel, a stick's pointer, a half's own pick: a way out, not stopped, GDHub not in front, no Developer
+        /// run, and the editing level not set within its grace.
         case keys
         /// The touchpad as a trackpad (O7d): a way out, not stopped, no Developer run. It works with GDHub in front and while Mapping or Profiles is open.
         case trackpad
     }
 
-    private func mayPost(_ rule: PostingRule) -> Bool {
-        guard currentRoute != nil, !stopped else { return false }
+    /// Why a press was held back (the words of the notice: `keys: a press was held back (<rawValue>)`).
+    enum HoldBackReason: String, Equatable, Sendable {
+        case guiFront = "GDHub is in front"
+        case mappingOpen = "Mapping or Profiles is open in GDHub"
+        case developerRun = "a Developer run"
+        case noWayOut = "no way out: no permission and no driver keyboard"
+        case stopped = "stopped"
+    }
+
+    /// The reason the gates hold a press of `rule` back, or nil when it may go out. The one place the gates are decided (a pure function of what
+    /// the poster knows). `editingFor` is how long the editing level has been set (nil when it is not).
+    static func holdBackReason(rule: PostingRule, stopped: Bool, hasRoute: Bool, guiFront: Bool, developerRun: Bool, editingFor: UInt64?) -> HoldBackReason? {
+        if stopped { return .stopped }
+        if !hasRoute { return .noWayOut }
         switch rule {
-        case .keys: return !guiFront && !editing
-        case .trackpad: return !developerRun
+        case .keys:
+            if guiFront { return .guiFront }
+            if developerRun { return .developerRun }
+            if let editingFor, editingFor < editingGraceNs { return .mappingOpen }
+            return nil
+        case .trackpad:
+            return developerRun ? .developerRun : nil
         }
     }
 
+    private func holdBackReason(_ rule: PostingRule) -> HoldBackReason? {
+        var editingFor: UInt64?
+        if editing { editingFor = clock() &- editingSince }
+        return Self.holdBackReason(rule: rule, stopped: stopped, hasRoute: currentRoute != nil, guiFront: guiFront, developerRun: developerRun, editingFor: editingFor)
+    }
+
+    private func mayPost(_ rule: PostingRule) -> Bool { holdBackReason(rule) == nil }
+
     private var canPost: Bool { mayPost(.keys) }
+
+    /// One notice when a press was held back for a reason other than the last one logged.
+    private func noteHeldBack(_ reason: HoldBackReason) {
+        guard reason != lastHoldBack else { return }
+        lastHoldBack = reason
+        let text = "keys: a press was held back (\(reason.rawValue))"
+        Self.log.notice("\(text, privacy: .public)")
+        onHoldBackNotice?(text)
+    }
 
     /// The rule a held source falls under: the trackpad's own clicks, else keys.
     private static func rule(ofSource source: String) -> PostingRule { isTrackpadSource(source) ? .trackpad : .keys }
@@ -286,16 +336,18 @@ final class OutputPoster: OutputPosting, @unchecked Sendable {
         }
     }
 
-    /// The app's editing level (Mapping mode, a learn, Edit layout, a Developer run) is set: nothing is sent. Any thread.
+    /// The app's editing level (Mapping mode, Profiles mode, a learn, Edit layout) is set: keys are held back for `editingGraceNs` after it, and
+    /// what is held is let go at once. Any thread.
     func setEditing(_ on: Bool) {
         queue.async { [self] in
             guard on != editing else { return }
             editing = on
-            if on { performRelease(.editing) }
+            if on { editingSince = clock(); performRelease(.editing) }
         }
     }
 
-    /// A Developer run is open (or no longer): the trackpad posts nothing while it is, as the keys do, and what it held is let go. Any thread.
+    /// A Developer run is open (or no longer): keys and the trackpad post nothing while it is, whatever the editing level's age, and what was held
+    /// is let go. Any thread.
     func setDeveloperRun(_ on: Bool) {
         queue.async { [self] in
             guard on != developerRun else { return }
@@ -311,7 +363,13 @@ final class OutputPoster: OutputPosting, @unchecked Sendable {
     }
 
     private func hold(_ source: String, _ output: PostedOutput) {
-        guard mayPost(Self.rule(ofSource: source)), sources[source] == nil else { return }           // a press that cannot be sent is forgotten; so is its release
+        let rule = Self.rule(ofSource: source)
+        if let reason = holdBackReason(rule) {                                                       // a press that cannot be sent is forgotten; so is its release
+            if rule == .keys { noteHeldBack(reason) }
+            return
+        }
+        guard sources[source] == nil else { return }
+        lastHoldBack = nil
         sources[source] = output
         switch output {
         case .wheel(let step):

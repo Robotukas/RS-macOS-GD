@@ -46,11 +46,11 @@ final class InputMirrorTests: XCTestCase {
         var f = GamepadFrame(); f.buttons = buttons; f.hat = hat; f.lt = lt; f.rt = rt; f.x = x; f.y = y; f.z = z; f.rz = rz; return f
     }
 
-    /// One packet `ms` after the last, with a fingerprint that changes with the frame so the frozen-stream guard stays quiet.
+    /// One packet `ms` after the last.
     @discardableResult
     private func packet(_ f: GamepadFrame, after ms: UInt64 = 2) -> UInt64 {
         clock.ns += ms * 1_000_000
-        pad.xinput(frame: f, atNs: clock.ns, fingerprint: UInt64(truncatingIfNeeded: f.buttons) &+ UInt64(f.x.magnitude) &+ UInt64(f.lt) &+ 1)
+        pad.xinput(frame: f, atNs: clock.ns)
         return clock.ns
     }
 
@@ -384,7 +384,7 @@ final class InputMirrorLinkTests: XCTestCase {
         nowNs.update { $0 += 2_000_000 }
         vhid.sync {
             var f = GamepadFrame(); f.buttons = buttons
-            pad.xinput(frame: f, atNs: nowNs.get(), fingerprint: UInt64(buttons) + 1)
+            pad.xinput(frame: f, atNs: nowNs.get())
         }
         settle()
     }

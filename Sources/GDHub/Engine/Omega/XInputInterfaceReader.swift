@@ -98,9 +98,8 @@ final class XInputInterfaceReader: @unchecked Sendable {
     /// The layout guard said no (the interface's IN endpoint is not the size the description names): not decoded until it is matched again.
     private(set) var layoutKnown = true
 
-    /// Called on the queue with each accepted packet as a canonical frame (buttons 1-11), the completion time and the packet's
-    /// fingerprint (`XInputPadDecoder.fingerprint`: equal packets have equal ones). The hot path.
-    var onFrame: ((GamepadFrame, UInt64, UInt64) -> Void)?
+    /// Called on the queue with each accepted packet as a canonical frame (buttons 1-11) and the completion time. The hot path.
+    var onFrame: ((GamepadFrame, UInt64) -> Void)?
     /// Called on the queue with true when the interface is open and being read, false when it is gone (once per change).
     var onOpenChanged: ((Bool) -> Void)?
 
@@ -242,7 +241,7 @@ final class XInputInterfaceReader: @unchecked Sendable {
         guard let frame = XInputPadDecoder.decode(bytes) else { counters.refused &+= 1; return }
         counters.packets &+= 1
         if backoffStep != 0 || failureLogged { backoffStep = 0; failureLogged = false }   // it reads: the next trouble is a new streak
-        onFrame?(frame, t, XInputPadDecoder.fingerprint(bytes))
+        onFrame?(frame, t)
     }
 
     private func event(_ e: XInputUSBEvent, generation gen: Int) {
