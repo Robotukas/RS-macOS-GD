@@ -83,6 +83,11 @@ final class OmegaPadParts: @unchecked Sendable {
         // The mirror reads the pad's frame through the factory bindings (the decoder's canonical frame); it costs the pad's hot path a nil check
         // until a client subscribes, and only then is its sink set.
         let mirror = InputMirror(device: description.id, map: Self.mirrorMap(description, learned))
+        // O7h: what a strip shows of a TrackPad Shifter includes its control's label, from the bundled drawing (read once, here; never the owner's files).
+        if description.hasTrackpadShifters {
+            let drawing = ControlLayout.loadBundled(forDevice: description.id)
+            pad.controlLabel = { id in drawing?.control(id: id)?.label ?? id }
+        }
         pad.attach(mirror)
         self.mirror = mirror
         pad.setGKeyUsages(Set(GKeySources.derive(from: description).filter { $0.page == KeyListDecoder.keyboardPage }.map(\.usage)))

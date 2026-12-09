@@ -21,6 +21,12 @@ import Foundation
 // - A TrackPad Shifter (docs/plans/omega-plan.md, O7f) is an entry with `zoneShifter` set (the control id of the shifter) and no control: `zone` 0 says it
 //   decides now (`down` true: it is held and is the one pressed last; false: none does, the touchpad is the pointer again), `zone` n >= 1 says zone n of
 //   that shifter is pressed (`down` true) or let go. All edges, never dropped. An app that does not know them sees an entry with no control and no finger.
+//   The entry that says a shifter decides (`zone` 0, `down` true) also carries what the strip on the Mac's screen shows for it, in the profile in force:
+//   its zones (`zoneSet`: the rectangles, their picks as the profile files spell them, and whether the strip is on) and the label of the shifter's control
+//   (`zoneLabel`), so that a client that only draws the strip never reads the owner's files. A profile switch or an edit of the zones while the shifter is
+//   held sends that entry again with the new set.
+// - A client that only draws the strip subscribes to the zones alone (`EngineCommand.subscribeZones`): it gets the entries of TrackPad Shifters (and the snapshot of
+//   them when it subscribes) and nothing else, and while it is the only subscriber the pad's hot path does nothing for the mirror but its nil check.
 // - When a client subscribes while something is held, its first event says so (the same entries, stamped with the time of the subscription).
 
 /// One change of one control.
@@ -47,9 +53,17 @@ struct EngineInputEntry: Codable, Equatable, Sendable {
     /// none does; `zone` n >= 1 (1-based): zone n is pressed (`down` true) or let go.
     var zoneShifter: String? = nil
     var zone: Int? = nil
+    /// With `zone` 0 and `down` true: the zones of the shifter that decides, and the label of its control (O7h). Absent from an older engine's entries.
+    var zoneSet: EngineZoneSet? = nil
+    var zoneLabel: String? = nil
 
     static func zone(_ shifter: String, _ zone: Int, down: Bool, tNs: UInt64) -> EngineInputEntry {
         EngineInputEntry(control: "", tNs: tNs, down: down, zoneShifter: shifter, zone: zone)
+    }
+
+    /// The entry that says `shifter` decides, with what its strip shows.
+    static func engaged(_ shifter: String, set: EngineZoneSet?, label: String?, tNs: UInt64) -> EngineInputEntry {
+        EngineInputEntry(control: "", tNs: tNs, down: true, zoneShifter: shifter, zone: 0, zoneSet: set, zoneLabel: label)
     }
 
     static func edge(_ control: String, down: Bool, tNs: UInt64) -> EngineInputEntry {
@@ -84,6 +98,37 @@ struct EngineInputEntry: Codable, Equatable, Sendable {
 
     /// A TrackPad Shifter's entry (`zoneShifter`), not a control's change.
     var isZone: Bool { zoneShifter != nil }
+}
+
+/// The zones of a TrackPad Shifter as they travel (O7h): what a profile file holds of them, so that picks keep the files' own spelling
+/// (`ControlOutput.string`) and the one reader of them (`ControlOutput(string:)`) is the files' own.
+struct EngineZoneSet: Codable, Equatable, Sendable {
+    struct Zone: Codable, Equatable, Sendable {
+        var x: Double
+        var y: Double
+        var w: Double
+        var h: Double
+        var out: String
+    }
+
+    var zones: [Zone]
+    /// "Show zones on screen".
+    var show: Bool
+
+    init(zones: [Zone], show: Bool) {
+        self.zones = zones
+        self.show = show
+    }
+
+    init(_ set: TrackpadZoneSet) {
+        zones = set.zones.map { Zone(x: $0.x, y: $0.y, w: $0.w, h: $0.h, out: $0.pick.string) }
+        show = set.showOnScreen
+    }
+
+    /// The set again. A pick this build does not know is Nothing, so the zones keep their places and numbers (a pressed zone is named by its number).
+    var trackpadZoneSet: TrackpadZoneSet {
+        TrackpadZoneSet(zones: zones.map { TrackpadZone(x: $0.x, y: $0.y, w: $0.w, h: $0.h, pick: ControlOutput(string: $0.out) ?? .nothing) }, showOnScreen: show)
+    }
 }
 
 /// The numbers of the mirror, in one place so that the engine and the tests say the same.

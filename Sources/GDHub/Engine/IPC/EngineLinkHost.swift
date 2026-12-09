@@ -158,6 +158,9 @@ protocol InputMirrorServing: AnyObject, Sendable {
     func subscribe(device: String, context: EngineCallContext, reply: @escaping (EngineReply) -> Void)
     /// `reply` once; ok also when this connection had no subscription.
     func unsubscribe(device: String, context: EngineCallContext, reply: @escaping (EngineReply) -> Void)
+    /// The zones-only subscription (`EngineCommand.subscribeZones`, O7h): the TrackPad Shifters' entries and nothing else. Same rules.
+    func subscribeZones(device: String, context: EngineCallContext, reply: @escaping (EngineReply) -> Void)
+    func unsubscribeZones(device: String, context: EngineCallContext, reply: @escaping (EngineReply) -> Void)
 }
 
 /// What the engine does with Developer mode's test profiles (`EngineCommand.setTestProfiles`): the set is held for the connection in `context` and
@@ -263,6 +266,12 @@ final class EngineControllerHandler: EngineCommandHandler {
         case .unsubscribeInput(let device):
             guard let mirrors else { return reply(EngineReply(ok: true)) }
             mirrors.unsubscribe(device: device, context: context, reply: reply)
+        case .subscribeZones(let device):
+            guard let mirrors else { return reply(.failure("this engine does not read a controller's input for the app")) }
+            mirrors.subscribeZones(device: device, context: context, reply: reply)
+        case .unsubscribeZones(let device):
+            guard let mirrors else { return reply(EngineReply(ok: true)) }
+            mirrors.unsubscribeZones(device: device, context: context, reply: reply)
         case .holdTestKey(let seconds):
             guard let input else { return reply(.failure("this engine does not send keys or mouse")) }
             reply(Self.answer(input.holdTestKey(seconds: seconds)))

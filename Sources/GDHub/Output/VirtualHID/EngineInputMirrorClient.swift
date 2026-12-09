@@ -11,7 +11,16 @@ protocol InputMirrorSubscribing: AnyObject, Sendable {
     func unsubscribe(device: String)
 }
 
-final class EngineInputMirrorClient: InputMirrorSubscribing, @unchecked Sendable {
+/// How the strip's helper asks for the TrackPad Shifters' zones alone (docs/plans/omega-plan.md, O7h): the engine then sends it only their entries, so the
+/// helper can stay subscribed all the time without the engine encoding a frame for it.
+protocol ZoneSubscribing: AnyObject, Sendable {
+    /// `completion(true)` once the engine has the zones-only subscription in place (any thread), false with the engine saying no (an older engine, a device it
+    /// does not read, the link down).
+    func subscribeZones(device: String, completion: @escaping @Sendable (Bool) -> Void)
+    func unsubscribeZones(device: String)
+}
+
+final class EngineInputMirrorClient: InputMirrorSubscribing, ZoneSubscribing, @unchecked Sendable {
     private static let log = Logger(subsystem: GDHubID.subsystem, category: "engine")
     private let link: EngineLink
 
@@ -26,5 +35,16 @@ final class EngineInputMirrorClient: InputMirrorSubscribing, @unchecked Sendable
 
     func unsubscribe(device: String) {
         link.send(.unsubscribeInput(device: device)) { _ in }
+    }
+
+    func subscribeZones(device: String, completion: @escaping @Sendable (Bool) -> Void) {
+        link.send(.subscribeZones(device: device)) { reply in
+            if !reply.ok { Self.log.notice("link: zones of \(device, privacy: .public) refused: \(reply.error ?? "no answer", privacy: .public)") }
+            completion(reply.ok)
+        }
+    }
+
+    func unsubscribeZones(device: String) {
+        link.send(.unsubscribeZones(device: device)) { _ in }
     }
 }

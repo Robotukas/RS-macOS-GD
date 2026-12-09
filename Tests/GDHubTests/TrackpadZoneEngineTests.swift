@@ -463,4 +463,163 @@ final class TrackpadZoneEngineTests: XCTestCase {
         XCTAssertNil(live.zoneShifter)
         XCTAssertTrue(live.zonesPressed.isEmpty)
     }
+
+    // MARK: The strip's own subscription (O7h)
+
+    private func zoneSummary(_ entries: [EngineInputEntry]) -> [String] {
+        entries.filter(\.isZone).map { "\($0.zoneShifter!) \($0.zone!) \($0.down == true ? "down" : "up")" }
+    }
+
+    private func attachMirror() -> InputMirror {
+        let c = clock
+        let mirror = InputMirror(device: omega, map: OmegaPadParts.mirrorMap(desc, .none), clock: { c.ns })
+        pad.controlLabel = { "Label \($0)" }
+        pad.attach(mirror)
+        return mirror
+    }
+
+    func testAZonesOnlySubscriberTurnsOnTheZoneHookAndNeverTheFrameOrKeyHooks() {
+        let mirror = attachMirror()
+        XCTAssertNil(pad.mirrorZoneSink)
+        var got: [EngineInputEntry] = []
+        mirror.add(token: "strip", zonesOnly: true) { got.append(contentsOf: $0) }
+        XCTAssertNotNil(pad.mirrorZoneSink, "the shifters reach it")
+        XCTAssertNil(pad.mirrorSink, "no frame is encoded for it: the pad's hot path stays one nil check")
+        XCTAssertNil(pad.mirrorUsageSink)
+        XCTAssertEqual(mirror.zoneSubscriberCount, 1); XCTAssertEqual(mirror.fullSubscriberCount, 0)
+        // Buttons, sticks and the G-keys, with no shifter: the mirror is never stepped.
+        for i in 0..<200 {
+            var f = GamepadFrame(); f.buttons = i % 2 == 0 ? B.a : 0; f.x = Int16(i * 100)
+            clock.ns += 2_000_000
+            pad.xinput(frame: f, atNs: clock.ns)
+        }
+        pad.keys(reportID: 1, bits: 0b10); pad.keys(reportID: 1, bits: 0)
+        XCTAssertEqual(mirror.stepsRun, 0, "not a frame, not a key")
+        XCTAssertEqual(mirror.entriesSent, 0)
+        XCTAssertTrue(got.isEmpty)
+        // A shifter: its entries, and only those.
+        hold(B.y)
+        touch(Pos.z2)
+        touch()
+        hold(0)
+        XCTAssertEqual(zoneSummary(got), ["y 0 down", "y 2 down", "y 2 up", " 0 up"])
+        XCTAssertEqual(got.count, 4, "nothing but the shifter's entries")
+        XCTAssertTrue(got.allSatisfy(\.isZone))
+    }
+
+    func testTheEngagedEntryCarriesTheZonesAndTheControlsLabelAndNoneDecidesCarriesNothing() throws {
+        let mirror = attachMirror()
+        var got: [EngineInputEntry] = []
+        mirror.add(token: "strip", zonesOnly: true) { got.append(contentsOf: $0) }
+        hold(B.y)
+        let engaged = try XCTUnwrap(got.first)
+        XCTAssertEqual(engaged.zoneShifter, "y"); XCTAssertEqual(engaged.zone, 0); XCTAssertEqual(engaged.down, true)
+        XCTAssertEqual(engaged.zoneLabel, "Label y")
+        XCTAssertEqual(engaged.zoneSet?.trackpadZoneSet, sixZones, "the rectangles, the picks and the strip's setting, as the profile has them")
+        XCTAssertEqual(engaged.zoneSet?.show, true)
+        hold(0)
+        let none = try XCTUnwrap(got.last)
+        XCTAssertNil(none.zoneSet); XCTAssertNil(none.zoneLabel); XCTAssertEqual(none.down, false)
+    }
+
+    func testAZonesOnlySubscriberIsToldWhatIsHeldWhenItSubscribes() throws {
+        hold(B.y)
+        touch(Pos.z1, Pos.z4)
+        let mirror = attachMirror()
+        var got: [EngineInputEntry] = []
+        mirror.add(token: "strip", zonesOnly: true) { got.append(contentsOf: $0) }
+        XCTAssertEqual(zoneSummary(got), ["y 0 down", "y 1 down", "y 4 down"])
+        XCTAssertEqual(got.count, 3, "no frame entry: the held Y button is not a thing it hears")
+        XCTAssertEqual(got[0].zoneSet?.trackpadZoneSet, sixZones)
+        XCTAssertEqual(got[0].zoneLabel, "Label y")
+        XCTAssertNil(pad.mirrorSink)
+    }
+
+    func testAFullSubscriberAlongsideTheStripGetsBothAndEachLeavingKeepsTheOthersHooks() {
+        let mirror = attachMirror()
+        var strip: [EngineInputEntry] = [], app: [EngineInputEntry] = []
+        mirror.add(token: "strip", zonesOnly: true) { strip.append(contentsOf: $0) }
+        mirror.add(token: "app") { app.append(contentsOf: $0) }
+        XCTAssertNotNil(pad.mirrorSink); XCTAssertNotNil(pad.mirrorUsageSink); XCTAssertNotNil(pad.mirrorZoneSink)
+        XCTAssertEqual(mirror.subscriberCount, 2)
+        strip = []; app = []
+        hold(B.a)
+        XCTAssertTrue(strip.isEmpty, "a button is not the strip's")
+        XCTAssertEqual(app.map(\.control), ["a"])
+        hold(B.y)
+        XCTAssertEqual(zoneSummary(strip), ["y 0 down"]); XCTAssertEqual(zoneSummary(app), ["y 0 down"], "the app hears the shifters too")
+        // The app leaves: the frame and key hooks go, the zone hook stays for the strip.
+        mirror.remove(token: "app")
+        XCTAssertNil(pad.mirrorSink); XCTAssertNil(pad.mirrorUsageSink); XCTAssertNotNil(pad.mirrorZoneSink)
+        let before = strip.count
+        touch(Pos.z3)
+        XCTAssertEqual(zoneSummary(Array(strip[before...])), ["y 3 down"])
+        // The strip leaves: nothing is hooked.
+        mirror.remove(token: "strip")
+        XCTAssertNil(pad.mirrorZoneSink); XCTAssertNil(pad.mirrorSink)
+        XCTAssertFalse(mirror.isOn)
+    }
+
+    func testTheStripLeavingFirstKeepsTheAppsHooksAndAppsComingSecondGetsItsFullSnapshot() {
+        let mirror = attachMirror()
+        var strip: [EngineInputEntry] = [], app: [EngineInputEntry] = []
+        mirror.add(token: "strip", zonesOnly: true) { strip.append(contentsOf: $0) }
+        hold(B.a | B.y)
+        mirror.add(token: "app") { app.append(contentsOf: $0) }
+        XCTAssertTrue(app.contains { $0.control == "a" && $0.down == true }, "a full snapshot has the held button")
+        XCTAssertEqual(zoneSummary(app), ["y 0 down"], "and the shifter")
+        mirror.remove(token: "strip")
+        XCTAssertNotNil(pad.mirrorSink); XCTAssertNotNil(pad.mirrorZoneSink, "the app still hears the shifters")
+        mirror.remove(token: "app")
+        XCTAssertNil(pad.mirrorSink); XCTAssertNil(pad.mirrorZoneSink)
+    }
+
+    func testAZonesEditOrAProfileSwitchWhileHeldSendsTheEngagedEntryAgainWithTheNewSetAndNothingElseDoes() throws {
+        let mirror = attachMirror()
+        var got: [EngineInputEntry] = []
+        mirror.add(token: "strip", zonesOnly: true) { got.append(contentsOf: $0) }
+        hold(B.y)
+        touch(Pos.z2)
+        got = []
+        // The same zones under another mapping elsewhere (a different pick for an unrelated button): nothing to tell.
+        pad.setZoneMapping(mapping(["a": .pad(.b)]))
+        XCTAssertTrue(got.filter { $0.zoneSet != nil }.isEmpty, "the set did not change")
+        got = []
+        // An edit of Y's zones: two zones now, the strip is turned off.
+        var edited = mapping()
+        edited.zones["y"] = TrackpadZoneSet(zones: [TrackpadZone(x: 0, y: 0, w: 0.5, h: 1, pick: .key(r)), TrackpadZone(x: 0.5, y: 0, w: 0.5, h: 1, pick: .key(e))], showOnScreen: false)
+        pad.setZoneMapping(edited)
+        let again = try XCTUnwrap(got.first { $0.zoneSet != nil })
+        XCTAssertEqual(again.zoneShifter, "y"); XCTAssertEqual(again.zone, 0); XCTAssertEqual(again.down, true)
+        XCTAssertEqual(again.zoneSet?.zones.count, 2)
+        XCTAssertEqual(again.zoneSet?.show, false)
+        XCTAssertEqual(again.zoneLabel, "Label y")
+        XCTAssertEqual(got.filter { $0.zoneSet != nil }.count, 1, "once")
+        let order = zoneSummary(got)
+        XCTAssertEqual(order.first, "y 2 up", "the zone that was pressed is let go first, then the shifter says its new zones")
+        XCTAssertEqual(order[1], "y 0 down")
+        // A profile with no zones for Y at all (Y is no TrackPad Shifter there): none decides.
+        got = []
+        var plain = ControlMapping.default
+        plain.outputs = [:]
+        pad.setZoneMapping(plain)
+        XCTAssertEqual(got.last?.down, false); XCTAssertEqual(got.last?.zoneShifter, "")
+    }
+
+    func testTheZoneSetTravelsAsTheProfileFilesSpellItAndAnUnknownPickKeepsItsPlace() throws {
+        let set = TrackpadZoneSet(zones: sixZones.zones, showOnScreen: false)
+        let wire = EngineZoneSet(set)
+        XCTAssertEqual(wire.trackpadZoneSet, set)
+        let data = try JSONEncoder().encode(EngineInputEntry.engaged("y", set: wire, label: "Y", tNs: 5))
+        let back = try JSONDecoder().decode(EngineInputEntry.self, from: data)
+        XCTAssertEqual(back.zoneSet?.trackpadZoneSet, set)
+        XCTAssertEqual(back.zoneLabel, "Y")
+        var odd = wire
+        odd.zones[2].out = "no-such-output"
+        XCTAssertEqual(odd.trackpadZoneSet.zones.count, 6)
+        XCTAssertEqual(odd.trackpadZoneSet.zones[2].pick, .nothing, "the zone stays where it is: a pressed zone is named by its number")
+        // An entry from an engine of before this change decodes with neither.
+        let old = try JSONDecoder().decode(EngineInputEntry.self, from: JSONEncoder().encode(EngineInputEntry.zone("y", 0, down: true, tNs: 1)))
+        XCTAssertNil(old.zoneSet); XCTAssertNil(old.zoneLabel)
+    }
 }

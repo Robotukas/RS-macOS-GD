@@ -5,7 +5,8 @@ import Foundation
 
 /// What the runner tells the mirror of (the app lights its drawing and its on-screen strip from it).
 enum TrackpadZoneEvent: Equatable, Sendable {
-    /// The TrackPad Shifter that decides now (`shifter`), or none (nil): the pad is its zones.
+    /// The TrackPad Shifter that decides now (`shifter`), or none (nil): the pad is its zones. Sent again, for the same shifter, when its zones change while it
+    /// is held (the mirror then carries the new set).
     case engaged(String?)
     /// Zone `zone` (0-based) of TrackPad Shifter `shifter` went down or up.
     case zone(shifter: String, zone: Int, down: Bool)
@@ -68,6 +69,9 @@ final class TrackpadZoneRunner {
     /// True when the mapping has a TrackPad Shifter (the pad's hot path asks nothing of the runner otherwise).
     var hasShifters: Bool { !shifters.isEmpty }
 
+    /// The zones of TrackPad Shifter `id` in the mapping in force, nil when it is none.
+    func zoneSet(of id: String) -> TrackpadZoneSet? { shifters.first { $0.control == id }?.set }
+
     /// What a client that subscribes now is told: the deciding shifter and the zones pressed.
     var snapshot: (shifter: String?, pressed: [Int]) { (deciding, pressed.sorted()) }
 
@@ -79,11 +83,14 @@ final class TrackpadZoneRunner {
         let next = m.trackpadShifters.map { Shifter(control: $0, set: m.zones[$0] ?? TrackpadZoneSet()) }
         guard m != mapping else { return }
         mapping = m
-        shifters = next
         let was = deciding
+        let wasSet = was.flatMap { id in shifters.first { $0.control == id }?.set }
+        shifters = next
         releaseAll()
         held = held.filter { id in shifters.contains { $0.control == id } }
         decide(was: was)
+        // The same shifter still decides but its zones are another set now (a profile switch, an edit): the strip is told afresh (O7h).
+        if let id = deciding, id == was, let now = zoneSet(of: id), now != wasSet { onEvent?(.engaged(id)) }
         evaluate()
     }
 

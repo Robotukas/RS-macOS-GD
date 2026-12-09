@@ -18,31 +18,49 @@ final class EngineInputMirrors: InputMirrorServing, @unchecked Sendable {
     }
 
     static func scopeKey(device: String) -> String { "inputMirror.\(device)" }
+    /// The zones-only subscription of a connection is its own key: a connection may hold both.
+    static func zonesScopeKey(device: String) -> String { "inputMirror.zones.\(device)" }
 
     func subscribe(device: String, context: EngineCallContext, reply: @escaping (EngineReply) -> Void) {
+        add(device: device, zonesOnly: false, key: Self.scopeKey(device: device), context: context, reply: reply)
+    }
+
+    func unsubscribe(device: String, context: EngineCallContext, reply: @escaping (EngineReply) -> Void) {
+        end(device: device, key: Self.scopeKey(device: device), context: context, reply: reply)
+    }
+
+    /// O7h: the TrackPad Shifters' entries alone (the strip's subscription, kept all the time).
+    func subscribeZones(device: String, context: EngineCallContext, reply: @escaping (EngineReply) -> Void) {
+        add(device: device, zonesOnly: true, key: Self.zonesScopeKey(device: device), context: context, reply: reply)
+    }
+
+    func unsubscribeZones(device: String, context: EngineCallContext, reply: @escaping (EngineReply) -> Void) {
+        end(device: device, key: Self.zonesScopeKey(device: device), context: context, reply: reply)
+    }
+
+    private func add(device: String, zonesOnly: Bool, key: String, context: EngineCallContext, reply: @escaping (EngineReply) -> Void) {
         guard let mirror = targets[device] else { return reply(.failure("the engine does not read \(device)")) }
-        let key = Self.scopeKey(device: device)
         guard !context.scope.holds(key) else { return reply(EngineReply(ok: true)) }         // this connection is subscribed already
         let token = UUID().uuidString
         let push = context.push
+        let kind = zonesOnly ? "zones" : "input"
         // Added first, and only then registered with the connection: a connection that ended meanwhile runs its release at once, and that
         // removal is queued behind this addition.
         queue.async {
-            mirror.add(token: token) { entries in push(.inputChanges(device: device, entries: entries)) }
-            Self.log.notice("input mirror: \(device, privacy: .public) subscribed (\(mirror.subscriberCount) now)")
+            mirror.add(token: token, zonesOnly: zonesOnly) { entries in push(.inputChanges(device: device, entries: entries)) }
+            Self.log.notice("input mirror: \(device, privacy: .public) \(kind, privacy: .public) subscribed (\(mirror.subscriberCount) now)")
             reply(EngineReply(ok: true))
         }
         context.scope.hold(key) { [queue] in
             queue.async {
                 mirror.remove(token: token)
-                Self.log.notice("input mirror: \(device, privacy: .public) subscription ended with its connection (\(mirror.subscriberCount) left)")
+                Self.log.notice("input mirror: \(device, privacy: .public) \(kind, privacy: .public) subscription ended with its connection (\(mirror.subscriberCount) left)")
             }
         }
     }
 
-    func unsubscribe(device: String, context: EngineCallContext, reply: @escaping (EngineReply) -> Void) {
+    private func end(device: String, key: String, context: EngineCallContext, reply: @escaping (EngineReply) -> Void) {
         guard targets[device] != nil else { return reply(.failure("the engine does not read \(device)")) }
-        let key = Self.scopeKey(device: device)
         guard context.scope.holds(key) else { return reply(EngineReply(ok: true)) }          // nothing was subscribed by this connection
         // Running the release removes the subscriber; dropping the key first would forget it without that.
         context.scope.release(key)

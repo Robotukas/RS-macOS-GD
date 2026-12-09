@@ -14,7 +14,32 @@ targets:
       - Xcode/App/BundleModule+Xcode.swift
       - path: Xcode/Engine/com.interlinked.gdhub.engine.plist
         buildPhase: resources            # -> Contents/Resources/com.interlinked.gdhub.engine.plist
+      - path: Xcode/Engine/com.rsugd.gdhub.strip.plist
+        buildPhase: resources            # -> Contents/Resources/com.rsugd.gdhub.strip.plist (O7h: the strip helper's LaunchAgent)
     dependencies: [{target: GDHubVirtualHID}]          # embedded in Contents/Library/SystemExtensions
+    # O7h: the strip helper runs from its own copy of the executable, Contents/Helpers/GDHub Strip, signed on its own. LaunchServices identifies a running app by
+    # its executable FILE (a hard link and a symlink count as the same file), so a helper running Contents/MacOS/GDHub would take the double-click on GDHub.app
+    # (the reopen event goes to the windowless helper, no window opens); a copy does not. Measured with a probe on 2026-12-09. The phase runs after the link and
+    # before Xcode's final CodeSign of the app, so the outer signature seals the copy; build-xcode.sh's verify_build checks it.
+    postBuildScripts:
+      - name: Strip helper copy
+        basedOnDependencyAnalysis: false
+        script: |
+          set -e
+          SRC="$TARGET_BUILD_DIR/$EXECUTABLE_PATH"
+          DIR="$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers"
+          DST="$DIR/GDHub Strip"
+          [ -f "$SRC" ] || { echo "error: no executable at $SRC"; exit 1; }
+          # A debug build's executable is a stub that loads GDHub.debug.dylib from beside itself: a copy could not run (ENABLE_DEBUG_DYLIB is off below).
+          [ ! -e "$(dirname "$SRC")/GDHub.debug.dylib" ] || { echo "error: the executable has a debug dylib; the helper copy could not run"; exit 1; }
+          mkdir -p "$DIR"
+          rm -f "$DST"
+          cp "$SRC" "$DST"                                  # a plain copy: its own file, its own inode
+          if [ "$CODE_SIGNING_ALLOWED" = YES ] && [ -n "$EXPANDED_CODE_SIGN_IDENTITY" ]; then
+            # The app's own identifier (PRODUCT_BUNDLE_IDENTIFIER) and the same identity (so the same team): the engine's peer requirement (identifier + team OU)
+            # passes unchanged. The hardened runtime as the app has it; no entitlements (the helper needs none).
+            codesign --force --sign "$EXPANDED_CODE_SIGN_IDENTITY" --options runtime --identifier "$PRODUCT_BUNDLE_IDENTIFIER" "$DST"
+          fi
     info:
       path: Xcode/App/Info.plist
       properties: {CFBundleDisplayName: GDHub, CFBundleShortVersionString: $(MARKETING_VERSION),
@@ -25,6 +50,8 @@ targets:
     entitlements: {path: Xcode/App/GDHub.entitlements, properties: {com.apple.developer.system-extension.install: true}}
     settings:
       base: {PRODUCT_BUNDLE_IDENTIFIER: com.interlinked.gdhub, PRODUCT_NAME: GDHub, SWIFT_VERSION: "5.0",
+             ENABLE_DEBUG_DYLIB: NO,                  # O7h: one self-contained executable in every configuration, so the helper's copy of it runs
+             ENABLE_USER_SCRIPT_SANDBOXING: NO,       # the helper-copy phase signs with the keychain identity
              ENABLE_HARDENED_RUNTIME: YES, CODE_SIGN_IDENTITY: "Apple Development",
              SWIFT_OBJC_BRIDGING_HEADER: Xcode/App/GDHub-Bridging-Header.h,
              HEADER_SEARCH_PATHS: ["$(inherited)", "$(SRCROOT)/Shared"],

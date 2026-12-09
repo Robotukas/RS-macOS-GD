@@ -26,16 +26,23 @@ enum ZoneStrip {
     /// The strip for what the engine's mirror says: nil (nothing shown) while no TrackPad Shifter decides, when the control is not one in the profile in
     /// force, when its "Show zones on screen" is off, or when it has no zone.
     static func state(live: EngineInputLive, mapping: ControlMapping, names: PadButtonNames, controlLabel: (String) -> String) -> ZoneStripState? {
-        guard let id = live.zoneShifter, let set = mapping.zoneSet(of: id), set.showOnScreen, !set.zones.isEmpty else { return nil }
+        guard let id = live.zoneShifter, let set = mapping.zoneSet(of: id) else { return nil }
+        return state(shifter: controlLabel(id), set: set, pressed: live.zonesPressed, names: names)
+    }
+
+    /// The strip of a shifter labelled `shifter` whose zones are `set` and of which `pressed` (0-based) are down: nil when the owner turned "Show zones on
+    /// screen" off or the shifter has no zone. The one place the cells are made, for the app (from the profile it reads) and the helper (from what the engine says).
+    static func state(shifter: String, set: TrackpadZoneSet, pressed: Set<Int>, names: PadButtonNames) -> ZoneStripState? {
+        guard set.showOnScreen, !set.zones.isEmpty else { return nil }
         let cells = set.zones.enumerated().map { k, z in
-            ZoneStripState.Cell(x: z.x, y: z.y, w: z.w, h: z.h, label: TrackpadZoneLabels.text(z.pick, names: names), pressed: live.zonesPressed.contains(k))
+            ZoneStripState.Cell(x: z.x, y: z.y, w: z.w, h: z.h, label: TrackpadZoneLabels.text(z.pick, names: names), pressed: pressed.contains(k))
         }
         let sorted = cells.sorted { ($0.y, $0.x) < ($1.y, $1.x) }
         var rows: [[ZoneStripState.Cell]] = []
         for c in sorted {
             if let last = rows.last?.first, abs(last.y - c.y) < 0.04 { rows[rows.count - 1].append(c) } else { rows.append([c]) }
         }
-        return ZoneStripState(shifter: controlLabel(id), rows: rows.map { $0.sorted { $0.x < $1.x } })
+        return ZoneStripState(shifter: shifter, rows: rows.map { $0.sorted { $0.x < $1.x } })
     }
 }
 
@@ -46,8 +53,9 @@ protocol ZoneStripPresenting: AnyObject {
     func hide()
 }
 
-/// Shows the strip while a TrackPad Shifter is held and the owner has not turned it off, hides it on release, and updates it as the zones are pressed. It
-/// follows the page's mirror (`ListedPressLights`) and mapping, so it works with the window closed: the app runs it, the engine has no AppKit.
+/// Shows the strip while a TrackPad Shifter is held and the owner has not turned it off, hides it on release, and updates it as the zones are pressed. In
+/// engine mode the helper process (`GDHub --strip`, `ZoneStripFeed`) drives it from the engine's zones-only feed, so it works with the app quit; in-app
+/// mode (no engine agent) the app follows the page's mirror (`ListedPressLights`) and mapping. The engine has no AppKit.
 @MainActor
 final class ZoneStripController {
     private let presenter: ZoneStripPresenting

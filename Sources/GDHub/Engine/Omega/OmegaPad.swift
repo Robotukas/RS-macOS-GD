@@ -113,8 +113,11 @@ final class OmegaPad: @unchecked Sendable {
     /// The usages the mirror was last told are down and that no learned key or G-key owns, and where to tell it (set only while subscribed).
     private var unlearnedDown: Set<Int> = []
     var mirrorUsageSink: ((Int, Bool, UInt64) -> Void)?
-    /// Where the mirror is told of the TrackPad Shifter that decides and the zones pressed (set only while subscribed).
+    /// Where the mirror is told of the TrackPad Shifter that decides and the zones pressed (set while any client is subscribed, a strip-only one too).
     var mirrorZoneSink: ((TrackpadZoneEvent, UInt64) -> Void)?
+    /// The label of a control as the controller's drawing names it ("Side button left"), for what the strip shows of a TrackPad Shifter. The engine sets it
+    /// from the description's bundled drawing; until then a control's id.
+    var controlLabel: (String) -> String = { $0 }
     private(set) var armed = false
     /// The input mirror's hook: nil unless a client is subscribed (set and cleared on the queue by `InputMirror.onActiveChanged`).
     var mirrorSink: ((GamepadFrame, UInt64) -> Void)?
@@ -156,11 +159,20 @@ final class OmegaPad: @unchecked Sendable {
     func attach(_ mirror: InputMirror) {
         mirror.currentFrame = { [unowned self] in self.mirrorFrame }
         mirror.currentZones = { [unowned self] in self.zones?.snapshot ?? (nil, []) }
+        // What the strip shows of a shifter: its zones in the profile in force and its control's label (read when it starts to decide, never per frame).
+        mirror.zoneDetail = { [unowned self] id in
+            guard let set = self.zones?.zoneSet(of: id) else { return nil }
+            return (set, self.controlLabel(id))
+        }
+        // The frame and key hooks follow the full subscribers only (O7h): a client that draws the strip alone never turns them on.
         mirror.onActiveChanged = { [unowned self, unowned mirror] on in
             self.mirrorSink = on ? { [unowned mirror] frame, t in mirror.step(frame, atNs: t) } : nil
             self.mirrorUsageSink = on ? { [unowned mirror] usage, down, t in mirror.usage(usage, down: down, atNs: t) } : nil
-            self.mirrorZoneSink = on ? { [unowned mirror] event, t in mirror.zone(event, atNs: t) } : nil
             if !on { self.unlearnedDown = [] }
+        }
+        // The zone hook follows every subscriber, of either kind.
+        mirror.onZonesActiveChanged = { [unowned self, unowned mirror] on in
+            self.mirrorZoneSink = on ? { [unowned mirror] event, t in mirror.zone(event, atNs: t) } : nil
         }
     }
 

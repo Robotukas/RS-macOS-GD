@@ -163,6 +163,14 @@ enum EngineCommand: Codable, Equatable, Sendable {
     case subscribeInput(device: String)
     /// Ends the subscription (answered ok also when there was none).
     case unsubscribeInput(device: String)
+    /// The TrackPad Shifters' zones alone (docs/plans/omega-plan.md, O7h): like `subscribeInput`, but the engine sends this connection only the entries of the
+    /// TrackPad Shifters (`EngineInputEntry.isZone`: which shifter decides with its zones and label, which zone is pressed), and the snapshot of them at
+    /// the answer. It is for the strip on the Mac's screen, which stays subscribed all the time: while only zone subscribers exist, the engine's pad
+    /// path does nothing for the mirror but its nil check (no frame is encoded). Answered like a read, for any peer. Independent of `subscribeInput`: a
+    /// connection may have both. Additive: an older engine answers "unsupported command" and the protocol version stays 1.
+    case subscribeZones(device: String)
+    /// Ends it (answered ok also when there was none).
+    case unsubscribeZones(device: String)
 
     // Developer mode's controller lease (C3b). The lease lives in the engine, on `ControlActor`, bound to the connection that began it;
     // every command below changes (or may change) the controller, so only the installed app is let through (`EnginePeerPolicy`).
@@ -186,7 +194,7 @@ enum EngineCommand: Codable, Equatable, Sendable {
         switch self {
         case .hello: return .hello
         case .readStatus, .refreshProfile, .setEditing, .setDeveloperRun, .setTestProfiles, .selectProfile, .selectDeviceProfile, .keyMuteProbe, .holdTestKey, .padTrial, .releaseInterface,
-             .takeInterfaceBack, .subscribeInput, .unsubscribeInput: return .read
+             .takeInterfaceBack, .subscribeInput, .unsubscribeInput, .subscribeZones, .unsubscribeZones: return .read
         case .controllerOp, .applySleep, .giveBack, .holdSetting, .leaseOp, .leaseRestore, .postTestInput, .postTestKeys, .postTestWheel: return .operation
         case .leaseBegin, .leaseConsent, .leasePowerStepSuspend, .leaseEnd: return .lease
         }

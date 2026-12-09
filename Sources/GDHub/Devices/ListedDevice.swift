@@ -83,6 +83,9 @@ final class ListedDevice: ObservableObject, Identifiable {
     /// The profile in force has a TrackPad Shifter whose zones are shown on the Mac's screen while it is held (docs/plans/omega-plan.md, O7f): the app asks
     /// the engine for the controller's input even while the page is not shown, so that the strip works with the window closed.
     private var stripWanted = false
+    /// The app draws the strip itself (in-app mode). In engine mode the strip's helper process does (`GDHub --strip`, O7h), from the engine's zones-only feed, so
+    /// the app asks for no input for it: it would only make the engine encode frames for nothing, with the page closed.
+    var appShowsStrip = true { didSet { if appShowsStrip != oldValue { reconcileMirror() } } }
     private var stripSub: AnyCancellable?
     private var engineLinkUp = false
     private var mirrorWanted = false
@@ -170,7 +173,7 @@ final class ListedDevice: ObservableObject, Identifiable {
     var inputMirrorWanted: Bool { mirrorWanted }
 
     private func reconcileMirror() {
-        let wanted = (pageShown || stripWanted) && engineLinkUp && inputMirror != nil && description.engineRead != nil
+        let wanted = (pageShown || (stripWanted && appShowsStrip)) && engineLinkUp && inputMirror != nil && description.engineRead != nil
         guard wanted != mirrorWanted else { return }
         mirrorWanted = wanted
         mirrorGeneration += 1

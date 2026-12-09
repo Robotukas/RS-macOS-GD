@@ -124,6 +124,7 @@ LOG=$BUILDDIR/last-build.log
 SKIP_VERIFY=${GDHUB_BUILD_TEST_SKIP_VERIFY:-0}
 if [[ $SKIP_VERIFY == 1 && ${1:-} != --no-install ]]; then echo "GDHUB_BUILD_TEST_SKIP_VERIFY needs --no-install or --check"; exit 2; fi
 AGENT=~/Library/LaunchAgents/com.interlinked.gdhub.engine.plist
+STRIP_AGENT=~/Library/LaunchAgents/com.rsugd.gdhub.strip.plist
 if [[ -f $AGENT ]] && (( ! SAME && ! CHECK )); then
   echo "dext build would change while the background engine is installed:"
   echo "run scripts/engine-agent.sh uninstall first (or pass --same-build)"; exit 2
@@ -221,8 +222,31 @@ T=$(mktemp -t gdhub-ent); codesign -d --entitlements :- "$APP" > $T 2>/dev/null
 [[ $(/usr/libexec/PlistBuddy -c 'Print :com.apple.developer.team-identifier' $T 2>/dev/null) == 79XF6HYX8A ]] \
   || { echo "app signature: com.apple.developer.team-identifier != 79XF6HYX8A"; rm -f $T; exit 1; }
 rm -f $T
+# O7h: the strip helper runs from its own signed copy of the executable (project.yml's post-build phase), because LaunchServices identifies a running app by its
+# executable FILE: a helper running Contents/MacOS/GDHub (also through a hard link or a symlink) takes the double-click on GDHub.app and the GUI does not open.
+# Measured with a probe on 2026-12-09; a plain copy, also in Contents/Helpers, does not. Four things are checked: it exists, it carries the main executable's
+# identifier and team (the engine's peer requirement), the whole app still verifies, and it is a separate file (not a link: another inode).
+MAINEXE=$APP/Contents/MacOS/GDHub
+HELPER="$APP/Contents/Helpers/GDHub Strip"
+[[ -f $HELPER && -x $HELPER ]] || { echo "strip helper copy missing at $HELPER (project.yml's post-build phase)"; exit 1; }
+sigfield() { codesign -dv --verbose=2 "$1" 2>&1 | sed -nE "s/^$2=//p" | head -1; }
+echo "main executable:  identifier $(sigfield "$MAINEXE" Identifier), team $(sigfield "$MAINEXE" TeamIdentifier)"
+echo "strip helper:     identifier $(sigfield "$HELPER" Identifier), team $(sigfield "$HELPER" TeamIdentifier)"
+[[ -n $(sigfield "$MAINEXE" Identifier) && $(sigfield "$HELPER" Identifier) == $(sigfield "$MAINEXE" Identifier) ]] \
+  || { echo "strip helper: its signing identifier differs from the main executable's (the engine's peer requirement would refuse it)"; exit 1; }
+[[ $(sigfield "$HELPER" TeamIdentifier) == $(sigfield "$MAINEXE" TeamIdentifier) ]] || { echo "strip helper: its team differs from the main executable's"; exit 1; }
+codesign --verify --strict --deep "$APP" || { echo "strip helper: the app does not verify with the helper copy in it"; exit 1; }
+[[ ! -L $HELPER && $(stat -f %i "$HELPER") != $(stat -f %i "$MAINEXE") ]] || { echo "strip helper: it is a link to Contents/MacOS/GDHub, not a copy of its own"; exit 1; }
 ENGINE_PLIST=$APP/Contents/Resources/com.interlinked.gdhub.engine.plist
 [[ -f $ENGINE_PLIST ]] && plutil -lint "$ENGINE_PLIST" >/dev/null || { echo "engine plist missing or invalid in $APP"; exit 1; }
+# O7h: the strip helper's agent (a client of the engine: no Mach service) is carried the same way.
+STRIP_PLIST=$APP/Contents/Resources/com.rsugd.gdhub.strip.plist
+[[ -f $STRIP_PLIST ]] && plutil -lint "$STRIP_PLIST" >/dev/null || { echo "strip plist missing or invalid in $APP"; exit 1; }
+[[ $(plutil -extract Label raw "$STRIP_PLIST" 2>/dev/null) == com.rsugd.gdhub.strip ]] || { echo "strip plist: Label != com.rsugd.gdhub.strip"; exit 1; }
+[[ $(plutil -extract ProgramArguments.0 raw "$STRIP_PLIST" 2>/dev/null) == "/Applications/GDHub.app/Contents/Helpers/GDHub Strip" ]] \
+  || { echo "strip plist: ProgramArguments does not start with the helper's own copy (Contents/Helpers/GDHub Strip, never Contents/MacOS/GDHub)"; exit 1; }
+[[ $(plutil -extract ProgramArguments.1 raw "$STRIP_PLIST" 2>/dev/null) == --strip ]] || { echo "strip plist: ProgramArguments does not end in --strip"; exit 1; }
+plutil -extract MachServices raw "$STRIP_PLIST" >/dev/null 2>&1 && { echo "strip plist: has MachServices (the helper is a client of the engine, it serves nothing)"; exit 1; }
 [[ $(plutil -extract CFBundleVersion raw "$DEXT/Info.plist") == $BUILD ]] || { echo "dext version mismatch"; exit 1; }
 # The app records what its embedded driver was built from (GDHubDextSourceHash in the app's Info.plist, so the dext's own
 # files and signature stay untouched): a rollback archive can be checked against Xcode/dext-source.hash.
@@ -270,13 +294,19 @@ print -r -- $BUILD > "$NUMFILE"
 print -r -- "$BUILD $HASH" > "$HASHFILE"
 echo "built build $BUILD ($CONFIG)"
 [[ ${1:-} == --no-install ]] && exit 0
+# The strip helper (O7h) is a process of its own copy of the executable ("GDHub Strip", so `pkill -x GDHub` does not match it), and its KeepAlive would start it
+# again from a half-copied bundle: boot it out BEFORE the bundle is replaced. It is bootstrapped again below, where the engine agent is.
+scripts/strip-agent.sh bootout_wait
 # The engine runs under the same process name, and a running engine would keep executing the old inode: boot it out first.
 [[ -f $AGENT ]] && scripts/engine-agent.sh bootout_wait
+pkill -x "GDHub Strip" 2>/dev/null || true             # a helper that was started by hand
 pkill -x GDHub 2>/dev/null && sleep 1 || true          # only the GUI is left to match
 rm -rf /Applications/GDHub.app && ditto "$APP" /Applications/GDHub.app
 echo "installed /Applications/GDHub.app (build $BUILD, $CONFIG)"
 if [[ -f $AGENT ]] || (( ENGINE_INSTALL )); then
-  scripts/engine-agent.sh install                      # refreshes the plist, bootout_wait, bootstrap_retry, wait_connected
+  scripts/engine-agent.sh install                      # refreshes the plist, bootout_wait, bootstrap_retry, wait_connected; then the strip helper's agent
   scripts/engine-agent.sh status || { echo "engine not connected: /usr/bin/log show --last 1m --predicate 'subsystem == \"com.interlinked.gdhub\" AND category == \"engine\"'"; exit 1; }
+elif [[ -f $STRIP_AGENT ]]; then
+  scripts/strip-agent.sh install                       # a strip helper without the engine agent: the new bundle's plist, bootstrapped again
 fi
 [[ ${1:-} == --no-open ]] || open /Applications/GDHub.app

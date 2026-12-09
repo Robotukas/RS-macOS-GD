@@ -273,7 +273,7 @@ final class EngineAgentTests: XCTestCase {
             return booted ? (113, "") : (0, "")
         }
         XCTAssertTrue(agent.uninstallAgent())
-        XCTAssertEqual(shell.removed, [plist])
+        XCTAssertEqual(shell.removed, [agent.stripInstalledPlistURL, plist], "the strip helper's plist goes with the engine's (O7h)")
     }
 
     // MARK: Template plist

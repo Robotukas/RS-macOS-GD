@@ -470,6 +470,96 @@ final class InputMirrorLinkTests: XCTestCase {
         XCTAssertEqual(ask(.unsubscribeInput(device: "omega"), on: old)?.ok, true)
     }
 
+    // MARK: The zones-only subscription (O7h)
+
+    private func zoneEvent(_ event: TrackpadZoneEvent) {
+        nowNs.update { $0 += 1_000 }
+        vhid.sync { mirror.zone(event, atNs: nowNs.get()) }
+        settle()
+    }
+
+    func testTheZonesOnlySubscriptionTurnsOnTheZoneHookAndNeverTheFrameHook() {
+        XCTAssertEqual(ask(.subscribeZones(device: "omega"))?.ok, true)
+        XCTAssertNil(vhid.sync { pad.mirrorSink }, "no frame is made for it")
+        XCTAssertNil(vhid.sync { pad.mirrorUsageSink })
+        XCTAssertNotNil(vhid.sync { pad.mirrorZoneSink })
+        XCTAssertEqual(mirror.zoneSubscriberCount, 1); XCTAssertEqual(mirror.fullSubscriberCount, 0)
+        press(1); press(0); press(2)
+        XCTAssertTrue(changes.isEmpty, "buttons are not its business")
+        XCTAssertEqual(mirror.stepsRun, 0, "and the pad's hot path never stepped the mirror")
+        zoneEvent(.engaged("y"))
+        zoneEvent(.zone(shifter: "y", zone: 1, down: true))
+        zoneEvent(.engaged(nil))
+        XCTAssertEqual(changes.map { "\($0.zoneShifter ?? "-") \($0.zone ?? -1) \($0.down == true ? "down" : "up")" }, ["y 0 down", "y 2 down", " 0 up"])
+        XCTAssertEqual(ask(.unsubscribeZones(device: "omega"))?.ok, true)
+        XCTAssertNil(vhid.sync { pad.mirrorZoneSink })
+        let n = changes.count
+        zoneEvent(.engaged("y"))
+        XCTAssertEqual(changes.count, n, "nothing after it ended")
+        XCTAssertEqual(ask(.unsubscribeZones(device: "omega"))?.ok, true, "ending it twice is fine")
+    }
+
+    func testOneConnectionMayHoldBothSubscriptionsAndEachEndsOnItsOwn() {
+        XCTAssertEqual(ask(.subscribeZones(device: "omega"))?.ok, true)
+        XCTAssertEqual(ask(.subscribeInput(device: "omega"))?.ok, true)
+        XCTAssertEqual(ask(.subscribeZones(device: "omega"))?.ok, true, "twice is one")
+        XCTAssertEqual(mirror.subscriberCount, 2)
+        XCTAssertNotNil(vhid.sync { pad.mirrorSink })
+        XCTAssertEqual(ask(.unsubscribeInput(device: "omega"))?.ok, true)
+        XCTAssertNil(vhid.sync { pad.mirrorSink }); XCTAssertNotNil(vhid.sync { pad.mirrorZoneSink }, "the zones are still wanted")
+        XCTAssertEqual(ask(.subscribeInput(device: "omega"))?.ok, true)
+        XCTAssertEqual(ask(.unsubscribeZones(device: "omega"))?.ok, true)
+        XCTAssertNotNil(vhid.sync { pad.mirrorSink }); XCTAssertNotNil(vhid.sync { pad.mirrorZoneSink }, "the full subscription hears zones too")
+        XCTAssertEqual(mirror.subscriberCount, 1)
+    }
+
+    func testTheConnectionEndingEndsTheZonesSubscriptionToo() {
+        XCTAssertEqual(ask(.subscribeZones(device: "omega"))?.ok, true)
+        link.stop(); settle()
+        XCTAssertEqual(mirror.subscriberCount, 0)
+        XCTAssertNil(vhid.sync { pad.mirrorZoneSink })
+        let other = makeOther()
+        other.start(); settle()
+        XCTAssertEqual(ask(.subscribeZones(device: "omega"), on: other)?.ok, true)
+        launchd.restartEngine(with: nil); settle()
+        XCTAssertEqual(mirror.subscriberCount, 0, "the engine going away ends it with the connection")
+    }
+
+    func testAZonesSubscriberIsServedSeparatelyFromAFullOne() {
+        let stripEvents = Locked<[EngineEvent]>([])
+        let strip = makeOther(events: stripEvents)
+        strip.start(); settle()
+        XCTAssertEqual(ask(.subscribeZones(device: "omega"), on: strip)?.ok, true)
+        XCTAssertEqual(ask(.subscribeInput(device: "omega"))?.ok, true)
+        press(1)
+        XCTAssertEqual(changes.count, 1)
+        XCTAssertTrue(stripEvents.get().isEmpty, "the strip hears no button")
+        zoneEvent(.engaged("y"))
+        XCTAssertEqual(changes.count, 2)
+        XCTAssertEqual(stripEvents.get().count, 1)
+        link.stop(); settle()
+        XCTAssertNil(vhid.sync { pad.mirrorSink }); XCTAssertNotNil(vhid.sync { pad.mirrorZoneSink }, "the strip is still subscribed")
+    }
+
+    func testAPeerThatMayOnlyReadMayStillSubscribeToTheZonesAndTheWireRoundTrips() throws {
+        launchd.peer = EnginePeer(pid: 7, executablePath: "/tmp/another-copy")
+        let read = makeOther()
+        read.start(); settle()
+        XCTAssertEqual(ask(.subscribeZones(device: "omega"), on: read)?.ok, true)
+        XCTAssertEqual(ask(.subscribeZones(device: "envision-pro"), on: read), .failure("the engine does not read envision-pro"))
+        for c in [EngineCommand.subscribeZones(device: "omega"), .unsubscribeZones(device: "omega")] {
+            XCTAssertEqual(try EngineIPC.decode(EngineCommand.self, from: EngineIPC.encode(c)), c)
+            XCTAssertEqual(c.kind, .read, "answered like a read, for any peer")
+        }
+        XCTAssertEqual(EngineIPC.version, 1)
+        // An engine of before this change does not know it, in words.
+        let bare = EngineLinkHost(handler: EngineControllerHandler(status: { EngineControllerStatus() }), clock: clock, queue: hostQueue)
+        let old = makeOther(on: FakeLaunchd(host: bare))
+        old.start(); settle()
+        let reply = ask(.subscribeZones(device: "omega"), on: old)
+        XCTAssertEqual(reply?.ok, false); XCTAssertNotNil(reply?.error)
+    }
+
     func testAnEventTheAppDoesNotKnowIsIgnoredByTheLink() {
         final class Chatty: EngineTransport, @unchecked Sendable {
             var onEvent: ((Data) -> Void)?; var onInterrupted: (() -> Void)?; var onInvalidated: (() -> Void)?

@@ -124,7 +124,7 @@ final class EngineRouter: @unchecked Sendable {
             }
             answer(reply, EngineReply(ok: true, hello: EngineHello(ipcVersion: EngineIPC.version, instance: instance,
                                                                     mayChangeController: context.mayChangeController)))
-        case .readStatus, .refreshProfile, .releaseInterface, .takeInterfaceBack, .subscribeInput, .unsubscribeInput:
+        case .readStatus, .refreshProfile, .releaseInterface, .takeInterfaceBack, .subscribeInput, .unsubscribeInput, .subscribeZones, .unsubscribeZones:
             read(command, context: context, reply: reply)
         case .setEditing, .setDeveloperRun, .setTestProfiles, .selectProfile, .selectDeviceProfile, .keyMuteProbe, .holdTestKey, .padTrial:
             guard context.mayChangeController else {

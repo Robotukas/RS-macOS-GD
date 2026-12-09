@@ -11,7 +11,11 @@ import Foundation
 /// - **A finger on the touchpad** (O7c) is its own entry: touching and lifting are edges (never capped), sliding is movement (capped with the sticks,
 ///   a change of `fingerBand` or more from what was last sent, so the position the finger rests at is the last one the app is told).
 /// - **Nothing runs while nobody subscribes.** `step` is called by the pad's hot path only while `OmegaPad.mirrorSink` is set, and that is set only
-///   while a subscriber exists (`onActiveChanged`); the unsubscribed pad does a nil check and nothing else.
+///   while a full subscriber exists (`onActiveChanged`); the unsubscribed pad does a nil check and nothing else.
+/// - **Two kinds of subscriber** (O7h). A *full* one hears everything above. A *zones-only* one (the strip on the Mac's screen, subscribed all the time,
+///   with GDHub's window closed or the app quit) hears only the TrackPad Shifters' entries (`zone`), and the snapshot of them when it subscribes:
+///   it never sets the pad's frame or key hooks (`onActiveChanged` follows the full ones), only the zone hook (`onZonesActiveChanged`, set while
+///   any subscriber exists), so with only the strip subscribed the pad's hot path is still one nil check and no frame is encoded.
 ///
 /// Confined to the engine's `vhidQueue`, like the pad it mirrors: `add`, `remove` and `step` are called there (`EngineInputMirrors` hops).
 final class InputMirror: @unchecked Sendable {
@@ -24,7 +28,9 @@ final class InputMirror: @unchecked Sendable {
     /// Which controls it reports. Replaced (`setMap`) when the controller's learned keys change.
     private(set) var map: InputMirrorMap
     private let clock: () -> UInt64
+    /// Everything (frames, keys, usages, zones), and the TrackPad Shifters' zones alone.
     private var subscribers: [Subscriber] = []
+    private var zoneSubscribers: [Subscriber] = []
 
     // What was last sent, per control (parallel to the map's lists).
     private var downs: [Bool]
@@ -43,8 +49,13 @@ final class InputMirror: @unchecked Sendable {
     var currentFrame: () -> GamepadFrame = { GamepadFrame() }
     /// The TrackPad Shifter that decides now and the zones pressed (0-based), for the snapshot a first subscriber gets (O7f).
     var currentZones: () -> (shifter: String?, pressed: [Int]) = { (nil, []) }
-    /// Called when the first subscriber arrives (true) and the last one leaves (false): the pad hooks its sink here.
+    /// What the strip shows for TrackPad Shifter `id` in the profile in force (its zones and its control's label), nil when the engine has none: set by the
+    /// pad (O7h). It is read when a shifter starts to decide (and for a snapshot), never on the pad's hot path.
+    var zoneDetail: (String) -> (set: TrackpadZoneSet, label: String)? = { _ in nil }
+    /// Called when the first full subscriber arrives (true) and the last one leaves (false): the pad hooks its frame and key sinks here.
     var onActiveChanged: ((Bool) -> Void)?
+    /// Called when the first subscriber of either kind arrives (true) and the last one leaves (false): the pad hooks its zone sink here.
+    var onZonesActiveChanged: ((Bool) -> Void)?
 
     // Counts, for the engine's log and the tests.
     private(set) var stepsRun: UInt64 = 0
@@ -61,32 +72,42 @@ final class InputMirror: @unchecked Sendable {
         stickY = Array(repeating: 0, count: map.sticks.count)
     }
 
-    var isOn: Bool { !subscribers.isEmpty }
-    var subscriberCount: Int { subscribers.count }
+    /// Anyone is subscribed, of either kind.
+    var isOn: Bool { !subscribers.isEmpty || !zoneSubscribers.isEmpty }
+    /// Subscribers of either kind, and of each.
+    var subscriberCount: Int { subscribers.count + zoneSubscribers.count }
+    var fullSubscriberCount: Int { subscribers.count }
+    var zoneSubscriberCount: Int { zoneSubscribers.count }
 
     // MARK: Subscribers
 
-    /// A client subscribes (a second subscription under the same token replaces the first). What is held now is its first message.
-    func add(token: String, send: @escaping ([EngineInputEntry]) -> Void) {
+    /// A client subscribes (a second subscription under the same token replaces the first). What is held now is its first message: everything for a
+    /// full subscriber, the TrackPad Shifters' state for a zones-only one (`zonesOnly`).
+    func add(token: String, zonesOnly: Bool = false, send: @escaping ([EngineInputEntry]) -> Void) {
         subscribers.removeAll { $0.token == token }
-        let first = subscribers.isEmpty
-        if first {
+        zoneSubscribers.removeAll { $0.token == token }
+        let firstOfAny = subscribers.isEmpty && zoneSubscribers.isEmpty
+        let firstFull = subscribers.isEmpty && !zonesOnly
+        if firstFull {
             absorb(currentFrame())
             lastAnalogNs = 0
             analogSent = false
         }
-        subscribers.append(Subscriber(token: token, send: send))
-        if first { onActiveChanged?(true) }
-        let held = snapshot(atNs: clock())
+        let subscriber = Subscriber(token: token, send: send)
+        if zonesOnly { zoneSubscribers.append(subscriber) } else { subscribers.append(subscriber) }
+        if firstFull { onActiveChanged?(true) }
+        if firstOfAny { onZonesActiveChanged?(true) }
+        let held = zonesOnly ? zoneSnapshot(atNs: clock()) : snapshot(atNs: clock())
         if !held.isEmpty { send(held) }
     }
 
-    /// The client unsubscribed or its connection ended. The last one out switches the pad's sink off.
+    /// The client unsubscribed or its connection ended. The last full one out switches the pad's frame and key sinks off, the last one of either kind its zone sink.
     func remove(token: String) {
-        let before = subscribers.count
+        let hadFull = !subscribers.isEmpty, hadAny = hadFull || !zoneSubscribers.isEmpty
         subscribers.removeAll { $0.token == token }
-        guard before > 0, subscribers.isEmpty else { return }
-        onActiveChanged?(false)
+        zoneSubscribers.removeAll { $0.token == token }
+        if hadFull, subscribers.isEmpty { onActiveChanged?(false) }
+        if hadAny, subscribers.isEmpty, zoneSubscribers.isEmpty { onZonesActiveChanged?(false) }
     }
 
     // MARK: A key no control owns
@@ -94,7 +115,7 @@ final class InputMirror: @unchecked Sendable {
     /// A key of the controller's keyboard interface that no G-key and no learned control owns went down or up (`OmegaPad`, only while a client is
     /// subscribed). Sent to every subscriber at once, in order with the edges: never capped, never dropped.
     func usage(_ usage: Int, down: Bool, atNs t: UInt64) {
-        guard !subscribers.isEmpty else { return }
+        guard !subscribers.isEmpty else { return }          // full subscribers only
         stepsRun &+= 1
         entriesSent &+= 1
         let entry = EngineInputEntry.usage(usage, down: down, tNs: t)
@@ -103,21 +124,28 @@ final class InputMirror: @unchecked Sendable {
 
     // MARK: A TrackPad Shifter
 
-    /// The TrackPad Shifter that decides changed, or a zone of it went down or up (`OmegaPad`, only while a client is subscribed). Sent to every subscriber
-    /// at once, in order with the edges: never capped, never dropped. Zones are 1-based on the wire.
+    /// The TrackPad Shifter that decides changed (with its zones and label, `zoneDetail`), or a zone of it went down or up (`OmegaPad`, only while a client of
+    /// either kind is subscribed). Sent to every subscriber at once, in order with the edges: never capped, never dropped. Zones are 1-based on the wire.
     func zone(_ event: TrackpadZoneEvent, atNs t: UInt64) {
-        guard !subscribers.isEmpty else { return }
+        guard !subscribers.isEmpty || !zoneSubscribers.isEmpty else { return }
         stepsRun &+= 1
         entriesSent &+= 1
         let entry: EngineInputEntry
         switch event {
         case .engaged(let shifter):
             // "None decides" names no shifter on the wire except the one that let go: the app clears whatever it had.
-            entry = shifter.map { EngineInputEntry.zone($0, 0, down: true, tNs: t) } ?? EngineInputEntry.zone("", 0, down: false, tNs: t)
+            entry = shifter.map { engagedEntry($0, atNs: t) } ?? EngineInputEntry.zone("", 0, down: false, tNs: t)
         case .zone(let shifter, let zone, let down):
             entry = EngineInputEntry.zone(shifter, zone + 1, down: down, tNs: t)
         }
         for s in subscribers { s.send([entry]) }
+        for s in zoneSubscribers { s.send([entry]) }
+    }
+
+    /// "`shifter` decides", with what its strip shows.
+    private func engagedEntry(_ shifter: String, atNs t: UInt64) -> EngineInputEntry {
+        guard let detail = zoneDetail(shifter) else { return EngineInputEntry.zone(shifter, 0, down: true, tNs: t) }
+        return EngineInputEntry.engaged(shifter, set: EngineZoneSet(detail.set), label: detail.label, tNs: t)
     }
 
     // MARK: A new map
@@ -249,11 +277,16 @@ final class InputMirror: @unchecked Sendable {
             out.append(.stick(map.sticks[i].id, x: stickX[i], y: stickY[i], tNs: t))
         }
         for n in 0..<2 where fingerDown[n] { out.append(.finger(n + 1, down: true, x: fingerX[n], y: fingerY[n], tNs: t)) }
+        out += zoneSnapshot(atNs: t)
+        return out
+    }
+
+    /// The TrackPad Shifter that decides now, with its zones and label, and the zones pressed, as entries stamped `t`: nothing when none decides.
+    private func zoneSnapshot(atNs t: UInt64) -> [EngineInputEntry] {
         let zones = currentZones()
-        if let shifter = zones.shifter {
-            out.append(.zone(shifter, 0, down: true, tNs: t))
-            for k in zones.pressed { out.append(.zone(shifter, k + 1, down: true, tNs: t)) }
-        }
+        guard let shifter = zones.shifter else { return [] }
+        var out = [engagedEntry(shifter, atNs: t)]
+        for k in zones.pressed { out.append(.zone(shifter, k + 1, down: true, tNs: t)) }
         return out
     }
 }

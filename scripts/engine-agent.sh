@@ -3,8 +3,10 @@
 # `GDHub --engine` by launchd; it owns the virtual pad so the pad keeps up while a fullscreen game owns the screen.
 #
 # Usage: scripts/engine-agent.sh install|uninstall|restart|status|latency|log|bootout_wait|bootstrap_retry|wait_connected
-#   install     copy the plist from /Applications/GDHub.app, bootout (waiting), bootstrap, wait until connected, status
-#   uninstall   bootout (waiting) and remove the plist, then release a pinned pad (--release-pad); the GUI is in-app mode from its next launch
+#   install     copy the plist from /Applications/GDHub.app, bootout (waiting), bootstrap, wait until connected, status; then the strip helper's
+#               agent the same way (scripts/strip-agent.sh install: the on-screen strip of a held TrackPad Shifter, drawn with the app quit too)
+#   uninstall   boot out and remove the strip helper's agent first (scripts/strip-agent.sh uninstall), then bootout (waiting) and remove the plist,
+#               then release a pinned pad (--release-pad); the GUI is in-app mode from its next launch
 #   restart     kickstart -k, then wait until connected
 #   status      launchd state; exit 0 only if running, interactive, and the engine's last `connection:` line is connected
 #   latency     live stream of the engine's rolling meter line (every 10 s): callback delay of ALL frames + changed-frame
@@ -15,6 +17,8 @@ L=com.interlinked.gdhub.engine
 DST=~/Library/LaunchAgents/$L.plist
 SRC=/Applications/GDHub.app/Contents/Resources/$L.plist
 PROC='/Applications/GDHub.app/Contents/MacOS/GDHub --engine'
+STRIP=${0:A:h}/strip-agent.sh
+STRIP_SRC=/Applications/GDHub.app/Contents/Resources/com.rsugd.gdhub.strip.plist
 U=$(id -u)
 T=gui/$U/$L
 zmodload zsh/datetime
@@ -94,8 +98,16 @@ case ${1:-} in
     bootstrap_retry || exit 1
     wait_connected; rc=$?
     status
+    # The strip helper (O7h) is installed with the engine: it is a client of it, so it comes second. An app without its plist (an older build) has none.
+    if [[ -f $STRIP_SRC ]]; then
+      $STRIP install || rc=1
+    else
+      print "strip helper: this app carries none; skipped"
+    fi
     exit $rc ;;
   uninstall)
+    # The strip helper first: nothing is left to draw without the engine, and an older build would open the full app from its agent.
+    $STRIP uninstall
     bootout_wait; rc=$?
     rm -f "$DST"
     # T7: a pad the driver pinned (LIVE, the engine was killed) is removed now, not after the 30 s orphan timer. The release runs the

@@ -89,15 +89,12 @@ final class AppModel: ObservableObject {
             envision.developerEngine = remote
             // The profile chip of a listed controller asks the engine to switch that controller's own profile.
             for device in listed { device.mapping?.selectsProfile = { id, profile in remote.selectProfile(id: profile, device: id) } }
-            // O7f: the strip of a held TrackPad Shifter (the zones, on the Mac's screen) is the app's, from the engine's mirror, with the window closed too;
-            // without the app running there is none (the engine has no AppKit).
-            for device in listed where device.description.hasTrackpadShifters {
-                guard let model = device.mapping else { continue }
-                let strip = ZoneStripController(presenter: ZoneStripPanel())
-                strip.follow(lights: device.pressLights, mapping: model)
-                zoneStrips.append(strip)
-            }
+            // O7h: the strip of a held TrackPad Shifter (the zones, on the Mac's screen) is the helper's (`GDHub --strip`, its own LaunchAgent), from the
+            // engine's zones-only feed, with this window closed and with this app quit: there is never a second one here.
+            listed.forEach { $0.appShowsStrip = false }
         }
+        // In-app mode (no agent) keeps the strip in the app, as before.
+        zoneStrips = Self.makeZoneStrips(mode: mode, listed: listed, presenter: { ZoneStripPanel() })
         controllerStatus = ControllerStatusModel(lights: .bundled, remote: engineRemote)
         // The engine is the only sender in engine and display-only mode: its Bragi replies are none of this copy's business.
         monitor.dropsControlReplies = mode != .inApp
@@ -241,6 +238,20 @@ final class AppModel: ObservableObject {
             }
             link.start()
         }
+    }
+
+    /// The strips this process draws itself (O7f, O7h): one for each listed controller that has TrackPad Shifters, in in-app mode only. In engine mode the
+    /// helper process draws the strip (so there is one, whether this app is open or not), and a display-only copy leaves it to the installed app's helper.
+    static func makeZoneStrips(mode: GUIMode, listed: [ListedDevice], presenter: () -> ZoneStripPresenting) -> [ZoneStripController] {
+        guard mode == .inApp else { return [] }
+        var out: [ZoneStripController] = []
+        for device in listed where device.description.hasTrackpadShifters {
+            guard let model = device.mapping else { continue }
+            let strip = ZoneStripController(presenter: presenter())
+            strip.follow(lights: device.pressLights, mapping: model)
+            out.append(strip)
+        }
+        return out
     }
 
     // MARK: Listed devices

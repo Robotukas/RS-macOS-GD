@@ -57,6 +57,12 @@ protocol AgentShell: AnyObject {
     func engineProcessExists() -> Bool
     func sleep(_ seconds: Double)
     func remove(_ url: URL)
+    /// Copies the plist at `source` to `destination` (making its folder), replacing what is there. True when it is in place.
+    func install(_ source: URL, to destination: URL) -> Bool
+}
+
+extension AgentShell {
+    func install(_ source: URL, to destination: URL) -> Bool { false }
 }
 
 final class SystemShell: AgentShell {
@@ -65,6 +71,15 @@ final class SystemShell: AgentShell {
     func engineProcessExists() -> Bool { run("/usr/bin/pgrep", ["-f", EngineAgent.processPattern]).rc == 0 }
     func sleep(_ seconds: Double) { Thread.sleep(forTimeInterval: seconds) }
     func remove(_ url: URL) { try? FileManager.default.removeItem(at: url) }
+    func install(_ source: URL, to destination: URL) -> Bool {
+        let fm = FileManager.default
+        do {
+            try fm.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+            if fm.fileExists(atPath: destination.path) { try fm.removeItem(at: destination) }
+            try fm.copyItem(at: source, to: destination)
+            return true
+        } catch { return false }
+    }
 
     private func run(_ path: String, _ args: [String]) -> (rc: Int32, out: String) {
         let p = Process()
@@ -99,14 +114,28 @@ final class EngineAgent: @unchecked Sendable {
     let queue = DispatchQueue(label: "com.interlinked.gdhub.agent", qos: .utility)
     private let shell: AgentShell
     let installedPlistURL: URL
+    /// The strip helper's job (O7h): installed, started and removed with the engine's. Its plist sits beside the engine's.
+    let stripInstalledPlistURL: URL
+    /// The plist the app carries for it (`Contents/Resources`); nil where there is none (a test, another build).
+    let stripBundledPlistURL: URL?
     /// Set while a driver install/update has the engine booted out: `ensureLoaded` does nothing meanwhile. `queue` only.
     var updateInFlight = false
 
     init(shell: AgentShell = SystemShell(),
-         installedPlistURL: URL = EngineAgent.defaultInstalledPlistURL) {
+         installedPlistURL: URL = EngineAgent.defaultInstalledPlistURL,
+         stripInstalledPlistURL: URL? = nil,
+         stripBundledPlistURL: URL? = EngineAgent.defaultStripBundledPlistURL) {
         self.shell = shell
         self.installedPlistURL = installedPlistURL
+        self.stripInstalledPlistURL = stripInstalledPlistURL
+            ?? installedPlistURL.deletingLastPathComponent().appendingPathComponent("\(Self.stripLabel).plist")
+        self.stripBundledPlistURL = stripBundledPlistURL
     }
+
+    static let stripLabel = GDHubID.stripLabel
+    static var defaultStripBundledPlistURL: URL? { Bundle.main.url(forResource: stripLabel, withExtension: "plist") }
+    private var stripTarget: String { "gui/\(getuid())/\(Self.stripLabel)" }
+    var isStripInstalled: Bool { FileManager.default.fileExists(atPath: stripInstalledPlistURL.path) }
 
     static var defaultInstalledPlistURL: URL {
         FileManager.default.homeDirectoryForCurrentUser
@@ -181,7 +210,7 @@ final class EngineAgent: @unchecked Sendable {
 
     func restart() { _ = shell.launchctl(["kickstart", "-k", target]) }
 
-    /// Makes sure the job is loaded and running (no-op while a driver update has it booted out).
+    /// Makes sure the job is loaded and running (no-op while a driver update has it booted out). The strip helper's job goes with it.
     func ensureLoaded() {
         guard !updateInFlight, isInstalled else { return }
         let s = status()
@@ -192,6 +221,59 @@ final class EngineAgent: @unchecked Sendable {
         case .bootoutThenBootstrap:
             if bootoutAndWait() { bootstrap() }
         }
+        ensureStripLoaded()
+    }
+
+    // MARK: The strip helper's job (O7h)
+
+    /// The strip helper is installed with the engine: its plist is put beside the engine's when the app carries one and it is not there (or is another), and the
+    /// job is loaded when it is not. It never has the controller and needs no waiting: KeepAlive and its own throttle look after it.
+    func ensureStripLoaded() {
+        if let bundled = stripBundledPlistURL, !Self.samePlist(bundled, stripInstalledPlistURL) {
+            if shell.install(bundled, to: stripInstalledPlistURL) {
+                // A copy that changed is read afresh: unload what launchd has from the old file.
+                if status(of: stripTarget).loaded { _ = shell.launchctl(["bootout", stripTarget]) }
+            }
+        }
+        guard isStripInstalled else { return }
+        if !status(of: stripTarget).loaded { bootstrapStrip() }
+    }
+
+    private func status(of target: String) -> AgentStatus {
+        let r = shell.launchctl(["print", target])
+        return AgentStatus.parse(r.out, rc: r.rc)
+    }
+
+    /// `bootstrap` of the strip's job, with the engine's retry rule.
+    @discardableResult
+    func bootstrapStrip() -> Bool {
+        for attempt in 0...3 {
+            let rc = shell.launchctl(["bootstrap", domain, stripInstalledPlistURL.path]).rc
+            if rc == 0 { return true }
+            if rc == 5 && status(of: stripTarget).loaded { return true }
+            guard rc == 5 || rc == 37, attempt < 3 else {
+                Self.log.error("launchctl bootstrap of the strip helper failed rc=\(rc)")
+                return false
+            }
+            shell.sleep(0.2)
+        }
+        return false
+    }
+
+    /// Boots the strip helper out and waits (a few seconds at most: it holds nothing to give back) until launchd no longer knows it.
+    @discardableResult
+    func bootoutStrip() -> Bool {
+        _ = shell.launchctl(["bootout", stripTarget])
+        for i in 0..<30 {
+            if !status(of: stripTarget).loaded { return true }
+            if i < 29 { shell.sleep(0.1) }
+        }
+        return false
+    }
+
+    private static func samePlist(_ a: URL, _ b: URL) -> Bool {
+        guard let x = try? Data(contentsOf: a), let y = try? Data(contentsOf: b) else { return false }
+        return x == y
     }
 
     /// E1 fallback: true when the engine provably cannot run. Re-reads the job three times over about 5 s; if it is
@@ -211,9 +293,12 @@ final class EngineAgent: @unchecked Sendable {
         return true
     }
 
-    /// Menu item "Uninstall background engine": boot out, wait, remove the plist.
+    /// Menu item "Uninstall background engine": boot out, wait, remove the plist. The strip helper's job goes first (it is nothing without the engine, and an
+    /// older build has no Contents/Helpers/GDHub Strip: its job would fail to start again and again).
     @discardableResult
     func uninstallAgent() -> Bool {
+        bootoutStrip()
+        shell.remove(stripInstalledPlistURL)
         let ok = bootoutAndWait()
         shell.remove(installedPlistURL)
         return ok
