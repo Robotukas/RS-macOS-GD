@@ -171,3 +171,16 @@ The Plan K amendments, then L0–L6:
 | Q-L5 | L3 and L4 as two driver installs (safer) or one? |
 | Q-L6 | May the throwaway probe crash itself once (never GDHub's real driver) to see what macOS does? |
 | Q-L7 | Order against remap-step2's S5–S7 and the PS4/PS6 driver steps |
+
+## The owner's answers (2026-12-10, 13:00–13:09)
+
+| Question | The owner's answer | What it means |
+|---|---|---|
+| Start (Q-L0) | **"K1, then all of K and L"** | K1 → K2 → K3 → L0 … L6 straight through, no stop to decide after K3. Each driver install is still asked first |
+| Engine gone (Q-L2, Plan K's K4) | **"Keep last mapping"** | (b): pad and keys keep running with the last mapping and gates until the engine returns or the controller goes off (from L4). Before L4 the keys pause until an off/on; K4 (passthrough) is not built |
+| Shifter race (Q-L1) | **"As today"** | (C): no hold; a button pressed while a shifter is still settling goes out at once (may land in Base); logged only. L0's race rule is not built |
+| Second keyboard and mouse (Q-L3) | **"Yes, that's fine"** | Process 2 (2P) with its own pad, keyboard and mouse |
+| Driver updates for L3/L4 (Q-L5) | **"One update"** | L3 and L4 ship as one driver build (SHADOW then LIVE switched by the engine, not by a second install) |
+| Probe crash (Q-L6) | **"Yes, the probe only"** | K1's throwaway probe may crash itself once on purpose (Q15); never GDHub's real driver |
+| Pointer and trackpad (Q-L4) | **"Driver too"** | Stick-as-pointer and Trackpad mode move into the driver as well (adds days to L4; the engine's delegated pointer path is not built) |
+| Order (Q-L7) | **"Omega driver first"** | K1–K3 now; the PS6 pieces Plan L needs are built inside it; the Envision's remap S5–S7 after |
