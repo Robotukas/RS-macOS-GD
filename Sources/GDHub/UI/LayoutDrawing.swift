@@ -291,6 +291,11 @@ struct LayoutSideView: View {
 
 /// The view's own coordinate space and the place a chip of the list of controls waiting for a zone is dropped on (Edit layout, Zones). The drop
 /// point is in the view's space, the one the `ViewGeometry` describes. Nothing is added to a view with no `EditableLayout`.
+///
+/// O7p: the place is there only while a drop can happen (`EditableLayout.isEditingZones`; `canAcceptZoneDrop` needs it too), and it lies behind the
+/// view as its background, never as a modifier of the view itself. Before, every view of every page that had an `EditableLayout` (all of them since
+/// O7i-3) carried a `contentShape(Rectangle())` and a drag destination (an `NSView` over the whole view, put in the hosting view's own subviews) in
+/// the live view and in Mapping, where no chip is ever dropped: one more thing between the mouse and the labels and buttons that Mapping clicks.
 private struct ZoneDropTarget: ViewModifier {
     let edit: EditableLayout?
     let side: ControlLayout.Side
@@ -300,14 +305,19 @@ private struct ZoneDropTarget: ViewModifier {
         if let edit {
             content
                 .coordinateSpace(name: ZoneEditLayer.spaceName(side))
-                .contentShape(Rectangle())
-                .onDrop(of: [UTType.plainText], isTargeted: SwiftUI.Binding<Bool>(
-                    get: { edit.editor.dropTarget == side },
-                    set: { over in
-                        if over, edit.canAcceptZoneDrop { edit.editor.dropTarget = side }
-                        else if !over, edit.editor.dropTarget == side { edit.editor.dropTarget = nil }
-                    })) { providers, location in
-                    edit.acceptZoneDrop(providers: providers, side: side, at: location, view: view)
+                .background {
+                    if edit.isEditingZones {
+                        Color.clear
+                            .contentShape(Rectangle())
+                            .onDrop(of: [UTType.plainText], isTargeted: SwiftUI.Binding<Bool>(
+                                get: { edit.editor.dropTarget == side },
+                                set: { over in
+                                    if over, edit.canAcceptZoneDrop { edit.editor.dropTarget = side }
+                                    else if !over, edit.editor.dropTarget == side { edit.editor.dropTarget = nil }
+                                })) { providers, location in
+                                edit.acceptZoneDrop(providers: providers, side: side, at: location, view: view)
+                            }
+                    }
                 }
         } else {
             content
@@ -582,7 +592,9 @@ struct LayoutCalloutLayer: View {
                             for p in pts.dropFirst() { path.addLine(to: p) }
                         }
                         .stroke(col.opacity(0.75), lineWidth: 0.75)
+                        .allowsHitTesting(false)                       // a leader is drawn, never hit: it runs over the buttons and the other labels
                         Circle().fill(col.opacity(0.95)).frame(width: 3, height: 3).position(pts[0])
+                            .allowsHitTesting(false)
                     }
                 }
                 ForEach(controls) { c in
