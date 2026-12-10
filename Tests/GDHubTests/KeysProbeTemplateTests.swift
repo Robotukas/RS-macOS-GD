@@ -1,7 +1,7 @@
 import XCTest
 @testable import GDHub
 
-/// K1 (docs/plans/omega-keys-driver-plan.md): the Developer row for the owner's hands-on part of the keys probe, its probe ops, and the runner that carries them out.
+/// K1b (docs/plans/omega-keys-driver-plan.md): the Developer row for the owner's hands-on part of the keys driver's checks, its ops, and the runner that carries them out.
 @MainActor
 final class KeysProbeTemplateTests: XCTestCase {
     private let layout = ControlLayout.loadFromBundle()!
@@ -31,34 +31,45 @@ final class KeysProbeTemplateTests: XCTestCase {
         XCTAssertTrue(row.steps.allSatisfy { $0.controls.isEmpty })
         XCTAssertEqual(Set(row.steps.map(\.id)).count, row.steps.count)
         let order = ["controller-on", "arm", "off-on", "lying-still", "side-buttons", "paddles", "g-keys", "touchpad", "stick", "press-a", "textedit", "volume",
-                     "steelseries", "geforce-now", "sleep", "after-sleep", "disarm", "off-on-apple", "apple-back", "typed-again", "crash", "after-crash", "off-on-end", "as-was"]
+                     "steelseries", "geforce-now", "sleep", "after-sleep", "disarm", "off-on-apple", "apple-back", "typed-again", "as-was"]
         let ids = row.steps.map(\.id)
         var last = -1
         for id in order { let i = ids.firstIndex(of: id); XCTAssertNotNil(i, id); XCTAssertGreaterThan(i ?? -1, last, id); last = i ?? last }
         XCTAssertLessThan(index("arm"), index("off-on"), "armed before the controller is switched off and on, so the claim happens at the link")
         XCTAssertLessThan(index("arm"), index("side-buttons"))
         XCTAssertLessThan(index("disarm"), index("off-on-apple"))
-        XCTAssertLessThan(index("off-on-apple"), index("crash"))
+        XCTAssertLessThan(index("off-on-apple"), index("apple-back"))
+        XCTAssertEqual(row.steps.last?.id, "as-was", "disarm, off and on, then done")
     }
 
-    func testEveryProbeOpIsKnownAndTheCrashIsOneAndFollowsAConsentAboutIt() {
+    func testEveryOpIsKnownThereIsNoCrashAndTheArmFollowsTheConsentAboutIt() throws {
         let ops = row.steps.flatMap { $0.controller ?? [] }
         XCTAssertTrue(ops.allSatisfy(\.isKeysProbeOp))
         XCTAssertTrue(ops.allSatisfy { DevControllerOpSpec.knownOps.contains($0.op) })
-        XCTAssertEqual(ops.filter { $0.op == "keysProbeCrash" }.count, 1, "one crash")
+        XCTAssertFalse(DevControllerOpSpec.knownOps.contains("keysProbeCrash"), "the real driver has no crash selector")
+        XCTAssertFalse(DevControllerOpSpec.keysProbeOps.contains("keysProbeCrash"))
         XCTAssertEqual(ops.filter { $0.op == "keysProbeArm" }.map(\.buffers), [2])
         XCTAssertEqual(ops.filter { $0.op == "keysProbeDisarm" }.count, 1)
-        XCTAssertEqual(ops.filter { $0.op == "keysProbeTerminate" }.count, 0, "the row never ends the probe's process")
-        let crash = index("crash")
-        XCTAssertEqual(row.steps[crash].controller?.map(\.op), ["keysProbeCrash"])
-        let before = row.steps[crash - 1]
-        XCTAssertTrue(before.isConsentAsk, "the crash step comes right after a consent ask")
-        XCTAssertTrue(before.title.contains("crash") && before.detail.contains("one crash you allowed") && before.detail.contains("never crashed"), before.title)
-        XCTAssertFalse(row.steps[..<(crash - 1)].contains { $0.title.contains("crash") }, "nothing earlier talks of crashing")
-        // a template whose crash has no consent before it does not validate
+        XCTAssertEqual(ops.filter { $0.op == "keysProbeTerminate" }.count, 0, "the row never ends the keys process")
+        XCTAssertTrue(row.steps.allSatisfy { !$0.id.contains("crash") && !$0.title.localizedCaseInsensitiveContains("crash") })
+        // one consent, first, and it says plainly what stops
+        XCTAssertEqual(row.steps.filter(\.isConsentAsk).count, 1)
+        let consent = row.steps[0]
+        XCTAssertTrue(consent.isConsentAsk)
+        XCTAssertTrue(consent.detail.contains("GDHub's own mapping and pad output stop too"), consent.detail)
+        XCTAssertTrue(consent.detail.contains("interface 1's keys and interface 5's pad"), consent.detail)
+        XCTAssertTrue(consent.detail.contains("switch the controller off and on"), consent.detail)
+        XCTAssertTrue(consent.detail.contains("They then come back"), consent.detail)
+        XCTAssertTrue(row.notes.contains("from GDHub's own mapping and pad output"), row.notes)
+        XCTAssertFalse(row.notes.contains("probe") || row.steps.contains { $0.title.contains("probe") || $0.detail.contains("probe") }, "no throwaway probe is left to talk about")
+        XCTAssertLessThan(index("arm"), index("disarm"))
+        let armStep = row.steps[index("arm")]
+        XCTAssertEqual(armStep.controller?.map(\.op), ["keysProbeArm"])
+        // a template whose arm has no consent before it does not validate
         var bad = row
         bad.steps = bad.steps.filter { !$0.isConsentAsk }
-        XCTAssertTrue(bad.validate(layout: layout).contains { $0.contains("keysProbeCrash crashes the probe") })
+        XCTAssertTrue(bad.validate(layout: layout).contains { $0.contains("keysProbeArm takes the receiver's keys from every other program") })
+        XCTAssertEqual(row.validate(layout: layout), [])
     }
 
     func testEveryHandsOnWindowIsReadByTheStatusOpOfTheStepAfterIt() {
@@ -89,7 +100,6 @@ final class KeysProbeTemplateTests: XCTestCase {
         XCTAssertTrue(row.steps.allSatisfy { !$0.hasControllerOps })
         for s in row.steps { for op in s.controller ?? [] { XCTAssertFalse(op.mustBeAccepted && op.op == "keysProbeStatus") } }
         XCTAssertFalse(DevControllerOpSpec(op: "keysProbeStatus").mustBeAccepted, "a status that cannot be read is a finding")
-        XCTAssertFalse(DevControllerOpSpec(op: "keysProbeCrash").mustBeAccepted, "a crash answers with an error")
         XCTAssertTrue(DevControllerOpSpec(op: "keysProbeArm").mustBeAccepted)
         XCTAssertTrue(DevControllerOpSpec(op: "keysProbeDisarm").mustBeAccepted)
     }
@@ -156,23 +166,6 @@ final class KeysProbeTemplateTests: XCTestCase {
         XCTAssertFalse(r.rig.log.contains { if case .grantConsent = $0 { return true } else { return false } }, "a listening run holds no lease")
     }
 
-    func testStoppingAtTheCrashConsentCrashesNothing() {
-        let r = Rig()
-        r.rig.start(row)
-        r.play(untilOpsOf: index("disarm"))
-        r.answerOps(step: index("disarm"), note: "ok")
-        for _ in 0..<4000 {
-            if r.core.currentAsk?.isConsent == true, r.core.currentAsk?.choices.contains("Stop") == true, r.rig.log.contains(where: { _ in true }),
-               case .step(let i, _) = r.core.state, i == index("crash") - 1 { break }
-            if case .step(let i, .controller) = r.core.state { r.answerOps(step: i, note: "ok") }
-            else if let ask = r.core.currentAsk { r.send(.answer(ask.isConsent ? "Go on" : ask.choices[0])) }
-            else { r.rig.advance(250) }
-        }
-        XCTAssertEqual(r.core.currentAsk?.isConsent, true, "stopped at the crash consent")
-        r.send(.answer("Stop"))
-        XCTAssertFalse(r.batches.contains { $0.ops.contains { $0.op == "keysProbeCrash" } }, "Stop at the consent: nothing crashed")
-    }
-
     // MARK: The runner
 
     func testTheRunnerArmsDisarmsAndReadsTheStatusWithTheGrowthSinceTheLastOne() async throws {
@@ -185,22 +178,23 @@ final class KeysProbeTemplateTests: XCTestCase {
         let first = await runner.perform(DevControllerOpSpec(op: "keysProbeStatus"), tMs: 9)
         XCTAssertEqual(first.status, 0)
         XCTAssertTrue(first.note?.contains("400 packets") == true && first.note?.contains("(+") == false, first.note ?? "")
-        XCTAssertTrue(first.note?.contains("second root pid 777 (a process of its own)") == true, first.note ?? "")
+        XCTAssertTrue(first.note?.contains("keys process pid 4242") == true, first.note ?? "")
         XCTAssertEqual(first.raw?.first, "if1 byte0 1 len 7: 01 ab 00 00 00 00 00")
         probe.bytes = KeysProbeProtocolTests.status(cpuNs: 1_020_000_000, uptimeNs: 11_000_000_000) { b, at in KeysProbeProtocolTests.fillInterface1(&b, at, packets: 1000) }
         let second = await runner.perform(DevControllerOpSpec(op: "keysProbeStatus"), tMs: 20)
         XCTAssertTrue(second.note?.contains("1000 packets (+600)") == true && second.note?.contains("cpu 2.00%") == true, second.note ?? "")
         let off = await runner.perform(DevControllerOpSpec(op: "keysProbeDisarm"), tMs: 30)
         XCTAssertEqual(off.status, 0); XCTAssertFalse(probe.armed)
-        // a crash forgets the baseline: the next status is a new process
-        let crash = await runner.perform(DevControllerOpSpec(op: "keysProbeCrash"), tMs: 40)
-        XCTAssertEqual(crash.status, 0, "an error answer is the expected one"); XCTAssertEqual(probe.crashed, 1)
-        XCTAssertTrue(crash.note?.contains("an error is expected") == true)
+        // a terminate forgets the baseline: the next status is a new process
+        let ended = await runner.perform(DevControllerOpSpec(op: "keysProbeTerminate"), tMs: 40)
+        XCTAssertEqual(ended.status, 0); XCTAssertEqual(probe.terminated, 1)
         let third = await runner.perform(DevControllerOpSpec(op: "keysProbeStatus"), tMs: 50)
         XCTAssertFalse(third.note?.contains("(+") == true, "no growth against a process that is gone")
+        let crash = await runner.perform(DevControllerOpSpec(op: "keysProbeCrash"), tMs: 60)
+        XCTAssertEqual(crash.status, DevEngineRunner.refused, "there is no crash op any more")
     }
 
-    func testAProbeThatIsNotThereIsARefusalWithItsReasonAndOnlyTheStatusIsAFinding() async {
+    func testADriverThatIsNotThereIsARefusalWithItsReasonAndOnlyTheStatusIsAFinding() async {
         let probe = KeysProbeProtocolTests.FakeProbe(); probe.reachable = false
         let runner = DevKeysProbeRunner(probe: probe)
         let status = await runner.perform(DevControllerOpSpec(op: "keysProbeStatus"), tMs: 1)

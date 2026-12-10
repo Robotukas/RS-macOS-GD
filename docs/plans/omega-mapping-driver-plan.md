@@ -123,7 +123,7 @@ The Plan K amendments, then L0–L6:
 | # | Phase | Status |
 |---|---|---|
 | K0 | The owner's approval; read-only facts with the controller on | ▶ current |
-| K1 | Throwaway probe: Plan K's Q1–Q8, plus Q9–Q19 below | planned |
+| K1 | Plan K's Q1–Q8, plus Q9–Q19 below, in GDHub's own driver (K1b, 2026-12-10: the separate throwaway probe could not be signed, so its checks moved into the real driver; see omega-keys-driver-plan.md, "K1b as built") | built and compile-checked, not installed |
 | K2 | Process 2 as a second driver stack: claims interface 1 (and interface 5 if K1 passes) and forwards raw reports. The engine still maps and posts on process 1. Off by default. **First point at which GeForce NOW follows the layers (Developer switch)** | planned |
 | K3 | On by default, plus the status wording (after a mockup) | planned |
 | L0 | Swift only: the two debounce fixes, a pure output-hold model taken out of the poster, the `OmegaOracle` harness, the race rule (Q-L1), replay fixtures. 2–3 days, `--same-build` | planned |
@@ -144,7 +144,7 @@ The Plan K amendments, then L0–L6:
 | Q12 | A second GDHub keyboard: does the Keyboard Setup Assistant appear, does GeForce NOW read it, do modifiers combine across keyboards? |
 | Q13 | CPU at about 490 XInput and 900 touch completions a second (estimate 1–3 % of a core) |
 | Q14 | A shared-memory mirror ring |
-| Q15 | What a driver crash does, tested only in the throwaway probe and only on the owner's word |
+| Q15 | What a driver crash does. The owner's crash word was for the throwaway probe, which no longer exists; the real driver has no crash selector, so this stays open |
 | Q16 | `bInterval`, and the reads that must be outstanding |
 | Q17 | Sleep and wake order |
 | Q18 | Do the claims run with no client connected? |

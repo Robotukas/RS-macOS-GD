@@ -1,10 +1,10 @@
-#ifndef GDHubKeysProbeUserClient_h
-#define GDHubKeysProbeUserClient_h
+#ifndef GDHubKeysUserClient_h
+#define GDHubKeysUserClient_h
 #include <Availability.h>
 #include <DriverKit/IOUserClient.iig>
-// K1 probe's user client (throwaway). One per connected GDHub (app or CLI) and root. The Team ID check runs in `hello`; the
-// selectors are arm, disarm, status, crashOnce and terminate (GDHubKeysProbeProtocol.h).
-class GDHubKeysProbeUserClient : public IOUserClient {
+// The keys root's user client (K1b of docs/plans/omega-keys-driver-plan.md). One per connected GDHub (app or CLI). The Team ID check runs in `hello`;
+// the selectors are hello, arm, disarm, status and terminate (GDHubKeysProtocol.h). There is no crash selector.
+class GDHubKeysUserClient : public IOUserClient {
 public:
     virtual bool init() override;
     virtual void free() override;

@@ -1,24 +1,23 @@
 import Foundation
 
-/// K1 only (docs/plans/omega-keys-driver-plan.md, deleted after K1): `GDHub --keys-probe <command>` is the owner's and the developer's
-/// way to talk to the keys probe dext from a terminal. A launch mode of its own, like `--engine`: no GUI, no engine, no `DriverManager`.
+/// K1b (docs/plans/omega-keys-driver-plan.md): `GDHub --keys-probe <command>` is the owner's and the developer's way to talk to the receiver-keys
+/// driver (the keys root in the second process of GDHub's own driver) from a terminal. A launch mode of its own, like `--engine`: no GUI, no engine,
+/// no `DriverManager`. It needs the signed copy in /Applications (the driver checks the team), and the driver installed with this build's keys root.
 ///
-///     GDHub --keys-probe status                           one status line (and the second root's pid)
+///     GDHub --keys-probe status                           one status line (and the keys process's pid)
 ///     GDHub --keys-probe watch [--seconds N] [--buffers N] [--no-arm] [--disarm-at-end]
 ///                                                         arm (unless --no-arm), then one line a second
 ///     GDHub --keys-probe arm [--buffers N]                the next Start of an interface claims it
 ///     GDHub --keys-probe disarm                           the next Start declines (nothing claimed is let go)
-///     GDHub --keys-probe crash --yes-crash-the-probe      the probe crashes itself at once (the owner's yes, Q15)
-///     GDHub --keys-probe terminate                        interface services and roots end, so the process can exit
+///     GDHub --keys-probe terminate                        interface services and the keys root end, so the keys process can exit
 ///
-/// Exit status: 0 done, 1 the probe did not answer or refused, 64 usage.
+/// There is no crash command: the driver has no crash selector. Exit status: 0 done, 1 the driver did not answer or refused, 64 usage.
 enum KeysProbeCLI {
     enum Command: Equatable {
         case status
         case watch(seconds: Int?, buffers: Int, arm: Bool, disarmAtEnd: Bool)
         case arm(buffers: Int)
         case disarm
-        case crash
         case terminate
     }
 
@@ -30,13 +29,11 @@ enum KeysProbeCLI {
 
     static let flag = "--keys-probe"
     static let defaultBuffers = 2
-    static let crashConfirmation = "--yes-crash-the-probe"
     static let usageText = """
         usage: GDHub --keys-probe status
                GDHub --keys-probe watch [--seconds N] [--buffers 1-4] [--no-arm] [--disarm-at-end]
                GDHub --keys-probe arm [--buffers 1-4]
                GDHub --keys-probe disarm
-               GDHub --keys-probe crash --yes-crash-the-probe
                GDHub --keys-probe terminate
         """
 
@@ -81,12 +78,6 @@ enum KeysProbeCLI {
             if case .some(nil) = buffers { return .usage(usageText) }
             return .run(.watch(seconds: seconds ?? nil, buffers: (buffers ?? nil) ?? defaultBuffers, arm: !options.contains("--no-arm"),
                                disarmAtEnd: options.contains("--disarm-at-end")))
-        case "crash":
-            // Never by accident: the long flag, spelled out.
-            guard options == [crashConfirmation] else {
-                return .usage("crash needs the flag \(crashConfirmation): the probe, never GDHub's driver, crashes itself once (the owner's word, 2026-12-10)\n" + usageText)
-            }
-            return .run(.crash)
         default:
             return .usage(usageText)
         }
@@ -110,9 +101,9 @@ enum KeysProbeCLI {
             out("\(what) failed: \(r.note ?? "0x" + String(UInt32(bitPattern: r.kr), radix: 16))")
             return 1
         }
-        func status(second: Bool = false) -> KeysProbeStatus? {
-            let (r, s) = probe.status(second: second)
-            guard let s else { _ = fail(r, second ? "second root's status" : "status"); return nil }
+        func status() -> KeysProbeStatus? {
+            let (r, s) = probe.status()
+            guard let s else { _ = fail(r, "status"); return nil }
             return s
         }
         switch command {
@@ -120,9 +111,7 @@ enum KeysProbeCLI {
             guard let s = status() else { return 1 }
             out(KeysProbeWords.summary(s))
             out("events: " + KeysProbeWords.events(s, last: 8))
-            if let two = status(second: true) {
-                out("second root: pid \(two.pid), nonce \(two.nonce), \(two.pid == s.pid ? "the SAME process as the claim root" : "a process of its own")")
-            }
+            out("keys process: pid \(s.pid) (it should be a process of its own, com.interlinked.gdhub.VirtualHID.keys: compare `ps -axo pid,comm | grep VirtualHID`)")
             return 0
         case .arm(let buffers):
             let r = probe.arm(buffers: buffers)
@@ -134,15 +123,10 @@ enum KeysProbeCLI {
             guard r.ok else { return fail(r, "disarm") }
             out("disarmed: the next Start declines (a claimed interface stays claimed until the controller is switched off and on)")
             return 0
-        case .crash:
-            let r = probe.crashOnce()
-            // The probe dies in the middle of the call: a transport error is the expected answer.
-            out("crashOnce sent; the probe answered 0x\(String(UInt32(bitPattern: r.kr), radix: 16)) (an error is expected: it died)")
-            return 0
         case .terminate:
             let r = probe.terminate()
             guard r.ok else { return fail(r, "terminate") }
-            out("terminate sent: the interface services and the roots end" + (r.note.map { " (\($0))" } ?? ""))
+            out("terminate sent: the interface services and the keys root end" + (r.note.map { " (\($0))" } ?? ""))
             return 0
         case .watch(let seconds, let buffers, let arm, let disarmAtEnd):
             if arm {

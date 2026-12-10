@@ -218,7 +218,7 @@ final class DextInputSourceTests: XCTestCase {
         // the slot is an INTEGER 1 or 2 (a string would not read back as a number)
         XCTAssertEqual((vhid["GDHubKeyboardProperties"] as? [String: Any])?["GDHubSlot"] as? Int, 1)
         XCTAssertEqual((vhid["GDHubPointerProperties"] as? [String: Any])?["GDHubSlot"] as? Int, 2)
-        XCTAssertEqual(Set(personalities.keys), ["GDHubVirtualHID", "GDHubReceiverTap"], "no new personality")
+        XCTAssertEqual(Set(personalities.keys), ["GDHubVirtualHID", "GDHubReceiverTap", "GDHubKeysRoot", "GDHubReceiverKeysIf1", "GDHubReceiverKeysIf5"], "D8 added no personality; K1b added the three of the keys driver")
     }
 
     func testTheBuildScriptChecksBothKeysInTheBuiltPlist() throws {

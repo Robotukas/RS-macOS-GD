@@ -1,33 +1,28 @@
 import Foundation
 
-// K1 of docs/plans/omega-keys-driver-plan.md (throwaway, removed after K1): the Swift side of the keys probe's wire contract,
-// `Probe/GDHubKeysProbe/GDHubKeysProbeProtocol.h`. `KeysProbeProtocolTests` pins every number below to that header, so the two cannot
-// drift. Everything here is pure: decoding the status structure and writing it as words.
+// K1b of docs/plans/omega-keys-driver-plan.md: the Swift side of the wire contract of the receiver-keys driver (the keys root in the second process of
+// GDHub's own driver), `Dext/GDHubVirtualHID/GDHubKeysProtocol.h`. `KeysProbeProtocolTests` pins every number below to that header, so the two cannot
+// drift. Everything here is pure: decoding the status structure and writing it as words. (The "probe" in the Swift names is what the checks of K1 are
+// still called: GDHub --keys-probe, the Developer row "Driver probe: who gets the receiver's keys".)
 
 enum KeysProbeProtocol {
     static let version: UInt64 = 1
     static let userClientType: UInt32 = 0
-    /// The probe dext's bundle id; its two roots run under `<id>.claim` and `<id>.second`.
-    static let extensionID = "com.interlinked.gdhub.KeysProbe"
-    static let claimServerName = extensionID + ".claim"
-    static let secondServerName = extensionID + ".second"
-    static let claimRootClass = "GDHubKeysProbeRoot"
-    static let secondRootClass = "GDHubKeysProbeSecond"
+    /// GDHub's own driver's bundle id (DriverManager activates it; this file never does). The keys root runs in a second process of it, under the
+    /// server name `<id>.keys`.
+    static let extensionID = "com.interlinked.gdhub.VirtualHID"
+    static let keysServerName = extensionID + ".keys"
+    static let keysRootClass = "GDHubKeysRoot"
 
     enum Selector {
         static let hello: UInt32 = 0
         static let arm: UInt32 = 1
         static let disarm: UInt32 = 2
         static let status: UInt32 = 3
-        static let crashOnce: UInt32 = 4
-        static let terminate: UInt32 = 5
-        static let count: UInt32 = 6
+        static let terminate: UInt32 = 4
+        static let count: UInt32 = 5
     }
 
-    /// Which root a call goes to: the one that shares its process with the two USB interface services, or the second one.
-    enum Role: UInt32, Equatable { case claim = 1, second = 2 }
-
-    static let crashMagic: UInt64 = 0x4B31_4352_4153_4821     // "K1CRASH!"
     static let maxBuffers = 4
     static let statusSize = 2688
     static let eventCap = 32
@@ -36,9 +31,9 @@ enum KeysProbeProtocol {
     static let ifaceSize = 1024
     static let headerSize = 128
 
-    // The same constants the header calls KP_ST_OFF_*.
+    // The same constants the header calls GK_ST_OFF_*.
     enum Header {
-        static let version = 0, size = 2, build = 4, nonce = 8, pid = 16, role = 20, flags = 24, armBuffers = 28, rootStarts = 32, rootStops = 36
+        static let version = 0, size = 2, build = 4, nonce = 8, pid = 16, reserved20 = 20, flags = 24, armBuffers = 28, rootStarts = 32, rootStops = 36
         static let nowTicks = 40, tbNumer = 48, tbDenom = 52, cpuNs = 56, uptimeNs = 64, eventCount = 72, eventCap = 76
         static let ifaceCount = 80, ifaceStride = 84, eventOffset = 88, ifaceOffset = 92, armNs = 96
     }
@@ -47,7 +42,7 @@ enum KeysProbeProtocol {
         static let armed: UInt32 = 1, declineBuild: UInt32 = 2, terminating: UInt32 = 4, powered: UInt32 = 8
     }
 
-    // The same constants the header calls KP_IF_OFF_*.
+    // The same constants the header calls GK_IF_OFF_*.
     enum IfOff {
         static let slot = 0, ifNumber = 4, present = 8, pid = 12, starts = 16, declines = 20, stops = 24, lastDecline = 28
         static let lastStartTicks = 32, lastStopTicks = 40, openStatus = 48, copyPipeStatus = 52, firstSubmit = 56, lastSubmit = 60
@@ -79,7 +74,7 @@ enum KeysProbeProtocol {
 
     enum EventKind: UInt16 {
         case rootStart = 1, rootStop, ifClaimed, ifDeclined, ifStop, power, openFailed, firstPacket, ioError, stalled, armed, disarmed
-        case terminate, crash, submitFailed, userClient
+        case terminate, submitFailed, userClient
 
         var words: String {
             switch self {
@@ -96,14 +91,13 @@ enum KeysProbeProtocol {
             case .armed: return "armed"
             case .disarmed: return "disarmed"
             case .terminate: return "terminate"
-            case .crash: return "crash"
             case .submitFailed: return "submit failed"
             case .userClient: return "client"
             }
         }
     }
 
-    /// IOReturn codes in the words the owner reads (the few the probe meets; others show as hex).
+    /// IOReturn codes in the words the owner reads (the few the keys driver meets; others show as hex).
     static func ioReturnWords(_ code: Int32) -> String {
         let u = UInt32(bitPattern: code)
         switch u {
@@ -122,7 +116,7 @@ enum KeysProbeProtocol {
     }
 }
 
-/// A little-endian reader over the status bytes. Reads past the end give 0, so a short structure from an older probe still decodes.
+/// A little-endian reader over the status bytes. Reads past the end give 0, so a short structure from an older driver still decodes.
 struct KeysProbeBytes {
     let b: [UInt8]
     init(_ bytes: [UInt8]) { b = bytes }
@@ -151,7 +145,7 @@ struct KeysProbeEvent: Equatable {
     var known: KeysProbeProtocol.EventKind? { KeysProbeProtocol.EventKind(rawValue: kind) }
 }
 
-/// One interface slot of the probe: what the descriptor said, how the claim went, and what the reads delivered.
+/// One interface slot of the keys driver: what the descriptor said, how the claim went, and what the reads delivered.
 struct KeysProbeInterface: Equatable {
     var slot: Int
     var interfaceNumber: Int
@@ -254,13 +248,12 @@ struct KeysProbeInterface: Equatable {
     }
 }
 
-/// The probe's status structure (selector 3): the process, the last events and both interface slots.
+/// The keys driver's status structure (selector 3): the process, the last events and both interface slots.
 struct KeysProbeStatus: Equatable {
     var version: Int
     var build: Int
     var nonce: UInt64
     var pid: Int
-    var role: KeysProbeProtocol.Role?
     var flags: UInt32
     var armBuffers: Int
     var rootStarts: Int
@@ -289,7 +282,6 @@ struct KeysProbeStatus: Equatable {
         build = Int(r.u32(H.build))
         nonce = r.u64(H.nonce)
         pid = Int(r.u32(H.pid))
-        role = KeysProbeProtocol.Role(rawValue: r.u32(H.role))
         flags = r.u32(H.flags)
         armBuffers = Int(r.u32(H.armBuffers))
         rootStarts = Int(r.u32(H.rootStarts)); rootStops = Int(r.u32(H.rootStops))
@@ -352,7 +344,7 @@ enum KeysProbeWords {
         let name = i.slot == 0 ? "if1" : "if5"
         guard i.seen else { return "\(name): never started a service" }
         var parts: [String] = []
-        parts.append(i.present ? "held by the probe" : (i.declines > 0 && i.starts == 0 ? "declined (\(i.lastDecline?.words ?? "?"))" : "not held"))
+        parts.append(i.present ? "held by GDHub's driver" : (i.declines > 0 && i.starts == 0 ? "declined (\(i.lastDecline?.words ?? "?"))" : "not held"))
         if i.starts > 0 || i.declines > 0 { parts.append("starts \(i.starts)/declines \(i.declines)/stops \(i.stops)") }
         parts.append(String(format: "ep 0x%02x int %d ms mps %d", i.endpointAddress, i.interval, i.maxPacket))
         let delta = earlier.map { i.packets >= $0.packets ? " (+\(i.packets - $0.packets))" : "" } ?? ""
@@ -372,10 +364,10 @@ enum KeysProbeWords {
         return "\(name): " + parts.joined(separator: ", ")
     }
 
-    /// The summary line the CLI prints once a second and a template step keeps: the probe's process and both interfaces.
+    /// The summary line the CLI prints once a second and a template step keeps: the keys driver's process and both interfaces.
     static func summary(_ s: KeysProbeStatus, since earlier: KeysProbeStatus? = nil) -> String {
         let same = earlier.flatMap { $0.nonce == s.nonce ? $0 : nil }
-        var head = "probe pid \(s.pid) \(s.armed ? "armed" : "not armed")"
+        var head = "keys driver pid \(s.pid) \(s.armed ? "armed" : "not armed")"
         if s.declineBuild { head += " (decline build)" }
         if s.terminating { head += " (terminating)" }
         if let c = same.flatMap({ s.cpuPercent(since: $0) }) { head += String(format: ", cpu %.2f%%", c) }

@@ -1,7 +1,7 @@
 #!/bin/zsh
 # Build GDHub.app + embedded dext (signed, development), verify, install to /Applications, launch.
-# Usage: scripts/build-xcode.sh [--no-install | --no-open] [--same-build] [--release] [--engine-install] [--probe [--probe-decline] [--probe-downgrade]]
-#        scripts/build-xcode.sh --check [--probe [--probe-decline]]
+# Usage: scripts/build-xcode.sh [--no-install | --no-open] [--same-build] [--release] [--engine-install] [--keys-decline]
+#        scripts/build-xcode.sh --check [--keys-decline]
 #        scripts/build-xcode.sh --seed-source-hash <build> <commit>
 #   --same-build: reuse the current number in Xcode/build-number (app-only change; the embedded dext keeps
 #   its version, so no driver replacement is triggered). Combine as e.g. `--same-build --no-open`.
@@ -19,19 +19,16 @@
 #   --seed-source-hash <build> <commit>: write Xcode/dext-source.hash (and Xcode/build-number) = <build> and the hash of
 #   the current driver sources, but only when those sources equal <commit>'s (git diff of Dext/ and Shared/, the same
 #   GDHubVirtualHID block of project.yml, no untracked file there). Used once to record what build 24 was built from.
-#   --probe: K1 of docs/plans/omega-keys-driver-plan.md (throwaway, removed after K1). Generates the project from Xcode/probe/project-probe.yml, which
-#   includes project.yml unchanged and adds a second driver extension, com.interlinked.gdhub.KeysProbe (sources in Probe/GDHubKeysProbe, never under
-#   Dext/ or Shared/, so the real driver's source hash does not see them). Its version comes from Xcode/keys-probe-build (an integer, kept by hand).
-#   Without --check it is --same-build as well (the production driver must stay at the activated build, so the guard above applies in full);
-#   `--probe --check` is the compile-and-verify run: nothing installed, nothing recorded. A build WITHOUT --probe never embeds the probe (checked).
-#   --probe-decline: with --probe, build the probe with KEYS_PROBE_DECLINE=1 (every interface Start declines, Q4 without the gate).
-#   --probe-downgrade: with --probe, allow a probe version that is not greater than the installed one.
+#   --keys-decline: build the driver with GDHUB_KEYS_DECLINE=1 (docs/plans/omega-keys-driver-plan.md, K1b and the Rollback table): the receiver-keys
+#   driver (GDHubReceiverKeys, process `.keys`) declines every Start, so Apple's driver keeps interfaces 1 and 5 of the Omega's receiver whatever the engine
+#   arms. It is a different driver binary from the same sources, so it is never a --same-build (refused, and --check is the only combination that skips the
+#   build number), it carries its own source hash (the plain hash with the flag folded in, so a later plain --same-build is refused against it), and the
+#   post-build checks read the flag back from the built driver.
 # Xcode/build-number and Xcode/dext-source.hash are written only after a build and its checks succeeded.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 DEXT_ID=com.interlinked.gdhub.VirtualHID; NUMFILE=Xcode/build-number; HASHFILE=Xcode/dext-source.hash
-PROBE_ID=com.interlinked.gdhub.KeysProbe; PROBEFILE=Xcode/keys-probe-build; PROBESPEC=Xcode/probe/project-probe.yml
 # This Mac's provisioning UDID (the id a development profile lists), read at build time and never stored here: the repository
 # is public. Apple silicon reports it as "Provisioning UDID"; an Intel Mac's is its "Hardware UUID". GDHUB_UDID overrides both.
 mac_udid() {
@@ -121,36 +118,22 @@ fi
 
 installed=$(systemextensionsctl list 2>/dev/null | sed -nE "s/.*${DEXT_ID//./\\.} \([^/]*\/([0-9]+)\).*/\1/p" | sort -n | tail -1)
 last=$(cat "$NUMFILE" 2>/dev/null || echo 1); installed=${installed:-0}
-SAME=0; CONFIG=Debug; ENGINE_INSTALL=0; CHECK=0; PROBE=0; PROBE_DECLINE=0; PROBE_DOWN=0; ARGS=()
+SAME=0; CONFIG=Debug; ENGINE_INSTALL=0; CHECK=0; KEYS_DECLINE=0; ARGS=()
 for a in "$@"; do
   if [[ $a == --same-build ]]; then SAME=1
   elif [[ $a == --release ]]; then CONFIG=Release
   elif [[ $a == --engine-install ]]; then ENGINE_INSTALL=1
   elif [[ $a == --check ]]; then CHECK=1
-  elif [[ $a == --probe ]]; then PROBE=1
-  elif [[ $a == --probe-decline ]]; then PROBE_DECLINE=1
-  elif [[ $a == --probe-downgrade ]]; then PROBE_DOWN=1
+  elif [[ $a == --keys-decline ]]; then KEYS_DECLINE=1
   else ARGS+=("$a"); fi
 done
 set -- "${ARGS[@]}"
-if (( (PROBE_DECLINE || PROBE_DOWN) && ! PROBE )); then echo "--probe-decline and --probe-downgrade only go with --probe"; exit 2; fi
-if (( CHECK )); then
-  (( SAME || ENGINE_INSTALL )) && { echo "--check stands alone (with --probe at most): it installs nothing and uses the current number"; exit 2; }
-  CONFIG=Release; ARGS=(--no-install); set -- --no-install
+if (( KEYS_DECLINE && SAME )); then
+  echo "--keys-decline is a different driver binary from the same sources, so it needs a new build number: it cannot be a --same-build"; exit 2
 fi
-if (( PROBE )); then
-  # K1: the production driver must not move while the probe is built, so a real probe build is an app-only build of the production driver as well.
-  (( CHECK )) || SAME=1
-  [[ -f $PROBESPEC ]] || { echo "--probe needs $PROBESPEC"; exit 2; }
-  [[ -f $PROBEFILE ]] || { echo "--probe needs $PROBEFILE (print 1 > $PROBEFILE)"; exit 2; }
-  PBUILD=$(cat "$PROBEFILE")
-  [[ $PBUILD == <-> ]] && (( PBUILD >= 1 && PBUILD <= 9999 )) || { echo "$PROBEFILE must hold an integer 1..9999 (is: '$PBUILD')"; exit 2; }
-  pinstalled=$(systemextensionsctl list 2>/dev/null | sed -nE "s/.*${PROBE_ID//./\\.} \([^/]*\/([0-9]+)\).*/\1/p" | sort -n | tail -1)
-  pinstalled=${pinstalled:-0}
-  # Checked before the build: sysextd would not take a lower or equal version. A --check build installs nothing, so it does not mind.
-  if (( ! CHECK && ! PROBE_DOWN && PBUILD <= pinstalled )); then
-    echo "probe build $PBUILD is not greater than the installed probe $pinstalled (raise $PROBEFILE, or pass --probe-downgrade)"; exit 2
-  fi
+if (( CHECK )); then
+  (( SAME || ENGINE_INSTALL )) && { echo "--check stands alone (with --keys-decline at most): it installs nothing and uses the current number"; exit 2; }
+  CONFIG=Release; ARGS=(--no-install); set -- --no-install
 fi
 if (( SAME || CHECK )); then BUILD=$(( installed > last ? installed : last )); else BUILD=$(( (installed > last ? installed : last) + 1 )); fi
 BUILDDIR=.xcodebuild; (( CHECK )) && BUILDDIR=.xcodebuild-check
@@ -169,6 +152,9 @@ fi
 HASH=$(source_hash) || {
   if (( CHECK )); then HASH=unhashed; else echo "build refused: the driver source hash could not be made"; exit 2; fi
 }
+# The decline flag is part of what the driver binary is built from: fold it into the hash, so the guard below (and the recorded hash) tell a decline
+# build from a plain one built from the same files.
+(( KEYS_DECLINE )) && [[ $HASH != unhashed ]] && HASH=$(print -rn -- "$HASH+keys-decline" | shasum -a 256 | cut -d' ' -f1)
 if (( SAME )); then
   # The build guard: an app-only build may only embed the driver the activated build was built from.
   [[ -f $HASHFILE ]] || { echo "--same-build refused: $HASHFILE is missing. Seed it once from the commit build $BUILD was built from:"
@@ -183,16 +169,10 @@ if (( SAME )); then
   [[ $ENABLED == $BUILD ]] || { echo "--same-build refused: this build would be $BUILD, the activated enabled driver is build $ENABLED"; exit 2; }
 fi
 mkdir -p $BUILDDIR
-XB_EXTRA=(); PROBE_NOTE=""
-if (( PROBE )); then
-  PROBE_NOTE=", with the keys probe"
-  $XCODEGEN generate --spec $PROBESPEC --project-root . --project . --quiet
-  XB_EXTRA=(KEYS_PROBE_BUILD=$PBUILD KEYS_PROBE_DECLINE=$PROBE_DECLINE)
-else
-  $XCODEGEN generate --spec project.yml --quiet
-fi
+KEYS_NOTE=""; (( KEYS_DECLINE )) && KEYS_NOTE=", keys driver declining"
+$XCODEGEN generate --spec project.yml --quiet
 if ! xcodebuild -project GDHub.xcodeproj -scheme GDHub -configuration $CONFIG -derivedDataPath $BUILDDIR \
-     -allowProvisioningUpdates -allowProvisioningDeviceRegistration CURRENT_PROJECT_VERSION=$BUILD "${XB_EXTRA[@]}" \
+     -allowProvisioningUpdates -allowProvisioningDeviceRegistration CURRENT_PROJECT_VERSION=$BUILD GDHUB_KEYS_DECLINE=$KEYS_DECLINE \
      GDHUB_DEXT_SOURCE_HASH=$HASH build \
      > $LOG 2>&1; then
   grep -E "error:|No profiles" $LOG | head -20
@@ -221,7 +201,23 @@ need() {
 }
 need "$DEXT" "$DEXT/embedded.provisionprofile" com.apple.developer.driverkit \
      com.apple.developer.driverkit.family.hid.device com.apple.developer.driverkit.allow-any-userclient-access \
-     com.apple.developer.driverkit.transport.hid
+     com.apple.developer.driverkit.transport.hid com.apple.developer.driverkit.transport.usb
+# K1b: the keys driver's USB entitlement is exactly the cached profile's own value, [{idVendor: "*"}] (a string): in the signature AND in the profile.
+# Anything else (a narrower vendor, an integer) is a different claim from the one the profile was proven to grant (docs/plans/omega-keys-driver-plan.md).
+USBKEY=com.apple.developer.driverkit.transport.usb
+ENTT=$(mktemp -t gdhub-dext-ent); PROFT=$(mktemp -t gdhub-dext-prof)
+codesign -d --entitlements :- "$DEXT" > $ENTT 2>/dev/null
+security cms -D -i "$DEXT/embedded.provisionprofile" > $PROFT 2>/dev/null
+for chk in "sig:$ENTT:" "profile:$PROFT:Entitlements:"; do
+  src=${chk%%:*}; rest=${chk#*:}; file=${rest%%:*}; root=${rest#*:}
+  [[ $(/usr/libexec/PlistBuddy -c "Print :${root}${USBKEY}:0:idVendor" $file 2>/dev/null) == '*' ]] \
+    || { echo "dext $src: $USBKEY is not [{idVendor: \"*\"}] (a string)"; rm -f $ENTT $PROFT; exit 2; }
+  /usr/libexec/PlistBuddy -c "Print :${root}${USBKEY}:1" $file >/dev/null 2>&1 \
+    && { echo "dext $src: $USBKEY has more than one entry"; rm -f $ENTT $PROFT; exit 2; }
+done
+[[ $(/usr/libexec/PlistBuddy -c "Print :${USBKEY}:0" $ENTT 2>/dev/null | grep -c '=') == 1 ]] \
+  || { echo "dext signature: $USBKEY's entry has more than idVendor"; rm -f $ENTT $PROFT; exit 2; }
+rm -f $ENTT $PROFT
 # Receiver tap personality checks (takeover plan 3.6, T4). plutil prints an integer as <integer> and a string as <string>,
 # so a match key that came out as a string (it would then never match the kernel's integer property) is caught here.
 P="$DEXT/Info.plist"
@@ -324,58 +320,56 @@ for c in p[t["buildConfigurationList"]]["buildConfigurations"]:
 if grep -E '/clang .* -c .*Shared/GDHubXlate\.c' $LOG | grep -F driverkit | grep -vqF -e 'ffp-contract\=off' -e 'ffp-contract=off'; then
   echo "a compile of Shared/GDHubXlate.c for the dext in $LOG lacks -ffp-contract=off"; exit 2
 fi
-PDEXT=$APP/Contents/Library/SystemExtensions/$PROBE_ID.dext
-if (( ! PROBE )); then
-  # A build without --probe never carries the probe (it would be offered to sysextd with the next GUI launch).
-  [[ ! -e $PDEXT ]] || { echo "the probe dext is embedded in a build without --probe: $PDEXT"; exit 2; }
-else
-  # K1 probe checks. The production dext must stay at the version that is installed (BUILD is that version, checked above), or the next GUI
-  # launch would replace the driver; the probe's own checks follow: version, type, entitlements in signature AND profile, integer match keys.
-  [[ -d $PDEXT ]] || { echo "probe dext not embedded at $PDEXT"; exit 1; }
-  [[ $(plutil -extract CFBundleVersion raw "$PDEXT/Info.plist") == $PBUILD ]] || { echo "probe dext CFBundleVersion != $PROBEFILE ($PBUILD)"; exit 2; }
-  [[ $(plutil -extract CFBundlePackageType raw "$PDEXT/Info.plist" 2>/dev/null) == DEXT ]] || { echo "probe CFBundlePackageType != DEXT"; exit 2; }
-  need "$PDEXT" "$PDEXT/embedded.provisionprofile" com.apple.developer.driverkit com.apple.developer.driverkit.allow-any-userclient-access \
-       com.apple.developer.driverkit.transport.usb
-  # The AMFI question of K1: the signature carries transport.usb for idVendor 6940 only (the profile may say "*").
-  PSIG=$(codesign -d --entitlements :- "$PDEXT" 2>/dev/null)
-  [[ $PSIG == *"<key>idVendor</key>"* && $PSIG == *"<integer>6940</integer>"* ]] || { echo "probe signature: transport.usb is not [{idVendor: 6940}]"; exit 2; }
-  PP="$PDEXT/Info.plist"
-  [[ $(plutil -extract IOKitPersonalities raw -o - "$PP" 2>/dev/null | sort | tr '\n' ' ') == "KeysProbeIf1 KeysProbeIf5 KeysProbeRoot KeysProbeSecond " ]] \
-    || { echo "probe: the personalities are not exactly KeysProbeIf1, KeysProbeIf5, KeysProbeRoot and KeysProbeSecond"; exit 2; }
-  for p in KeysProbeIf1 KeysProbeIf5; do
-    for k in idVendor:6940 idProduct:14890 bConfigurationValue:1 IOProbeScore:50; do
-      x=$(plutil -extract "IOKitPersonalities.$p.${k%%:*}" xml1 -o - "$PP" 2>/dev/null) || x=
-      [[ $x == *"<integer>${k##*:}</integer>"* ]] || { echo "probe $p ${k%%:*} is not the integer ${k##*:}"; exit 2; }
-    done
-    [[ $(plutil -extract "IOKitPersonalities.$p.IOProviderClass" raw -o - "$PP" 2>/dev/null) == IOUSBHostInterface ]] || { echo "probe $p IOProviderClass != IOUSBHostInterface"; exit 2; }
-    for k in IOMatchCategory Transport; do
-      if plutil -extract "IOKitPersonalities.$p.$k" raw -o - "$PP" >/dev/null 2>&1; then echo "probe $p has a $k key (it must compete in the default category)"; exit 2; fi
-    done
+# The app carries exactly one driver (the real one): a second dext would be offered to sysextd with the next GUI launch. The receiver-keys driver
+# (K1b) is part of it, not a bundle of its own.
+[[ $(ls "$APP/Contents/Library/SystemExtensions" 2>/dev/null | tr '\n' ' ') == "$DEXT_ID.dext " ]] \
+  || { echo "the app does not embed exactly one dext, $DEXT_ID.dext: $(ls "$APP/Contents/Library/SystemExtensions" 2>/dev/null | tr '\n' ' ')"; exit 2; }
+# K1b: the receiver-keys driver's personalities (docs/plans/omega-keys-driver-plan.md). Exactly the old two plus these three; every match key an integer
+# (a string would never match the kernel's integer property); 1B1C:3A2A only, configuration 1, interface 1 / 5; the second process's server name.
+[[ $(plutil -extract IOKitPersonalities raw -o - "$P" 2>/dev/null | sort | tr '\n' ' ') == "GDHubKeysRoot GDHubReceiverKeysIf1 GDHubReceiverKeysIf5 GDHubReceiverTap GDHubVirtualHID " ]] \
+  || { echo "the dext's personalities are not exactly GDHubVirtualHID, GDHubReceiverTap, GDHubKeysRoot, GDHubReceiverKeysIf1 and GDHubReceiverKeysIf5"; exit 2; }
+for p in GDHubReceiverKeysIf1 GDHubReceiverKeysIf5; do
+  for k in idVendor:6940 idProduct:14890 bConfigurationValue:1 IOProbeScore:50; do
+    x=$(plutil -extract "IOKitPersonalities.$p.${k%%:*}" xml1 -o - "$P" 2>/dev/null) || x=
+    [[ $x == *"<integer>${k##*:}</integer>"* ]] || { echo "keys $p ${k%%:*} is not the integer ${k##*:}"; exit 2; }
   done
-  x=$(plutil -extract IOKitPersonalities.KeysProbeIf1.bInterfaceNumber xml1 -o - "$PP" 2>/dev/null) || x=
-  [[ $x == *"<integer>1</integer>"* ]] || { echo "probe KeysProbeIf1 bInterfaceNumber is not the integer 1"; exit 2; }
-  x=$(plutil -extract IOKitPersonalities.KeysProbeIf5.bInterfaceNumber xml1 -o - "$PP" 2>/dev/null) || x=
-  [[ $x == *"<integer>5</integer>"* ]] || { echo "probe KeysProbeIf5 bInterfaceNumber is not the integer 5"; exit 2; }
-  for p in KeysProbeRoot KeysProbeSecond KeysProbeIf1 KeysProbeIf5; do
-    x=$(plutil -extract "IOKitPersonalities.$p.IOUserServerOneProcess" xml1 -o - "$PP" 2>/dev/null) || x=
-    [[ $x == *"<true/>"* ]] || { echo "probe $p lacks IOUserServerOneProcess"; exit 2; }
+  [[ $(plutil -extract "IOKitPersonalities.$p.IOProviderClass" raw -o - "$P" 2>/dev/null) == IOUSBHostInterface ]] || { echo "keys $p IOProviderClass != IOUSBHostInterface"; exit 2; }
+  [[ $(plutil -extract "IOKitPersonalities.$p.IOUserClass" raw -o - "$P" 2>/dev/null) == GDHubReceiverKeys ]] || { echo "keys $p IOUserClass != GDHubReceiverKeys"; exit 2; }
+  for k in IOMatchCategory Transport bInterfaceClass; do
+    if plutil -extract "IOKitPersonalities.$p.$k" raw -o - "$P" >/dev/null 2>&1; then echo "keys $p has a $k key (it must compete in the default category with a vendor, product, configuration and interface match)"; exit 2; fi
   done
-  [[ $(plutil -extract IOKitPersonalities.KeysProbeRoot.IOUserServerName raw -o - "$PP") == $PROBE_ID.claim ]] || { echo "probe root server name != $PROBE_ID.claim"; exit 2; }
-  [[ $(plutil -extract IOKitPersonalities.KeysProbeSecond.IOUserServerName raw -o - "$PP") == $PROBE_ID.second ]] || { echo "probe second root server name != $PROBE_ID.second"; exit 2; }
-  for p in KeysProbeIf1 KeysProbeIf5; do
-    [[ $(plutil -extract "IOKitPersonalities.$p.IOUserServerName" raw -o - "$PP") == $PROBE_ID.claim ]] || { echo "probe $p server name != $PROBE_ID.claim (it shares the claim root's process)"; exit 2; }
-  done
-  [[ $(plutil -extract IOKitPersonalities.KeysProbeRoot.IOMatchCategory raw -o - "$PP") != $(plutil -extract IOKitPersonalities.KeysProbeSecond.IOMatchCategory raw -o - "$PP") ]] \
-    || { echo "probe: the two roots share a match category"; exit 2; }
-  echo "probe checks passed: probe build $PBUILD (installed probe $pinstalled), decline=$PROBE_DECLINE, production dext $BUILD unchanged"
-fi
+  x=$(plutil -extract "IOKitPersonalities.$p.IOUserServerOneProcess" xml1 -o - "$P" 2>/dev/null) || x=
+  [[ $x == *"<true/>"* ]] || { echo "keys $p lacks IOUserServerOneProcess"; exit 2; }
+  [[ $(plutil -extract "IOKitPersonalities.$p.IOUserServerName" raw -o - "$P" 2>/dev/null) == $DEXT_ID.keys ]] \
+    || { echo "keys $p server name != $DEXT_ID.keys (it shares the keys root's process)"; exit 2; }
+done
+for pair in GDHubReceiverKeysIf1:1 GDHubReceiverKeysIf5:5; do
+  x=$(plutil -extract "IOKitPersonalities.${pair%%:*}.bInterfaceNumber" xml1 -o - "$P" 2>/dev/null) || x=
+  [[ $x == *"<integer>${pair##*:}</integer>"* ]] || { echo "keys ${pair%%:*} bInterfaceNumber is not the integer ${pair##*:}"; exit 2; }
+done
+[[ $(plutil -extract IOKitPersonalities.GDHubKeysRoot.IOUserServerName raw -o - "$P" 2>/dev/null) == $DEXT_ID.keys ]] || { echo "keys root server name != $DEXT_ID.keys"; exit 2; }
+x=$(plutil -extract IOKitPersonalities.GDHubKeysRoot.IOUserServerOneProcess xml1 -o - "$P" 2>/dev/null) || x=
+[[ $x == *"<true/>"* ]] || { echo "keys root lacks IOUserServerOneProcess"; exit 2; }
+[[ $(plutil -extract IOKitPersonalities.GDHubKeysRoot.IOProviderClass raw -o - "$P" 2>/dev/null) == IOUserResources ]] || { echo "keys root IOProviderClass != IOUserResources"; exit 2; }
+[[ -n $(plutil -extract IOKitPersonalities.GDHubKeysRoot.IOMatchCategory raw -o - "$P" 2>/dev/null) \
+   && $(plutil -extract IOKitPersonalities.GDHubKeysRoot.IOMatchCategory raw -o - "$P" 2>/dev/null) != $(plutil -extract IOKitPersonalities.GDHubVirtualHID.IOMatchCategory raw -o - "$P" 2>/dev/null) ]] \
+  || { echo "the keys root has no match category of its own (two roots on IOUserResources would compete)"; exit 2; }
+[[ $(plutil -extract IOKitPersonalities.GDHubVirtualHID.IOUserServerName raw -o - "$P" 2>/dev/null) == $DEXT_ID \
+   && $(plutil -extract IOKitPersonalities.GDHubReceiverTap.IOUserServerName raw -o - "$P" 2>/dev/null) == $DEXT_ID ]] \
+  || { echo "the pad's root and the tap must stay on the first process's server name, $DEXT_ID"; exit 2; }
+# The keys driver's decline flag, read back from the built binary (GDHubKeysState.cpp keeps a marker string): a --keys-decline build must carry 1, any other 0.
+DEXT_EXE="$DEXT/$(plutil -extract CFBundleExecutable raw -o - "$DEXT/Info.plist" 2>/dev/null)"
+[[ -f $DEXT_EXE ]] || { echo "dext executable not found at $DEXT_EXE"; exit 1; }
+strings -a "$DEXT_EXE" | grep -qF "GDHUBKEYS-DECLINE=$KEYS_DECLINE;" \
+  || { echo "the built driver does not carry GDHUBKEYS-DECLINE=$KEYS_DECLINE (the flag did not reach the compile)"; exit 2; }
+echo "keys driver checks passed: build $BUILD, decline=$KEYS_DECLINE, transport.usb [{idVendor: \"*\"}] in the signature and in the profile"
 }
 if [[ $SKIP_VERIFY != 1 ]]; then verify_build; fi
 # The build number and the source hash are recorded only now, after the build and its checks succeeded (a failed build
 # leaves them as they were). A --check build records nothing and deletes the app it built.
 if (( CHECK )); then
   rm -rf "$APP"
-  echo "check passed: build $BUILD ($CONFIG, scratch $BUILDDIR$PROBE_NOTE) compiled and verified; nothing installed, nothing recorded"
+  echo "check passed: build $BUILD ($CONFIG, scratch $BUILDDIR$KEYS_NOTE) compiled and verified; nothing installed, nothing recorded"
   exit 0
 fi
 print -r -- $BUILD > "$NUMFILE"

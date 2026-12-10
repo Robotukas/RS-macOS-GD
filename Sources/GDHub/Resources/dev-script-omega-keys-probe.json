@@ -7,7 +7,7 @@
     ],
     "vendorId" : "0x1b1c"
   },
-  "notes" : "This row is not listen-only: it arms the throwaway keys probe, a test driver that may take the receiver's keyboard and game-pad channels from every other program while it is armed. It asks first, only reads, and sends nothing to the controller. You switch the controller off and on so the claim happens at the link, press every control once, and say what TextEdit, the volume, SteelSeries and GeForce NOW did; GDHub writes down the probe's own count at each step. Then it disarms the probe, you switch off and on again, and only if you say yes, the probe crashes itself once. It needs the probe installed (scripts/build-xcode.sh --probe) and the controller in the PC position. It is for finding out whether GDHub's driver can hold the receiver's keys.",
+  "notes" : "This row is not listen-only: it arms the receiver-keys part of GDHub's own driver, which then takes the receiver's keyboard and game-pad channels from every other program, and from GDHub's own mapping and pad output, while it is armed. It asks first, only reads, and sends nothing to the controller. You switch the controller off and on so the claim happens at the link, press every control once, and say what TextEdit, the volume, SteelSeries and GeForce NOW did; GDHub writes down the driver's own count at each step. Then it disarms the driver and you switch off and on again, which gives the keys, the mapping and the pad back. It needs the driver installed with the receiver-keys path and the controller in the PC position. It is for finding out whether GDHub's driver can hold the receiver's keys.",
   "schema" : 1,
   "steps" : [
     {
@@ -15,10 +15,10 @@
       "controls" : [
 
       ],
-      "detail" : "While the probe is armed and the controller is switched off and on, only the probe reads the receiver's keyboard and game-pad channels: no other program gets the Omega's keys (typing, volume, SteelSeries, GeForce NOW). It only reads and sends nothing to the controller. The row disarms it at the end, on Stop and when the app closes; switching the controller off and on gives the keys back. Stop ends the row with nothing lost.",
+      "detail" : "While the driver is armed and the controller is switched off and on, only the driver reads the receiver's keyboard and game-pad channels. No other program gets the Omega's keys (typing, volume, SteelSeries, GeForce NOW), and GDHub's own mapping and pad output stop too: the engine loses interface 1's keys and interface 5's pad until the row disarms the driver and you switch the controller off and on. They then come back. The driver only reads and sends nothing to the controller. The row disarms it at the end, on Stop and when the app closes. Stop ends the row with nothing lost.",
       "id" : "consent",
       "kind" : "ask",
-      "title" : "This row arms a test driver that takes the receiver's keys from every other program"
+      "title" : "This row arms GDHub's own driver to take the receiver's keys from every other program, and from GDHub itself"
     },
     {
       "controller" : [
@@ -29,7 +29,7 @@
       "controls" : [
 
       ],
-      "detail" : "GDHub reads the probe first, before arming it. If the probe is not installed the row says so and goes on.",
+      "detail" : "GDHub reads the driver first, before arming it. If the driver does not have the receiver-keys path yet the row says so and goes on.",
       "expect" : {
         "choices" : [
           "Yes, on and linked",
@@ -54,11 +54,11 @@
       "controls" : [
 
       ],
-      "detail" : "The probe will take interface 1 and interface 5 of the receiver the next time the controller links.",
+      "detail" : "The driver will take interface 1 and interface 5 of the receiver the next time the controller links.",
       "id" : "arm",
       "kind" : "listen",
       "seconds" : 4,
-      "title" : "GDHub arms the probe now. Leave the controller alone for a moment"
+      "title" : "GDHub arms its driver now. Leave the controller alone for a moment"
     },
     {
       "controls" : [
@@ -90,7 +90,7 @@
       "controls" : [
 
       ],
-      "detail" : "GDHub reads the probe: did it claim the receiver at the link, and are reports coming?",
+      "detail" : "GDHub reads the driver: did it claim the receiver at the link, and are reports coming?",
       "id" : "lying-still",
       "kind" : "listen",
       "seconds" : 6,
@@ -323,7 +323,7 @@
       "controls" : [
 
       ],
-      "detail" : "GDHub reads the probe: did the claim and the reads survive the sleep, or did the link start again?",
+      "detail" : "GDHub reads the driver: did the claim and the reads survive the sleep, or did the link start again?",
       "id" : "after-sleep",
       "kind" : "listen",
       "seconds" : 8,
@@ -345,11 +345,11 @@
       "controls" : [
 
       ],
-      "detail" : "The probe keeps what it holds until the controller is switched off and on; the next link is left to Apple's driver.",
+      "detail" : "The driver keeps what it holds until the controller is switched off and on; the next link is left to Apple's driver, and GDHub's own mapping and pad output come back with it.",
       "id" : "disarm",
       "kind" : "listen",
       "seconds" : 4,
-      "title" : "GDHub disarms the probe now. Leave the controller alone for a moment"
+      "title" : "GDHub disarms its driver now. Leave the controller alone for a moment"
     },
     {
       "controls" : [
@@ -381,7 +381,7 @@
       "controls" : [
 
       ],
-      "detail" : "GDHub reads the probe: did it leave the interfaces alone this time, so that Apple's driver took them?",
+      "detail" : "GDHub reads the driver: did it leave the interfaces alone this time, so that Apple's driver took them?",
       "id" : "apple-back",
       "kind" : "listen",
       "seconds" : 8,
@@ -414,79 +414,6 @@
       "id" : "typed-again",
       "kind" : "ask",
       "title" : "Did TextEdit get G1's key again?"
-    },
-    {
-      "consent" : true,
-      "controls" : [
-
-      ],
-      "detail" : "This is the one crash you allowed, in the test driver only; GDHub's real driver is never crashed. macOS should start the probe again by itself within a moment, and the controller and the Mac must carry on working. Press Stop to leave this out: the row ends there with everything above kept.",
-      "id" : "consent-crash",
-      "kind" : "ask",
-      "title" : "The probe may crash itself once now"
-    },
-    {
-      "controller" : [
-        {
-          "op" : "keysProbeCrash"
-        }
-      ],
-      "controls" : [
-
-      ],
-      "detail" : "Do not switch anything off. GDHub looks again in a few seconds.",
-      "id" : "crash",
-      "kind" : "listen",
-      "seconds" : 8,
-      "title" : "The probe crashes itself now. Leave the controller alone"
-    },
-    {
-      "controller" : [
-        {
-          "op" : "keysProbeStatus"
-        }
-      ],
-      "controls" : [
-
-      ],
-      "detail" : "Look at the screen, the sound and the controller's light. GDHub reads the probe: did it start again by itself?",
-      "expect" : {
-        "choices" : [
-          "Nothing went wrong",
-          "Something on the Mac's screen changed",
-          "A sound played",
-          "A program opened",
-          "The controller stopped working",
-          "The Mac slowed down or froze",
-          "A crash report appeared",
-          "Something else",
-          "Not sure"
-        ]
-      },
-      "id" : "after-crash",
-      "kind" : "ask",
-      "title" : "Did anything go wrong on the Mac or with the controller when the probe crashed?"
-    },
-    {
-      "controls" : [
-
-      ],
-      "detail" : "Press the answer when it is linked again. The question moves on by itself after 2 minutes.",
-      "expect" : {
-        "choices" : [
-          "Done, it came back",
-          "It did not come back",
-          "It came back with a different light",
-          "It came back only after pressing PS",
-          "The Mac showed a message",
-          "Something else",
-          "Not sure"
-        ]
-      },
-      "id" : "off-on-end",
-      "kind" : "ask",
-      "seconds" : 120,
-      "title" : "Switch the controller off, wait 5 seconds, then switch it on."
     },
     {
       "controller" : [

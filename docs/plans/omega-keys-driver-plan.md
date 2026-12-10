@@ -1,6 +1,6 @@
 # The Omega receiver's keyboard through GDHub's driver (Plan K)
 
-The owner asked for this plan on 2026-12-10 at 10:02 ("Yes, plan the driver"), after O7m's install. Nothing under `Dext/`, top-level `Shared/` or project.yml's driver block changes until the owner approves it.
+The owner asked for this plan on 2026-12-10 at 10:02 ("Yes, plan the driver"), after O7m's install. Nothing under `Dext/`, top-level `Shared/` or project.yml's driver block changed until the owner approved it (2026-12-10 13:09, "K1, then all of K and L"; see the end of this file).
 
 ## Why
 
@@ -93,15 +93,15 @@ Rules for the driver:
 | # | Phase | Status |
 |---|---|---|
 | K0 | The owner's approval (2026-12-10 13:09, below); read-only facts with the controller on (above) | shipped ✅ |
-| K1 | Throwaway probe driver: does the claim win, decline, read and hide the keys? | ▶ current |
+| K1 | The claim's checks, first as a throwaway probe (built, never signed), then **K1b: inside GDHub's own driver** (built and compile-checked, not installed): does the claim win, decline, read and hide the keys? | ▶ current |
 | K2 | The real claim, off by default; the engine feed, mux and status | planned |
 | K3 | On by default, plus the status wording (after a mockup) | planned |
 | K4 | Passthrough when GDHub is gone (the owner decides) | planned |
 | K5 | Results in the protocol doc, omega-plan.md and HANDOFF | planned |
 
-### K1, the probe
+### K1, the claim's checks
 
-A throwaway driver, `com.interlinked.gdhub.KeysProbe` (as T0), deleted afterwards. It answers:
+First a throwaway driver, `com.interlinked.gdhub.KeysProbe` (as T0), which could not be signed (see "K1b as built"); now the same checks inside GDHub's own driver. They answer:
 
 | Q | Question |
 |---|---|
@@ -115,27 +115,34 @@ A throwaway driver, `com.interlinked.gdhub.KeysProbe` (as T0), deleted afterward
 | Q8 | Does self-terminate not rematch? |
 | — | Does macOS accept `idVendor 6940` against the profile's `"*"`? |
 
-If Q1 or Q3 fails, the probe tries Plan S: a seize from the driver's `IOHIDInterface` open.
+If Q1 or Q3 fails, the next step is Plan S: a seize from the driver's `IOHIDInterface` open.
 
-- Build: `build-xcode.sh --probe` returns, with the source hash scoped to the driver.
-- **The owner:** one approval in System Settings ▸ Login Items & Extensions ▸ Driver Extensions, about 20 minutes of presses and off/on from a saved Developer template, then the probe's removal.
-- **Size:** about 1–1.5 days.
+- Build: the normal `scripts/build-xcode.sh`; the driver's source hash now covers the keys files (they are the real driver's).
+- **The owner:** one driver install, asked first, as for any driver build (an approval in System Settings ▸ Login Items & Extensions ▸ Driver Extensions only if macOS asks), then about 20 minutes of presses and off/on from the saved Developer template. The K1 checks need no separate removal: the keys driver stays, inert, until the engine arms it.
+- **Size:** about 1–1.5 days (K1), plus half a day to move it (K1b).
 
-#### K1 as built (2026-12-10; nothing installed or activated yet)
+#### K1b as built (2026-12-10; compiled and checked, nothing installed or activated)
 
-- **Sources:** `Probe/GDHubKeysProbe/` (outside `Dext/` and `Shared/`, so the real driver's source hash and tests never see them); project spec `Xcode/probe/project-probe.yml` (includes `project.yml` unchanged); version in `Xcode/keys-probe-build`.
-- **Personalities:** `KeysProbeIf1` and `KeysProbeIf5` (1B1C:3A2A, configuration 1, interface 1 / 5, IOProbeScore 50, all integers), `KeysProbeRoot` (server name `.claim`, shares the interfaces' process) and `KeysProbeSecond` (server name `.second`, Q2/Q11). Entitlement `transport.usb: [{idVendor: 6940}]`.
-- **Build:** `scripts/build-xcode.sh --probe` (a same-build of the production driver; `--check` for the compile-and-verify run, `--probe-decline` for the always-declining variant). A build without `--probe` never embeds the probe.
-- **Activate / remove:** `GDHub --dev-keys-probe-dext activate|deactivate` (approve once in System Settings ▸ Login Items & Extensions ▸ Driver Extensions).
-- **Talk to it:** `GDHub --keys-probe status | watch | arm | disarm | terminate | crash --yes-crash-the-probe`, or the Developer row "Driver probe: who gets the receiver's keys" (the last row of the Omega's list). Logs: `scripts/dext-log.sh --probe`.
-- **Selectors:** hello (Team ID check), arm (1 to 4 reads in flight), disarm, status (2688 bytes), crashOnce (magic argument), terminate.
+**Why it moved.** K1 (ad31743) built a separate throwaway driver, `com.interlinked.gdhub.KeysProbe`. A new bundle id needs a new DriverKit provisioning profile, and Xcode could not get one: its saved Apple login was rejected, and the owner does not want to sign in again. GDHub's own driver, `com.interlinked.gdhub.VirtualHID`, already has a cached development profile (valid to 2027-11-08) that grants `com.apple.developer.driverkit.transport.usb: [{idVendor: "*"}]`. Proven on 2026-12-10: adding exactly that entitlement to the real driver and running `scripts/build-xcode.sh --check` signed and passed with the cached profile and no login. So K1 became the first slice of K2's driver part, and the separate probe is **removed** (`Probe/`, `Xcode/probe/`, `Xcode/keys-probe-build`, `build-xcode.sh --probe*`, `dext-log.sh --probe`, the probe's activation requester and `GDHub --dev-keys-probe-dext`).
 
-#### K1 results (to be filled after the owner's run)
+- **Entitlement:** `com.apple.developer.driverkit.transport.usb` = `[{idVendor: "*"}]` (a **string** `*`, exactly the profile's value) in `Dext/GDHubVirtualHID/GDHubVirtualHID.entitlements` and project.yml. `build-xcode.sh`'s `verify_build` requires the key in the signature and in the profile and reads the value back from both. Nothing else in the entitlements changed. The personalities still match vendor 6940 only; the entitlement's wildcard is the profile's, not a wider claim.
+- **Process 2:** a new root, `GDHubKeysRoot` (`IOUserResources`, its own `IOMatchCategory` `<bundle id>.keys`, `IOUserServerName` `<bundle id>.keys`), runs in a second driver process, apart from the virtual pad, keyboard, mouse and tap, whose personalities and code are untouched. Whether macOS really starts a second process from one bundle is Q2 and Q11.
+- **Personalities:** `GDHubReceiverKeysIf1` and `GDHubReceiverKeysIf5` (`IOUSBHostInterface`, class `GDHubReceiverKeys`, 1B1C:3A2A only, configuration 1, interface 1 / 5, `IOProbeScore` 50, all integers, the `.keys` server name, no `IOMatchCategory`). The driver now has exactly its old two personalities plus these three.
+- **Files** (all in `Dext/GDHubVirtualHID/`): `GDHubKeysRoot`, `GDHubKeysUserClient`, `GDHubReceiverKeys`, `GDHubKeysState.cpp`, `GDHubKeys.h`, `GDHubKeysProtocol.h` (K2's names; K2 adds the plain-C `Core/GDHubKeysCore` and the engine feed on top). The Swift side keeps K1's names (`KeysProbeProtocol`, `KeysProbeClient`, `KeysProbeCLI`, `DevKeysProbeRunner`), because the engine-side K2 names (`ReceiverKeysClient`, `DriverKeyboardFeed`) are a different thing.
+- **Arm and decline:** each interface's `Start` claims only when the keys root says ARMED; otherwise it declines with `kIOReturnUnsupported` after undoing the super `Start` (the tap's pattern), so Apple's driver gets interface 1 and nothing gets interface 5, exactly as today. ARMED is **off** after every driver launch (the state is zero at load). `build-xcode.sh --keys-decline` builds with `GDHUB_KEYS_DECLINE=1`: every `Start` declines. That is Plan K's rollback. It is a different binary from the same sources, so it is never `--same-build`, its source hash carries the flag, and the build reads the flag back from the built driver.
+- **Read only:** `Open`, `CopyConfigurationDescriptor` (the host's cached copy), the interrupt IN endpoint (address, `bInterval`, `wMaxPacketSize` recorded), `CopyPipe(IN)`, 1 to 4 buffers, `AsyncIO` resubmitted from the completion. Never an OUT pipe, `DeviceRequest`, `ClearStall`, `SelectAlternateSetting`, SET_IDLE, SET_PROTOCOL or GET_DESCRIPTOR. Nothing is sent to the controller. No allocation and no log on the completion path.
+- **Counters:** per report ID, lengths, inter-arrival min / max / mean (plus a histogram), the last packet per report ID, errors by code, `Start` / `Stop` / power events, and the keys process's CPU time.
+- **User client** (on the keys root): the same Team-ID check as `callerIsGDHub` (`hello`), then `arm` (1 to 4 reads in flight), `disarm`, `status` (2688 bytes), and `terminate` (kept because the real driver has the same devTerminate pattern; it is DEBUG-only and does not reach process 1, so K2 should make the main driver's devTerminate end both). **No crash selector**, here or anywhere in `Dext/` (a source test pins it): the owner's crash word was for the probe only, so **Q15 stays open**.
+- **Talk to it:** `GDHub --keys-probe status | watch | arm | disarm | terminate` (the signed copy in /Applications), or the Developer row "Driver probe: who gets the receiver's keys" (the last row of the Omega's list; its steps are consent, controller on, arm, off/on, side buttons, paddles, G-keys, touch, stick, A, then the TextEdit, volume, SteelSeries and GeForce NOW questions, optional sleep and wake, disarm, off/on, done). Logs: `scripts/dext-log.sh` (both driver processes) or `--keys`.
+- **What the owner must know before the row:** while the keys driver is armed and holds the interfaces, GDHub's own mapping and pad output stop too (the engine loses interface 1's keys and interface 5's pad); they come back after disarm plus a controller off/on.
+- **Not installed.** The next driver install is asked first (the takeover plan's U1–U7), as a new build number; the new files must be tracked in git before a real build (the source hash refuses untracked files under `Dext/`).
+
+#### K1 results (to be filled after the owner's run of the driver's row)
 
 | Q | Question | Result |
 |---|---|---|
 | Q1 | Does the USB match win interface 1, and only it? | |
-| Q2 | Does a second server name give a second process? | |
+| Q2 | Does a second server name give a second process? (the pid in `--keys-probe status` against the driver processes `ps -axo pid,comm` lists, look for VirtualHID) | |
 | Q3 | Are packets the same as under Apple's driver (report IDs 1/2/3 first, lengths, rates) without SET_IDLE or SET_PROTOCOL? | |
 | Q4 | Does a declined `Start` hand the interface to Apple's driver? | |
 | Q5 | While held: no `hidutil` keyboard, TextEdit gets nothing, the volume does not move, SteelSeries loses it, GeForce NOW gets no side-button key? | |
@@ -144,28 +151,27 @@ If Q1 or Q3 fails, the probe tries Plan S: a seize from the driver's `IOHIDInter
 | Q8 | Does self-terminate not rematch? | |
 | Q9 | Does a USB match win interface 5, and does its IN pipe stream under a driver without a start message? | |
 | Q10 | Can both claims share one queue, and in what order and with what latency? | |
-| Q11 | Does a second server name give a second process? Can process 2 create virtual HID devices? (the probe answers only the first half: it makes no virtual device) | |
-| Q12 | A second GDHub keyboard: Keyboard Setup Assistant, GeForce NOW, modifiers across keyboards? (not testable by this probe; stays open for K2) | |
+| Q11 | Does a second server name give a second process? Can process 2 create virtual HID devices? (this build answers only the first half: process 2 makes no virtual device) | |
+| Q12 | A second GDHub keyboard: Keyboard Setup Assistant, GeForce NOW, modifiers across keyboards? (not testable by K1b; stays open for K2) | |
 | Q13 | CPU at about 490 XInput and 900 touch completions a second | |
-| Q14 | A shared-memory mirror ring (not testable by this probe; stays open for K2) | |
-| Q15 | What a driver crash does (the one allowed crash of the probe) | |
+| Q14 | A shared-memory mirror ring (not testable by K1b; stays open for K2) | |
+| Q15 | What a driver crash does | **Open.** The owner allowed a crash of the throwaway probe only; the real driver has no crash selector. Settled only if a driver crashes by itself, or with a new word from the owner |
 | Q16 | `bInterval`, `wMaxPacketSize`, endpoint address, and the reads that must be outstanding (1 to 4 buffers) | |
 | Q17 | Sleep and wake order | |
 | Q18 | Do the claims run with no client connected? | |
 | Q19 | Does the engine's own open of interface 5 fail cleanly while the driver holds it? | |
-| AMFI | Does macOS accept `idVendor 6940` against the profile's `"*"`? | |
+| AMFI | Does macOS accept `idVendor 6940` against the profile's `"*"`? | **Moot:** the entitlement now equals the profile's `*`, so there is nothing to compare (K1b) |
 
 ### K2, the claim, off by default
 
 - **Driver:**
-  - `GDHubKeysRoot`, `GDHubKeysUserClient`, `GDHubReceiverKeys`, `GDHubKeysProtocol.h`;
-  - plain-C `Core/GDHubKeysCore` (gate decision, dedupe, push packing, snapshot, read-error policy), tested through SwiftPM's `GDHubDextCore`;
-  - a `GDHUB_KEYS_DECLINE` build.
+  - `GDHubKeysRoot`, `GDHubKeysUserClient`, `GDHubReceiverKeys`, `GDHubKeysProtocol.h` and the `GDHUB_KEYS_DECLINE` build exist since K1b (read-only, counting); K2 adds the pushes to the engine on top of them;
+  - plain-C `Core/GDHubKeysCore` (gate decision, dedupe, push packing, snapshot, read-error policy), tested through SwiftPM's `GDHubDextCore`.
 - **Engine:** `ReceiverKeysClient`, `DriverKeyboardFeed`, `KeyboardSourceMux`, `KeyboardReportDecoding`, the firmware check, and `omegaKeysPath` (shared by default; Developer can set driver).
 - **Tests:**
   - core: the gate's truth table, dedupe, push words against the Swift parser (golden), snapshot, gap replay;
-  - personality pins: exactly four personalities, the tap and root unchanged;
-  - entitlement: `transport.usb == [{idVendor: 6940}]`;
+  - personality pins: exactly the old two plus the three of K1b (K1b already pins them), the tap and root unchanged;
+  - entitlement: `transport.usb == [{idVendor: "*"}]` (a string; K1b already pins it);
   - `build-xcode.sh` checks for the new keys;
   - source rules: nothing sent, IN only, nothing allocated or logged on the hot path, the stop order;
   - engine: `OmegaExclusiveTests` through the feed; mux; arm policy; descriptor SHA; old driver means shared unchanged; `EngineIsolationTests` unchanged.
@@ -194,7 +200,7 @@ App-only, `--same-build`. A mockup of the status texts comes first. Templates: "
 | Level | How |
 |---|---|
 | No rebuild | `omegaKeysPath=shared`, then switch the controller off and on |
-| Build | A `GDHUB_KEYS_DECLINE=1` build |
+| Build | A `GDHUB_KEYS_DECLINE=1` build: `scripts/build-xcode.sh --keys-decline` (a new build number; never `--same-build`) |
 | Full | The takeover plan's RB1–RB7, ending both driver processes. Interface 1 returns to Apple at deactivation (K1 Q7) or at the next off/on |
 
 ## Risks
@@ -202,7 +208,7 @@ App-only, `--same-build`. A mockup of the status texts comes first. Templates: "
 **What could rule the route out**, each answered by K1:
 - Apple's class driver keeps interface 1 whatever the score (Q1).
 - A declined `Start` leaves interface 1 driverless (Q4). The gate would then have to become "always claim, with passthrough" (Plan D).
-- macOS rejects `idVendor 6940` against the profile.
+- ~~macOS rejects `idVendor 6940` against the profile.~~ Moot since K1b: the entitlement equals the profile's `*`.
 
 **Other risks:**
 - The receiver may need SET_IDLE or SET_PROTOCOL to report as today (Q3). Nothing is sent without the owner's word.
@@ -213,7 +219,7 @@ App-only, `--same-build`. A mockup of the status texts comes first. Templates: "
 **Lasting constraints:**
 - `transport.usb` for another vendor's ID exists only in a development profile, so GDHub stays personal-use and development-signed.
 
-**Total:** K0–K3 about 6–7 working days, with two driver installs (probe and K2) and about an hour of the owner's hands. K4 adds about 2 days and one more driver update.
+**Total:** K0–K3 about 6–7 working days, with one driver install for K1b's checks and one for K2 (or one, if K2 follows at once) and about an hour of the owner's hands. K4 adds about 2 days and one more driver update.
 
 ## Alternatives, if K1 rules Plan K out
 

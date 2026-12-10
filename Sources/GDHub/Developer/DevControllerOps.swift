@@ -77,7 +77,7 @@ struct DevControllerOpSpec: Codable, Equatable {
     /// `keyMute` and `keyMuteEnd`: the controller (a `DeviceRegistry` id) whose receiver's keys the engine switches off, for the G-keys `controls` names
     /// (layout control ids, "g1"). Left out of the file when nil.
     var device: String?
-    /// `keysProbeArm`: how many reads the probe keeps in flight (1...4; 2 when left out). Left out of the file when nil.
+    /// `keysProbeArm`: how many reads the keys driver keeps in flight (1...4; 2 when left out). Left out of the file when nil.
     var buffers: Int?
 
     static let writeOps: Set<String> = ["softwareMode", "lights", "keysToApp", "keysToController", "lightRewrite"]
@@ -94,18 +94,18 @@ struct DevControllerOpSpec: Codable, Equatable {
                                          "keyMute", "keyMuteEnd"]
     static let padTrialOps: Set<String> = ["padTrial", "padTrialEnd"]
     static let keyMuteOps: Set<String> = ["keyMute", "keyMuteEnd"]
-    /// K1 (docs/plans/omega-keys-driver-plan.md, deleted after K1): asks of the throwaway keys probe dext, done by the app itself (not by the engine, not by
-    /// the controller's own channel). `keysProbeArm` and `keysProbeDisarm` set whether the probe claims the receiver's interfaces at the next link;
-    /// `keysProbeStatus` reads what it has counted and says it in the step's record; `keysProbeCrash` makes the probe crash itself once (only after the owner's
-    /// yes in a consent ask); `keysProbeTerminate` ends it so the process can exit. Nothing is sent to the controller by any of them.
-    static let keysProbeOps: Set<String> = ["keysProbeArm", "keysProbeDisarm", "keysProbeStatus", "keysProbeCrash", "keysProbeTerminate"]
-    /// A status that cannot be read, and a crash that answers with an error (the probe died in the call), are findings, not failures of the step.
-    static let keysProbeFindingOps: Set<String> = ["keysProbeStatus", "keysProbeCrash"]
+    /// K1b (docs/plans/omega-keys-driver-plan.md): asks of the receiver-keys driver (the keys root in the second process of GDHub's own driver), done by the
+    /// app itself (not by the engine, not by the controller's own channel). `keysProbeArm` and `keysProbeDisarm` set whether the driver claims the receiver's
+    /// interfaces at the next link (arm only after the owner's yes in a consent ask); `keysProbeStatus` reads what it has counted and says it in the step's
+    /// record; `keysProbeTerminate` ends the keys process's services so it can exit. Nothing is sent to the controller by any of them. There is no crash op.
+    static let keysProbeOps: Set<String> = ["keysProbeArm", "keysProbeDisarm", "keysProbeStatus", "keysProbeTerminate"]
+    /// A status that cannot be read is a finding, not a failure of the step.
+    static let keysProbeFindingOps: Set<String> = ["keysProbeStatus"]
     /// The engine's keys and mouse tests: a refusal of one is an answer to the question that follows, not a failure.
     static let keysTestOps: Set<String> = ["postTestInput", "postTestKeys", "postTestWheel"]
     static let knownOps = ["softwareMode", "lights", "keysToApp", "keysToController", "heartbeat", "quiet", "readKeyTable", "readMode", "readProfile", "restore", "lightRewrite",
                            "testSet", "testSetEnd", "postTestInput", "postTestKeys", "postTestWheel", "padTrial", "padTrialEnd", "keyMute", "keyMuteEnd",
-                           "keysProbeArm", "keysProbeDisarm", "keysProbeStatus", "keysProbeCrash", "keysProbeTerminate"]
+                           "keysProbeArm", "keysProbeDisarm", "keysProbeStatus", "keysProbeTerminate"]
 
     init(op: String, led: Int? = nil, color: String? = nil, others: String? = nil, all: String? = nil,
          controls: [String]? = nil, on: Bool? = nil, expectRefusal: Bool? = nil, seconds: Double? = nil, keepLights: Bool? = nil,
@@ -138,10 +138,10 @@ struct DevControllerOpSpec: Codable, Equatable {
     /// The op changes the controller (software mode, the lights, the key table): it needs the owner's yes first (rule 3).
     var changesController: Bool { Self.writeOps.contains(op) }
 
-    /// An ask of something other than the controller's own channel: the engine (`engineOps`) or the keys probe (`keysProbeOps`). Neither takes a lease.
+    /// An ask of something other than the controller's own channel: the engine (`engineOps`) or the keys driver (`keysProbeOps`). Neither takes a lease.
     var isEngineOp: Bool { Self.engineOps.contains(op) || Self.keysProbeOps.contains(op) }
 
-    /// An ask of the keys probe, which the app does itself (never the engine).
+    /// An ask of the keys driver, which the app does itself (never the engine).
     var isKeysProbeOp: Bool { Self.keysProbeOps.contains(op) }
 
     /// Every op but the three reads has to be accepted; a read that gets no answer is a finding, not a failure. The keys test is a finding too: the
@@ -420,9 +420,9 @@ extension DevTemplate {
                     v.errors.append("\(op): keyMute needs controls, the G-keys to switch off (g1 … g5)")
                 }
                 if spec.op == "keyMuteEnd", spec.controls != nil { v.errors.append("\(op): keyMuteEnd takes no controls") }
-            case "keysProbeCrash":
-                // Never without the owner's yes: an ask with consent came earlier (the row also puts it right before this step).
-                if !state.consentSeen { v.errors.append("\(op): keysProbeCrash crashes the probe, so an ask step with consent: true must come in an earlier step") }
+            case "keysProbeArm":
+                // Never without the owner's yes: while armed the keys driver takes the receiver's keys from GDHub's own mapping and every other program.
+                if !state.consentSeen { v.errors.append("\(op): keysProbeArm takes the receiver's keys from every other program, so an ask step with consent: true must come in an earlier step") }
             default:
                 break
             }

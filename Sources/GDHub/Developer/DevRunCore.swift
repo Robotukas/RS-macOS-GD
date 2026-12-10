@@ -3249,10 +3249,7 @@ struct DevRunCore {
             return ("Putting your own pad back…", "")
         }
         if ops.contains(where: \.isKeysProbeOp) {
-            if ops.contains(where: { $0.op == "keysProbeCrash" }) {
-                return ("The probe crashes itself now", "This is the one crash the owner allowed, in the probe only. It starts again by itself in a moment.")
-            }
-            return ("Asking the keys probe…", "GDHub reads or sets what the throwaway probe driver counts. It sends nothing to the controller.")
+            return ("Asking GDHub's keys driver…", "GDHub reads or sets what the receiver-keys part of its driver counts. It sends nothing to the controller.")
         }
         if ops.contains(where: { $0.op == "testSet" }) {
             return ("Putting the test profiles in…", "Your own profiles are kept aside and come back at the end of the run.")

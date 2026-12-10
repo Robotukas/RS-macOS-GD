@@ -371,7 +371,7 @@ struct DevStep: Codable, Equatable {
     /// The step asks the background engine for something that is not about the controller (the test profiles, the keys test).
     var hasEngineOps: Bool { (controller ?? []).contains { $0.isEngineOp && !$0.isKeysProbeOp } }
 
-    /// The step asks the throwaway keys probe (K1) for something: arm, disarm, status, crash, terminate. The app does it itself, no engine needed.
+    /// The step asks the receiver-keys driver (K1b) for something: arm, disarm, status, terminate. The app does it itself, no engine needed.
     var hasKeysProbeOps: Bool { (controller ?? []).contains(where: \.isKeysProbeOp) }
 
     /// A timed ask's length in seconds (1...`DevTemplate.askMaxSeconds`); nil for every other step and for a question without a limit.
@@ -675,7 +675,7 @@ struct DevTemplate: Codable, Equatable {
     /// lease and changes nothing on the controller.
     var hasEngineOps: Bool { steps.contains { $0.hasEngineOps } }
 
-    /// True when any step asks the keys probe (K1) for something: a run that arms, disarms or crashes it cannot be run again step by step.
+    /// True when any step asks the keys driver (K1b) for something: a run that arms or disarms it cannot be run again step by step.
     var hasKeysProbeOps: Bool { steps.contains { $0.hasKeysProbeOps } }
 
     /// Whether the step at `index` stores receiver frames.
@@ -761,7 +761,7 @@ struct DevTemplate: Codable, Equatable {
                 }
                 // The one exception is the key silence's check (docs/plans/omega-plan.md V3.5, P2): `keyMute` and `keyMuteEnd` switch a key off on the Mac
                 // for the run and put it back; they ask the engine, never the controller.
-                // The keys probe's ops (K1, deleted after K1) are the same kind of exception: the app asks the probe, never the controller.
+                // The keys driver's ops (K1b) are the same kind of exception: the app asks the driver, never the controller.
                 if step.hasControllerOps || (step.controller ?? []).contains(where: { $0.isEngineOp && !DevControllerOpSpec.keyMuteOps.contains($0.op) && !$0.isKeysProbeOp }) {
                     v.errors.append("\(at): a listening template asks the controller and the engine for nothing")
                 }

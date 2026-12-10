@@ -47,7 +47,8 @@ final class DextTapSourceTests: XCTestCase {
         let t = try personality("GDHubReceiverTap")
         XCTAssertEqual(r["IOUserServerName"] as? String, t["IOUserServerName"] as? String, "OneProcess needs the same server name")
         let all = try XCTUnwrap(try plist("Dext/GDHubVirtualHID/Info.plist")["IOKitPersonalities"] as? [String: Any])
-        XCTAssertEqual(Set(all.keys), ["GDHubVirtualHID", "GDHubReceiverTap"], "exactly these two; no probe personality")
+        XCTAssertEqual(Set(all.keys), ["GDHubVirtualHID", "GDHubReceiverTap", "GDHubKeysRoot", "GDHubReceiverKeysIf1", "GDHubReceiverKeysIf5"],
+                       "these two and the three of the receiver-keys driver (K1b: ReceiverKeysSourceTests pins those)")
     }
 
     func testEntitlementsCarryTransportHID() throws {
@@ -56,7 +57,8 @@ final class DextTapSourceTests: XCTestCase {
                   "com.apple.developer.driverkit.allow-any-userclient-access", "com.apple.developer.driverkit.transport.hid"] {
             XCTAssertEqual(e[k] as? Bool, true, k)
         }
-        XCTAssertNil(e["com.apple.developer.driverkit.transport.usb"], "transport.usb is not needed")
+        // K1b: the receiver-keys driver's USB interface match needs transport.usb, exactly the cached profile's [{idVendor: "*"}] (ReceiverKeysSourceTests pins it)
+        XCTAssertEqual((e["com.apple.developer.driverkit.transport.usb"] as? [[String: String]]) ?? [], [["idVendor": "*"]])
         XCTAssertNil(e["com.apple.developer.hid.virtual.device"], "never in a dext (design 3.3)")
         XCTAssertTrue(try text("project.yml").contains("com.apple.developer.driverkit.transport.hid: true"))
     }

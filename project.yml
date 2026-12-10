@@ -67,7 +67,7 @@ targets:
       - path: Shared
         includes: [GDHubXlate.c]
         compilerFlags: ["-ffp-contract=off"]
-    dependencies: [{sdk: DriverKit.framework}, {sdk: HIDDriverKit.framework}]
+    dependencies: [{sdk: DriverKit.framework}, {sdk: HIDDriverKit.framework}, {sdk: USBDriverKit.framework}]   # USBDriverKit: the keys driver (K1b)
     info:
       path: Dext/GDHubVirtualHID/Info.plist
       properties:
@@ -115,16 +115,68 @@ targets:
             PrimaryUsagePage: 65368
             PrimaryUsage: 1
             IOProbeScore: 1000
+          # K1b (docs/plans/omega-keys-driver-plan.md): the receiver-keys driver, in a SECOND driver process of this bundle (server name
+          # <bundle id>.keys), apart from the pad, keyboard, mouse and tap above, which this block leaves exactly as they were. The root runs from
+          # boot (its own IOMatchCategory) and hands out the keys user client; the two interface personalities are served by the same class and
+          # process. Every match key is an INTEGER (xcodegen writes a YAML integer as a plist integer; build-xcode.sh asserts it). The interfaces
+          # match 1B1C:3A2A only, configuration 1, interface 1 (keys, touch, consumer) or 5 (Xbox protocol), at IOProbeScore 50 against Apple's
+          # class match of score 1; no IOMatchCategory (they compete in the default category). They claim only while the engine has armed the
+          # driver (each Start gates) and decline otherwise, so Apple's driver keeps both interfaces exactly as without GDHub.
+          GDHubKeysRoot:
+            CFBundleIdentifier: $(PRODUCT_BUNDLE_IDENTIFIER)
+            CFBundleIdentifierKernel: com.apple.kpi.iokit
+            IOClass: IOUserService
+            IOMatchCategory: $(PRODUCT_BUNDLE_IDENTIFIER).keys
+            IOProviderClass: IOUserResources
+            IOResourceMatch: IOKit
+            IOUserClass: GDHubKeysRoot
+            IOUserServerName: $(PRODUCT_BUNDLE_IDENTIFIER).keys
+            IOUserServerOneProcess: true
+            UserClientProperties:
+              IOClass: IOUserUserClient
+              IOUserClass: GDHubKeysUserClient
+          GDHubReceiverKeysIf1:
+            CFBundleIdentifier: $(PRODUCT_BUNDLE_IDENTIFIER)
+            CFBundleIdentifierKernel: com.apple.kpi.iokit
+            IOClass: IOUserService
+            IOProviderClass: IOUSBHostInterface
+            IOUserClass: GDHubReceiverKeys
+            IOUserServerName: $(PRODUCT_BUNDLE_IDENTIFIER).keys
+            IOUserServerOneProcess: true
+            idVendor: 6940
+            idProduct: 14890
+            bConfigurationValue: 1
+            bInterfaceNumber: 1
+            IOProbeScore: 50
+          GDHubReceiverKeysIf5:
+            CFBundleIdentifier: $(PRODUCT_BUNDLE_IDENTIFIER)
+            CFBundleIdentifierKernel: com.apple.kpi.iokit
+            IOClass: IOUserService
+            IOProviderClass: IOUSBHostInterface
+            IOUserClass: GDHubReceiverKeys
+            IOUserServerName: $(PRODUCT_BUNDLE_IDENTIFIER).keys
+            IOUserServerOneProcess: true
+            idVendor: 6940
+            idProduct: 14890
+            bConfigurationValue: 1
+            bInterfaceNumber: 5
+            IOProbeScore: 50
     entitlements:
       path: Dext/GDHubVirtualHID/GDHubVirtualHID.entitlements
       properties: {com.apple.developer.driverkit: true, com.apple.developer.driverkit.family.hid.device: true,
                    com.apple.developer.driverkit.allow-any-userclient-access: true,
-                   com.apple.developer.driverkit.transport.hid: true}      # T4: IOHIDInterface requires it for the tap
+                   com.apple.developer.driverkit.transport.hid: true,      # T4: IOHIDInterface requires it for the tap
+                   # K1b: the keys driver's USB interface match. Exactly the cached development profile's value ("*", a string): proven on
+                   # 2026-12-10 that the profile grants it and that signing with it needs no Apple sign-in. Never a narrower vendor (not
+                   # needed: the personalities already match 6940 only) and never added to the profile by hand.
+                   com.apple.developer.driverkit.transport.usb: [{idVendor: "*"}]}
     settings:
       base: {PRODUCT_BUNDLE_IDENTIFIER: com.interlinked.gdhub.VirtualHID, PRODUCT_NAME: $(PRODUCT_BUNDLE_IDENTIFIER),
              SDKROOT: driverkit, SUPPORTED_PLATFORMS: driverkit, DRIVERKIT_DEPLOYMENT_TARGET: "23.0",
              CLANG_CXX_LANGUAGE_STANDARD: gnu++20,
              HEADER_SEARCH_PATHS: ["$(inherited)", "$(SRCROOT)/Shared"],
              OTHER_CFLAGS: ["$(inherited)", "-ffp-contract=off"],
-             GCC_PREPROCESSOR_DEFINITIONS: ["$(inherited)", "GDHUB_DEXT_BUILD=$(CURRENT_PROJECT_VERSION)", "GDHUB_TAP_DECLINE=0"],   # =1: the tap declines Start (rollback lever)
+             GCC_PREPROCESSOR_DEFINITIONS: ["$(inherited)", "GDHUB_DEXT_BUILD=$(CURRENT_PROJECT_VERSION)", "GDHUB_TAP_DECLINE=0",   # =1: the tap declines Start (rollback lever)
+                                           "GDHUB_KEYS_DECLINE=$(GDHUB_KEYS_DECLINE)"],             # =1: the keys driver declines every interface (K1b; build-xcode.sh --keys-decline)
+             GDHUB_KEYS_DECLINE: "0",
              ENABLE_HARDENED_RUNTIME: YES, CODE_SIGN_IDENTITY: "Apple Development"}

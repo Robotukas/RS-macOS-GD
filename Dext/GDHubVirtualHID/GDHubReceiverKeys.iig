@@ -1,13 +1,14 @@
-#ifndef GDHubKeysProbeInterface_h
-#define GDHubKeysProbeInterface_h
+#ifndef GDHubReceiverKeys_h
+#define GDHubReceiverKeys_h
 #include <Availability.h>
 #include <DriverKit/IOService.iig>
 #include <USBDriverKit/IOUSBHostInterface.iig>
 #include <USBDriverKit/IOUSBHostPipe.iig>
-// K1 probe's USB interface service (throwaway). Matches the Omega receiver's interface 1 or interface 5 (1B1C:3A2A, configuration 1;
-// one class, two personalities). When the probe is armed it opens the interface and READS its interrupt IN endpoint; otherwise its
-// Start declines and Apple's driver attaches. Every packet is counted in the process-global state and nothing is sent to the device.
-class GDHubKeysProbeInterface : public IOService {
+// The keys driver's USB interface service (K1b of docs/plans/omega-keys-driver-plan.md). Matches the Omega receiver's interface 1 or interface 5
+// (1B1C:3A2A, configuration 1; one class, two personalities GDHubReceiverKeysIf1 and GDHubReceiverKeysIf5). When the keys driver is armed it opens the
+// interface and READS its interrupt IN endpoint; otherwise its Start declines and Apple's driver attaches. Every packet is counted in the
+// keys process's state and nothing is sent to the device.
+class GDHubReceiverKeys : public IOService {
 public:
     virtual bool init() override;
     virtual void free() override;

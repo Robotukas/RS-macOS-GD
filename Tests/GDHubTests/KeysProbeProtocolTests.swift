@@ -1,17 +1,17 @@
 import XCTest
 @testable import GDHub
 
-/// K1 (docs/plans/omega-keys-driver-plan.md): `Probe/GDHubKeysProbe/GDHubKeysProbeProtocol.h` and `KeysProbeProtocol.swift` say the same thing, the status
+/// K1b (docs/plans/omega-keys-driver-plan.md): `Dext/GDHubVirtualHID/GDHubKeysProtocol.h` and `KeysProbeProtocol.swift` say the same thing, the status
 /// structure decodes by offset, the words the CLI and the template keep are what they should be, and the client's calls and the CLI's commands do what
-/// they say against a fake probe.
+/// they say against a fake keys driver.
 final class KeysProbeProtocolTests: XCTestCase {
     private func headerDefines() throws -> [String: UInt64] {
-        let url = ListenFixtures.repoRoot.appendingPathComponent("Probe/GDHubKeysProbe/GDHubKeysProbeProtocol.h")
+        let url = ListenFixtures.repoRoot.appendingPathComponent("Dext/GDHubVirtualHID/GDHubKeysProtocol.h")
         let text = try String(contentsOf: url, encoding: .utf8)
         var out: [String: UInt64] = [:]
         for line in text.split(separator: "\n") {
             let parts = line.split(whereSeparator: { $0 == " " || $0 == "\t" })
-            guard parts.count >= 3, parts[0] == "#define", parts[1].hasPrefix("KP_") else { continue }
+            guard parts.count >= 3, parts[0] == "#define", parts[1].hasPrefix("GK_") else { continue }
             var tok = String(parts[2])
             for suffix in ["ull", "ULL", "u", "U"] where tok.hasSuffix(suffix) { tok.removeLast(suffix.count); break }
             let value: UInt64? = tok.hasPrefix("0x") ? UInt64(tok.dropFirst(2), radix: 16) : UInt64(tok)
@@ -25,90 +25,93 @@ final class KeysProbeProtocolTests: XCTestCase {
     func testEveryNumberOfTheHeaderIsMirroredInSwift() throws {
         let h = try headerDefines()
         let mirror: [String: UInt64] = [
-            "KP_PROTOCOL_VERSION": P.version, "KP_USERCLIENT_TYPE": UInt64(P.userClientType),
-            "KP_SEL_HELLO": UInt64(P.Selector.hello), "KP_SEL_ARM": UInt64(P.Selector.arm), "KP_SEL_DISARM": UInt64(P.Selector.disarm),
-            "KP_SEL_STATUS": UInt64(P.Selector.status), "KP_SEL_CRASH_ONCE": UInt64(P.Selector.crashOnce),
-            "KP_SEL_TERMINATE": UInt64(P.Selector.terminate), "KP_SEL_COUNT": UInt64(P.Selector.count),
-            "KP_ROLE_CLAIM": UInt64(P.Role.claim.rawValue), "KP_ROLE_SECOND": UInt64(P.Role.second.rawValue),
-            "KP_CRASH_MAGIC": P.crashMagic, "KP_MAX_BUFFERS": UInt64(P.maxBuffers),
-            "KP_SLOT_IF1": 0, "KP_SLOT_IF5": 1, "KP_SLOT_COUNT": 2,
-            "KP_EVENT_CAP": UInt64(P.eventCap), "KP_REPORT_BUCKETS": UInt64(P.reportBuckets), "KP_HIST_BINS": UInt64(P.histBins),
-            "KP_IF_SIZE": UInt64(P.ifaceSize), "KP_ST_HEADER_SIZE": UInt64(P.headerSize), "KP_STATUS_VERSION": P.version,
-            "KP_FLAG_ARMED": UInt64(P.Flag.armed), "KP_FLAG_DECLINE_BUILD": UInt64(P.Flag.declineBuild),
-            "KP_FLAG_TERMINATING": UInt64(P.Flag.terminating), "KP_FLAG_POWERED": UInt64(P.Flag.powered),
-            "KP_DECLINE_NONE": 0, "KP_DECLINE_BUILD": UInt64(P.Decline.build.rawValue), "KP_DECLINE_NOT_ARMED": UInt64(P.Decline.notArmed.rawValue),
-            "KP_DECLINE_TERMINATING": UInt64(P.Decline.terminating.rawValue), "KP_DECLINE_PROVIDER": UInt64(P.Decline.provider.rawValue),
-            "KP_DECLINE_SETUP": UInt64(P.Decline.setup.rawValue), "KP_DECLINE_NO_ENDPOINT": UInt64(P.Decline.noEndpoint.rawValue),
-            "KP_DECLINE_OPEN": UInt64(P.Decline.open.rawValue),
-            "KP_EV_ROOT_START": UInt64(P.EventKind.rootStart.rawValue), "KP_EV_ROOT_STOP": UInt64(P.EventKind.rootStop.rawValue),
-            "KP_EV_IF_CLAIMED": UInt64(P.EventKind.ifClaimed.rawValue), "KP_EV_IF_DECLINED": UInt64(P.EventKind.ifDeclined.rawValue),
-            "KP_EV_IF_STOP": UInt64(P.EventKind.ifStop.rawValue), "KP_EV_POWER": UInt64(P.EventKind.power.rawValue),
-            "KP_EV_OPEN_FAILED": UInt64(P.EventKind.openFailed.rawValue), "KP_EV_FIRST_PACKET": UInt64(P.EventKind.firstPacket.rawValue),
-            "KP_EV_IO_ERROR": UInt64(P.EventKind.ioError.rawValue), "KP_EV_STALLED": UInt64(P.EventKind.stalled.rawValue),
-            "KP_EV_ARMED": UInt64(P.EventKind.armed.rawValue), "KP_EV_DISARMED": UInt64(P.EventKind.disarmed.rawValue),
-            "KP_EV_TERMINATE": UInt64(P.EventKind.terminate.rawValue), "KP_EV_CRASH": UInt64(P.EventKind.crash.rawValue),
-            "KP_EV_SUBMIT_FAILED": UInt64(P.EventKind.submitFailed.rawValue), "KP_EV_USER_CLIENT": UInt64(P.EventKind.userClient.rawValue),
+            "GK_PROTOCOL_VERSION": P.version, "GK_USERCLIENT_TYPE": UInt64(P.userClientType),
+            "GK_SEL_HELLO": UInt64(P.Selector.hello), "GK_SEL_ARM": UInt64(P.Selector.arm), "GK_SEL_DISARM": UInt64(P.Selector.disarm),
+            "GK_SEL_STATUS": UInt64(P.Selector.status),
+            "GK_SEL_TERMINATE": UInt64(P.Selector.terminate), "GK_SEL_COUNT": UInt64(P.Selector.count),
+            "GK_MAX_BUFFERS": UInt64(P.maxBuffers),
+            "GK_SLOT_IF1": 0, "GK_SLOT_IF5": 1, "GK_SLOT_COUNT": 2,
+            "GK_EVENT_CAP": UInt64(P.eventCap), "GK_REPORT_BUCKETS": UInt64(P.reportBuckets), "GK_HIST_BINS": UInt64(P.histBins),
+            "GK_IF_SIZE": UInt64(P.ifaceSize), "GK_ST_HEADER_SIZE": UInt64(P.headerSize), "GK_STATUS_VERSION": P.version,
+            "GK_FLAG_ARMED": UInt64(P.Flag.armed), "GK_FLAG_DECLINE_BUILD": UInt64(P.Flag.declineBuild),
+            "GK_FLAG_TERMINATING": UInt64(P.Flag.terminating), "GK_FLAG_POWERED": UInt64(P.Flag.powered),
+            "GK_DECLINE_NONE": 0, "GK_DECLINE_BUILD": UInt64(P.Decline.build.rawValue), "GK_DECLINE_NOT_ARMED": UInt64(P.Decline.notArmed.rawValue),
+            "GK_DECLINE_TERMINATING": UInt64(P.Decline.terminating.rawValue), "GK_DECLINE_PROVIDER": UInt64(P.Decline.provider.rawValue),
+            "GK_DECLINE_SETUP": UInt64(P.Decline.setup.rawValue), "GK_DECLINE_NO_ENDPOINT": UInt64(P.Decline.noEndpoint.rawValue),
+            "GK_DECLINE_OPEN": UInt64(P.Decline.open.rawValue),
+            "GK_EV_ROOT_START": UInt64(P.EventKind.rootStart.rawValue), "GK_EV_ROOT_STOP": UInt64(P.EventKind.rootStop.rawValue),
+            "GK_EV_IF_CLAIMED": UInt64(P.EventKind.ifClaimed.rawValue), "GK_EV_IF_DECLINED": UInt64(P.EventKind.ifDeclined.rawValue),
+            "GK_EV_IF_STOP": UInt64(P.EventKind.ifStop.rawValue), "GK_EV_POWER": UInt64(P.EventKind.power.rawValue),
+            "GK_EV_OPEN_FAILED": UInt64(P.EventKind.openFailed.rawValue), "GK_EV_FIRST_PACKET": UInt64(P.EventKind.firstPacket.rawValue),
+            "GK_EV_IO_ERROR": UInt64(P.EventKind.ioError.rawValue), "GK_EV_STALLED": UInt64(P.EventKind.stalled.rawValue),
+            "GK_EV_ARMED": UInt64(P.EventKind.armed.rawValue), "GK_EV_DISARMED": UInt64(P.EventKind.disarmed.rawValue),
+            "GK_EV_TERMINATE": UInt64(P.EventKind.terminate.rawValue),
+            "GK_EV_SUBMIT_FAILED": UInt64(P.EventKind.submitFailed.rawValue), "GK_EV_USER_CLIENT": UInt64(P.EventKind.userClient.rawValue),
             // the status header
-            "KP_ST_OFF_VERSION": UInt64(P.Header.version), "KP_ST_OFF_SIZE": UInt64(P.Header.size), "KP_ST_OFF_BUILD": UInt64(P.Header.build),
-            "KP_ST_OFF_NONCE": UInt64(P.Header.nonce), "KP_ST_OFF_PID": UInt64(P.Header.pid), "KP_ST_OFF_ROLE": UInt64(P.Header.role),
-            "KP_ST_OFF_FLAGS": UInt64(P.Header.flags), "KP_ST_OFF_ARM_BUFFERS": UInt64(P.Header.armBuffers),
-            "KP_ST_OFF_ROOT_STARTS": UInt64(P.Header.rootStarts), "KP_ST_OFF_ROOT_STOPS": UInt64(P.Header.rootStops),
-            "KP_ST_OFF_NOW_TICKS": UInt64(P.Header.nowTicks), "KP_ST_OFF_TB_NUMER": UInt64(P.Header.tbNumer), "KP_ST_OFF_TB_DENOM": UInt64(P.Header.tbDenom),
-            "KP_ST_OFF_CPU_NS": UInt64(P.Header.cpuNs), "KP_ST_OFF_UPTIME_NS": UInt64(P.Header.uptimeNs),
-            "KP_ST_OFF_EVENT_COUNT": UInt64(P.Header.eventCount), "KP_ST_OFF_EVENT_CAP": UInt64(P.Header.eventCap),
-            "KP_ST_OFF_IFACE_COUNT": UInt64(P.Header.ifaceCount), "KP_ST_OFF_IFACE_STRIDE": UInt64(P.Header.ifaceStride),
-            "KP_ST_OFF_EVENT_OFFSET": UInt64(P.Header.eventOffset), "KP_ST_OFF_IFACE_OFFSET": UInt64(P.Header.ifaceOffset), "KP_ST_OFF_ARM_NS": UInt64(P.Header.armNs),
+            "GK_ST_OFF_VERSION": UInt64(P.Header.version), "GK_ST_OFF_SIZE": UInt64(P.Header.size), "GK_ST_OFF_BUILD": UInt64(P.Header.build),
+            "GK_ST_OFF_NONCE": UInt64(P.Header.nonce), "GK_ST_OFF_PID": UInt64(P.Header.pid), "GK_ST_OFF_RESERVED20": UInt64(P.Header.reserved20),
+            "GK_ST_OFF_FLAGS": UInt64(P.Header.flags), "GK_ST_OFF_ARM_BUFFERS": UInt64(P.Header.armBuffers),
+            "GK_ST_OFF_ROOT_STARTS": UInt64(P.Header.rootStarts), "GK_ST_OFF_ROOT_STOPS": UInt64(P.Header.rootStops),
+            "GK_ST_OFF_NOW_TICKS": UInt64(P.Header.nowTicks), "GK_ST_OFF_TB_NUMER": UInt64(P.Header.tbNumer), "GK_ST_OFF_TB_DENOM": UInt64(P.Header.tbDenom),
+            "GK_ST_OFF_CPU_NS": UInt64(P.Header.cpuNs), "GK_ST_OFF_UPTIME_NS": UInt64(P.Header.uptimeNs),
+            "GK_ST_OFF_EVENT_COUNT": UInt64(P.Header.eventCount), "GK_ST_OFF_EVENT_CAP": UInt64(P.Header.eventCap),
+            "GK_ST_OFF_IFACE_COUNT": UInt64(P.Header.ifaceCount), "GK_ST_OFF_IFACE_STRIDE": UInt64(P.Header.ifaceStride),
+            "GK_ST_OFF_EVENT_OFFSET": UInt64(P.Header.eventOffset), "GK_ST_OFF_IFACE_OFFSET": UInt64(P.Header.ifaceOffset), "GK_ST_OFF_ARM_NS": UInt64(P.Header.armNs),
             // one interface slot
-            "KP_IF_OFF_SLOT": UInt64(P.IfOff.slot), "KP_IF_OFF_IF_NUMBER": UInt64(P.IfOff.ifNumber), "KP_IF_OFF_PRESENT": UInt64(P.IfOff.present),
-            "KP_IF_OFF_PID": UInt64(P.IfOff.pid), "KP_IF_OFF_STARTS": UInt64(P.IfOff.starts), "KP_IF_OFF_DECLINES": UInt64(P.IfOff.declines),
-            "KP_IF_OFF_STOPS": UInt64(P.IfOff.stops), "KP_IF_OFF_LAST_DECLINE": UInt64(P.IfOff.lastDecline),
-            "KP_IF_OFF_LAST_START_TICKS": UInt64(P.IfOff.lastStartTicks), "KP_IF_OFF_LAST_STOP_TICKS": UInt64(P.IfOff.lastStopTicks),
-            "KP_IF_OFF_OPEN_STATUS": UInt64(P.IfOff.openStatus), "KP_IF_OFF_COPY_PIPE_STATUS": UInt64(P.IfOff.copyPipeStatus),
-            "KP_IF_OFF_FIRST_SUBMIT": UInt64(P.IfOff.firstSubmit), "KP_IF_OFF_LAST_SUBMIT": UInt64(P.IfOff.lastSubmit),
-            "KP_IF_OFF_CFG_TOTAL_LEN": UInt64(P.IfOff.cfgTotalLength), "KP_IF_OFF_CFG_VALUE": UInt64(P.IfOff.cfgValue),
-            "KP_IF_OFF_IF_CLASS": UInt64(P.IfOff.ifClass), "KP_IF_OFF_IF_SUBCLASS": UInt64(P.IfOff.ifSubClass), "KP_IF_OFF_IF_PROTOCOL": UInt64(P.IfOff.ifProtocol),
-            "KP_IF_OFF_NUM_ENDPOINTS": UInt64(P.IfOff.numEndpoints), "KP_IF_OFF_ALT_SETTING": UInt64(P.IfOff.altSetting),
-            "KP_IF_OFF_EP_ADDRESS": UInt64(P.IfOff.epAddress), "KP_IF_OFF_EP_ATTRIBUTES": UInt64(P.IfOff.epAttributes),
-            "KP_IF_OFF_EP_MAX_PACKET": UInt64(P.IfOff.epMaxPacket), "KP_IF_OFF_EP_INTERVAL": UInt64(P.IfOff.epInterval),
-            "KP_IF_OFF_BUFFERS": UInt64(P.IfOff.buffers), "KP_IF_OFF_BUFFER_BYTES": UInt64(P.IfOff.bufferBytes),
-            "KP_IF_OFF_IN_ENDPOINTS": UInt64(P.IfOff.inEndpoints), "KP_IF_OFF_OUT_ENDPOINTS": UInt64(P.IfOff.outEndpoints),
-            "KP_IF_OFF_OUTSTANDING": UInt64(P.IfOff.outstanding), "KP_IF_OFF_PACKETS": UInt64(P.IfOff.packets), "KP_IF_OFF_BYTES": UInt64(P.IfOff.bytes),
-            "KP_IF_OFF_ERRORS": UInt64(P.IfOff.errors), "KP_IF_OFF_ABORTED": UInt64(P.IfOff.aborted), "KP_IF_OFF_FIRST_PACKET": UInt64(P.IfOff.firstPacket),
-            "KP_IF_OFF_LAST_PACKET": UInt64(P.IfOff.lastPacket), "KP_IF_OFF_DELTA_COUNT": UInt64(P.IfOff.deltaCount),
-            "KP_IF_OFF_DELTA_MIN": UInt64(P.IfOff.deltaMin), "KP_IF_OFF_DELTA_MAX": UInt64(P.IfOff.deltaMax), "KP_IF_OFF_DELTA_SUM": UInt64(P.IfOff.deltaSum),
-            "KP_IF_OFF_DELTA_HIST": UInt64(P.IfOff.deltaHist), "KP_IF_OFF_ERR_CODE": UInt64(P.IfOff.errCode), "KP_IF_OFF_ERR_COUNT": UInt64(P.IfOff.errCount),
-            "KP_IF_OFF_ERR_OTHER": UInt64(P.IfOff.errOther), "KP_IF_OFF_CONSEC_ERR_MAX": UInt64(P.IfOff.consecErrMax),
-            "KP_IF_OFF_STALLED": UInt64(P.IfOff.stalled), "KP_IF_OFF_REPORTS": UInt64(P.IfOff.reports),
-            "KP_REPORT_SIZE": UInt64(P.IfOff.reportSize), "KP_REPORT_OFF_COUNT": UInt64(P.IfOff.reportCount),
-            "KP_REPORT_OFF_LAST_LEN": UInt64(P.IfOff.reportLastLen), "KP_REPORT_OFF_MIN_LEN": UInt64(P.IfOff.reportMinLen),
-            "KP_REPORT_OFF_MAX_LEN": UInt64(P.IfOff.reportMaxLen), "KP_REPORT_OFF_FIRST_BYTE": UInt64(P.IfOff.reportFirstByte),
-            "KP_REPORT_OFF_LAST": UInt64(P.IfOff.reportLast),
+            "GK_IF_OFF_SLOT": UInt64(P.IfOff.slot), "GK_IF_OFF_IF_NUMBER": UInt64(P.IfOff.ifNumber), "GK_IF_OFF_PRESENT": UInt64(P.IfOff.present),
+            "GK_IF_OFF_PID": UInt64(P.IfOff.pid), "GK_IF_OFF_STARTS": UInt64(P.IfOff.starts), "GK_IF_OFF_DECLINES": UInt64(P.IfOff.declines),
+            "GK_IF_OFF_STOPS": UInt64(P.IfOff.stops), "GK_IF_OFF_LAST_DECLINE": UInt64(P.IfOff.lastDecline),
+            "GK_IF_OFF_LAST_START_TICKS": UInt64(P.IfOff.lastStartTicks), "GK_IF_OFF_LAST_STOP_TICKS": UInt64(P.IfOff.lastStopTicks),
+            "GK_IF_OFF_OPEN_STATUS": UInt64(P.IfOff.openStatus), "GK_IF_OFF_COPY_PIPE_STATUS": UInt64(P.IfOff.copyPipeStatus),
+            "GK_IF_OFF_FIRST_SUBMIT": UInt64(P.IfOff.firstSubmit), "GK_IF_OFF_LAST_SUBMIT": UInt64(P.IfOff.lastSubmit),
+            "GK_IF_OFF_CFG_TOTAL_LEN": UInt64(P.IfOff.cfgTotalLength), "GK_IF_OFF_CFG_VALUE": UInt64(P.IfOff.cfgValue),
+            "GK_IF_OFF_IF_CLASS": UInt64(P.IfOff.ifClass), "GK_IF_OFF_IF_SUBCLASS": UInt64(P.IfOff.ifSubClass), "GK_IF_OFF_IF_PROTOCOL": UInt64(P.IfOff.ifProtocol),
+            "GK_IF_OFF_NUM_ENDPOINTS": UInt64(P.IfOff.numEndpoints), "GK_IF_OFF_ALT_SETTING": UInt64(P.IfOff.altSetting),
+            "GK_IF_OFF_EP_ADDRESS": UInt64(P.IfOff.epAddress), "GK_IF_OFF_EP_ATTRIBUTES": UInt64(P.IfOff.epAttributes),
+            "GK_IF_OFF_EP_MAX_PACKET": UInt64(P.IfOff.epMaxPacket), "GK_IF_OFF_EP_INTERVAL": UInt64(P.IfOff.epInterval),
+            "GK_IF_OFF_BUFFERS": UInt64(P.IfOff.buffers), "GK_IF_OFF_BUFFER_BYTES": UInt64(P.IfOff.bufferBytes),
+            "GK_IF_OFF_IN_ENDPOINTS": UInt64(P.IfOff.inEndpoints), "GK_IF_OFF_OUT_ENDPOINTS": UInt64(P.IfOff.outEndpoints),
+            "GK_IF_OFF_OUTSTANDING": UInt64(P.IfOff.outstanding), "GK_IF_OFF_PACKETS": UInt64(P.IfOff.packets), "GK_IF_OFF_BYTES": UInt64(P.IfOff.bytes),
+            "GK_IF_OFF_ERRORS": UInt64(P.IfOff.errors), "GK_IF_OFF_ABORTED": UInt64(P.IfOff.aborted), "GK_IF_OFF_FIRST_PACKET": UInt64(P.IfOff.firstPacket),
+            "GK_IF_OFF_LAST_PACKET": UInt64(P.IfOff.lastPacket), "GK_IF_OFF_DELTA_COUNT": UInt64(P.IfOff.deltaCount),
+            "GK_IF_OFF_DELTA_MIN": UInt64(P.IfOff.deltaMin), "GK_IF_OFF_DELTA_MAX": UInt64(P.IfOff.deltaMax), "GK_IF_OFF_DELTA_SUM": UInt64(P.IfOff.deltaSum),
+            "GK_IF_OFF_DELTA_HIST": UInt64(P.IfOff.deltaHist), "GK_IF_OFF_ERR_CODE": UInt64(P.IfOff.errCode), "GK_IF_OFF_ERR_COUNT": UInt64(P.IfOff.errCount),
+            "GK_IF_OFF_ERR_OTHER": UInt64(P.IfOff.errOther), "GK_IF_OFF_CONSEC_ERR_MAX": UInt64(P.IfOff.consecErrMax),
+            "GK_IF_OFF_STALLED": UInt64(P.IfOff.stalled), "GK_IF_OFF_REPORTS": UInt64(P.IfOff.reports),
+            "GK_REPORT_SIZE": UInt64(P.IfOff.reportSize), "GK_REPORT_OFF_COUNT": UInt64(P.IfOff.reportCount),
+            "GK_REPORT_OFF_LAST_LEN": UInt64(P.IfOff.reportLastLen), "GK_REPORT_OFF_MIN_LEN": UInt64(P.IfOff.reportMinLen),
+            "GK_REPORT_OFF_MAX_LEN": UInt64(P.IfOff.reportMaxLen), "GK_REPORT_OFF_FIRST_BYTE": UInt64(P.IfOff.reportFirstByte),
+            "GK_REPORT_OFF_LAST": UInt64(P.IfOff.reportLast),
         ]
         for (name, value) in mirror { XCTAssertEqual(h[name], value, name) }
         // Every numeric define of the header is mirrored (the two that are expressions, the status size and the last-bytes count, are checked below).
         for name in h.keys where mirror[name] == nil {
-            XCTAssertTrue(["KP_ERR_SLOTS", "KP_LAST_BYTES", "KP_EVENT_CAP_UNUSED", "KP_ST_EVENT_BYTES"].contains(name), "\(name) is in the header but not in the Swift mirror")
+            XCTAssertTrue(["GK_ERR_SLOTS", "GK_LAST_BYTES", "GK_EVENT_CAP_UNUSED", "GK_ST_EVENT_BYTES"].contains(name), "\(name) is in the header but not in the Swift mirror")
         }
         XCTAssertEqual(P.statusSize, P.headerSize + P.eventCap * 16 + 2 * P.ifaceSize)
-        let text = try String(contentsOf: ListenFixtures.repoRoot.appendingPathComponent("Probe/GDHubKeysProbe/GDHubKeysProbeProtocol.h"), encoding: .utf8)
-        XCTAssertTrue(text.contains("#define KP_STATUS_SIZE              (KP_ST_HEADER_SIZE + KP_EVENT_CAP * KP_ST_EVENT_BYTES + KP_SLOT_COUNT * KP_IF_SIZE)"))
-        XCTAssertEqual(h["KP_ST_EVENT_BYTES"], 16)
+        let text = try String(contentsOf: ListenFixtures.repoRoot.appendingPathComponent("Dext/GDHubVirtualHID/GDHubKeysProtocol.h"), encoding: .utf8)
+        XCTAssertTrue(text.contains("#define GK_STATUS_SIZE              (GK_ST_HEADER_SIZE + GK_EVENT_CAP * GK_ST_EVENT_BYTES + GK_SLOT_COUNT * GK_IF_SIZE)"))
+        XCTAssertEqual(h["GK_ST_EVENT_BYTES"], 16)
     }
 
-    func testTheCrashSelectorNeedsTheMagicAndTheMagicSpellsK1Crash() {
-        XCTAssertEqual(String(decoding: withUnsafeBytes(of: P.crashMagic.bigEndian, Array.init), as: UTF8.self), "K1CRASH!")
+    func testTheSelectorsAreFiveAndThereIsNoCrashSelector() throws {
+        XCTAssertEqual([P.Selector.hello, P.Selector.arm, P.Selector.disarm, P.Selector.status, P.Selector.terminate], [0, 1, 2, 3, 4])
+        XCTAssertEqual(P.Selector.count, 5)
+        let h = try String(contentsOf: ListenFixtures.repoRoot.appendingPathComponent("Dext/GDHubVirtualHID/GDHubKeysProtocol.h"), encoding: .utf8)
+        for line in h.split(separator: "\n") where line.contains("#define") { XCTAssertFalse(line.contains("CRASH"), String(line)) }
+        XCTAssertEqual(P.EventKind(rawValue: 14)?.words, "submit failed"); XCTAssertEqual(P.EventKind(rawValue: 15)?.words, "client"); XCTAssertNil(P.EventKind(rawValue: 16))
     }
 
-    // MARK: A status as the probe would write it
+    // MARK: A status as the keys driver would write it
 
     /// Builds a status structure with the fields a test cares about.
     static func status(armed: Bool = true, nonce: UInt64 = 0x1234, pid: Int = 4242, cpuNs: UInt64 = 1_000_000_000, uptimeNs: UInt64 = 10_000_000_000,
-                       role: UInt32 = 1, events: [(kind: UInt16, iface: UInt16, arg: UInt32)] = [],
+                       events: [(kind: UInt16, iface: UInt16, arg: UInt32)] = [],
                        if5: ((inout [UInt8], Int) -> Void)? = nil, if1: ((inout [UInt8], Int) -> Void)? = nil) -> [UInt8] {
         var b = [UInt8](repeating: 0, count: P.statusSize)
         func put(_ o: Int, _ v: UInt64, _ n: Int) { for i in 0..<n { b[o + i] = UInt8((v >> (8 * UInt64(i))) & 0xFF) } }
         put(P.Header.version, 1, 2); put(P.Header.size, UInt64(P.statusSize), 2); put(P.Header.build, 1, 4)
-        put(P.Header.nonce, nonce, 8); put(P.Header.pid, UInt64(pid), 4); put(P.Header.role, UInt64(role), 4)
+        put(P.Header.nonce, nonce, 8); put(P.Header.pid, UInt64(pid), 4)
         put(P.Header.flags, armed ? UInt64(P.Flag.armed | P.Flag.powered) : UInt64(P.Flag.powered), 4)
         put(P.Header.armBuffers, 2, 4); put(P.Header.rootStarts, 1, 4)
         put(P.Header.tbNumer, 125, 4); put(P.Header.tbDenom, 3, 4)            // Apple silicon: 41.67 ns a tick
@@ -150,7 +153,7 @@ final class KeysProbeProtocolTests: XCTestCase {
         let bytes = Self.status(events: [(11, 0xFFFF, 2), (3, 0, 1), (8, 0, 7)]) { b, at in Self.fillInterface1(&b, at) }
         XCTAssertEqual(bytes.count, 2688)
         let s = try XCTUnwrap(KeysProbeStatus(bytes: bytes))
-        XCTAssertEqual(s.pid, 4242); XCTAssertEqual(s.nonce, 0x1234); XCTAssertEqual(s.role, .claim)
+        XCTAssertEqual(s.pid, 4242); XCTAssertEqual(s.nonce, 0x1234)
         XCTAssertTrue(s.armed); XCTAssertTrue(s.powered); XCTAssertFalse(s.declineBuild); XCTAssertFalse(s.terminating)
         XCTAssertEqual(s.armBuffers, 2)
         XCTAssertEqual(s.events.map { $0.known }, [.armed, .ifClaimed, .firstPacket])
@@ -179,7 +182,7 @@ final class KeysProbeProtocolTests: XCTestCase {
     func testTheSummaryNamesTheHolderTheCountsAndTheGaps() throws {
         let s = try XCTUnwrap(KeysProbeStatus(bytes: Self.status { b, at in Self.fillInterface1(&b, at) }))
         let line = KeysProbeWords.summary(s)
-        XCTAssertTrue(line.hasPrefix("probe pid 4242 armed | if1: held by the probe"), line)
+        XCTAssertTrue(line.hasPrefix("keys driver pid 4242 armed | if1: held by GDHub's driver"), line)
         XCTAssertTrue(line.contains("ep 0x82 int 1 ms mps 16"), line)
         XCTAssertTrue(line.contains("1000 packets"), line)
         XCTAssertTrue(line.contains("byte0 1:600 2:390 3:10"), line)
@@ -204,7 +207,7 @@ final class KeysProbeProtocolTests: XCTestCase {
         XCTAssertFalse(line2.contains("(+"), line2)
     }
 
-    func testADeclinedInterfaceSaysWhyAndANotArmedProbeSaysSo() throws {
+    func testADeclinedInterfaceSaysWhyAndANotArmedDriverSaysSo() throws {
         let bytes = Self.status(armed: false) { b, at in
             func put(_ o: Int, _ v: UInt64, _ n: Int) { for i in 0..<n { b[at + o + i] = UInt8((v >> (8 * UInt64(i))) & 0xFF) } }
             put(P.IfOff.ifNumber, 1, 4); put(P.IfOff.declines, 1, 4); put(P.IfOff.lastDecline, UInt64(P.Decline.notArmed.rawValue), 4)
@@ -231,48 +234,54 @@ final class KeysProbeProtocolTests: XCTestCase {
         XCTAssertTrue(words.contains("armed"), words); XCTAssertTrue(words.contains("interface claimed if1"), words); XCTAssertTrue(words.contains("power if1"), words)
     }
 
-    // MARK: The client against a fake probe
+    // MARK: The client against a fake keys driver
 
     final class FakeProbe: KeysProbeControlling, @unchecked Sendable {
-        var armed = false, armBuffers = 0, crashed = 0, terminated = 0
+        var armed = false, armBuffers = 0, terminated = 0
         var bytes: [UInt8] = KeysProbeProtocolTests.status { b, at in KeysProbeProtocolTests.fillInterface1(&b, at) }
-        var secondBytes: [UInt8] = KeysProbeProtocolTests.status(pid: 777, role: 2)
         var reachable = true
-        func arm(buffers: Int) -> KeysProbeReply { armed = true; armBuffers = buffers; return reachable ? KeysProbeReply(kr: 0) : .failure(-1, "the keys probe is not running") }
-        func disarm() -> KeysProbeReply { armed = false; return reachable ? KeysProbeReply(kr: 0) : .failure(-1, "the keys probe is not running") }
-        func status(second: Bool) -> (reply: KeysProbeReply, status: KeysProbeStatus?) {
-            guard reachable else { return (.failure(-1, "the keys probe is not running"), nil) }
-            let b = second ? secondBytes : bytes
-            return (KeysProbeReply(kr: 0, bytes: b), KeysProbeStatus(bytes: b))
+        func arm(buffers: Int) -> KeysProbeReply { armed = true; armBuffers = buffers; return reachable ? KeysProbeReply(kr: 0) : .failure(-1, "the keys driver is not running") }
+        func disarm() -> KeysProbeReply { armed = false; return reachable ? KeysProbeReply(kr: 0) : .failure(-1, "the keys driver is not running") }
+        func status() -> (reply: KeysProbeReply, status: KeysProbeStatus?) {
+            guard reachable else { return (.failure(-1, "the keys driver is not running"), nil) }
+            return (KeysProbeReply(kr: 0, bytes: bytes), KeysProbeStatus(bytes: bytes))
         }
-        func crashOnce() -> KeysProbeReply { crashed += 1; return KeysProbeReply(kr: Int32(bitPattern: 0xE000_02D5)) }
         func terminate() -> KeysProbeReply { terminated += 1; return KeysProbeReply(kr: 0) }
     }
 
-    func testTheClientRefusesBadBuffersAndNeverCrashesWithoutTheMagic() {
-        var calls: [(KeysProbeProtocol.Role, UInt32, [UInt64])] = []
-        let client = KeysProbeClient { role, sel, scalars, _, _ in calls.append((role, sel, scalars)); return KeysProbeReply(kr: 0) }
+    func testTheClientRefusesBadBuffersAndCallsTheSelectorsItsDocsName() {
+        var calls: [(UInt32, [UInt64])] = []
+        let client = KeysProbeClient { sel, scalars, _, _ in calls.append((sel, scalars)); return KeysProbeReply(kr: 0) }
         XCTAssertFalse(client.arm(buffers: 0).ok); XCTAssertFalse(client.arm(buffers: 5).ok)
-        XCTAssertTrue(calls.isEmpty, "a bad buffer count never reaches the probe")
+        XCTAssertTrue(calls.isEmpty, "a bad buffer count never reaches the driver")
         XCTAssertTrue(client.arm(buffers: 3).ok)
-        XCTAssertEqual(calls.last?.1, P.Selector.arm); XCTAssertEqual(calls.last?.2, [3])
-        _ = client.crashOnce()
-        XCTAssertEqual(calls.last?.1, P.Selector.crashOnce); XCTAssertEqual(calls.last?.2, [P.crashMagic])
+        XCTAssertEqual(calls.last?.0, P.Selector.arm); XCTAssertEqual(calls.last?.1, [3])
+        _ = client.disarm()
+        XCTAssertEqual(calls.last?.0, P.Selector.disarm)
         _ = client.terminate()
-        XCTAssertEqual(calls.suffix(2).map(\.0), [.second, .claim], "both roots are told to end")
-        XCTAssertEqual(calls.suffix(2).map(\.1), [P.Selector.terminate, P.Selector.terminate])
+        XCTAssertEqual(calls.last?.0, P.Selector.terminate)
+        XCTAssertEqual(calls.count, 3, "no other call was made")
     }
 
     func testTheClientDecodesTheStatusAndSaysWhenItCannot() throws {
         let good = KeysProbeProtocolTests.status { b, at in Self.fillInterface1(&b, at) }
-        let client = KeysProbeClient { role, sel, _, _, cap in
+        var answer = KeysProbeReply(kr: 0, bytes: good)
+        let client = KeysProbeClient { sel, _, _, cap in
             XCTAssertEqual(sel, P.Selector.status); XCTAssertEqual(cap, P.statusSize)
-            return role == .claim ? KeysProbeReply(kr: 0, bytes: good) : KeysProbeReply(kr: 0, bytes: [1, 2, 3])
+            return answer
         }
-        XCTAssertEqual(client.status(second: false).status?.pid, 4242)
-        let bad = client.status(second: true)
+        XCTAssertEqual(client.status().status?.pid, 4242)
+        answer = KeysProbeReply(kr: 0, bytes: [1, 2, 3])
+        let bad = client.status()
         XCTAssertNil(bad.status)
         XCTAssertFalse(bad.reply.ok); XCTAssertTrue(bad.reply.note?.contains("not a structure this build understands") == true)
+    }
+
+    func testTheClientFindsTheKeysRootOfTheRealDriversSecondProcess() throws {
+        let src = try String(contentsOf: ListenFixtures.repoRoot.appendingPathComponent("Sources/GDHub/Output/VirtualHID/KeysProbeClient.swift"), encoding: .utf8)
+        XCTAssertTrue(src.contains("\"IOUserServerName\": KeysProbeProtocol.keysServerName"))
+        XCTAssertTrue(src.contains("\"IOUserClass\": KeysProbeProtocol.keysRootClass"))
+        XCTAssertFalse(src.contains("crash")); XCTAssertFalse(src.contains(".second")); XCTAssertFalse(src.contains("second:"))
     }
 
     // MARK: The command line
@@ -289,26 +298,13 @@ final class KeysProbeProtocolTests: XCTestCase {
         XCTAssertEqual(parse("watch"), .run(.watch(seconds: nil, buffers: 2, arm: true, disarmAtEnd: false)))
         XCTAssertEqual(parse("watch", "--seconds", "30", "--buffers", "1", "--no-arm", "--disarm-at-end"),
                        .run(.watch(seconds: 30, buffers: 1, arm: false, disarmAtEnd: true)))
-        XCTAssertEqual(parse("crash", "--yes-crash-the-probe"), .run(.crash))
         for bad in [[], ["frobnicate"], ["arm", "--buffers", "0"], ["arm", "--buffers", "5"], ["arm", "--buffers"], ["watch", "--seconds", "x"],
-                    ["status", "--now"], ["watch", "--bogus"], ["crash"], ["crash", "--yes"], ["crash", "--yes-crash-the-probe", "--again"]] {
+                    ["status", "--now"], ["watch", "--bogus"], ["crash"], ["crash", "--yes-crash-the-probe"]] {
             guard case .usage = KeysProbeCLI.parse(arguments: ["GDHub", "--keys-probe"] + bad) else { return XCTFail("\(bad)") }
         }
     }
 
-    func testTheCrashCommandNeverCrashesWithoutItsLongFlag() {
-        let probe = FakeProbe()
-        for bad in [["crash"], ["crash", "--yes"]] {
-            if case .run = KeysProbeCLI.parse(arguments: ["GDHub", "--keys-probe"] + bad) { XCTFail("\(bad)") }
-        }
-        XCTAssertEqual(probe.crashed, 0)
-        var lines: [String] = []
-        XCTAssertEqual(KeysProbeCLI.execute(.crash, probe: probe, out: { lines.append($0) }, sleep: { _ in }), 0)
-        XCTAssertEqual(probe.crashed, 1)
-        XCTAssertTrue(lines.joined().contains("an error is expected"), lines.joined())
-    }
-
-    func testWatchArmsPollsOncePerSecondAndSaysWhenTheProbeIsGone() {
+    func testWatchArmsPollsOncePerSecondAndSaysWhenTheDriverIsGone() {
         let probe = FakeProbe()
         var lines: [String] = [], slept: [TimeInterval] = []
         let code = KeysProbeCLI.execute(.watch(seconds: 2, buffers: 3, arm: true, disarmAtEnd: true), probe: probe, out: { lines.append($0) }, sleep: { slept.append($0) })
@@ -316,7 +312,7 @@ final class KeysProbeProtocolTests: XCTestCase {
         XCTAssertEqual(slept, [1, 1], "one second between polls")
         XCTAssertEqual(lines.count, 1 + 3 + 1, "armed, three status lines (0, 1 and 2 s), disarmed")
         XCTAssertTrue(lines[0].hasPrefix("armed with 3 buffers"), lines[0])
-        XCTAssertTrue(lines[1].contains("probe pid 4242 armed"), lines[1])
+        XCTAssertTrue(lines[1].contains("keys driver pid 4242 armed"), lines[1])
         XCTAssertEqual(lines.last, "disarmed")
         XCTAssertFalse(probe.armed, "--disarm-at-end")
         XCTAssertEqual(probe.armBuffers, 3)
@@ -324,30 +320,16 @@ final class KeysProbeProtocolTests: XCTestCase {
         let gone = FakeProbe(); gone.reachable = false
         lines = []
         XCTAssertEqual(KeysProbeCLI.execute(.watch(seconds: nil, buffers: 2, arm: true, disarmAtEnd: false), probe: gone, out: { lines.append($0) }, sleep: { _ in }), 1)
-        XCTAssertTrue(lines.joined().contains("the keys probe is not running"), lines.joined())
+        XCTAssertTrue(lines.joined().contains("the keys driver is not running"), lines.joined())
     }
 
-    func testStatusPrintsTheSecondRootsProcessAgainstTheClaimRoots() {
+    func testStatusPrintsTheKeysProcessAndHowToSeeItIsAProcessOfItsOwn() {
         let probe = FakeProbe()
         var lines: [String] = []
         XCTAssertEqual(KeysProbeCLI.execute(.status, probe: probe, out: { lines.append($0) }, sleep: { _ in }), 0)
-        XCTAssertTrue(lines.contains { $0.contains("second root: pid 777") && $0.contains("a process of its own") }, lines.joined(separator: "\n"))
-        probe.secondBytes = KeysProbeProtocolTests.status(pid: 4242, role: 2)
+        XCTAssertTrue(lines.contains { $0.contains("keys process: pid 4242") && $0.contains("com.interlinked.gdhub.VirtualHID.keys") }, lines.joined(separator: "\n"))
         lines = []
-        _ = KeysProbeCLI.execute(.status, probe: probe, out: { lines.append($0) }, sleep: { _ in })
-        XCTAssertTrue(lines.contains { $0.contains("the SAME process as the claim root") })
-    }
-
-    func testTheRequesterParsesItsOwnFlagOnly() {
-        typealias R = KeysProbeExtensionRequester
-        XCTAssertEqual(R.parse(arguments: ["GDHub"]), .notRequested)
-        XCTAssertEqual(R.parse(arguments: ["GDHub", "--dev-probe-dext", "activate"]), .notRequested, "the T0 flag is not this one")
-        XCTAssertEqual(R.parse(arguments: ["GDHub", "--dev-keys-probe-dext", "activate"]), .run(.activate))
-        XCTAssertEqual(R.parse(arguments: ["GDHub", "--dev-keys-probe-dext", "deactivate"]), .run(.deactivate))
-        for args in [["GDHub", "--dev-keys-probe-dext"], ["GDHub", "--dev-keys-probe-dext", "install"], ["GDHub", "--dev-keys-probe-dext", "--engine"]] {
-            guard case .usage = R.parse(arguments: args) else { return XCTFail("\(args)") }
-        }
-        XCTAssertEqual(R.extensionID, "com.interlinked.gdhub.KeysProbe")
-        XCTAssertNotEqual(R.extensionID, "com.interlinked.gdhub.VirtualHID", "the real driver is never named by the probe's requester")
+        XCTAssertEqual(KeysProbeCLI.execute(.terminate, probe: probe, out: { lines.append($0) }, sleep: { _ in }), 0)
+        XCTAssertEqual(probe.terminated, 1)
     }
 }

@@ -208,10 +208,10 @@ final class DevSession: ObservableObject {
     /// The run switched keys off on a receiver (`keyMute`: the controller's id) and has not put them back (`keyMuteEnd`, Back past the step, Stop, the run's end,
     /// the app closing). Not a controller operation: a Mac setting, cleared by the engine as well when the connection ends.
     private var keyMuteDevice: String?
-    /// K1 (docs/plans/omega-keys-driver-plan.md, deleted after K1): the run armed the throwaway keys probe (`keysProbeArm`) and has not disarmed it. Armed
+    /// K1b (docs/plans/omega-keys-driver-plan.md): the run armed the receiver-keys driver (`keysProbeArm`) and has not disarmed it. Armed
     /// only changes what the NEXT link of the receiver does, and the run puts it back (disarms) at its end, on Stop and when the app closes.
     private var keysProbeArmed = false
-    /// What the template's `keysProbe…` ops talk to: the real probe client, or a fake in tests.
+    /// What the template's `keysProbe…` ops talk to: the real keys-driver client, or a fake in tests.
     var keysProbeRunner = DevKeysProbeRunner()
     /// Where templates are read from and reports go; nil = the support folder (tests pass their own).
     private let templateFolder: URL?
@@ -1004,12 +1004,12 @@ final class DevSession: ObservableObject {
                 if self?.opsCutOff ?? true { break }
                 let record: DevControllerOpRecord
                 if spec.isKeysProbeOp, let runner = self?.keysProbeRunner {
-                    // K1: the app asks the probe itself (no engine, no lease). Armed is remembered, so the run can put it back.
+                    // K1b: the app asks the keys driver itself (no engine, no lease). Armed is remembered, so the run can put it back.
                     let tMs = Int((LatencyMeter.nowNs() &- startNs) / 1_000_000)
                     record = await runner.perform(spec, tMs: tMs)
                     if record.status == ControllerOpStatus.ok {
                         if spec.op == "keysProbeArm" { self?.keysProbeArmed = true }
-                        else if ["keysProbeDisarm", "keysProbeCrash", "keysProbeTerminate"].contains(spec.op) { self?.keysProbeArmed = false }
+                        else if ["keysProbeDisarm", "keysProbeTerminate"].contains(spec.op) { self?.keysProbeArmed = false }
                     }
                 } else if spec.isEngineOp {
                     let tMs = Int((LatencyMeter.nowNs() &- startNs) / 1_000_000)
@@ -1080,7 +1080,7 @@ final class DevSession: ObservableObject {
         engineOps?.keyMuteProbe(device: device, controls: []) { _, _ in }
     }
 
-    /// The run is over (or the mode is closed): an armed keys probe is disarmed, so it no longer claims the receiver at the next link. Best effort, and
+    /// The run is over (or the mode is closed): an armed keys driver is disarmed, so it no longer claims the receiver at the next link. Best effort, and
     /// off the main thread unless the app is quitting (`wait`).
     private func endKeysProbeIfArmed(wait: Bool = false) {
         guard keysProbeArmed else { return }

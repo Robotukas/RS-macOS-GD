@@ -1,0 +1,15 @@
+#ifndef GDHubKeysRoot_h
+#define GDHubKeysRoot_h
+#include <Availability.h>
+#include <DriverKit/IOService.iig>
+class IOUserClient;
+// The keys root (K1b of docs/plans/omega-keys-driver-plan.md). Matches IOUserResources under its own IOMatchCategory and the server name
+// `<bundle id>.keys`, so it runs from boot in a driver process of its own (apart from the virtual pad's) and the engine can arm the keys driver before
+// the controller links. The two USB interface services of GDHubReceiverKeys share its process. It hands out the keys user client.
+class GDHubKeysRoot : public IOService {
+public:
+    virtual kern_return_t Start(IOService * provider) override;      // Start(SUPERDISPATCH) then RegisterService()
+    virtual kern_return_t Stop(IOService * provider) override;
+    virtual kern_return_t NewUserClient(uint32_t type, IOUserClient ** userClient) override;
+};
+#endif
