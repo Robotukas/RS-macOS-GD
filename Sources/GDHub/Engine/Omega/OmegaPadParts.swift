@@ -57,7 +57,7 @@ final class OmegaPadParts: @unchecked Sendable {
         self.description = description
         self.queue = queue
         self.mapping = mapping
-        let pad = OmegaPad(id: description.id, displayName: description.displayName, queue: queue, arbiter: arbiter)
+        let pad = OmegaPad(id: description.id, displayName: description.displayName, queue: queue, arbiter: arbiter, keyScheduler: scheduler)
         self.pad = pad
         let reader = XInputInterfaceReader(queue: queue, backend: backend, scheduler: scheduler, match: read.xinputInterface,
                                            vendorId: identity.vendorId, productId: identity.productId, packetBytes: read.xinputPacketBytes)

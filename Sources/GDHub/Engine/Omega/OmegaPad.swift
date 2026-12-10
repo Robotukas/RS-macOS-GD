@@ -30,6 +30,10 @@ import os
 ///   it reads. While a TrackPad Shifter is held (the last pressed decides) the fingers press that shifter's zones instead of the trackpad or the PlayStation
 ///   touchpad: the pointer does not move, nothing taps or scrolls, the pad gets no finger; the halves' click keeps its pick. A zone's pad output is a bit in
 ///   the frame (`GamepadFrame.zonePad`), its key, mouse button or wheel step goes to the poster. Orthogonal to the Button Shifter layers (the router's).
+/// - **Key debounce** (docs/plans/omega-plan.md, O7l): the receiver's key list sends presses of a few ms and release/press pairs 2 ms apart that never
+///   happened on the button. What reaches the pad's key state is `OmegaKeyDebounce`'s effective state of each element (a G-key bit, a keyboard-page usage):
+///   down once the raw press held 10 ms, up once the raw release held 30 ms. The mirror, Learn and `onGKeysHeldChange` keep the raw reports. A pad
+///   built without a key scheduler (a test's) passes the reports through as they come.
 /// - The G-key bits are cleared when presence leaves active, when the keyboard interface goes away, when this device stops driving, and
 ///   on wake; only a fresh key-list report sets them again.
 /// - A frame reaches the pad (`deliver`) only while the arbiter says this device drives; a controller that does not drive fires no key,
@@ -122,6 +126,8 @@ final class OmegaPad: @unchecked Sendable {
     /// The input mirror's hook: nil unless a client is subscribed (set and cleared on the queue by `InputMirror.onActiveChanged`).
     var mirrorSink: ((GamepadFrame, UInt64) -> Void)?
     private let clock: () -> UInt64
+    /// The key-list debounce (O7l); nil: reports go to the pad's key state as they come.
+    private let debounce: OmegaKeyDebounce?
 
     // Counts (queue-confined; the engine's meter line).
     private(set) var packets: UInt64 = 0
@@ -132,7 +138,7 @@ final class OmegaPad: @unchecked Sendable {
     private(set) var droppedTouchChanges: UInt64 = 0
 
     init(id: String, displayName: String, queue: DispatchQueue?, arbiter: PadArbiter,
-         clock: @escaping () -> UInt64 = LatencyMeter.nowNs) {
+         clock: @escaping () -> UInt64 = LatencyMeter.nowNs, keyScheduler: SinkScheduler? = nil) {
         self.id = id
         self.displayName = displayName
         self.queue = queue
@@ -140,7 +146,10 @@ final class OmegaPad: @unchecked Sendable {
         gate = arbiter.gate(for: id)
         self.clock = clock
         presence = XInputPresence(queue: queue, clock: clock)
+        debounce = keyScheduler.map { OmegaKeyDebounce(scheduler: $0, clock: clock) }
         presence.onChange = { [unowned self] status in self.presenceChanged(status) }
+        debounce?.onEffective = { [unowned self] reportID, bits, usages in self.effectiveKeys(reportID: reportID, report: KeyReport(bits: bits, usages: usages)) }
+        debounce?.notice = { [unowned self] text in Self.log.notice("\(self.displayName, privacy: .public): \(text, privacy: .public)") }
     }
 
     // MARK: The merged frame
@@ -404,6 +413,17 @@ final class OmegaPad: @unchecked Sendable {
         let report = KeyReport(bits: bits, usages: usages)
         observe(reportID: reportID, report: report)
         guard xinputOpen, keyboardOpen, presence.status == .active else { droppedKeyChanges &+= 1; return }
+        if let debounce { debounce.report(id: reportID, bits: bits, usages: usages) } else { deliverKeys(reportID: reportID, report: report) }
+    }
+
+    /// What the debounce says is down now in one report (O7l): today's path from here, the gate included (it may have closed since the raw report).
+    private func effectiveKeys(reportID: Int, report: KeyReport) {
+        guard xinputOpen, keyboardOpen, presence.status == .active else { droppedKeyChanges &+= 1; return }
+        deliverKeys(reportID: reportID, report: report)
+    }
+
+    /// The report into the pad's key state: activity, the arbiter's gate, the key word, the frame.
+    private func deliverKeys(reportID: Int, report: KeyReport) {
         var candidate = reportKeys
         candidate[reportID] = report
         let word = merged(candidate)
@@ -503,6 +523,7 @@ final class OmegaPad: @unchecked Sendable {
         zones?.reset()                                              // a TrackPad Shifter's zones let go with the keys
         sentZonePad = 0
         reportKeys = [:]
+        debounce?.reset()                                           // nothing pending fires later
         keyWord = 0
         clickWord = 0                                               // the pad's click and fingers let go with the keys
         heldTouch = .none
@@ -513,5 +534,5 @@ final class OmegaPad: @unchecked Sendable {
     /// What the status file says of this device.
     var layoutKnown: Bool { xinputLayoutKnown && keyboardLayoutKnown }
 
-    func shutdown() { presence.shutdown() }
+    func shutdown() { presence.shutdown(); debounce?.shutdown() }
 }
