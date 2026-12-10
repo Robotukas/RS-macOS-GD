@@ -151,6 +151,11 @@ struct EngineDeviceStatus: Codable, Equatable, Sendable {
     /// own read of it gets nothing (its Input monitor then shows the engine's mirror). false: shared (the key silence is the way its keys are held back); nil:
     /// not open, or an older engine.
     var keysExclusive: Bool?
+    /// The engine wants this controller's Xbox-protocol (game pad) interface (docs/plans/omega-plan.md, O7o): its reader runs, the receiver showed the
+    /// interface, and no Developer listening row has leased it. True while the engine's own open is still being refused or retried: the app's Input
+    /// monitor then does not open that interface itself (it reads the engine's input mirror), so nothing of the app's is ever in the engine's way. nil: an
+    /// older engine, or it does not read this controller.
+    var padWanted: Bool?
 }
 
 /// What the engine publishes about the controller's connection: `state/engine-controller-status.json`, next to the tap

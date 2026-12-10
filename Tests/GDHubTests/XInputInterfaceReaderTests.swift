@@ -33,6 +33,9 @@ final class XInputInterfaceReaderTests: XCTestCase {
         var refusals = 0
         var opens: [UInt64] = []
         var opened: [FakeOpened] = []
+        /// Who `exclusiveHolder` names (the registry's `UsbExclusiveOwner`); nil: nobody / not told.
+        var holder: String?
+        func exclusiveHolder(ofInterface id: UInt64) -> String? { holder }
         var endpoints = [DevUSBEndpoint(address: 0x84, attributes: 3, maxPacketSize: 32), DevUSBEndpoint(address: 0x03, attributes: 3, maxPacketSize: 32)]
         func start(vendorId: Int, productId: Int) { started = (vendorId, productId) }
         func stop() { stops += 1 }
@@ -54,14 +57,18 @@ final class XInputInterfaceReaderTests: XCTestCase {
     private var backend = FakeBackend()
     private var frames: [(GamepadFrame, UInt64)] = []
     private var openChanges: [Bool] = []
+    private var refusedLines: [String] = []
+    private var wantedChanges: [Bool] = []
 
-    override func setUp() { env = ManualScheduler(); backend = FakeBackend(); frames = []; openChanges = [] }
+    override func setUp() { env = ManualScheduler(); backend = FakeBackend(); frames = []; openChanges = []; refusedLines = []; wantedChanges = [] }
 
     private func make() -> XInputInterfaceReader {
         let r = XInputInterfaceReader(queue: queue, backend: backend, scheduler: env, match: DevUSBInterfaceMatch(interfaceClass: 255, subClass: 93, interfaceProtocol: 1),
                                       vendorId: 0x1b1c, productId: 0x3a2a, packetBytes: 32)
         r.onFrame = { [unowned self] f, t in frames.append((f, t)) }
         r.onOpenChanged = { [unowned self] in openChanges.append($0) }
+        r.onRefusedLine = { [unowned self] in refusedLines.append($0) }
+        r.onWantedChanged = { [unowned self] in wantedChanges.append($0) }
         return r
     }
 
@@ -195,28 +202,137 @@ final class XInputInterfaceReaderTests: XCTestCase {
 
     // MARK: A refused open
 
-    func testARefusedOpenIsRetriedWithBackoffAndLoggedOnce() {
+    /// O7o: a refused open (another program holds the interface) is tried again at a fixed 1.5 s, not on the ladder of a read that ended.
+    func testARefusedOpenIsRetriedEveryOneAndAHalfSecondsAndLoggedOnce() {
         backend.refusals = 3
         let r = started()
         on { backend.arrive() }
         XCTAssertFalse(r.isOpen); XCTAssertEqual(r.counters.refusedOpens, 1)
-        env.advance(by: 500_000_000 as UInt64); XCTAssertEqual(r.counters.refusedOpens, 2)
-        env.advance(by: 999_000_000 as UInt64); XCTAssertEqual(r.counters.refusedOpens, 2)
-        env.advance(by: 2_000_000 as UInt64); XCTAssertEqual(r.counters.refusedOpens, 3)
-        env.advance(by: 1_999_000_000 as UInt64); XCTAssertEqual(r.counters.refusedOpens, 3, "2 s after the second wait")
-        env.advance(by: 2_000_000 as UInt64)
+        env.advance(by: 1_499_000_000 as UInt64); XCTAssertEqual(r.counters.refusedOpens, 1)
+        env.advance(by: 2_000_000 as UInt64); XCTAssertEqual(r.counters.refusedOpens, 2)                  // 1.501 s
+        env.advance(by: 1_497_000_000 as UInt64); XCTAssertEqual(r.counters.refusedOpens, 2)              // 2.998 s
+        env.advance(by: 4_000_000 as UInt64); XCTAssertEqual(r.counters.refusedOpens, 3)                  // 3.002 s
+        env.advance(by: 1_497_000_000 as UInt64); XCTAssertFalse(r.isOpen)                                // 4.499 s
+        env.advance(by: 4_000_000 as UInt64)
         XCTAssertTrue(r.isOpen, "the fourth try succeeded")
         XCTAssertEqual(backend.opens, [50, 50, 50, 50])
+        XCTAssertEqual(refusedLines.count, 1, "three refusals, one line")
+        XCTAssertEqual(env.activeTimers, 0, "once it reads, nothing is scheduled")
     }
 
-    func testAnOpenThatIsNeverGrantedKeepsTryingEveryFiveSeconds() {
-        backend.refusals = 1000
+    /// The incident of 2026-12-10: the app's monitor held the interface for twelve minutes. The reader never gives up: it was still trying, every
+    /// 1.5 s, an hour later, and it has the pad within one interval of the holder letting go.
+    func testARefusedOpenIsRetriedForAsLongAsTheInterfaceIsThereAndSucceedsWhenTheHolderLetsGo() {
+        backend.refusals = 100_000
+        backend.holder = "GDHub"
         let r = started()
         on { backend.arrive() }
-        env.advance(by: 100_000_000_000 as UInt64)
+        env.advance(by: 3_600_000_000_000 as UInt64)
         XCTAssertFalse(r.isOpen)
-        XCTAssertLessThan(backend.opens.count, 30); XCTAssertGreaterThan(backend.opens.count, 15)
+        XCTAssertEqual(backend.opens.count, 1 + 2400, "an hour at 1.5 s, and still going")
         XCTAssertEqual(openChanges, [])
+        backend.refusals = 0                                                   // the holder let go
+        env.advance(by: 1_500_000_000 as UInt64)
+        XCTAssertTrue(r.isOpen); XCTAssertEqual(openChanges, [true])
+        env.advance(by: 60_000_000_000 as UInt64)
+        XCTAssertEqual(backend.opened.count, 1, "an interface that reads is left alone")
+    }
+
+    func testTheLogHasTheFirstRefusalThenOneALineMinuteWithTheCountAndTheHolder() {
+        backend.refusals = 100_000
+        backend.holder = "GDHub"
+        let r = started()
+        on { backend.arrive() }
+        XCTAssertEqual(refusedLines.count, 1)
+        XCTAssertTrue(refusedLines[0].contains("open refused") && refusedLines[0].contains("exclusive owner: GDHub") && refusedLines[0].contains("trying again"), refusedLines[0])
+        env.advance(by: 58_000_000_000 as UInt64)                              // 38 retries: tries 2...39
+        XCTAssertEqual(refusedLines.count, 1, "nothing until the minute")
+        env.advance(by: 3_000_000_000 as UInt64)                               // the 40th try
+        XCTAssertEqual(refusedLines.count, 2)
+        XCTAssertEqual(refusedLines[1], "xinput: interface \(DevUSBInterfaceSelect.words(DevUSBInterfaceClass(number: 5, interfaceClass: 255, subClass: 93, interfaceProtocol: 1))) still held by GDHub (40 tries); retrying")
+        env.advance(by: 600_000_000_000 as UInt64)                             // ten more minutes
+        XCTAssertEqual(refusedLines.count, 2 + 10, "one a minute")
+        XCTAssertTrue(refusedLines.last!.contains("(440 tries)"), refusedLines.last!)
+        XCTAssertEqual(r.counters.refusedOpens, 441)
+    }
+
+    func testWithNoHolderToNameTheLineSaysAnotherProgramAndAReadingInterfaceStartsANewStreak() {
+        backend.refusals = 40
+        let r = started()
+        on { backend.arrive() }
+        env.advance(by: 70_000_000_000 as UInt64)
+        XCTAssertTrue(r.isOpen)
+        XCTAssertEqual(refusedLines.count, 2); XCTAssertTrue(refusedLines[1].contains("still held by another program (40 tries)"), refusedLines[1])
+        on { backend.opened.last!.send(packet()) }                             // it read: the trouble was over
+        on { backend.opened.last!.onEvent(.terminated); backend.refusals = 5; backend.arrive(5, id: 51, device: 2) }
+        XCTAssertEqual(refusedLines.count, 3, "the first refusal of the next streak is told again")
+    }
+
+    func testTheRetryStopsWhenTheDeviceGoesTheEngineStopsOrANewServiceComes() {
+        backend.refusals = 100_000
+        let r = started()
+        on { backend.arrive(5, id: 50, device: 1) }
+        env.advance(by: 4_600_000_000 as UInt64)
+        XCTAssertEqual(backend.opens.count, 4)
+        on { backend.onDeviceLeft?(1) }                                        // the receiver left
+        XCTAssertEqual(env.activeTimers, 0)
+        env.advance(by: 30_000_000_000 as UInt64)
+        XCTAssertEqual(backend.opens.count, 4, "device gone: no more tries")
+        on { backend.arrive(5, id: 51, device: 2) }                            // it came back as a new service (a new epoch of the registry)
+        XCTAssertEqual(backend.opens.suffix(1), [51]); env.advance(by: 1_500_000_000 as UInt64)
+        XCTAssertEqual(backend.opens.suffix(2), [51, 51], "the new service is the one tried")
+        let n = backend.opens.count
+        on { r.stop() }
+        XCTAssertEqual(env.activeTimers, 0)
+        env.advance(by: 30_000_000_000 as UInt64)
+        XCTAssertEqual(backend.opens.count, n, "stopped: no more tries")
+    }
+
+    func testARefusedInterfaceIsLeftAloneWhileARowHasItAndTriedAgainWhenTheRowIsOver() {
+        backend.refusals = 100_000
+        let r = started()
+        on { backend.arrive() }
+        env.advance(by: 3_100_000_000 as UInt64)
+        let before = backend.opens.count
+        on { r.lease {} }
+        XCTAssertEqual(env.activeTimers, 0, "yielded: no retry")
+        env.advance(by: 30_000_000_000 as UInt64)
+        XCTAssertEqual(backend.opens.count, before, "not while a row has it")
+        backend.refusals = 0
+        on { r.takeBack() }
+        XCTAssertEqual(backend.opens.count, before, "under the retry rule, not at once")
+        env.advance(by: 510_000_000 as UInt64)
+        XCTAssertTrue(r.isOpen)
+    }
+
+    func testTheEngineWantsTheInterfaceWhileItIsKnownEvenWhenTheOpenIsRefused() {
+        backend.refusals = 100_000
+        let r = started()
+        XCTAssertFalse(r.wantsInterface, "nothing seen yet")
+        on { backend.arrive(0, id: 10, cls: 255, sub: 0, proto: 0) }
+        XCTAssertFalse(r.wantsInterface, "not the interface")
+        on { backend.arrive() }
+        XCTAssertTrue(r.wantsInterface); XCTAssertFalse(r.isOpen)
+        env.advance(by: 10_000_000_000 as UInt64)
+        XCTAssertTrue(r.wantsInterface, "refused again and again: it still wants it")
+        XCTAssertEqual(wantedChanges, [true])
+        on { r.lease {} }
+        XCTAssertFalse(r.wantsInterface); XCTAssertEqual(wantedChanges, [true, false], "yielded to a listening row")
+        on { r.takeBack() }
+        XCTAssertTrue(r.wantsInterface); XCTAssertEqual(wantedChanges, [true, false, true])
+        on { backend.onDeviceLeft?(1) }
+        XCTAssertFalse(r.wantsInterface); XCTAssertEqual(wantedChanges, [true, false, true, false])
+        on { backend.arrive() }
+        on { r.stop() }
+        XCTAssertFalse(r.wantsInterface); XCTAssertEqual(wantedChanges, [true, false, true, false, true, false])
+    }
+
+    func testAnUnknownLayoutIsNotWanted() {
+        backend.endpoints = [DevUSBEndpoint(address: 0x84, attributes: 3, maxPacketSize: 64)]
+        let r = started()
+        on { backend.arrive() }
+        XCTAssertFalse(r.wantsInterface, "the engine gives it back and does not decode it: the monitor may read it")
+        XCTAssertEqual(wantedChanges, [true, false])
     }
 
     // MARK: The lease

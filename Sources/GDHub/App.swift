@@ -335,6 +335,8 @@ final class AppModel: ObservableObject {
             for m in mappings { m.model.receive(engine: devices.first { $0.id == m.id }) }
             // O7m: whether the engine holds a controller's keyboard interface exclusively decides where its input monitor reads the keys from.
             for d in listedDevices { d.receive(engineKeysExclusive: devices.first { $0.id == d.id }?.keysExclusive) }
+            // O7o: whether the engine wants a controller's game pad interface decides whether its input monitor may open that interface itself.
+            for d in listedDevices { d.receive(enginePadWanted: devices.first { $0.id == d.id }?.padWanted) }
         }
         controllerFeed = feed
         let watcher = EngineControllerStatusWatcher { report in

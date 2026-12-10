@@ -403,6 +403,7 @@ final class EngineService: @unchecked Sendable {
         }
         omega?.pad.onStatusChange = { [weak self] in self?.refreshDeviceStatus() }
         omega?.pad.onExclusiveChange = { [weak self] on in self?.omegaKeysExclusiveChanged(on) }
+        omega?.reader.onWantedChanged = { [weak self] _ in self?.refreshDeviceStatus() }       // O7o: the app's Input monitor follows it
         // The key silence follows the readers (armed while both are open and receiving) and the G-keys held (never a change mid-press).
         if let keyMute = omegaKeyMute {
             omega?.pad.onArmedChange = { [keyMute] armed in keyMute.setArmed(armed) }
@@ -628,7 +629,7 @@ final class EngineService: @unchecked Sendable {
             list.append(EngineDeviceStatus(id: omega.pad.id, status: omega.pad.presence.status.rawValue,
                                            driving: arbiter.drives(omega.pad.id), layoutKnown: omega.pad.layoutKnown,
                                            profile: omegaProfiles?.activeProfile, frontApp: frontAppReadout.get(),
-                                           keysExclusive: omega.pad.keysExclusive))
+                                           keysExclusive: omega.pad.keysExclusive, padWanted: omega.reader.wantsInterface))
         }
         let changed = deviceStatus.update { current -> Bool in
             guard current != list else { return false }

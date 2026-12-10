@@ -9,7 +9,9 @@ import Combine
 //
 // One monitor per listed device (owned by `ListedDevice`), shared by the page's panel and the own window, so an interface is never opened
 // twice. The monitor reads when (the page shows it, or its own window is open), the device's Developer mode is off (a Developer run must
-// find the interface free), and the receiver is there. It writes no file and sends nothing to the controller or the receiver; the taps
+// find the interface free), and the receiver is there. An interface has one holder (O7o): while the engine reads the controller's Xbox-protocol
+// (game pad) interface (its status says `padWanted`, and its link is up) the monitor does not open that interface at all and shows the pad from the
+// engine's input mirror; it opens it itself only when the engine is not reading it. It writes no file and sends nothing to the controller or the receiver; the taps
 // only listen.
 
 /// What the drawing reads of the monitor: the controls to light. A separate small object, so the drawing is redrawn only when the lighting
@@ -71,12 +73,19 @@ final class DevInputMonitor: ObservableObject {
     /// The engine holds the controller's keyboard interface exclusively (docs/plans/omega-plan.md, O7m; its status says so): the monitor's own read of that
     /// interface gets nothing, so its key lines come from the engine's input mirror (`receive(engineInput:)`) with a note that says so.
     @Published private(set) var engineHoldsKeys = false
+    /// The engine reads the controller's Xbox-protocol (game pad) interface (docs/plans/omega-plan.md, O7o; `EngineDeviceStatus.padWanted`, with the engine's
+    /// link up): the monitor does NOT open that interface (an interface has one holder, and the monitor's open once kept the engine from its pad for twelve
+    /// minutes), so its pad lines come from the engine's input mirror, with a note that says so. Not the case (no engine, a stopped one, a link that went
+    /// down, a row that leased the interface): the monitor opens it itself, as it did before O7o.
+    @Published private(set) var engineReadsPad = false
     /// Told when the monitor starts or stops needing the engine's mirror (`wantsEngineInput`): the page's subscription follows.
     var onEngineInputWantedChange: (() -> Void)?
 
     private var core: DevInputMonitorCore
     private var rawTap: DevRawTapping?
     private var usbTap: DevUSBInterfaceTapping?
+    /// The interfaces the USB tap has attached to the core now (a tap that is stopped while the monitor goes on leaves none of them behind).
+    private var usbSources: Set<Int> = []
     private var audio: DevAudioWatching?
     private var timer: Timer?
     private var dirty = false
@@ -173,8 +182,8 @@ final class DevInputMonitor: ObservableObject {
 
     // MARK: The engine's keys (O7m)
 
-    /// The monitor reads the engine's mirror of the keys now (it is running and the engine holds the interface).
-    var wantsEngineInput: Bool { isRunning && engineHoldsKeys }
+    /// The monitor reads the engine's mirror now (it is running and the engine holds the keyboard interface, or reads the game pad's: O7o).
+    var wantsEngineInput: Bool { isRunning && (engineHoldsKeys || engineReadsPad) }
 
     /// The engine's status says whether it holds the keyboard interface exclusively (`EngineDeviceStatus.keysExclusive`).
     func setEngineHoldsKeys(_ on: Bool) {
@@ -186,9 +195,24 @@ final class DevInputMonitor: ObservableObject {
         if wanted != wantsEngineInput { onEngineInputWantedChange?() }
     }
 
-    /// The engine's mirror of this controller's input (`EngineEvent.inputChanges`): the keys and the touchpad while the engine holds their interface.
+    /// The engine reads (true) or does not read (false) this controller's game pad interface (O7o). Going to true while the monitor runs closes its own
+    /// USB tap FIRST (that gives the interface back, and the engine's retry takes it), and only then switches to the mirror; going to false while it
+    /// runs opens its own tap again. Nothing changes while it is stopped: the next start decides.
+    func setEngineReadsPad(_ on: Bool) {
+        guard on != engineReadsPad else { return }
+        let wanted = wantsEngineInput
+        if isRunning, on { stopUSBTap() }
+        engineReadsPad = on
+        core.setEnginePad(on)
+        if isRunning, !on, !profile.usbInterfaces.isEmpty { startUSBTap() }
+        dirty = true
+        if wanted != wantsEngineInput { onEngineInputWantedChange?() }
+    }
+
+    /// The engine's mirror of this controller's input (`EngineEvent.inputChanges`): the keys and the touchpad while the engine holds their interface, the
+    /// game pad while the engine reads its interface (O7o).
     func receive(engineInput entries: [EngineInputEntry]) {
-        guard isRunning, engineHoldsKeys else { return }
+        guard isRunning, engineHoldsKeys || engineReadsPad else { return }
         core.engineInput(entries)
         dirty = true
     }
@@ -260,6 +284,7 @@ final class DevInputMonitor: ObservableObject {
         core = DevInputMonitorCore(profile: profile)
         core.setPaused(isPaused)
         core.setEngineKeys(engineHoldsKeys)
+        core.setEnginePad(engineReadsPad)
         wall = (factories.nowNs(), factories.recording.now())
         core.onLine = { [weak self] line in self?.recordLine(line) }
         let match = profile.match
@@ -267,13 +292,7 @@ final class DevInputMonitor: ObservableObject {
         raw.onInterface = { [weak self] change, t in self?.noteInterface(change, t: t); self?.dirty = true }
         raw.onReport = { [weak self] src, id, bytes, t in self?.core.report(src: src, id: id, bytes: bytes, tNs: t); self?.dirty = true }
         rawTap = raw
-        if !profile.usbInterfaces.isEmpty {
-            let usb = factories.usbTap(match, DevUSBInterfaceTap.firstSource)
-            usb.onInterface = { [weak self] change, t in self?.noteInterface(change, t: t); self?.dirty = true }
-            usb.onReport = { [weak self] src, id, bytes, t in self?.core.report(src: src, id: id, bytes: bytes, tNs: t); self?.dirty = true }
-            usb.onNote = { [weak self] text, _ in self?.core.note(text); self?.dirty = true }
-            usbTap = usb
-        }
+        if !profile.usbInterfaces.isEmpty, !engineReadsPad { makeUSBTap() }       // O7o: never while the engine reads that interface
         let sound = factories.audio()
         sound.onDevices = { [weak self] blocks, _ in self?.core.audio(devices: blocks); self?.dirty = true }
         sound.onChange = { [weak self] event, t in self?.core.audio(change: event, tNs: t); self?.dirty = true }
@@ -285,12 +304,46 @@ final class DevInputMonitor: ObservableObject {
             MainActor.assumeIsolated { self?.tick() }
         }
         flush()
-        if engineHoldsKeys { onEngineInputWantedChange?() }
+        if engineHoldsKeys || engineReadsPad { onEngineInputWantedChange?() }
+    }
+
+    /// The USB-interface tap (the Xbox-protocol interface), made and wired, not yet started.
+    private func makeUSBTap() {
+        let usb = factories.usbTap(profile.match, DevUSBInterfaceTap.firstSource)
+        usb.onInterface = { [weak self] change, t in
+            guard let self else { return }
+            switch change {
+            case .attached(let info): self.usbSources.insert(info.src)
+            case .detached(let src): self.usbSources.remove(src)
+            }
+            self.noteInterface(change, t: t); self.dirty = true
+        }
+        usb.onReport = { [weak self] src, id, bytes, t in self?.core.report(src: src, id: id, bytes: bytes, tNs: t); self?.dirty = true }
+        usb.onNote = { [weak self] text, _ in self?.core.note(text); self?.dirty = true }
+        usbTap = usb
+    }
+
+    private func startUSBTap() {
+        guard usbTap == nil else { return }
+        makeUSBTap()
+        usbTap?.start()
+    }
+
+    /// Closes the USB-interface tap while the monitor goes on (the engine reads the game pad's interface now): the interface is given back before this
+    /// returns, and what the tap had attached to the core is taken away with it (no held chip or source of the pad stays behind).
+    private func stopUSBTap() {
+        guard let usb = usbTap else { return }
+        usb.stop()
+        usb.onInterface = nil; usb.onReport = nil; usb.onNote = nil
+        usbTap = nil
+        let t = factories.nowNs()
+        for src in usbSources.sorted() { core.interface(.detached(src: src), tNs: t) }
+        usbSources = []
     }
 
     private func stopReading() {
         guard isRunning else { return }
-        let wasWantingEngineInput = engineHoldsKeys
+        let wasWantingEngineInput = engineHoldsKeys || engineReadsPad
         isRunning = false
         timer?.invalidate()
         timer = nil
@@ -299,6 +352,7 @@ final class DevInputMonitor: ObservableObject {
         if let sound = audio { sound.stop(); sound.onDevices = nil; sound.onChange = nil }
         rawTap = nil
         usbTap = nil
+        usbSources = []
         audio = nil
         dirty = false
         var empty = DevInputMonitorSnapshot.empty

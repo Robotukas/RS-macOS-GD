@@ -89,7 +89,7 @@ final class ListedDevice: ObservableObject, Identifiable {
     /// engine can read (the Omega's) is lit from here, without Developer mode, as the Envision's page is lit from the frames the app reads itself.
     let pressLights = ListedPressLights()
     /// How the page asks the engine for it (engine mode only; nil elsewhere: nothing is asked, nothing lights).
-    var inputMirror: InputMirrorSubscribing? { didSet { reconcileMirror() } }
+    var inputMirror: InputMirrorSubscribing? { didSet { applyEnginePad(); reconcileMirror() } }
     private var pageShown = false
     /// The profile in force has a TrackPad Shifter whose zones are shown on the Mac's screen while it is held (docs/plans/omega-plan.md, O7f): the app asks
     /// the engine for the controller's input even while the page is not shown, so that the strip works with the window closed.
@@ -100,6 +100,8 @@ final class ListedDevice: ObservableObject, Identifiable {
     private var stripSub: AnyCancellable?
     private var learnedSub: AnyCancellable?
     private var engineLinkUp = false
+    /// The engine says it wants this controller's game pad interface (`EngineDeviceStatus.padWanted`; O7o).
+    private var enginePadWanted = false
     private var mirrorWanted = false
     /// A subscription's answer that comes after the page has gone, or the link has, is not the current one's.
     private var mirrorGeneration = 0
@@ -231,6 +233,7 @@ final class ListedDevice: ObservableObject, Identifiable {
     func setEngineLink(up: Bool) {
         guard up != engineLinkUp else { return }
         engineLinkUp = up
+        applyEnginePad()
         reconcileMirror()
     }
 
@@ -249,6 +252,19 @@ final class ListedDevice: ObservableObject, Identifiable {
     /// nothing, no engine or an older one). The input monitor then reads the keys from the engine's mirror (docs/plans/omega-plan.md, O7m).
     func receive(engineKeysExclusive exclusive: Bool?) {
         inputMonitor?.setEngineHoldsKeys(exclusive == true)
+    }
+
+    /// The engine's status says it wants this controller's game pad (Xbox-protocol) interface (`EngineDeviceStatus.padWanted`; nil: it says nothing, no
+    /// engine or an older one). The input monitor then does not open that interface and reads the pad from the engine's mirror (docs/plans/omega-plan.md, O7o).
+    func receive(enginePadWanted wanted: Bool?) {
+        enginePadWanted = wanted == true
+        applyEnginePad()
+    }
+
+    /// The monitor leaves the game pad interface to the engine only while the engine can be heard: its status says it wants it, the link is up (a
+    /// stopped or crashed engine takes the status's age to go stale; the link does not), and a mirror to read the pad from exists.
+    private func applyEnginePad() {
+        inputMonitor?.setEngineReadsPad(enginePadWanted && engineLinkUp && inputMirror != nil && description.engineRead != nil)
     }
 
     private func reconcileMirror() {

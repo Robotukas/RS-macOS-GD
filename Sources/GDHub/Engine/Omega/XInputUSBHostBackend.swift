@@ -1,6 +1,7 @@
 import Foundation
 import IOKit
 import IOUSBHost
+import Darwin
 import os
 
 // The one engine file with IOUSBHost calls: the real backend of `XInputInterfaceReader` (docs/plans/omega-plan.md V3.3). It opens a game
@@ -30,10 +31,12 @@ final class XInputUSBHostBackend: XInputUSBBackend, @unchecked Sendable {
         static let interfaceClass = "bInterfaceClass"
         static let interfaceSubClass = "bInterfaceSubClass"
         static let interfaceProtocol = "bInterfaceProtocol"
+        /// Set on an `IOUSBHostInterface` while a user client holds it exclusively (read only: it names who).
+        static let exclusiveOwner = "UsbExclusiveOwner"
     }
 
-    /// The interfaces of a device are published a moment after the device; an arrival is read after this much, and once more later if none
-    /// were there.
+    /// The interfaces of a device are published a moment after the device; an arrival is read after this much, and again every `retryDelayNs`
+    /// for as long as the device is registered and none were there (O7o: it used to be once more, and then never until the next re-enumeration).
     static let interfaceDelayNs: UInt64 = 400_000_000
     static let retryDelayNs: UInt64 = 1_500_000_000
 
@@ -48,6 +51,9 @@ final class XInputUSBHostBackend: XInputUSBBackend, @unchecked Sendable {
     /// The interface services found, by registry entry id, retained until their device leaves or the backend stops.
     private var services: [UInt64: io_service_t] = [:]
     private var interfacesOfDevice: [UInt64: [UInt64]] = [:]
+    /// The devices that arrived and have shown no interface yet (registry entry ids): `look(at:)` goes on every `retryDelayNs` for each, until one
+    /// shows, the device leaves, or the backend stops (`epoch`).
+    private var lookingAt: Set<UInt64> = []
     private var epoch = 0
 
     init(queue: DispatchQueue, seenNotRead: [Int] = []) {
@@ -95,6 +101,7 @@ final class XInputUSBHostBackend: XInputUSBBackend, @unchecked Sendable {
         for (_, s) in services { IOObjectRelease(s) }
         services = [:]
         interfacesOfDevice = [:]
+        lookingAt = []
     }
 
     /// The matching dictionary: USB host devices of one vendor and product (the USB family matches idVendor only together with another key,
@@ -135,16 +142,11 @@ final class XInputUSBHostBackend: XInputUSBBackend, @unchecked Sendable {
         while case let service = IOIteratorNext(iterator), service != 0 {
             if arrived {
                 let e = epoch
+                var id: UInt64 = 0
+                IORegistryEntryGetRegistryEntryID(service, &id)
+                lookingAt.insert(id)
                 queue.asyncAfter(deadline: .now() + .nanoseconds(Int(Self.interfaceDelayNs))) { [weak self] in
-                    guard let self, self.epoch == e else { IOObjectRelease(service); return }
-                    if !self.look(at: service) {
-                        self.queue.asyncAfter(deadline: .now() + .nanoseconds(Int(Self.retryDelayNs))) { [weak self] in
-                            if let self, self.epoch == e { _ = self.look(at: service) }
-                            IOObjectRelease(service)
-                        }
-                    } else {
-                        IOObjectRelease(service)
-                    }
+                    self?.lookAgain(service, id: id, epoch: e)
                 }
             } else {
                 var id: UInt64 = 0
@@ -153,8 +155,23 @@ final class XInputUSBHostBackend: XInputUSBBackend, @unchecked Sendable {
                     if let s = services.removeValue(forKey: interface) { IOObjectRelease(s) }
                 }
                 interfacesOfDevice[id] = nil
+                lookingAt.remove(id)
                 IOObjectRelease(service)
                 onDeviceLeft?(id)
+            }
+        }
+    }
+
+    /// Reads an arrived device (and releases it when done); when it shows no interface yet, once more after `retryDelayNs`, for as long as it is
+    /// registered and this is the same run of the backend.
+    private func lookAgain(_ service: io_service_t, id: UInt64, epoch e: Int) {
+        guard epoch == e, lookingAt.contains(id) else { IOObjectRelease(service); return }
+        if look(at: service) {
+            lookingAt.remove(id)
+            IOObjectRelease(service)
+        } else {
+            queue.asyncAfter(deadline: .now() + .nanoseconds(Int(Self.retryDelayNs))) { [weak self] in
+                self?.lookAgain(service, id: id, epoch: e)
             }
         }
     }
@@ -163,6 +180,22 @@ final class XInputUSBHostBackend: XInputUSBBackend, @unchecked Sendable {
 
     private static func number(_ service: io_service_t, _ key: String) -> Int? {
         (IORegistryEntryCreateCFProperty(service, key as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? NSNumber)?.intValue
+    }
+
+    /// Who holds the interface exclusively, as the registry says it (a read-only property read, nothing sent to the device): the owner's name, or the
+    /// name of the process when it is given as a process id.
+    func exclusiveHolder(ofInterface id: UInt64) -> String? {
+        dispatchPrecondition(condition: .onQueue(queue))
+        let key = Keys.exclusiveOwner
+        guard let service = services[id] else { return nil }
+        guard let value = IORegistryEntryCreateCFProperty(service, key as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() else { return nil }
+        if let text = value as? String { return text.isEmpty ? nil : text }
+        if let n = value as? NSNumber {
+            var name = [CChar](repeating: 0, count: 256)
+            if proc_name(n.int32Value, &name, UInt32(name.count)) > 0 { return String(cString: name) + " (pid \(n.int32Value))" }
+            return "pid \(n.int32Value)"
+        }
+        return nil
     }
 
     /// The class names of the services below `service` (what holds it), registry only.

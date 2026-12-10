@@ -510,6 +510,8 @@ struct DevInputMonitorCore {
     static let engineKeysNote = "The keyboard interface is held by GDHub's engine (exclusive); keys come from the engine."
 
     private var engineKeys = false
+    private var enginePad = false
+    private var enginePadRate = Rate(startNs: 0, lastNs: 0)
     private var engineCount = 0
     private var engineRate = Rate(startNs: 0, lastNs: 0)
     private var engineFingers = [FingerWatch(), FingerWatch()]
@@ -527,14 +529,71 @@ struct DevInputMonitorCore {
 
     var engineKeysOn: Bool { engineKeys }
 
+    // MARK: The engine's game pad (O7o)
+
+    /// The source id of the engine's mirror of the game pad.
+    static let enginePadSource = -3
+    /// The one note line that says where the game pad's lines come from while the engine reads its interface and the monitor does not.
+    static let enginePadNote = "The game pad's interface is read by GDHub's engine; the monitor does not open it. Its lines come from the engine."
+
+    /// The engine reads the controller's Xbox-protocol (game pad) interface and the monitor does not open it (docs/plans/omega-plan.md, O7o): the pad's
+    /// buttons, D-pad and triggers come from the engine's input mirror (`engineInput`). What the engine had given is not kept held when it stops.
+    mutating func setEnginePad(_ on: Bool) {
+        guard on != enginePad else { return }
+        enginePad = on
+        held.removeAll { $0.src == Self.enginePadSource }
+        flashAt[Self.enginePadSource] = nil
+    }
+
+    var enginePadOn: Bool { enginePad }
+
+    /// A control of the game pad from the engine's mirror: a button or a D-pad direction pressed or let go, a trigger past half or not (and how far it
+    /// is while held). A stick is not a line (the tap's own lines have none either).
+    private mutating func enginePadEntry(_ e: EngineInputEntry) {
+        let label = profile.label(e.control)
+        let key = "engine|pad|\(e.control)"
+        let percent = e.value.map { Self.percent(Double($0) / 1023) }
+        if let down = e.down {
+            if down {
+                if !held.contains(where: { $0.key == key }) {
+                    held.append(HeldEntry(key: key, src: Self.enginePadSource, name: label, row: nil, trigger: nil, percent: percent, litControl: e.control))
+                }
+            } else {
+                held.removeAll { $0.key == key }
+            }
+            let text = e.value != nil ? "\(label) \(down ? "pulled past half" : "let go")" : "\(label) \(down ? "down" : "up")"
+            flashAt[Self.enginePadSource] = e.tNs
+            var r = enginePadRate
+            if r.startNs == 0 { r = Rate(startNs: e.tNs, lastNs: e.tNs) }
+            r.count += 1
+            r.lastNs = max(r.lastNs, e.tNs)
+            if e.tNs > r.startNs, e.tNs - r.startNs >= 1_000_000_000 {
+                r.perSecond = Double(r.count) / (Double(e.tNs - r.startNs) / 1e9)
+                r.startNs = e.tNs
+                r.count = 0
+            }
+            enginePadRate = r
+            append(source: "pad", text: text, place: "engine's mirror", tNs: e.tNs)
+        } else if let p = percent, let i = held.firstIndex(where: { $0.key == key }) {
+            held[i].percent = p
+        }
+    }
+
     /// What the engine's mirror says (`EngineEvent.inputChanges`) of the controller's keys: a G-key's or a paddle's or side button's press and release (by
     /// control), a key no control owns (`key X`), the fingers on the touchpad and its click. Anything else (the game pad, which the monitor reads itself)
     /// is not for this. Ignored unless the engine holds the interface.
     mutating func engineInput(_ entries: [EngineInputEntry]) {
-        guard engineKeys else { return }
+        guard engineKeys || enginePad else { return }
         let halves = profile.touch?.click.halves ?? []
         for e in entries {
             let t = e.tNs
+            // O7o: the game pad's controls (not a key's control, not the touchpad's click) are the pad lines, when the engine reads its interface.
+            if enginePad, e.finger == nil, !e.isUnownedKey, !e.control.isEmpty, !profile.keyControls.contains(e.control),
+               !halves.contains(where: { $0.control == e.control }) {
+                enginePadEntry(e)
+                continue
+            }
+            guard engineKeys else { continue }
             if let n = e.finger {
                 engineFinger(n, e, layout: profile.touch, halves: halves)
                 continue
@@ -610,8 +669,9 @@ struct DevInputMonitorCore {
         }
     }
 
-    private func engineRateText(nowNs: UInt64) -> String {
-        let r = engineRate
+    private func engineRateText(nowNs: UInt64) -> String { rateText(of: engineRate, nowNs: nowNs) }
+
+    private func rateText(of r: Rate, nowNs: UInt64) -> String {
         guard r.startNs != 0, nowNs < r.lastNs || nowNs - r.lastNs <= 1_500_000_000 else { return "quiet" }
         return r.perSecond >= 1 ? "\(Int(r.perSecond.rounded()))/s" : "quiet"
     }
@@ -679,7 +739,7 @@ struct DevInputMonitorCore {
     func snapshot(nowNs: UInt64) -> DevInputMonitorSnapshot {
         var s = DevInputMonitorSnapshot()
         s.paused = paused
-        s.notes = (engineKeys ? [Self.engineKeysNote] : []) + notes
+        s.notes = (engineKeys ? [Self.engineKeysNote] : []) + (enginePad ? [Self.enginePadNote] : []) + notes
         for src in run.attached {
             guard let info = infos[src] else { continue }
             if engineKeys, info.short == "keys" { continue }                     // the keyboard interface is the engine's: its source is the engine's mirror
@@ -689,6 +749,10 @@ struct DevInputMonitorCore {
         if engineKeys {
             s.sources.append(.init(id: Self.engineSource, title: "Keys and volume", detail: "from GDHub's engine (exclusive)",
                                    rate: engineRateText(nowNs: nowNs), flashing: flashing(Self.engineSource, nowNs: nowNs), short: "keys"))
+        }
+        if enginePad {
+            s.sources.append(.init(id: Self.enginePadSource, title: "Game pad", detail: "from GDHub's engine (Xbox protocol)",
+                                   rate: rateText(of: enginePadRate, nowNs: nowNs), flashing: flashing(Self.enginePadSource, nowNs: nowNs), short: "pad"))
         }
         if soundSeen {
             let volume = defaultOutputs.compactMap { volumes[$0] }.first
