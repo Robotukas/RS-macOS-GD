@@ -77,12 +77,23 @@ Rules for the driver:
 | Rollback to an older build | Removing the personality gives interface 1 back to Apple (K1 Q7), or else at the next off/on. An older engine opens shared |
 | Developer rows that read interface 1 raw (Omega 8/9) | They ask for `omegaKeysPath=shared` and an off/on first |
 
+## K0 facts (read-only `ioreg`, 2026-12-10 13:10, controller on, PC position)
+
+| What | Value |
+|---|---|
+| Device | 1B1C:3A2A (vendor 6940, product 14890), `bcdDevice` 1026 (0x0402), `bcdUSB` 0x0200, full speed, one configuration (`bConfigurationValue` 1) |
+| Interface 0 | HID 3/0/0, vendor page 0xFF42, 2 endpoints; Apple's `AppleUserUSBHostHIDDevice` (IOProbeScore 1); read by SteelSeries Engine and the GDHub app |
+| Interface 1 | HID 3/0/0 (keyboard page 1 usage 6; reports 1 key list, 2 touch, 3 consumer), alternate 0, **1 endpoint** (interrupt IN); Apple's `AppleUserUSBHostHIDDevice` (personality `AppleUserUSBHostHIDDevice0`, `IOProbeScore` 1: class/subclass only); clients: WindowServer (event service), SteelSeries GG, SteelSeries Engine, the GDHub engine and app |
+| Interfaces 2–4 | Audio (1/1/0, 1/2/0, 1/2/0), held by `usbaudiod` |
+| Interface 5 | 255/93/1 (Xbox protocol), alternate 0, 2 endpoints: **0x84 interrupt IN, 32 bytes**; 0x03 interrupt OUT (never used); `UsbExclusiveOwner` = the GDHub engine (IOUSBHost, user space) |
+| Interface 1's endpoint address, `bInterval`, `wMaxPacketSize` | Not in `ioreg`; K1 reads them from the configuration descriptor (`CopyConfigurationDescriptor`, host's cached copy, no bus traffic) |
+
 ## Phases
 
 | # | Phase | Status |
 |---|---|---|
-| K0 | The owner's approval (2026-12-10 13:09, below); read-only facts with the controller on (`ioreg` of 3A2A interfaces 1 and 5: configuration, `bcdDevice`, endpoints, clients) | ▶ current |
-| K1 | Throwaway probe driver: does the claim win, decline, read and hide the keys? | planned |
+| K0 | The owner's approval (2026-12-10 13:09, below); read-only facts with the controller on (above) | shipped ✅ |
+| K1 | Throwaway probe driver: does the claim win, decline, read and hide the keys? | ▶ current |
 | K2 | The real claim, off by default; the engine feed, mux and status | planned |
 | K3 | On by default, plus the status wording (after a mockup) | planned |
 | K4 | Passthrough when GDHub is gone (the owner decides) | planned |
