@@ -337,6 +337,8 @@ final class AppModel: ObservableObject {
             for d in listedDevices { d.receive(engineKeysExclusive: devices.first { $0.id == d.id }?.keysExclusive) }
             // O7o: whether the engine wants a controller's game pad interface decides whether its input monitor may open that interface itself.
             for d in listedDevices { d.receive(enginePadWanted: devices.first { $0.id == d.id }?.padWanted) }
+            // The controller itself on or asleep: the row and the status line say "Connected" or "Asleep", not only "Receiver plugged in".
+            for d in listedDevices { d.receive(engineControllerStatus: devices.first { $0.id == d.id }?.status) }
         }
         controllerFeed = feed
         let watcher = EngineControllerStatusWatcher { report in

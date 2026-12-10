@@ -37,6 +37,24 @@ enum ListedDeviceStatus: Equatable, Sendable {
 final class ListedDevice: ObservableObject, Identifiable {
     let description: DeviceDescription
     @Published var status: ListedDeviceStatus = .disconnected
+    /// What the engine says of the controller itself (`EngineDeviceStatus.status`): on, asleep or off. nil: no engine, an older one, or a device it
+    /// does not read. Only shown while the USB watch says the receiver (or cable) is plugged in.
+    @Published private(set) var engineController: ControllerStatus?
+
+    /// The words of the sidebar row and the status line: "Connected" or "Asleep" while the controller is, else the USB watch's words.
+    var shownLabel: String { shownController?.label ?? status.label }
+
+    /// The engine's word on the controller, kept only while the receiver is plugged in.
+    var shownController: ControllerStatus? {
+        guard status.isPluggedIn, let c = engineController, c == .active || c == .asleep else { return nil }
+        return c
+    }
+
+    /// The engine's status of this controller (`EngineDeviceStatus.status`, nil when it says nothing).
+    func receive(engineControllerStatus raw: String?) {
+        let c = raw.flatMap(ControllerStatus.init(rawValue:))
+        if c != engineController { engineController = c }
+    }
 
     /// Developer mode on this device's page (GDHub ▸ Developer must be on): the picker of its own rows, "Driven by Listening only",
     /// Start / Stop. nil while the mode is off. The Envision's mode lives on `EnvisionProDevice.dev` and is not touched by this one.

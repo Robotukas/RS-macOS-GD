@@ -6,10 +6,10 @@ struct ListedDeviceRow: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Circle().fill(device.status.dotColor).frame(width: 9, height: 9)
+            Circle().fill(device.shownDotColor).frame(width: 9, height: 9)
             VStack(alignment: .leading, spacing: 1) {
                 Text(device.displayName)
-                Text(device.status.label).font(.caption).foregroundStyle(.secondary)
+                Text(device.shownLabel).font(.caption).foregroundStyle(.secondary)
             }
         }
     }
@@ -85,13 +85,24 @@ struct ListedDeviceScreen: View {
     /// The status line at the bottom, like the Envision's status strip: the dot and the words of the sidebar row.
     private var statusLine: some View {
         HStack(spacing: 8) {
-            Circle().fill(device.status.dotColor).frame(width: 9, height: 9)
-            Text(device.status.label)
+            Circle().fill(device.shownDotColor).frame(width: 9, height: 9)
+            Text(device.shownLabel)
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 20)
         .padding(.bottom, 12)
         .accessibilityIdentifier("listed.status")
+    }
+}
+
+extension ListedDevice {
+    /// The Envision row's colours: green connected, yellow asleep; otherwise the USB watch's (orange plugged in, grey not).
+    var shownDotColor: Color {
+        switch shownController {
+        case .active?: return .green
+        case .asleep?: return .yellow
+        default: return status.dotColor
+        }
     }
 }
 
