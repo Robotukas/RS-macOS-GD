@@ -1,0 +1,93 @@
+# K1 keys probe (docs/plans/omega-keys-driver-plan.md, K1). THROWAWAY, like the Envision's T0 probe: scripts/build-xcode.sh --probe generates the
+# project from THIS file, which includes project.yml unchanged and adds one more driver extension, com.interlinked.gdhub.KeysProbe, embedded in the app.
+# The normal build never reads this file, so the real driver, its personalities and its source hash are what they were. Paths are relative to the
+# repository root (xcodegen is run with --project-root .).
+include: [project.yml]
+settings:
+  base: {KEYS_PROBE_BUILD: "1", KEYS_PROBE_DECLINE: "0"}     # build-xcode.sh --probe overrides both (Xcode/keys-probe-build, KEYS_PROBE_DECLINE=1)
+targets:
+  GDHub:
+    dependencies: [{target: GDHubKeysProbe}]                  # appended to the app's own: embedded in Contents/Library/SystemExtensions
+  GDHubKeysProbe:
+    type: driver-extension
+    platform: macOS
+    sources: [Probe/GDHubKeysProbe]
+    dependencies: [{sdk: DriverKit.framework}, {sdk: USBDriverKit.framework}]
+    info:
+      path: Probe/GDHubKeysProbe/Info.plist
+      properties:
+        CFBundlePackageType: $(PRODUCT_BUNDLE_PACKAGE_TYPE)   # = DEXT; xcodegen omits it for driver-extension
+        CFBundleDisplayName: GDHub Keys Probe
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(KEYS_PROBE_BUILD)                  # never $(CURRENT_PROJECT_VERSION): build-xcode.sh overrides that for every target
+        OSBundleUsageDescription: Throwaway probe that reads the Omega receiver's keyboard and game-pad interfaces from a driver.
+        IOKitPersonalities:
+          # The claim root: runs from boot, owns the probe's user client, and shares its process with the two USB interface services (Q11).
+          KeysProbeRoot:
+            CFBundleIdentifier: $(PRODUCT_BUNDLE_IDENTIFIER)
+            CFBundleIdentifierKernel: com.apple.kpi.iokit
+            IOClass: IOUserService
+            IOMatchCategory: $(PRODUCT_BUNDLE_IDENTIFIER).claim
+            IOProviderClass: IOUserResources
+            IOResourceMatch: IOKit
+            IOUserClass: GDHubKeysProbeRoot
+            IOUserServerName: $(PRODUCT_BUNDLE_IDENTIFIER).claim
+            IOUserServerOneProcess: true
+            UserClientProperties:
+              IOClass: IOUserUserClient
+              IOUserClass: GDHubKeysProbeUserClient
+          # A second root under a second server name: does it get a process of its own (Q2, Q11)?
+          KeysProbeSecond:
+            CFBundleIdentifier: $(PRODUCT_BUNDLE_IDENTIFIER)
+            CFBundleIdentifierKernel: com.apple.kpi.iokit
+            IOClass: IOUserService
+            IOMatchCategory: $(PRODUCT_BUNDLE_IDENTIFIER).second
+            IOProviderClass: IOUserResources
+            IOResourceMatch: IOKit
+            IOUserClass: GDHubKeysProbeSecond
+            IOUserServerName: $(PRODUCT_BUNDLE_IDENTIFIER).second
+            IOUserServerOneProcess: true
+            UserClientProperties:
+              IOClass: IOUserUserClient
+              IOUserClass: GDHubKeysProbeUserClient
+          # The Omega receiver's USB interface 1 (keys, touch, consumer) and interface 5 (Xbox protocol): 1B1C:3A2A only, configuration 1. Every
+          # key is an INTEGER (xcodegen writes a YAML integer as a plist integer; build-xcode.sh asserts it). IOProbeScore 50 is what T0 used.
+          # No IOMatchCategory (they compete in the default category, against Apple's score-1 class match).
+          KeysProbeIf1:
+            CFBundleIdentifier: $(PRODUCT_BUNDLE_IDENTIFIER)
+            CFBundleIdentifierKernel: com.apple.kpi.iokit
+            IOClass: IOUserService
+            IOProviderClass: IOUSBHostInterface
+            IOUserClass: GDHubKeysProbeInterface
+            IOUserServerName: $(PRODUCT_BUNDLE_IDENTIFIER).claim
+            IOUserServerOneProcess: true
+            idVendor: 6940
+            idProduct: 14890
+            bConfigurationValue: 1
+            bInterfaceNumber: 1
+            IOProbeScore: 50
+          KeysProbeIf5:
+            CFBundleIdentifier: $(PRODUCT_BUNDLE_IDENTIFIER)
+            CFBundleIdentifierKernel: com.apple.kpi.iokit
+            IOClass: IOUserService
+            IOProviderClass: IOUSBHostInterface
+            IOUserClass: GDHubKeysProbeInterface
+            IOUserServerName: $(PRODUCT_BUNDLE_IDENTIFIER).claim
+            IOUserServerOneProcess: true
+            idVendor: 6940
+            idProduct: 14890
+            bConfigurationValue: 1
+            bInterfaceNumber: 5
+            IOProbeScore: 50
+    entitlements:
+      path: Probe/GDHubKeysProbe/GDHubKeysProbe.entitlements
+      properties:
+        com.apple.developer.driverkit: true
+        com.apple.developer.driverkit.allow-any-userclient-access: true     # the user client's own Team ID check is the gate
+        com.apple.developer.driverkit.transport.usb: [{idVendor: 6940}]     # the AMFI question: does 6940 pass against the profile's "*"?
+    settings:
+      base: {PRODUCT_BUNDLE_IDENTIFIER: com.interlinked.gdhub.KeysProbe, PRODUCT_NAME: $(PRODUCT_BUNDLE_IDENTIFIER),
+             SDKROOT: driverkit, SUPPORTED_PLATFORMS: driverkit, DRIVERKIT_DEPLOYMENT_TARGET: "23.0",
+             CLANG_CXX_LANGUAGE_STANDARD: gnu++20,
+             GCC_PREPROCESSOR_DEFINITIONS: ["$(inherited)", "KEYS_PROBE_BUILD=$(KEYS_PROBE_BUILD)", "KEYS_PROBE_DECLINE=$(KEYS_PROBE_DECLINE)"],
+             ENABLE_HARDENED_RUNTIME: YES, CODE_SIGN_IDENTITY: "Apple Development"}

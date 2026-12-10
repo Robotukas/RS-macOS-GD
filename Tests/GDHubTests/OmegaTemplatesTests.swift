@@ -18,7 +18,8 @@ final class OmegaTemplatesTests: XCTestCase {
                           "Paddles, side buttons and G-keys in each of the controller's own profiles", "Off, on, sleep and wake",
                           "The PlayStation / PC switch", "Who else sees it or holds it (PC position: Mac, Steam, Shadow, GeForce NOW)",
                           "By USB-C cable", "G-keys and Profile: what each one does (listen only)", "The touchpad's touch",
-                          "Keys 1–5 switched off for G1 (changes a Mac setting; not listen-only)"]
+                          "Keys 1–5 switched off for G1 (changes a Mac setting; not listen-only)",
+                          "Driver probe: who gets the receiver's keys"]
 
     func testWriteBundledOmegaTemplates() throws {
         let writing = ProcessInfo.processInfo.environment["GDHUB_WRITE_DEV_TEMPLATES"] == "1"
@@ -43,7 +44,7 @@ final class OmegaTemplatesTests: XCTestCase {
         }
     }
 
-    func testThePickerListsTheTenTitlesNumberedOneToTenAndTheEnvisionsListIsUnchanged() throws {
+    func testThePickerListsTheElevenTitlesNumberedOneToElevenAndTheEnvisionsListIsUnchanged() throws {
         let list = DevTemplates.load(device: DevBuiltins.omegaID, folder: emptyFolder(), layout: layout)
         let numbers = DeveloperBar.numbers(list)
         XCTAssertEqual(list.map { DeveloperBar.rowLabel($0, number: numbers[$0.id]) }, titles.enumerated().map { "\($0.offset + 1). \($0.element)" })
@@ -59,8 +60,8 @@ final class OmegaTemplatesTests: XCTestCase {
     }
 
     func testEveryOmegaRowIsAListeningTemplateOfAskAndListenStepsWithNoControls() {
-        XCTAssertEqual(omega.count, 10)
-        for t in omega where t.id != "omega-keymute" {
+        XCTAssertEqual(omega.count, 11)
+        for t in omega where t.id != "omega-keymute" && t.id != "omega-keys-probe" {
             XCTAssertEqual(t.device, "omega", t.id)
             // Row 7 (the cable) also reads 3A27, the identity reported for PlayStation mode, probably by cable.
             let ids = t.id == "omega-cable" ? [0x3a29, 0x3a2a, 0x3a28, 0x3a27] : [0x3a29, 0x3a2a, 0x3a28]
@@ -87,7 +88,7 @@ final class OmegaTemplatesTests: XCTestCase {
     /// and its only ops are the key silence's (`keyMute`, `keyMuteEnd`), which are asks of the engine, never of the controller.
     func testOmega10IsTheKeySilencesCheckAndTheOnlyRowThatChangesAMacSetting() throws {
         let t = try row("omega-keymute")
-        XCTAssertEqual(DevBuiltins.omegaRowIDs.last, "omega-keymute")
+        XCTAssertEqual(DevBuiltins.omegaRowIDs[9], "omega-keymute")
         XCTAssertEqual(t.title, "Keys 1–5 switched off for G1 (changes a Mac setting; not listen-only)")
         XCTAssertEqual(t.device, "omega"); XCTAssertTrue(t.isListening)
         XCTAssertEqual(t.match, DevMatch(vendorId: 0x1b1c, productIds: [0x3a2a]))
@@ -118,7 +119,7 @@ final class OmegaTemplatesTests: XCTestCase {
         // The picker numbers it 10.
         let list = DevTemplates.load(device: DevBuiltins.omegaID, folder: emptyFolder(), layout: layout)
         let numbers = DeveloperBar.numbers(list)
-        XCTAssertEqual(DeveloperBar.rowLabel(try XCTUnwrap(list.last), number: numbers[list.last!.id]), "10. " + t.title)
+        XCTAssertEqual(DeveloperBar.rowLabel(list[9], number: numbers[list[9].id]), "10. " + t.title)
     }
 
     func testEveryPressStepWaitsForAPressAndEveryRowThatPressesLearnsTheNoiseFirst() {
@@ -284,7 +285,7 @@ final class OmegaTemplatesTests: XCTestCase {
             XCTAssertTrue(omega[i].steps[0].detail.contains("GDHub only listens"), omega[i].id)
             XCTAssertTrue(omega[i].steps[0].detail.contains("Stop ends the row with nothing lost"), omega[i].id)
         }
-        XCTAssertEqual(omega.filter { $0.steps.contains(where: \.isConsentAsk) }.count, 5, "the four rows that change the controller's state and the key silence's check")
+        XCTAssertEqual(omega.filter { $0.steps.contains(where: \.isConsentAsk) }.count, 6, "the four rows that change the controller's state, the key silence's check and the keys probe's")
     }
 
     /// Every ask of every built-in of every device: "Something else" and "Not sure" last, no answer twice, and a timed ask has at least
@@ -294,7 +295,7 @@ final class OmegaTemplatesTests: XCTestCase {
         for device in DeviceRegistry.all.map(\.id) where device != DeviceRegistry.envisionID {
             rows += DevBuiltins.generate(device: device, layout: layout)
         }
-        XCTAssertEqual(rows.count, 24 + 10)
+        XCTAssertEqual(rows.count, 24 + 11)
         var asks = 0
         for t in rows {
             for s in t.steps where s.kind == "ask" {
@@ -323,7 +324,11 @@ final class OmegaTemplatesTests: XCTestCase {
             var guardCount = 0
             while rig.core.state != .finished, guardCount < 4000 {
                 guardCount += 1
-                if let ask = rig.core.currentAsk {
+                if case .step(let i, .controller) = rig.core.state {
+                    // The rows with asks of the engine or of the keys probe (Omega 10, Omega 11): the ops are answered as the shell would.
+                    let ops = rig.log.compactMap { a -> [DevControllerOpSpec]? in if case .controllerOps(let s, let o) = a, s == i { return o } else { return nil } }.last ?? []
+                    rig.send(.controllerOpResult(step: i, results: ops.map { DevControllerOpRecord(op: $0.op, status: 0, note: "ok") }, tNs: rig.now))
+                } else if let ask = rig.core.currentAsk {
                     if rig.core.canGoToPreviousStep { sawBack = true }
                     rig.send(.answer(ask.isConsent ? DevChoices.goOn : try XCTUnwrap(ask.choices.first)))
                 } else {

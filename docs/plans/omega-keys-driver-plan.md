@@ -121,6 +121,40 @@ If Q1 or Q3 fails, the probe tries Plan S: a seize from the driver's `IOHIDInter
 - **The owner:** one approval in System Settings ▸ Login Items & Extensions ▸ Driver Extensions, about 20 minutes of presses and off/on from a saved Developer template, then the probe's removal.
 - **Size:** about 1–1.5 days.
 
+#### K1 as built (2026-12-10; nothing installed or activated yet)
+
+- **Sources:** `Probe/GDHubKeysProbe/` (outside `Dext/` and `Shared/`, so the real driver's source hash and tests never see them); project spec `Xcode/probe/project-probe.yml` (includes `project.yml` unchanged); version in `Xcode/keys-probe-build`.
+- **Personalities:** `KeysProbeIf1` and `KeysProbeIf5` (1B1C:3A2A, configuration 1, interface 1 / 5, IOProbeScore 50, all integers), `KeysProbeRoot` (server name `.claim`, shares the interfaces' process) and `KeysProbeSecond` (server name `.second`, Q2/Q11). Entitlement `transport.usb: [{idVendor: 6940}]`.
+- **Build:** `scripts/build-xcode.sh --probe` (a same-build of the production driver; `--check` for the compile-and-verify run, `--probe-decline` for the always-declining variant). A build without `--probe` never embeds the probe.
+- **Activate / remove:** `GDHub --dev-keys-probe-dext activate|deactivate` (approve once in System Settings ▸ Login Items & Extensions ▸ Driver Extensions).
+- **Talk to it:** `GDHub --keys-probe status | watch | arm | disarm | terminate | crash --yes-crash-the-probe`, or the Developer row "Driver probe: who gets the receiver's keys" (the last row of the Omega's list). Logs: `scripts/dext-log.sh --probe`.
+- **Selectors:** hello (Team ID check), arm (1 to 4 reads in flight), disarm, status (2688 bytes), crashOnce (magic argument), terminate.
+
+#### K1 results (to be filled after the owner's run)
+
+| Q | Question | Result |
+|---|---|---|
+| Q1 | Does the USB match win interface 1, and only it? | |
+| Q2 | Does a second server name give a second process? | |
+| Q3 | Are packets the same as under Apple's driver (report IDs 1/2/3 first, lengths, rates) without SET_IDLE or SET_PROTOCOL? | |
+| Q4 | Does a declined `Start` hand the interface to Apple's driver? | |
+| Q5 | While held: no `hidutil` keyboard, TextEdit gets nothing, the volume does not move, SteelSeries loses it, GeForce NOW gets no side-button key? | |
+| Q6 | What happens on controller off/on and on Mac sleep/wake? | |
+| Q7 | Does deactivating give Apple's driver back without a replug? | |
+| Q8 | Does self-terminate not rematch? | |
+| Q9 | Does a USB match win interface 5, and does its IN pipe stream under a driver without a start message? | |
+| Q10 | Can both claims share one queue, and in what order and with what latency? | |
+| Q11 | Does a second server name give a second process? Can process 2 create virtual HID devices? (the probe answers only the first half: it makes no virtual device) | |
+| Q12 | A second GDHub keyboard: Keyboard Setup Assistant, GeForce NOW, modifiers across keyboards? (not testable by this probe; stays open for K2) | |
+| Q13 | CPU at about 490 XInput and 900 touch completions a second | |
+| Q14 | A shared-memory mirror ring (not testable by this probe; stays open for K2) | |
+| Q15 | What a driver crash does (the one allowed crash of the probe) | |
+| Q16 | `bInterval`, `wMaxPacketSize`, endpoint address, and the reads that must be outstanding (1 to 4 buffers) | |
+| Q17 | Sleep and wake order | |
+| Q18 | Do the claims run with no client connected? | |
+| Q19 | Does the engine's own open of interface 5 fail cleanly while the driver holds it? | |
+| AMFI | Does macOS accept `idVendor 6940` against the profile's `"*"`? | |
+
 ### K2, the claim, off by default
 
 - **Driver:**

@@ -798,7 +798,7 @@ struct DevRunCore {
 
     /// No re-run and no continuing after the run: the template changes the controller, or asks the engine for the test profiles or the keys test (a
     /// step run again alone would run without them: the set ended with the run).
-    var rerunBlocked: Bool { usesController || (setup?.template.hasEngineOps ?? false) }
+    var rerunBlocked: Bool { usesController || (setup?.template.hasEngineOps ?? false) || (setup?.template.hasKeysProbeOps ?? false) }
 
     /// The question on screen: its buttons, whether it is the consent ask, and its limit in seconds (nil = none).
     struct AskInfo: Equatable {
@@ -3247,6 +3247,12 @@ struct DevRunCore {
         }
         if ops.contains(where: { $0.op == "padTrialEnd" }) {
             return ("Putting your own pad back…", "")
+        }
+        if ops.contains(where: \.isKeysProbeOp) {
+            if ops.contains(where: { $0.op == "keysProbeCrash" }) {
+                return ("The probe crashes itself now", "This is the one crash the owner allowed, in the probe only. It starts again by itself in a moment.")
+            }
+            return ("Asking the keys probe…", "GDHub reads or sets what the throwaway probe driver counts. It sends nothing to the controller.")
         }
         if ops.contains(where: { $0.op == "testSet" }) {
             return ("Putting the test profiles in…", "Your own profiles are kept aside and come back at the end of the run.")

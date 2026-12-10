@@ -396,10 +396,110 @@ class BuildGuardTest(unittest.TestCase):
         self.assertEqual(self.r.fake_log_text(), "")
 
 
+class ProbeBuildTest(unittest.TestCase):
+    """K1: `--probe` builds the throwaway keys probe from its own project spec, without moving the real driver's source hash."""
+
+    def setUp(self):
+        self.r = Repo()
+        self.addCleanup(self.r.close)
+        self.r.write("Xcode/probe/project-probe.yml", "include: [project.yml]\n")
+        self.r.write("Xcode/keys-probe-build", "3\n")
+        self.r.write("Probe/GDHubKeysProbe/a.cpp", "int p;\n")
+        self.r.fake("xcodegen", 'echo "xcodegen $*" >> "$FAKE_LOG"')
+        self.first = self.r.commit("with the probe")
+        code, out = self.r.run("--seed-source-hash", "24", self.first)
+        self.assertEqual(code, 0, out)
+
+    def test_a_probe_only_change_leaves_the_normal_source_hash_and_the_same_build_guard_alone(self):
+        before = self.r.read("Xcode/dext-source.hash")
+        self.r.write("Probe/GDHubKeysProbe/a.cpp", "int p = 2;\n")
+        self.r.write("Probe/GDHubKeysProbe/new.cpp", "int q;\n")                    # untracked: not a driver file either
+        self.r.write("Xcode/probe/project-probe.yml", "include: [project.yml]\n# edited\n")
+        self.r.write("Xcode/keys-probe-build", "4\n")
+        self.assertEqual(reference_hash(self.r.root), before.split()[1], "the hash is of Dext/ and Shared/ and the driver block only")
+        code, out = self.r.run("--same-build", "--no-install")
+        self.assertEqual(code, 0, out)
+        log = self.r.fake_log_text()
+        self.assertIn("xcodegen generate --spec project.yml --quiet", log, "the normal build still generates from project.yml alone")
+        self.assertNotIn("project-probe.yml", log)
+        self.assertNotIn("KEYS_PROBE", log)
+        self.assertEqual(self.r.read("Xcode/dext-source.hash"), before)
+
+    def test_a_probe_check_generates_from_the_probe_spec_and_passes_the_probe_settings(self):
+        code, out = self.r.run("--probe", "--check")
+        self.assertEqual(code, 0, out)
+        self.assertIn("with the keys probe", out)
+        log = self.r.fake_log_text()
+        self.assertIn("xcodegen generate --spec Xcode/probe/project-probe.yml --project-root . --project . --quiet", log)
+        self.assertIn("KEYS_PROBE_BUILD=3 KEYS_PROBE_DECLINE=0", log)
+        self.assertIn("-configuration Release", log)
+        self.assertEqual(self.r.read("Xcode/build-number"), "24", "a check records nothing")
+
+    def test_the_decline_variant_is_a_flag_of_the_probe_only(self):
+        code, out = self.r.run("--probe", "--check", "--probe-decline")
+        self.assertEqual(code, 0, out)
+        self.assertIn("KEYS_PROBE_DECLINE=1", self.r.fake_log_text())
+        for flag in ("--probe-decline", "--probe-downgrade"):
+            code, out = self.r.run(flag, "--no-install")
+            self.assertEqual(code, 2, flag)
+            self.assertIn("only go with --probe", out)
+
+    def test_a_real_probe_build_is_a_same_build_of_the_production_driver(self):
+        code, out = self.r.run("--probe", "--no-install")
+        self.assertEqual(code, 0, out)
+        self.assertIn("built build 24", out, "the production driver stays at the activated build")
+        self.assertIn("CURRENT_PROJECT_VERSION=24", self.r.fake_log_text())
+        # and the guard applies in full: a changed driver source refuses it
+        self.r.write("Shared/b.c", "int b = 9;\n")
+        code, out = self.r.run("--probe", "--no-install")
+        self.assertNotEqual(code, 0)
+        self.assertIn("not the ones build 24 was built from", out)
+
+    def test_the_probe_version_must_rise_unless_a_downgrade_is_asked_for(self):
+        entry = "*\t*\tTEAMX\tcom.interlinked.gdhub.KeysProbe (0.1.0/3)\tKeys Probe\t[activated enabled]\n"
+        self.r.set_sysext(sysext((24, "activated enabled")) + entry)
+        code, out = self.r.run("--probe", "--no-install")
+        self.assertEqual(code, 2, out)
+        self.assertIn("not greater than the installed probe 3", out)
+        code, out = self.r.run("--probe", "--no-install", "--probe-downgrade")
+        self.assertEqual(code, 0, out)
+        code, out = self.r.run("--probe", "--check")
+        self.assertEqual(code, 0, out)
+        self.r.write("Xcode/keys-probe-build", "4\n")
+        code, out = self.r.run("--probe", "--no-install")
+        self.assertEqual(code, 0, out)
+
+    def test_the_probe_needs_its_spec_and_a_valid_version_file(self):
+        self.r.write("Xcode/keys-probe-build", "abc\n")
+        code, out = self.r.run("--probe", "--check")
+        self.assertEqual(code, 2); self.assertIn("must hold an integer 1..9999", out)
+        os.remove(self.r.path("Xcode/keys-probe-build"))
+        code, out = self.r.run("--probe", "--check")
+        self.assertEqual(code, 2); self.assertIn("--probe needs Xcode/keys-probe-build", out)
+        self.r.write("Xcode/keys-probe-build", "3\n")
+        os.remove(self.r.path("Xcode/probe/project-probe.yml"))
+        code, out = self.r.run("--probe", "--check")
+        self.assertEqual(code, 2); self.assertIn("--probe needs Xcode/probe/project-probe.yml", out)
+        self.assertEqual(self.r.fake_log_text(), "", "nothing was generated or built")
+
+    def test_a_normal_build_never_reads_the_probe_files(self):
+        os.remove(self.r.path("Xcode/probe/project-probe.yml"))
+        os.remove(self.r.path("Xcode/keys-probe-build"))
+        code, out = self.r.run("--same-build", "--no-install")
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("probe", self.r.fake_log_text())
+
+    def test_the_script_checks_that_a_normal_build_carries_no_probe_and_a_probe_build_carries_its_entitlements(self):
+        self.assertIn("the probe dext is embedded in a build without --probe", SCRIPT_TEXT)
+        for key in ("com.apple.developer.driverkit.transport.usb", "KeysProbeIf1 KeysProbeIf5 KeysProbeRoot KeysProbeSecond", "idVendor:6940",
+                    "idProduct:14890", "bConfigurationValue:1", "IOProbeScore:50"):
+            self.assertIn(key, SCRIPT_TEXT)
+
+
 class RealScriptTest(unittest.TestCase):
     def test_the_script_parses_and_documents_its_modes(self):
         subprocess.run(["zsh", "-n", SCRIPT], check=True)
-        for mode in ("--check", "--seed-source-hash", "--same-build"):
+        for mode in ("--check", "--seed-source-hash", "--same-build", "--probe", "--probe-decline", "--probe-downgrade"):
             self.assertIn(mode, SCRIPT_TEXT)
 
     def test_the_build_number_is_written_only_after_the_build_and_the_checks(self):

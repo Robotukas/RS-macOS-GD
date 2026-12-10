@@ -1,0 +1,21 @@
+#ifndef GDHubKeysProbeInterface_h
+#define GDHubKeysProbeInterface_h
+#include <Availability.h>
+#include <DriverKit/IOService.iig>
+#include <USBDriverKit/IOUSBHostInterface.iig>
+#include <USBDriverKit/IOUSBHostPipe.iig>
+// K1 probe's USB interface service (throwaway). Matches the Omega receiver's interface 1 or interface 5 (1B1C:3A2A, configuration 1;
+// one class, two personalities). When the probe is armed it opens the interface and READS its interrupt IN endpoint; otherwise its
+// Start declines and Apple's driver attaches. Every packet is counted in the process-global state and nothing is sent to the device.
+class GDHubKeysProbeInterface : public IOService {
+public:
+    virtual bool init() override;
+    virtual void free() override;
+    virtual kern_return_t Start(IOService * provider) override;
+    virtual kern_return_t Stop(IOService * provider) override;
+    virtual kern_return_t SetPowerState(uint32_t powerFlags) override;
+    // The read's completion (IOUSBHostPipe.iig CompleteAsyncIO): a TARGET method, so it runs on this service's default queue.
+    virtual void ReadComplete(OSAction * action TARGET, IOReturn status, uint32_t actualByteCount, uint64_t completionTimestamp)
+        TYPE(IOUSBHostPipe::CompleteAsyncIO);
+};
+#endif

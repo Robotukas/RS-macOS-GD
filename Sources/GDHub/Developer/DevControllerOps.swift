@@ -77,6 +77,8 @@ struct DevControllerOpSpec: Codable, Equatable {
     /// `keyMute` and `keyMuteEnd`: the controller (a `DeviceRegistry` id) whose receiver's keys the engine switches off, for the G-keys `controls` names
     /// (layout control ids, "g1"). Left out of the file when nil.
     var device: String?
+    /// `keysProbeArm`: how many reads the probe keeps in flight (1...4; 2 when left out). Left out of the file when nil.
+    var buffers: Int?
 
     static let writeOps: Set<String> = ["softwareMode", "lights", "keysToApp", "keysToController", "lightRewrite"]
     static let readOps: Set<String> = ["readKeyTable", "readMode", "readProfile"]
@@ -92,15 +94,23 @@ struct DevControllerOpSpec: Codable, Equatable {
                                          "keyMute", "keyMuteEnd"]
     static let padTrialOps: Set<String> = ["padTrial", "padTrialEnd"]
     static let keyMuteOps: Set<String> = ["keyMute", "keyMuteEnd"]
+    /// K1 (docs/plans/omega-keys-driver-plan.md, deleted after K1): asks of the throwaway keys probe dext, done by the app itself (not by the engine, not by
+    /// the controller's own channel). `keysProbeArm` and `keysProbeDisarm` set whether the probe claims the receiver's interfaces at the next link;
+    /// `keysProbeStatus` reads what it has counted and says it in the step's record; `keysProbeCrash` makes the probe crash itself once (only after the owner's
+    /// yes in a consent ask); `keysProbeTerminate` ends it so the process can exit. Nothing is sent to the controller by any of them.
+    static let keysProbeOps: Set<String> = ["keysProbeArm", "keysProbeDisarm", "keysProbeStatus", "keysProbeCrash", "keysProbeTerminate"]
+    /// A status that cannot be read, and a crash that answers with an error (the probe died in the call), are findings, not failures of the step.
+    static let keysProbeFindingOps: Set<String> = ["keysProbeStatus", "keysProbeCrash"]
     /// The engine's keys and mouse tests: a refusal of one is an answer to the question that follows, not a failure.
     static let keysTestOps: Set<String> = ["postTestInput", "postTestKeys", "postTestWheel"]
     static let knownOps = ["softwareMode", "lights", "keysToApp", "keysToController", "heartbeat", "quiet", "readKeyTable", "readMode", "readProfile", "restore", "lightRewrite",
-                           "testSet", "testSetEnd", "postTestInput", "postTestKeys", "postTestWheel", "padTrial", "padTrialEnd", "keyMute", "keyMuteEnd"]
+                           "testSet", "testSetEnd", "postTestInput", "postTestKeys", "postTestWheel", "padTrial", "padTrialEnd", "keyMute", "keyMuteEnd",
+                           "keysProbeArm", "keysProbeDisarm", "keysProbeStatus", "keysProbeCrash", "keysProbeTerminate"]
 
     init(op: String, led: Int? = nil, color: String? = nil, others: String? = nil, all: String? = nil,
          controls: [String]? = nil, on: Bool? = nil, expectRefusal: Bool? = nil, seconds: Double? = nil, keepLights: Bool? = nil,
-         app: String? = nil, pad: String? = nil, pattern: String? = nil, device: String? = nil) {
-        self.pad = pad; self.pattern = pattern; self.device = device
+         app: String? = nil, pad: String? = nil, pattern: String? = nil, device: String? = nil, buffers: Int? = nil) {
+        self.pad = pad; self.pattern = pattern; self.device = device; self.buffers = buffers
         self.op = op; self.led = led; self.color = color; self.others = others; self.all = all
         self.controls = controls; self.on = on; self.expectRefusal = expectRefusal
         self.seconds = seconds; self.keepLights = keepLights; self.app = app
@@ -122,17 +132,23 @@ struct DevControllerOpSpec: Codable, Equatable {
         pad = try c.decodeIfPresent(String.self, forKey: .pad)
         pattern = try c.decodeIfPresent(String.self, forKey: .pattern)
         device = try c.decodeIfPresent(String.self, forKey: .device)
+        buffers = try c.decodeIfPresent(Int.self, forKey: .buffers)
     }
 
     /// The op changes the controller (software mode, the lights, the key table): it needs the owner's yes first (rule 3).
     var changesController: Bool { Self.writeOps.contains(op) }
 
-    /// An ask of the engine, not of the controller's channel (`engineOps`).
-    var isEngineOp: Bool { Self.engineOps.contains(op) }
+    /// An ask of something other than the controller's own channel: the engine (`engineOps`) or the keys probe (`keysProbeOps`). Neither takes a lease.
+    var isEngineOp: Bool { Self.engineOps.contains(op) || Self.keysProbeOps.contains(op) }
+
+    /// An ask of the keys probe, which the app does itself (never the engine).
+    var isKeysProbeOp: Bool { Self.keysProbeOps.contains(op) }
 
     /// Every op but the three reads has to be accepted; a read that gets no answer is a finding, not a failure. The keys test is a finding too: the
     /// engine refusing it (no permission, GDHub in front after the 5 s) is what the question that follows is about.
-    var mustBeAccepted: Bool { Self.knownOps.contains(op) && !Self.readOps.contains(op) && !Self.keysTestOps.contains(op) }
+    var mustBeAccepted: Bool {
+        Self.knownOps.contains(op) && !Self.readOps.contains(op) && !Self.keysTestOps.contains(op) && !Self.keysProbeFindingOps.contains(op)
+    }
 
     var expectsRefusal: Bool { expectRefusal == true }
 
@@ -404,8 +420,14 @@ extension DevTemplate {
                     v.errors.append("\(op): keyMute needs controls, the G-keys to switch off (g1 … g5)")
                 }
                 if spec.op == "keyMuteEnd", spec.controls != nil { v.errors.append("\(op): keyMuteEnd takes no controls") }
+            case "keysProbeCrash":
+                // Never without the owner's yes: an ask with consent came earlier (the row also puts it right before this step).
+                if !state.consentSeen { v.errors.append("\(op): keysProbeCrash crashes the probe, so an ask step with consent: true must come in an earlier step") }
             default:
                 break
+            }
+            if let b = spec.buffers, spec.op != "keysProbeArm" || !(1...4).contains(b) {
+                v.errors.append("\(op): buffers only applies to keysProbeArm and must be 1...4")
             }
             if spec.device != nil, !DevControllerOpSpec.keyMuteOps.contains(spec.op) { v.errors.append("\(op): device only applies to keyMute and keyMuteEnd") }
             if spec.pad != nil, spec.op != "padTrial" { v.errors.append("\(op): pad only applies to padTrial") }

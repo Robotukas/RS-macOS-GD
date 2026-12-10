@@ -1,0 +1,518 @@
+{
+  "device" : "omega",
+  "id" : "omega-keys-probe",
+  "match" : {
+    "productIds" : [
+      "0x3a2a"
+    ],
+    "vendorId" : "0x1b1c"
+  },
+  "notes" : "This row is not listen-only: it arms the throwaway keys probe, a test driver that may take the receiver's keyboard and game-pad channels from every other program while it is armed. It asks first, only reads, and sends nothing to the controller. You switch the controller off and on so the claim happens at the link, press every control once, and say what TextEdit, the volume, SteelSeries and GeForce NOW did; GDHub writes down the probe's own count at each step. Then it disarms the probe, you switch off and on again, and only if you say yes, the probe crashes itself once. It needs the probe installed (scripts/build-xcode.sh --probe) and the controller in the PC position. It is for finding out whether GDHub's driver can hold the receiver's keys.",
+  "schema" : 1,
+  "steps" : [
+    {
+      "consent" : true,
+      "controls" : [
+
+      ],
+      "detail" : "While the probe is armed and the controller is switched off and on, only the probe reads the receiver's keyboard and game-pad channels: no other program gets the Omega's keys (typing, volume, SteelSeries, GeForce NOW). It only reads and sends nothing to the controller. The row disarms it at the end, on Stop and when the app closes; switching the controller off and on gives the keys back. Stop ends the row with nothing lost.",
+      "id" : "consent",
+      "kind" : "ask",
+      "title" : "This row arms a test driver that takes the receiver's keys from every other program"
+    },
+    {
+      "controller" : [
+        {
+          "op" : "keysProbeStatus"
+        }
+      ],
+      "controls" : [
+
+      ],
+      "detail" : "GDHub reads the probe first, before arming it. If the probe is not installed the row says so and goes on.",
+      "expect" : {
+        "choices" : [
+          "Yes, on and linked",
+          "It is off",
+          "The switch is on PlayStation",
+          "The light is blinking",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "controller-on",
+      "kind" : "ask",
+      "title" : "Is the Omega on and linked, with the switch on PC?"
+    },
+    {
+      "controller" : [
+        {
+          "buffers" : 2,
+          "op" : "keysProbeArm"
+        }
+      ],
+      "controls" : [
+
+      ],
+      "detail" : "The probe will take interface 1 and interface 5 of the receiver the next time the controller links.",
+      "id" : "arm",
+      "kind" : "listen",
+      "seconds" : 4,
+      "title" : "GDHub arms the probe now. Leave the controller alone for a moment"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Press the answer when it is linked again. The question moves on by itself after 2 minutes.",
+      "expect" : {
+        "choices" : [
+          "Done, it came back",
+          "It did not come back",
+          "It came back with a different light",
+          "It came back only after pressing PS",
+          "The Mac showed a message",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "off-on",
+      "kind" : "ask",
+      "seconds" : 120,
+      "title" : "Switch the controller off, wait 5 seconds, then switch it on."
+    },
+    {
+      "controller" : [
+        {
+          "op" : "keysProbeStatus"
+        }
+      ],
+      "controls" : [
+
+      ],
+      "detail" : "GDHub reads the probe: did it claim the receiver at the link, and are reports coming?",
+      "id" : "lying-still",
+      "kind" : "listen",
+      "seconds" : 6,
+      "title" : "Leave the controller lying still on the desk"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "",
+      "id" : "side-buttons",
+      "kind" : "listen",
+      "seconds" : 8,
+      "shows" : [
+        "sax_left",
+        "sax_right"
+      ],
+      "title" : "Press the left side button, then the right side button, once each"
+    },
+    {
+      "controller" : [
+        {
+          "op" : "keysProbeStatus"
+        }
+      ],
+      "controls" : [
+
+      ],
+      "detail" : "The paddles are named as seen from the back.",
+      "id" : "paddles",
+      "kind" : "listen",
+      "seconds" : 12,
+      "shows" : [
+        "paddle_outer_left",
+        "paddle_inner_left",
+        "paddle_inner_right",
+        "paddle_outer_right"
+      ],
+      "title" : "Press each of the four paddles once, from the outer left to the outer right"
+    },
+    {
+      "controller" : [
+        {
+          "op" : "keysProbeStatus"
+        }
+      ],
+      "controls" : [
+
+      ],
+      "detail" : "",
+      "id" : "g-keys",
+      "kind" : "listen",
+      "seconds" : 12,
+      "shows" : [
+        "g1",
+        "g2",
+        "g3",
+        "g4",
+        "g5"
+      ],
+      "title" : "Press G1, G2, G3, G4 and G5 once each"
+    },
+    {
+      "controller" : [
+        {
+          "op" : "keysProbeStatus"
+        }
+      ],
+      "controls" : [
+
+      ],
+      "detail" : "",
+      "id" : "touchpad",
+      "kind" : "listen",
+      "seconds" : 8,
+      "shows" : [
+        "touchpad_left",
+        "touchpad_right"
+      ],
+      "title" : "Rest a finger on the touchpad, slide it a little, lift it, then press the pad down once"
+    },
+    {
+      "controller" : [
+        {
+          "op" : "keysProbeStatus"
+        }
+      ],
+      "controls" : [
+
+      ],
+      "detail" : "",
+      "id" : "stick",
+      "kind" : "listen",
+      "seconds" : 8,
+      "shows" : [
+        "left_stick"
+      ],
+      "title" : "Move the left stick slowly round in a full circle, twice"
+    },
+    {
+      "controller" : [
+        {
+          "op" : "keysProbeStatus"
+        }
+      ],
+      "controls" : [
+
+      ],
+      "detail" : "",
+      "id" : "press-a",
+      "kind" : "listen",
+      "seconds" : 5,
+      "shows" : [
+        "a"
+      ],
+      "title" : "Press A once, then let go"
+    },
+    {
+      "controller" : [
+        {
+          "op" : "keysProbeStatus"
+        }
+      ],
+      "controls" : [
+
+      ],
+      "detail" : "Choose what appeared. Choose Nothing if TextEdit stayed empty.",
+      "expect" : {
+        "choices" : [
+          "Nothing was typed",
+          "Digits or letters were typed",
+          "A function key did something (brightness, Mission Control, Launchpad)",
+          "The Mac's volume or mute changed",
+          "A media key did something",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "textedit",
+      "kind" : "ask",
+      "title" : "Open TextEdit and click in an empty document. Press a side button, a paddle and a G-key. What did TextEdit get?"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Look at the volume in the menu bar or in System Settings ▸ Sound.",
+      "expect" : {
+        "choices" : [
+          "The Mac's volume did not change",
+          "It went down on G2 and up on G4",
+          "It changed, but not the way I pressed",
+          "The mute switched",
+          "The headset changed instead",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "volume",
+      "kind" : "ask",
+      "title" : "Press G2 and G4 once each. Did the Mac's volume change?"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Look in its device list.",
+      "expect" : {
+        "choices" : [
+          "SteelSeries is not installed or not open",
+          "The Omega's keyboard is gone from its list",
+          "The Omega's keyboard is still listed",
+          "It lists the Omega but not its keyboard",
+          "SteelSeries stopped working",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "steelseries",
+      "kind" : "ask",
+      "title" : "Open SteelSeries GG or SteelSeries Engine. Does it still list the Omega's keyboard?"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Look at what the game or the stream's key display shows.",
+      "expect" : {
+        "choices" : [
+          "GeForce NOW is not installed or not open",
+          "No extra key arrived",
+          "An extra key arrived in the stream",
+          "The stream got a key twice",
+          "GeForce NOW stopped seeing the Omega",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "geforce-now",
+      "kind" : "ask",
+      "title" : "Open GeForce NOW in a stream and press a paddle, a side button and a G-key. Did the stream get an extra key?"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Skip this by answering the second one. The question moves on by itself after 5 minutes.",
+      "expect" : {
+        "choices" : [
+          "Done, the controller came back",
+          "I skipped this step",
+          "The controller did not come back",
+          "The controller came back only after switching it off and on",
+          "The Mac did not wake properly",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "sleep",
+      "kind" : "ask",
+      "seconds" : 300,
+      "title" : "(Optional) Put the Mac to sleep, wake it, and wait for the controller to link again."
+    },
+    {
+      "controller" : [
+        {
+          "op" : "keysProbeStatus"
+        }
+      ],
+      "controls" : [
+
+      ],
+      "detail" : "GDHub reads the probe: did the claim and the reads survive the sleep, or did the link start again?",
+      "id" : "after-sleep",
+      "kind" : "listen",
+      "seconds" : 8,
+      "shows" : [
+        "paddle_outer_left",
+        "g1"
+      ],
+      "title" : "Press a paddle and a G-key once each"
+    },
+    {
+      "controller" : [
+        {
+          "op" : "keysProbeStatus"
+        },
+        {
+          "op" : "keysProbeDisarm"
+        }
+      ],
+      "controls" : [
+
+      ],
+      "detail" : "The probe keeps what it holds until the controller is switched off and on; the next link is left to Apple's driver.",
+      "id" : "disarm",
+      "kind" : "listen",
+      "seconds" : 4,
+      "title" : "GDHub disarms the probe now. Leave the controller alone for a moment"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Press the answer when it is linked again. The question moves on by itself after 2 minutes.",
+      "expect" : {
+        "choices" : [
+          "Done, it came back",
+          "It did not come back",
+          "It came back with a different light",
+          "It came back only after pressing PS",
+          "The Mac showed a message",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "off-on-apple",
+      "kind" : "ask",
+      "seconds" : 120,
+      "title" : "Switch the controller off, wait 5 seconds, then switch it on."
+    },
+    {
+      "controller" : [
+        {
+          "op" : "keysProbeStatus"
+        }
+      ],
+      "controls" : [
+
+      ],
+      "detail" : "GDHub reads the probe: did it leave the interfaces alone this time, so that Apple's driver took them?",
+      "id" : "apple-back",
+      "kind" : "listen",
+      "seconds" : 8,
+      "shows" : [
+        "g1",
+        "paddle_outer_left"
+      ],
+      "title" : "Press G1 once and a paddle once"
+    },
+    {
+      "controller" : [
+        {
+          "op" : "keysProbeStatus"
+        }
+      ],
+      "controls" : [
+
+      ],
+      "detail" : "Click in TextEdit first if it lost the focus.",
+      "expect" : {
+        "choices" : [
+          "Yes, G1's key was typed again",
+          "Nothing was typed",
+          "Something else was typed",
+          "The Mac's volume or mute changed",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "typed-again",
+      "kind" : "ask",
+      "title" : "Did TextEdit get G1's key again?"
+    },
+    {
+      "consent" : true,
+      "controls" : [
+
+      ],
+      "detail" : "This is the one crash you allowed, in the test driver only; GDHub's real driver is never crashed. macOS should start the probe again by itself within a moment, and the controller and the Mac must carry on working. Press Stop to leave this out: the row ends there with everything above kept.",
+      "id" : "consent-crash",
+      "kind" : "ask",
+      "title" : "The probe may crash itself once now"
+    },
+    {
+      "controller" : [
+        {
+          "op" : "keysProbeCrash"
+        }
+      ],
+      "controls" : [
+
+      ],
+      "detail" : "Do not switch anything off. GDHub looks again in a few seconds.",
+      "id" : "crash",
+      "kind" : "listen",
+      "seconds" : 8,
+      "title" : "The probe crashes itself now. Leave the controller alone"
+    },
+    {
+      "controller" : [
+        {
+          "op" : "keysProbeStatus"
+        }
+      ],
+      "controls" : [
+
+      ],
+      "detail" : "Look at the screen, the sound and the controller's light. GDHub reads the probe: did it start again by itself?",
+      "expect" : {
+        "choices" : [
+          "Nothing went wrong",
+          "Something on the Mac's screen changed",
+          "A sound played",
+          "A program opened",
+          "The controller stopped working",
+          "The Mac slowed down or froze",
+          "A crash report appeared",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "after-crash",
+      "kind" : "ask",
+      "title" : "Did anything go wrong on the Mac or with the controller when the probe crashed?"
+    },
+    {
+      "controls" : [
+
+      ],
+      "detail" : "Press the answer when it is linked again. The question moves on by itself after 2 minutes.",
+      "expect" : {
+        "choices" : [
+          "Done, it came back",
+          "It did not come back",
+          "It came back with a different light",
+          "It came back only after pressing PS",
+          "The Mac showed a message",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "off-on-end",
+      "kind" : "ask",
+      "seconds" : 120,
+      "title" : "Switch the controller off, wait 5 seconds, then switch it on."
+    },
+    {
+      "controller" : [
+        {
+          "op" : "keysProbeStatus"
+        }
+      ],
+      "controls" : [
+
+      ],
+      "detail" : "Is the controller working on the Mac as it did before the row?",
+      "expect" : {
+        "choices" : [
+          "Back as it was",
+          "Still the other identity",
+          "Nothing appears on the Mac",
+          "The controller turned off",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "as-was",
+      "kind" : "ask",
+      "title" : "Is it as it was?"
+    }
+  ],
+  "title" : "Driver probe: who gets the receiver's keys",
+  "version" : 1
+}

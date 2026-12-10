@@ -1,0 +1,14 @@
+#ifndef GDHubKeysProbeSecond_h
+#define GDHubKeysProbeSecond_h
+#include <Availability.h>
+#include <DriverKit/IOService.iig>
+class IOUserClient;
+// K1 probe's second root (throwaway), under the second server name `.second`: does a second name give a second process (Q2, Q11)?
+// It does nothing but exist, report its own pid and role through its own user client, and end when asked.
+class GDHubKeysProbeSecond : public IOService {
+public:
+    virtual kern_return_t Start(IOService * provider) override;
+    virtual kern_return_t Stop(IOService * provider) override;
+    virtual kern_return_t NewUserClient(uint32_t type, IOUserClient ** userClient) override;
+};
+#endif
