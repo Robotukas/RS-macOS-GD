@@ -121,7 +121,7 @@ final class ListedMappingModel: ObservableObject {
         self.learnedStore = learnedStore
         let learned = learnedStore.load()
         self.learned = learned
-        let plan = LearnedKeyPlan(groups: description.learnableGroups, keys: learned)
+        let plan = LearnedKeyPlan(groups: description.frameGroups, keys: learned)
         self.plan = plan
         roles = ListedControlRoles(description: description, layout: layout, learned: learned)
         names = description.padButtonNames
@@ -501,7 +501,7 @@ extension ListedMappingModel {
         let normalised = keys.normalised(groups: description.learnableGroups)
         guard normalised != learned else { return }
         learned = normalised
-        plan = LearnedKeyPlan(groups: description.learnableGroups, keys: normalised)
+        plan = LearnedKeyPlan(groups: description.frameGroups, keys: normalised)
         roles = ListedControlRoles(description: description, layout: layout, learned: normalised)
         showComposed()
     }
@@ -534,6 +534,7 @@ extension ListedMappingModel: RemapHosting {
         menu.zoneCount = mapping.zoneSet(of: control.id)?.zones.count
         menu.showZonesOnScreen = mapping.zoneSet(of: control.id)?.showOnScreen ?? true
         menu.learnable = description.learnableGroup(of: control.id) != nil
+        menu.hasLearnedKey = description.learnableGroup(of: control.id).flatMap { learned.usage(ofGroup: $0) } != nil
         menu.touchHalf = description.touchHalf(of: control.id)?.word
         menu.profileName = activeProfile.name
         menu.touchSetting = description.touchLayout?.setting

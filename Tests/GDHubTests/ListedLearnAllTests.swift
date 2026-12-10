@@ -38,7 +38,9 @@ final class ListedLearnAllTests: XCTestCase {
         return m
     }
 
-    private let order = ["paddle_outer_left", "paddle_inner_left", "paddle_inner_right", "paddle_outer_right", "sax_left", "sax_right"]
+    /// O7n: the paddles and side buttons, then G1-G5 (the owner, 2026-12-10: "G1-G5 to F19-F23 in hardware").
+    private let order = ["paddle_outer_left", "paddle_inner_left", "paddle_inner_right", "paddle_outer_right", "sax_left", "sax_right",
+                         "g1", "g2", "g3", "g4", "g5"]
     private func press(_ usage: Int) -> [EngineInputEntry] { [.usage(usage, down: true, tNs: 1)] }
     private func wait(_ seconds: TimeInterval) { RunLoop.current.run(until: Date().addingTimeInterval(seconds)) }
 
@@ -59,11 +61,11 @@ final class ListedLearnAllTests: XCTestCase {
         XCTAssertFalse(m.isRemapping)
         XCTAssertTrue(m.startLearnAll(), "Mapping is turned on by it")
         XCTAssertTrue(m.isRemapping)
-        let usages = [f13, f14, f15, f16, f17, f18]
+        let usages = [f13, f14, f15, f16, f17, f18, f19, 0x6F, 0x70, 0x71, 0x72]       // F13...F23
         for (i, id) in order.enumerated() {
             XCTAssertEqual(m.walk?.current, id)
             XCTAssertEqual(m.learning, id)
-            XCTAssertEqual(hint(m), "Learn \(i + 1) of 6 · \(layout.control(id: id)!.label) — press it once…")
+            XCTAssertEqual(hint(m), "Learn \(i + 1) of 11 · \(layout.control(id: id)!.label) — press it once…")
             m.receive(input: press(usages[i]))
             XCTAssertNil(m.learning)
             XCTAssertEqual(hint(m), "Learned: \(layout.control(id: id)!.label) sends the key \(LearnedKeyNames.name(ofUsage: usages[i])).", "the result stays on show for a moment")
@@ -71,8 +73,8 @@ final class ListedLearnAllTests: XCTestCase {
             if i < order.count - 1 { waitUntil("step \(i + 2)") { m.walk?.index == i + 1 } }
         }
         waitUntil("the end") { m.walk == nil }
-        XCTAssertEqual(hint(m), "Learn all done: 6 learned, 0 skipped, 0 kept.")
-        XCTAssertEqual(learnedStore.load().keys.count, 6)
+        XCTAssertEqual(hint(m), "Learn all done: 11 learned, 0 skipped, 0 kept.")
+        XCTAssertEqual(learnedStore.load().keys.count, 11)
         for (i, g) in groups.enumerated() { XCTAssertEqual(m.learned.usage(ofGroup: g), usages[i]) }
         XCTAssertTrue(m.isRemapping, "Mapping stays on")
     }
@@ -105,7 +107,7 @@ final class ListedLearnAllTests: XCTestCase {
         m.skipWalkStep()                                       // paddle_inner_left skipped, at once
         XCTAssertEqual(m.walk?.index, 2)
         XCTAssertEqual(m.learning, "paddle_inner_right")
-        XCTAssertEqual(hint(m), "Learn 3 of 6 · Paddle inner right — press it once…")
+        XCTAssertEqual(hint(m), "Learn 3 of 11 · Paddle inner right — press it once…")
         m.backWalkStep()
         XCTAssertEqual(m.walk?.index, 1, "Back: the previous control's turn again")
         XCTAssertEqual(m.learning, "paddle_inner_left")
@@ -145,11 +147,11 @@ final class ListedLearnAllTests: XCTestCase {
         XCTAssertEqual(hint(m), "Nothing arrived in 10 s.")
         waitUntil("step 3") { m.walk?.index == 2 }
         m.receive(input: press(f13))
-        // The last three: each skipped by the button.
+        // The last eight (three more paddles and side buttons, G1-G5): each skipped by the button.
         waitUntil("step 4") { m.walk?.index == 3 }
-        for _ in 0..<3 { m.skipWalkStep() }
+        for _ in 0..<8 { m.skipWalkStep() }
         XCTAssertNil(m.walk)
-        XCTAssertEqual(hint(m), "Learn all done: 1 learned, 5 skipped, 0 kept.")
+        XCTAssertEqual(hint(m), "Learn all done: 1 learned, 10 skipped, 0 kept.")
     }
 
     func testAGroupThatHasAKeyIsStillOfferedAndKeepsItWhenSkippedRefusedOrTimedOut() {
@@ -166,10 +168,9 @@ final class ListedLearnAllTests: XCTestCase {
         m.receive(input: press(f17))                                             // learning again replaces F16 with F17
         XCTAssertEqual(m.learned.usage(ofGroup: groups[3]), f17)
         waitUntil("step 5") { m.walk?.index == 4 }
-        m.skipWalkStep()
-        m.skipWalkStep()
+        for _ in 0..<7 { m.skipWalkStep() }                                      // the last side buttons and G1-G5
         XCTAssertNil(m.walk)
-        XCTAssertEqual(hint(m), "Learn all done: 2 learned, 3 skipped, 1 kept.")
+        XCTAssertEqual(hint(m), "Learn all done: 2 learned, 8 skipped, 1 kept.")
     }
 
     func testLeavingMappingOrTheMirrorGoingEndsTheWalk() {
@@ -230,7 +231,7 @@ final class ListedLearnAllTests: XCTestCase {
         XCTAssertTrue(m.beginRelearn())
         XCTAssertTrue(m.isRemapping, "Mapping is turned on")
         XCTAssertTrue(m.isRelearning)
-        XCTAssertEqual(hint(m), "Click a paddle or side button to learn its key again")
+        XCTAssertEqual(hint(m), "Click a paddle, side button or G-key to learn its key again")
         XCTAssertFalse(m.clickOpensMenu, "a click is a learn now, not a menu")
         XCTAssertFalse(m.canBeginRelearn, "it is on")
         XCTAssertFalse(m.canStartLearnAll, "the two do not run together")
@@ -249,13 +250,16 @@ final class ListedLearnAllTests: XCTestCase {
         m.beginRelearn()
         m.relearnClick("a")
         XCTAssertNil(m.learning)
-        XCTAssertEqual(hint(m), "✕ has no key to learn. Click a paddle or side button.")
-        m.relearnClick("g1")
-        XCTAssertEqual(hint(m), "G1 has no key to learn. Click a paddle or side button.")
+        XCTAssertEqual(hint(m), "✕ has no key to learn. Click a paddle, side button or G-key.")
+        m.relearnClick("profile")
+        XCTAssertEqual(hint(m), "Profile has no key to learn. Click a paddle, side button or G-key.")
+        m.relearnClick("g1")                                                      // O7n: a G-key can learn its key now
+        XCTAssertEqual(m.learning, "g1")
+        XCTAssertEqual(hint(m), "Press G1 once…")
         m.relearnClick("sax_right")
-        m.relearnClick("g2")                                                      // while a wait runs: it ends and says so
+        m.relearnClick("lb")                                                      // while a wait runs: it ends and says so
         XCTAssertNil(m.learning)
-        XCTAssertEqual(hint(m), "G2 has no key to learn. Click a paddle or side button.")
+        XCTAssertEqual(hint(m), "\(layout.control(id: "lb")!.label) has no key to learn. Click a paddle, side button or G-key.")
         XCTAssertTrue(m.isRelearning)
     }
 
@@ -301,7 +305,7 @@ final class ListedLearnAllTests: XCTestCase {
     }
 
     func testTheWordsNameTheControlsFromTheDescriptionAndSayAGenericThingWithoutThem() {
-        XCTAssertEqual(KeyLearning.relearnText(omega), "Click a paddle or side button to learn its key again")
+        XCTAssertEqual(KeyLearning.relearnText(omega), "Click a paddle, side button or G-key to learn its key again")
         var plain = omega
         plain.learnableWords = nil
         XCTAssertEqual(KeyLearning.relearnText(plain), "Click a control that has a key to learn to learn its key again")

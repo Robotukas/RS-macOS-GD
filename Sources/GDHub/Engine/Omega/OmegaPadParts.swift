@@ -51,9 +51,10 @@ final class OmegaPadParts: @unchecked Sendable {
 
     /// `description` must have passed `plan`.
     init(description: DeviceDescription, queue: DispatchQueue, arbiter: PadArbiter, scheduler: SinkScheduler,
-         backend: XInputUSBBackend, mapping: ControlMapping, learned: LearnedKeyPlan = .none) {
+         backend: XInputUSBBackend, mapping: ControlMapping, learned: LearnedKeyPlan = .none, gKeySources: [GKeySource]? = nil) {
         let read = description.engineRead!
         let identity = description.identities.first { $0.role == read.role }!
+        let sources = gKeySources ?? GKeySources.derive(from: description)          // O7n: the keys learned for the G-keys are already in them
         self.description = description
         self.queue = queue
         self.mapping = mapping
@@ -69,7 +70,7 @@ final class OmegaPadParts: @unchecked Sendable {
         }
         let keys = KeyListReader(queue: queue, config: KeyListReader.Config(
             vendorId: identity.vendorId, productId: identity.productId, usagePage: read.keyList.usagePage, usage: read.keyList.usage,
-            keyListReportID: read.keyList.reportID, descriptorSHA256: read.keyList.descriptorSHA256, sources: GKeySources.derive(from: description),
+            keyListReportID: read.keyList.reportID, descriptorSHA256: read.keyList.descriptorSHA256, sources: sources,
             touch: read.keyList.touch))
         self.keys = keys
         keys.onKeys = { [unowned pad] reportID, bits, usages in pad.keys(reportID: reportID, bits: bits, usages: usages) }
@@ -90,8 +91,8 @@ final class OmegaPadParts: @unchecked Sendable {
         }
         pad.attach(mirror)
         self.mirror = mirror
-        pad.setGKeyUsages(Set(GKeySources.derive(from: description).filter { $0.page == KeyListDecoder.keyboardPage }.map(\.usage)))
-        pad.setGKeySources(GKeySources.derive(from: description))
+        pad.setGKeyUsages(Self.keyboardUsages(of: sources))
+        pad.setGKeySources(sources)
         pad.setLearned(buttonsByUsage: learned.buttonsByUsage)
         self.learned = learned
         mirrors = EngineInputMirrors(queue: queue, targets: [description.id: mirror])
@@ -103,6 +104,20 @@ final class OmegaPadParts: @unchecked Sendable {
         m.ownButtons = description.ownButtons(plan: plan)
         m.extraControlIDs = description.ownExtraControls
         return InputMirrorMap(mapping: m)
+    }
+
+    /// The keyboard-page usages the G-keys own.
+    static func keyboardUsages(of sources: [GKeySource]) -> Set<Int> {
+        Set(sources.filter { $0.page == KeyListDecoder.keyboardPage }.map(\.usage))
+    }
+
+    /// On the queue (O7n). The G-key sources changed (a key learned for a G-key): the reader decodes the next report with them, and the pad knows which
+    /// usages the G-keys own and which G-key still has its factory Consumer usage.
+    func applyGKeySources(_ sources: [GKeySource]) {
+        dispatchPrecondition(condition: .onQueue(queue))
+        keys.setSources(sources)
+        pad.setGKeySources(sources)
+        pad.setGKeyUsages(Self.keyboardUsages(of: sources))
     }
 
     /// On the queue. The learned keys changed: the pad reads them as buttons from now on, and the mirror reports their controls.

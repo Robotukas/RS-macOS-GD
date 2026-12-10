@@ -74,7 +74,7 @@ final class ListedLearnTests: XCTestCase {
     /// row, only "Learn its key again…"), and its mapping knows their frame buttons exactly as the profile the keys were learned on does.
     func testALearnedKeyHoldsInEveryProfileMadeAfterItWithNothingToLearnAgain() {
         let m = ready(model(learned: groups.indices.map { ($0, 0x04 + $0) }))
-        let learnedIDs = groups.flatMap { $0 }
+        let learnedIDs = omega.frameGroups.flatMap { $0 }               // the G-keys keep their own place in the frame (O7n); they are tested apart
         let before = m.mapping.ownButtons
         for id in learnedIDs { XCTAssertNotNil(before[id], "\(id) has a frame button on the first profile") }
         // A brand-new, empty profile, in force.
@@ -165,7 +165,8 @@ final class ListedLearnTests: XCTestCase {
         let g1 = menuSpecs(m, "g1")
         XCTAssertEqual(specs.first { $0.title == "Controller" }?.children.map(\.title), g1.first { $0.title == "Controller" }?.children.map(\.title))
         XCTAssertEqual(specs.first { $0.title == "Keyboard" }, g1.first { $0.title == "Keyboard" })
-        XCTAssertFalse(titles(g1).contains("Learn its key again…"), "a G-key's key is its own setting: nothing to learn")
+        XCTAssertFalse(titles(g1).contains("Learn its key again…"), "a G-key with nothing learned: not 'again'")
+        XCTAssertTrue(titles(g1).contains(ListedRemapMenuModel.learnTitle), "O7n: it offers to learn its key")
     }
 
     func testTheLearnRowsAreOfferedOnlyWhereTheyCanBeChosen() {
@@ -413,8 +414,11 @@ final class ListedLearnTests: XCTestCase {
         XCTAssertNil(m.learning, "the mirror is not up")
         m.setMirror(up: true)
         m.learnKey(for: "g1")
-        XCTAssertNil(m.learning, "a G-key's key is its own setting")
+        XCTAssertEqual(m.learning, "g1", "O7n: a G-key's key is the owner's setting in SCUF's app, and GDHub learns it")
+        m.cancelLearn()
         m.learnKey(for: "a")
+        XCTAssertNil(m.learning)
+        m.learnKey(for: "profile")
         XCTAssertNil(m.learning)
         m.learnKey(for: "sax_left")
         XCTAssertEqual(m.learning, "sax_left")

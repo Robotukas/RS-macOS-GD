@@ -5,8 +5,9 @@ import Foundation
 ///
 /// What counts (the next entry that does, in order; a stick, a trigger's movement and every release are skipped):
 /// - a key no control owns (`EngineInputEntry.usage`, down): a normal key is the one learned; a modifier is refused ("It sent ⇧ (a modifier)...").
-/// - a control's press: a G-key's is refused (it has its own key already); a learned control's is that control's key (so a key that belongs to
-///   another learnable control moves to this one); any other pad button or trigger is "no key: it still copies a button".
+/// - a control's press: a learned control's is that control's key (so a key that belongs to another learnable control moves to this one); a G-key's
+///   is refused unless it is the control being learned (O7n: a G-key's key, its own setting's digit or a learned one, is never taken over, and a G-key
+///   being learned never takes another control's); any other pad button or trigger is "no key: it still copies a button".
 struct KeyLearning: Equatable {
     /// The control whose key is being learned.
     let control: String
@@ -42,15 +43,49 @@ struct KeyLearning: Equatable {
             if LearnedKeys.isModifierUsage(usage) {
                 return .refused("It sent \(LearnedKeyNames.name(ofUsage: usage)) (a modifier). Choose a normal key in \(app).")
             }
-            return LearnedKeys.isKeyUsage(usage) ? .learned(usage: usage) : .keepWaiting
+            guard LearnedKeys.isKeyUsage(usage) else { return .keepWaiting }
+            if let why = clash(usage: usage, learned: learned) { return .refused(why) }
+            return .learned(usage: usage)
+        }
+        // A control's press: a control that has a key (a learned one, or a G-key's own).
+        if let group = description.learnableGroup(of: e.control), let u = learned.usage(of: e.control), LearnedKeys.isKeyUsage(u) {
+            if group == description.learnableGroup(of: control) { return .learned(usage: u) }   // its own key again
+            if involvesGKey(e.control) { return .refused(keyOf(e.control, usage: u)) }          // a G-key's key is never taken over (O7n)
+            if involvesGKey(control) { return .refused(keyOf(e.control, usage: u)) }
+            return .learned(usage: u)                                     // another control that has a key already: its key moves here
         }
         if (description.ownFunctionControls ?? []).contains(e.control) {
             return .refused("It sent \(label(e.control))'s key. Choose another key for it in \(app).")
         }
-        if description.learnableGroup(of: e.control) != nil, let u = learned.usage(of: e.control), LearnedKeys.isKeyUsage(u) {
-            return .learned(usage: u)                                     // a control that has a key already: its key moves here
-        }
         return .refused("It sent no key: it still copies a button. Give it a key in \(app) first.")
+    }
+
+    // MARK: Clashes (O7n)
+
+    /// The control being learned, or the one that was pressed, is a G-key the description lets Learn.
+    private func involvesGKey(_ id: String) -> Bool { description.learnableGKey(of: id) != nil }
+
+    /// "F13 is Paddle outer left's key already. Choose another key for it in SCUF's app."
+    private func keyOf(_ owner: String, usage: Int) -> String {
+        "\(LearnedKeyNames.name(ofUsage: usage)) is \(label(owner))'s key already. Choose another key for it in \(app)."
+    }
+
+    /// Why a key that arrived as a key no control owns cannot be this control's, or nil. Normally such a key has no owner (an owned key arrives as its
+    /// control's press, above); this is the same rule for a key that is a G-key's current one or another control's learned one all the same, so Learn
+    /// never gives one key to two controls where a G-key is one of them:
+    /// - the key is another G-key's current key: its learned key, or the description's default (the digits 1...5 while that G-key has none);
+    /// - the key is learned for another control and this control or that one is a G-key.
+    func clash(usage: Int, learned: LearnedKeys) -> String? {
+        let mine = description.learnableGKey(of: control)
+        for s in GKeySources.derive(from: description, learned: learned) where s.page == KeyListDecoder.keyboardPage && s.usage == usage && s.gKey != mine {
+            let other = "g\(s.gKey)"
+            return learned.usage(of: other) == usage ? keyOf(other, usage: usage) : "It sent \(label(other))'s key. Choose another key for it in \(app)."
+        }
+        if let owner = description.learnableGroups.first(where: { learned.usage(ofGroup: $0) == usage }), owner != description.learnableGroup(of: control),
+           involvesGKey(control) || owner.contains(where: involvesGKey) {
+            return keyOf(owner[0], usage: usage)
+        }
+        return nil
     }
 
     // MARK: The words

@@ -51,7 +51,8 @@ final class EngineService: @unchecked Sendable {
     /// docs/plans/omega-plan.md V3.3, O3b: the Omega's key silence (a G-key's digit is switched off only while its profile maps that G-key), its G-key
     /// sources, and, for a controller of that kind that `disabledDevices` names, the one clear of what a crashed engine left.
     private let omegaKeyMute: KeyMute?
-    private let omegaGKeySources: [GKeySource]
+    /// The Omega's G-key sources now: the description's, with the keys learned for its G-keys applied (O7n). Read from any queue.
+    private let omegaGKeySources: Locked<[GKeySource]>
     /// docs/plans/omega-plan.md O7b: the keys learned for the Omega's paddles, side buttons and touchpad (`devices/omega/learned-keys.json`, written
     /// by the app, watched here), as the plan the pad, the mirror, the mapping and the key silence work from.
     private let omegaLearnedStore: LearnedKeysStore?
@@ -173,7 +174,8 @@ final class EngineService: @unchecked Sendable {
             let omegaStore = MappingStore(files: omegaFiles, factory: .default)
             let learnedStore = LearnedKeysStore(files: omegaFiles, groups: omegaPlan.learnableGroups)
             let firstLearned = learnedStore.load()
-            let firstPlan = LearnedKeyPlan(groups: omegaPlan.learnableGroups, keys: firstLearned)
+            let firstPlan = LearnedKeyPlan(groups: omegaPlan.frameGroups, keys: firstLearned)
+            let firstSources = GKeySources.derive(from: omegaPlan, learned: firstLearned)
             omegaLearnedStore = learnedStore
             omegaLearnedPlan = Locked(firstPlan)
             // O7: its mapping file is watched too (the watcher makes `devices/omega/` when there is none), as the Envision's is.
@@ -190,7 +192,7 @@ final class EngineService: @unchecked Sendable {
             let parts = OmegaPadParts(description: omegaPlan, queue: vhidQueue, arbiter: padArbiter,
                                       scheduler: DispatchSinkScheduler(queue: vhidQueue),
                                       backend: XInputUSBHostBackend(queue: vhidQueue, seenNotRead: cable),
-                                      mapping: own.composed(), learned: firstPlan)
+                                      mapping: own.composed(), learned: firstPlan, gKeySources: firstSources)
             parts.pad.deliver = { [router, engineCore] frame, t in
                 if router.isActive { router.step(frame) }
                 // O7e: with Button Shifter layers in play the pad runs the mapping of this frame (Base with the picks of the layers the controls that are
@@ -210,8 +212,9 @@ final class EngineService: @unchecked Sendable {
             parts.pad.zones = TrackpadZoneRunner(poster: outputPoster)
             parts.pad.setZoneMapping(own.composed())
             omega = parts
-            let sources = GKeySources.derive(from: omegaPlan)
-            omegaGKeySources = sources
+            let sources = firstSources
+            let liveSources = Locked(sources)
+            omegaGKeySources = liveSources
             // O7e: the keys the controls send by themselves, which the engine types where a Button Shifter layer leaves a bound control "as sent".
             router.setOwnKeys(OwnKeys.make(sources: sources, learned: firstPlan.controlUsages), media: OwnKeys.media(sources: sources))
             // O7m: while the engine holds the receiver's keyboard interface exclusively it types every control's own key itself (the router), a
@@ -224,24 +227,28 @@ final class EngineService: @unchecked Sendable {
             router.ownKeysApply = { _ in omegaMappingInForce.get() }
             effects.onMappingDevice = { id in omegaMappingInForce.update { $0 = (id == omegaID) } }
             parts.pad.unowned = UnownedKeyForwarder(poster: outputPoster)
-            let keyMute = KeyMute.match(for: omegaPlan).map { KeyMute(match: $0, sources: sources, watcher: KeyServiceWatcher(match: $0)) }
+            // The key silence is built over the description's own sources (every usage a G-key can arrive as by default stays its to take off again);
+            // a key learned for a G-key is added to what it owns (`KeyMute.owning`).
+            let keyMute = KeyMute.match(for: omegaPlan).map { KeyMute(match: $0, sources: GKeySources.derive(from: omegaPlan), watcher: KeyServiceWatcher(match: $0)) }
             omegaKeyMute = keyMute
-            if let keyMute { keyProbeTargets[omegaPlan.id] = EngineKeyMuteProbe.Target(keyMute: keyMute, sources: sources) }
+            if let keyMute { keyProbeTargets[omegaPlan.id] = EngineKeyMuteProbe.Target(keyMute: keyMute, sources: { liveSources.get() }) }
         } else {
             omega = nil
             omegaProfiles = nil
             omegaSwitcher = nil
             omegaKeyMute = nil
-            omegaGKeySources = []
+            omegaGKeySources = Locked([])
             omegaLearnedStore = nil
             omegaLearnedPlan = Locked(.none)
         }
         // A controller the engine reads but `disabledDevices` names: its key silence runs once with an empty set (start) and clears a leftover.
         leftoverKeyMutes = OmegaPadParts.disabledReaders(disabled: OmegaPadParts.disabledDevices()).compactMap { d in
             // The keys learned for its controls are cleared too (a crashed engine may have left them switched off).
-            let learned = LearnedKeyPlan(groups: d.learnableGroups, keys: LearnedKeysStore(files: DeviceFiles.device(d.id), groups: d.learnableGroups).load())
+            let keys = LearnedKeysStore(files: DeviceFiles.device(d.id), groups: d.learnableGroups).load()
+            let learned = LearnedKeyPlan(groups: d.frameGroups, keys: keys)
             return KeyMute.match(for: d).map {
-                (KeyMute(match: $0, sources: GKeySources.derive(from: d), watcher: KeyServiceWatcher(match: $0)), Set(learned.usages.map(KeyMute.learnedUsage)))
+                (KeyMute(match: $0, sources: GKeySources.derive(from: d), watcher: KeyServiceWatcher(match: $0)),
+                 KeyMute.owning(plan: learned, sources: GKeySources.derive(from: d, learned: keys)))
             }
         }
         // The Driver menu (a separate process) reads this file; the write is off vhidQueue, and only when the report changed.
@@ -443,8 +450,9 @@ final class EngineService: @unchecked Sendable {
         // readers are open and receiving, and clears a mapping a crashed engine left.
         if let omegaProfiles {
             let plan = omegaLearnedPlan.get()
-            omegaKeyMute?.start(bound: KeyMute.usages(for: omegaProfiles.composed(), sources: omegaGKeySources, learned: plan.controlUsages),
-                                owning: Set(plan.usages.map(KeyMute.learnedUsage)))
+            let sources = omegaGKeySources.get()
+            omegaKeyMute?.start(bound: KeyMute.usages(for: omegaProfiles.composed(), sources: sources, learned: plan.controlUsages),
+                                owning: KeyMute.owning(plan: plan, sources: sources))
         }
         vhidQueue.async { [self] in
             router.setMapping(core.mapping)
@@ -471,13 +479,13 @@ final class EngineService: @unchecked Sendable {
         // the Envision drives, the Omega's mapping is taken from here when it drives again (`mappingFor`).
         if let omegaProfiles {
             let first = Locked(true)
-            let gSources = omegaGKeySources
             // What GDHub binds is what the key silence switches off, from the first announcement on and at every change of profile or binding.
             omegaProfiles.onChange = { [weak self] composed, _ in
                 guard let self else { return }
                 let plan = self.omegaLearnedPlan.get()
+                let gSources = self.omegaGKeySources.get()
                 self.omegaKeyMute?.setBound(KeyMute.usages(for: composed, sources: gSources, learned: plan.controlUsages),
-                                            owning: Set(plan.usages.map(KeyMute.learnedUsage)))
+                                            owning: KeyMute.owning(plan: plan, sources: gSources))
                 self.vhidQueue.async { self.refreshDeviceStatus() }                  // the page's chip names the profile in force
                 if let omega = self.omega {
                     let plan = TouchPlan(mapping: composed, halves: omega.description.touchControls)
@@ -566,15 +574,19 @@ final class EngineService: @unchecked Sendable {
     /// mirror read the keys as buttons from now on.
     private func applyLearned(_ keys: LearnedKeys) {
         guard let omega, let omegaProfiles else { return }
-        let plan = LearnedKeyPlan(groups: omega.description.learnableGroups, keys: keys)
-        guard plan != omegaLearnedPlan.get() else { return }
+        let plan = LearnedKeyPlan(groups: omega.description.frameGroups, keys: keys)
+        let sources = GKeySources.derive(from: omega.description, learned: keys)
+        guard plan != omegaLearnedPlan.get() || sources != omegaGKeySources.get() else { return }
         omegaLearnedPlan.update { $0 = plan }
+        omegaGKeySources.update { $0 = sources }
         Self.log.notice("omega: learned keys now \(plan.entries.map { "\($0.controls.joined(separator: "+")):0x" + String($0.usage, radix: 16) }.joined(separator: ", "), privacy: .public)")
+        Self.log.notice("omega: G-keys now \(sources.map { "g\($0.gKey):\($0.page):0x" + String($0.usage, radix: 16) }.joined(separator: ", "), privacy: .public)")
         omegaProfiles.setKeyControls(ownButtons: omega.description.ownButtons(plan: plan), extra: omega.description.ownExtraControls,
                                      ownDefaults: omega.description.ownDefaultOutputs)
-        omegaKeyMute?.setBound(KeyMute.usages(for: omegaProfiles.composed(), sources: omegaGKeySources, learned: plan.controlUsages),
-                               owning: Set(plan.usages.map(KeyMute.learnedUsage)))
+        omegaKeyMute?.setBound(KeyMute.usages(for: omegaProfiles.composed(), sources: sources, learned: plan.controlUsages),
+                               owning: KeyMute.owning(plan: plan, sources: sources))
         vhidQueue.async { [weak self] in
+            omega.applyGKeySources(sources)                                 // O7n: the reader decodes a G-key's learned key from the next report
             omega.applyLearned(plan)
             omega.pad.setZoneMapping(omegaProfiles.composed())              // O7f: a learned control may be a TrackPad Shifter now
             self?.applyOwnKeys(plan)
@@ -584,7 +596,8 @@ final class EngineService: @unchecked Sendable {
 
     /// On `vhidQueue`: the keys the controls send by themselves, for the router (and whether the engine holds the interface exclusively: O7m).
     private func applyOwnKeys(_ plan: LearnedKeyPlan) {
-        router.setOwnKeys(OwnKeys.make(sources: omegaGKeySources, learned: plan.controlUsages), media: OwnKeys.media(sources: omegaGKeySources),
+        let sources = omegaGKeySources.get()
+        router.setOwnKeys(OwnKeys.make(sources: sources, learned: plan.controlUsages), media: OwnKeys.media(sources: sources),
                           exclusive: omegaKeysExclusive)
     }
 

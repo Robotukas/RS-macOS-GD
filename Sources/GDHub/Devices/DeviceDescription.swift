@@ -180,6 +180,24 @@ struct DeviceDescription: Codable, Equatable, Sendable {
     /// The groups of controls that can learn a key (empty: none).
     var learnableGroups: [[String]] { learnableControls ?? [] }
 
+    /// The G-key (1...5) a learnable control is, or nil: an own-function control that is a group on its own (O7n; the owner, 2026-12-10: "G1-G5 to
+    /// F19-F23 in hardware"). Its learned key replaces the description's default source of that G-key (`GKeySources.derive(from:learned:)`) and the
+    /// G-key keeps its own place in the canonical frame, so it takes no button after the learnable groups'.
+    func learnableGKey(of control: String) -> Int? {
+        guard (ownFunctionControls ?? []).contains(control), learnableGroups.contains([control]) else { return nil }
+        return GKeySources.gKey(ofControl: control)
+    }
+
+    /// The learnable groups that are given a frame button after `LearnedKeyPlan.firstButton`, in the order of the list: every group but a G-key's.
+    var frameGroups: [[String]] { learnableGroups.filter { group in !(group.count == 1 && learnableGKey(of: group[0]) != nil) } }
+
+    /// The learnable G-keys: G-key number -> its control id.
+    var learnableGKeyControls: [Int: String] {
+        var out: [Int: String] = [:]
+        for group in learnableGroups where group.count == 1 { if let g = learnableGKey(of: group[0]) { out[g] = group[0] } }
+        return out
+    }
+
     /// The group `control` is in, or nil.
     func learnableGroup(of control: String) -> [String]? { learnableGroups.first { $0.contains(control) } }
 
@@ -205,11 +223,11 @@ struct DeviceDescription: Codable, Equatable, Sendable {
     /// The controls of the touchpad's halves, left to right (empty without a touchpad).
     var touchControls: [String] { touchLayout?.halfControls ?? [] }
 
-    /// The frame button of each touchpad half: the buttons after the learnable groups' (`LearnedKeyPlan.firstButton` + the group count), so a
+    /// The frame button of each touchpad half: the buttons after the learnable groups' with a button of their own (`LearnedKeyPlan.firstButton` + `frameGroups.count`), so a
     /// key learned later never moves a half and a half never moves a key. Empty without a touchpad.
     var touchButtons: [String: Int] {
         var out: [String: Int] = [:]
-        for (i, c) in touchControls.enumerated() { out[c] = LearnedKeyPlan.firstButton + learnableGroups.count + i }
+        for (i, c) in touchControls.enumerated() { out[c] = LearnedKeyPlan.firstButton + frameGroups.count + i }
         return out
     }
 
@@ -276,12 +294,15 @@ struct DeviceDescription: Codable, Equatable, Sendable {
             if learnableGroups.contains(where: \.isEmpty) { return "a learnable group is empty" }
             if all.contains(where: { $0.trimmingCharacters(in: .whitespaces).isEmpty }) { return "a learnable control has no id" }
             if Set(all).count != all.count { return "a control is in two learnable groups" }
-            if all.contains(where: { (ownFunctionControls ?? []).contains($0) }) { return "a learnable control is also an own-function control" }
-            if learnableGroups.count > LearnedKeyPlan.maxGroups { return "too many learnable groups" }
+            // An own-function control may be learnable only as a G-key on its own (O7n): its group is itself and it is a G-key of the description.
+            if learnableGroups.contains(where: { group in group.contains { (ownFunctionControls ?? []).contains($0) } && !(group.count == 1 && learnableGKey(of: group[0]) != nil) }) {
+                return "a learnable control is also an own-function control"
+            }
+            if frameGroups.count > LearnedKeyPlan.maxGroups { return "too many learnable groups" }
         }
         if let touch = touchLayout {
             if let why = touch.problem { return why }
-            if learnableGroups.count + touch.click.halves.count > LearnedKeyPlan.maxGroups { return "too many controls with a frame button of their own" }
+            if frameGroups.count + touch.click.halves.count > LearnedKeyPlan.maxGroups { return "too many controls with a frame button of their own" }
             let own = Set(touch.halfControls)
             if learnableGroups.flatMap({ $0 }).contains(where: own.contains) || (ownFunctionControls ?? []).contains(where: own.contains) {
                 return "a touchpad half is also a learnable or own-function control"

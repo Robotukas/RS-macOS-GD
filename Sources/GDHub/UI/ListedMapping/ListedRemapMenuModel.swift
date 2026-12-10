@@ -40,6 +40,9 @@ struct ListedRemapMenuModel: Equatable {
 
     /// The control is one the description lists as able to learn a key.
     var learnable = false
+    /// A learnable control has a key learned (a paddle's menu is the full one only then; a G-key's is always, with the key of its own setting until one
+    /// is learned): without one the row asks to learn it, with one it offers to learn it again (O7n).
+    var hasLearnedKey = true
     /// The word that names the half of the touchpad this control is ("left"), for a touchpad half; nil for any other control (O7c).
     var touchHalf: String?
     /// The touch settings in force and where they are saved, for the Touch menu (O7d): the active profile's name, what has to be on in the controller's
@@ -155,7 +158,7 @@ struct ListedRemapMenuModel: Equatable {
         let resetTitle = inLayer ? Self.asInBaseTitle : Self.resetTitle(ownFunctionKey: ownFunctionKey, default: defaultWords)
         out.append(RemapMenuItemSpec(kind: .reset, title: resetTitle, isOn: !isRemapped, pick: .reset))
         // A learnable control with a learned key can be taught another one (the pick belongs to the control, not to the key).
-        if canLearn, learnable { out.append(RemapMenuItemSpec(kind: .entry, title: Self.learnAgainTitle, pick: .learnKey)) }
+        if canLearn, learnable { out.append(RemapMenuItemSpec(kind: .entry, title: hasLearnedKey ? Self.learnAgainTitle : Self.learnTitle, pick: .learnKey)) }
         return out
     }
 

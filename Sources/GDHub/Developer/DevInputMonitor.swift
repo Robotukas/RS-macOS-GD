@@ -45,7 +45,7 @@ final class DevInputMonitor: ObservableObject {
         }
     }
 
-    let profile: DevInputMonitorProfile
+    private(set) var profile: DevInputMonitorProfile
     let deviceName: String
     let lights = DevInputMonitorLights()
     private let factories: Factories
@@ -107,9 +107,20 @@ final class DevInputMonitor: ObservableObject {
     }
 
     /// The device's monitor, or nil when its description has no `listen` (the Envision's page has its own).
-    convenience init?(description: DeviceDescription, layout: ControlLayout?, factories: Factories = .real) {
-        guard let profile = DevInputMonitorProfile(description: description, layout: layout) else { return nil }
+    convenience init?(description: DeviceDescription, layout: ControlLayout?, learned: LearnedKeys = .empty, factories: Factories = .real) {
+        guard let profile = DevInputMonitorProfile(description: description, layout: layout, learned: learned) else { return nil }
         self.init(profile: profile, deviceName: description.displayName, factories: factories)
+        self.makeProfile = { [description, layout] keys in DevInputMonitorProfile(description: description, layout: layout, learned: keys) }
+    }
+
+    /// Makes the profile again for another set of learned keys (set by the description's initialiser; nil for a monitor made from a profile).
+    private var makeProfile: ((LearnedKeys) -> DevInputMonitorProfile?)?
+
+    /// The keys learned for the controller's G-keys changed (O7n): the signal rows follow, for what is read from now on.
+    func adoptLearned(_ keys: LearnedKeys) {
+        guard let next = makeProfile?(keys), next != profile else { return }
+        profile = next
+        core.profile = next
     }
 
     // MARK: When it reads

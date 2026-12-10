@@ -54,10 +54,10 @@ final class TouchReportTests: XCTestCase {
     }
 
     func testTheHalvesAreFrameButtonsAfterTheLearnableGroupsAndStartWithDefaultsOfTheirOwn() {
-        XCTAssertEqual(omega.learnableGroups.count, 6)
+        XCTAssertEqual(omega.frameGroups.count, 6, "the paddles and side buttons; the G-keys' groups (O7n) take no button here")
         XCTAssertEqual(omega.touchButtons, ["touchpad_left": 26, "touchpad_right": 27], "after the six groups' buttons 20 to 25")
         XCTAssertEqual(omega.ownDefaultOutputs, ["touchpad_left": .pad(.touchpad), "touchpad_right": .pad(.touchpad)])
-        let plan = LearnedKeyPlan(groups: omega.learnableGroups, keys: LearnedKeys().assigning(0x68, to: omega.learnableGroups[0], in: omega.learnableGroups))
+        let plan = LearnedKeyPlan(groups: omega.frameGroups, keys: LearnedKeys().assigning(0x68, to: omega.learnableGroups[0], in: omega.learnableGroups))
         let own = omega.ownButtons(plan: plan)
         XCTAssertEqual(own["paddle_outer_left"], 20); XCTAssertEqual(own["touchpad_left"], 26); XCTAssertEqual(own["touchpad_right"], 27)
         XCTAssertEqual(omega.ownExtraControls, ["touchpad_left", "touchpad_right"])

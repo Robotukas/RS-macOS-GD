@@ -89,6 +89,12 @@ final class KeyMute: @unchecked Sendable {
             .union(learned.filter { mapping.isBound($0.control) }.map { learnedUsage($0.usage) })
     }
 
+    /// Every usage a learned key can make this object write (and take off again): each learned control's key, and every G-key's source now (a key
+    /// learned for a G-key, O7n, is one of those). What `start` and `setBound` are told as `owning`.
+    static func owning(plan: LearnedKeyPlan, sources: [GKeySource]) -> Set<UInt64> {
+        Set(plan.usages.map(learnedUsage)).union(allUsages(of: sources))
+    }
+
     /// A learned control's key as `(7 << 32) | usage`.
     static func learnedUsage(_ usage: Int) -> UInt64 { (UInt64(0x07) << 32) | UInt64(usage) }
 

@@ -44,8 +44,9 @@ struct DevInputMonitorProfile: Equatable {
     /// engine holds that interface exclusively (O7m) the monitor reads their presses from the engine's input mirror.
     var keyControls: Set<String> = []
 
-    /// nil when the description has no `listen` (the device has no monitor of this kind) or no identity.
-    init?(description: DeviceDescription, layout: ControlLayout?) {
+    /// nil when the description has no `listen` (the device has no monitor of this kind) or no identity. `learned`: the keys learned for the controller's
+    /// G-keys (O7n) are the keys those rows stand for ("key F21" is G3), in place of the description's own.
+    init?(description: DeviceDescription, layout: ControlLayout?, learned: LearnedKeys = .empty) {
         guard let listen = description.listen, let vendor = description.identities.first?.vendorId else { return nil }
         let own = description.identities.filter { $0.vendorId == vendor }
         vendorId = vendor
@@ -54,13 +55,26 @@ struct DevInputMonitorProfile: Equatable {
         roleByProduct = Dictionary(own.map { ($0.productId, $0.role) }, uniquingKeysWith: { first, _ in first })
         roleWords = listen.roleWords ?? [:]
         var rows: [String: [String: DeviceSignalRow]] = [:]
-        for i in own { rows[i.role] = description.signalRows(forRole: i.role) }
+        for i in own { rows[i.role] = Self.applyingLearnedGKeys(learned, to: description.signalRows(forRole: i.role), description: description) }
         self.rows = rows
         labels = Dictionary((layout?.controls ?? []).map { ($0.id, $0.label) }, uniquingKeysWith: { first, _ in first })
         touch = description.touchLayout
         touchDescriptorSHA256 = description.touchLayout == nil ? nil : description.engineRead?.keyList.descriptorSHA256.lowercased()
         touchSignificant = description.touchLayout?.significantBytes ?? []
         keyControls = description.keyControls
+    }
+
+    /// `rows` with the keys learned for the G-keys (O7n) in place of their defaults: the rows whose control is a G-key that has a learned key (its digit,
+    /// and a factory Consumer usage) are replaced by one row for the learned key, named as the monitor names a keyboard usage ("key F21"), so the
+    /// line says "key F21 = G3 down" and the drawing lights G3. A G-key with nothing learned keeps its rows. Pure.
+    static func applyingLearnedGKeys(_ learned: LearnedKeys, to rows: [String: DeviceSignalRow], description: DeviceDescription) -> [String: DeviceSignalRow] {
+        var out = rows
+        for control in description.learnableGKeyControls.values.sorted() {
+            guard let usage = learned.usage(of: control), LearnedKeys.isKeyUsage(usage), out.values.contains(where: { $0.control == control }) else { continue }
+            for (name, row) in rows where row.control == control { out[name] = nil }
+            out[HIDReportDescriptor.name(ofUsage: usage, page: KeyListDecoder.keyboardPage)] = DeviceSignalRow(control: control)
+        }
+        return out
     }
 
     /// The match the taps are given: every HID interface of the listed products, and the listed USB interfaces.
@@ -144,7 +158,8 @@ struct DevInputMonitorCore {
     /// The sound source's id (interfaces have the run's numbers, 0 or more).
     static let soundSource = -1
 
-    let profile: DevInputMonitorProfile
+    /// A key learned for a G-key changes its rows (`DevInputMonitorProfile.applyingLearnedGKeys`): the profile is replaced, never what was read.
+    var profile: DevInputMonitorProfile
     private var run = DevListenRun()
     private var learnUntil: UInt64?
     private var infos: [Int: SourceInfo] = [:]

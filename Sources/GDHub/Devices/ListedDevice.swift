@@ -98,6 +98,7 @@ final class ListedDevice: ObservableObject, Identifiable {
     /// the app asks for no input for it: it would only make the engine encode frames for nothing, with the page closed.
     var appShowsStrip = true { didSet { if appShowsStrip != oldValue { reconcileMirror() } } }
     private var stripSub: AnyCancellable?
+    private var learnedSub: AnyCancellable?
     private var engineLinkUp = false
     private var mirrorWanted = false
     /// A subscription's answer that comes after the page has gone, or the link has, is not the current one's.
@@ -122,7 +123,7 @@ final class ListedDevice: ObservableObject, Identifiable {
             EditableLayout(layout: $0, store: layoutStore ?? LayoutStore(files: .device(description.id)), windowLayout: windowLayout)
         }
         self.mapping = description.allowsMapping ? layout.map { ListedMappingModel(description: description, layout: $0, stores: mappingStores) } : nil
-        self.inputMonitor = DevInputMonitor(description: description, layout: layout, factories: monitorFactories)
+        self.inputMonitor = DevInputMonitor(description: description, layout: layout, learned: self.mapping?.learned ?? .empty, factories: monitorFactories)
         // O7m: while the engine holds the controller's keyboard interface exclusively, the input monitor reads its keys from the engine's mirror, so the
         // page asks for the mirror when the monitor does.
         inputMonitor?.onEngineInputWantedChange = { [weak self] in self?.reconcileMirror() }
@@ -148,6 +149,10 @@ final class ListedDevice: ObservableObject, Identifiable {
             }
         }
         refreshEditingGate()
+        // O7n: a key learned for a G-key is what the monitor's rows call that G-key ("key F21 = G3").
+        learnedSub = self.mapping?.$learned
+            .removeDuplicates()
+            .sink { [weak self] keys in MainActor.assumeIsolated { self?.inputMonitor?.adoptLearned(keys) } }
         stripSub = self.mapping?.$mapping
             .map { $0.trackpadShifterZones.values.contains { $0.showOnScreen && !$0.isEmpty } }
             .removeDuplicates()

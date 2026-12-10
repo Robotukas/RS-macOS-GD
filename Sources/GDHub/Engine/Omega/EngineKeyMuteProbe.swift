@@ -7,7 +7,11 @@ import Foundation
 final class EngineKeyMuteProbe: KeyMuteProbing, @unchecked Sendable {
     struct Target {
         var keyMute: KeyMute
-        var sources: [GKeySource]
+        /// The G-key sources in force now (a key learned for a G-key changes them, O7n).
+        var sources: () -> [GKeySource]
+
+        init(keyMute: KeyMute, sources: @escaping () -> [GKeySource]) { self.keyMute = keyMute; self.sources = sources }
+        init(keyMute: KeyMute, sources: [GKeySource]) { self.init(keyMute: keyMute, sources: { sources }) }
     }
 
     private let targets: [String: Target]
@@ -24,7 +28,7 @@ final class EngineKeyMuteProbe: KeyMuteProbing, @unchecked Sendable {
     func keyMuteProbe(device: String, controls: [String], context: EngineCallContext) -> EngineReply {
         guard let target = targets[device] else { return .failure("this engine does not read \(device)") }
         let wanted = Set(controls)
-        let usages = Set(target.sources.filter { wanted.contains("g\($0.gKey)") }.map(KeyMute.usage(of:)))
+        let usages = Set(target.sources().filter { wanted.contains("g\($0.gKey)") }.map(KeyMute.usage(of:)))
         guard usages.isEmpty == wanted.isEmpty else { return .failure("no G-key named \(controls.joined(separator: ", ")) is read from \(device)") }
         let key = Self.scopeKey(device)
         let waits = held()

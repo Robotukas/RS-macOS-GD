@@ -419,6 +419,15 @@ ways to hold those keys back from a program:
   engine's process, and an older build opens shared. While it is held, the app's own read of the interface (the Input
   monitor) gets nothing and shows the engine's mirror instead.
 
+## The G-keys' keys are the owner's SCUF setting, and GDHub learns them (O7n, 2026-12-10 11:26)
+
+Which keyboard key a G-key sends is the owner's setting in SCUF's app, not something the receiver fixes. The 2026-12-05 setting (G1–G5 = keys 1–5,
+usages 0x1E–0x22, above) is what the Omega's description lists as the default; on 2026-12-10 the owner moved them: "Side buttons to F13-F14, Paddles to
+F15-F18, G1-G5 to F19-F23 in hardware" (usages 0x6E–0x72 for G1–G5). They arrive the same way as before: report 1, the key list, one byte per key held,
+down while held. GDHub therefore learns a G-key's key as it learns a paddle's or a side button's (Learn, Learn all), keeps it in the controller's own
+`learned-keys.json` (`keys`, control ids `g1`…`g5`), and from then on reads that key as that G-key and not the default; a G-key with nothing learned is
+read as before (its digit; on G2 and G4 also the factory Consumer volume key, which a learned G2 or G4 no longer has).
+
 ## Still to learn (each one a Developer-mode template, see `docs/plans/omega-plan.md`)
 
 - Which byte and bit every control moves: face buttons, D-pad, sticks and their clicks, triggers, bumpers, Create, Options,

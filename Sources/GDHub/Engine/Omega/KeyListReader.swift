@@ -80,7 +80,7 @@ final class KeyListReader: @unchecked Sendable {
     }
 
     private let queue: DispatchQueue
-    private let config: Config
+    private var config: Config
     private var manager: IOHIDManager?
     private var context: DeviceContext?
     /// The manager's reference of the device that was opened (its own reference is `context.device`).
@@ -122,6 +122,18 @@ final class KeyListReader: @unchecked Sendable {
     init(queue: DispatchQueue, config: Config) {
         self.queue = queue
         self.config = config
+    }
+
+    /// On `queue`. The G-key sources changed (a key learned for a G-key, O7n): the decoder is built again over the descriptor it already has, so the next
+    /// report is read with the new sources, and the watched reports follow (a G-key learned off its factory Consumer usage no longer watches that report).
+    /// A decoder that cannot be built (no report carries a source) is left as it was.
+    func setSources(_ sources: [GKeySource]) {
+        dispatchPrecondition(condition: .onQueue(queue))
+        guard sources != config.sources else { return }
+        config.sources = sources
+        guard let old = decoder, let d = KeyListDecoder(descriptor: old.descriptor, sources: sources, keyListReportID: config.keyListReportID) else { return }
+        decoder = d
+        watchedMask = d.watchedMask
     }
 
     /// SHA-256 as lowercase hex.

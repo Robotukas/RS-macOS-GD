@@ -31,6 +31,24 @@ enum GKeySources {
         return out
     }
 
+    /// The G-key sources with the keys learned for the G-keys applied (O7n; the owner, 2026-12-10: "G1-G5 to F19-F23 in hardware"). A G-key the description
+    /// lets Learn (`DeviceDescription.learnableGKey`) that has a learned key is read from that key alone, on the keyboard page: the description's own
+    /// sources of that G-key (its digit, and a factory Consumer usage) are dropped, so G2 learned has no volume rule. A G-key with nothing learned keeps
+    /// the description's sources; so does everything when `learned` is empty (`derive(from:)` is this with nothing learned). A default source of
+    /// another G-key on the same usage as a learned key gives way to the learned one (a hand-edited file cannot make one key two G-keys).
+    static func derive(from description: DeviceDescription, learned: LearnedKeys) -> [GKeySource] {
+        let base = derive(from: description)
+        var keyOf: [Int: Int] = [:]
+        for (g, control) in description.learnableGKeyControls.sorted(by: { $0.key < $1.key }) {
+            if let u = learned.usage(of: control), LearnedKeys.isKeyUsage(u) { keyOf[g] = u }
+        }
+        guard !keyOf.isEmpty else { return base }
+        let taken = Set(keyOf.values)
+        var out = base.filter { s in keyOf[s.gKey] == nil && !(s.page == KeyListDecoder.keyboardPage && taken.contains(s.usage)) }
+        for g in keyOf.keys.sorted() { out.append(GKeySource(page: KeyListDecoder.keyboardPage, usage: keyOf[g]!, gKey: g)) }
+        return out
+    }
+
     /// "g3" -> 3; anything else nil.
     static func gKey(ofControl id: String) -> Int? {
         guard id.count == 2, id.hasPrefix("g"), let n = Int(id.dropFirst()), (1...count).contains(n) else { return nil }

@@ -38,7 +38,7 @@ final class OmegaLearnedKeysTests: XCTestCase {
 
     // The F13 key of the inner left paddle, F16 of the touchpad (usages 0x68, 0x6B), as the owner might give them.
     private let f13 = 0x68, f16 = 0x6B, f17 = 0x6C
-    private var groups: [[String]] { desc.learnableGroups }
+    private var groups: [[String]] { desc.frameGroups }          // O7n: the groups with a frame button (the G-keys keep their own)
 
     override func setUp() {
         env = ManualScheduler(); clock = Clock(); delivered = []; got = []; held = []

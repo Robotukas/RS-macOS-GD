@@ -271,7 +271,12 @@ final class OmegaPad: @unchecked Sendable {
     }
 
     /// Which keyboard-page usages the G-keys own (their digits): they are told by the G-key mask, never as a usage of their own.
-    func setGKeyUsages(_ usages: Set<Int>) { gUsages = usages }
+    func setGKeyUsages(_ usages: Set<Int>) {
+        guard usages != gUsages else { return }
+        gUsages = usages
+        updateUnlearned()                                           // O7n: a usage that is (no longer) a G-key's is (no longer) an unowned one
+        syncUnowned()
+    }
 
     /// Where each G-key comes from (the description's sources): its digit, and whether it also has a factory Consumer usage.
     func setGKeySources(_ sources: [GKeySource]) {

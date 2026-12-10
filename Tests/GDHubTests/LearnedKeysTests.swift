@@ -18,6 +18,8 @@ final class LearnedKeysTests: XCTestCase {
     /// The Omega's groups with a two-control group added: the mechanism is generic (the touchpad's halves are left out of the Omega's description,
     /// docs/plans/omega-plan.md O7b scope change), so the shared-key rules are tested on a group of two.
     private var sharedGroups: [[String]] { groups + [["touchpad_left", "touchpad_right"]] }
+    /// The groups that are given a frame button (O7n: the G-keys' groups are not: a G-key keeps its place in the canonical frame), with the two-control one.
+    private var sharedFrameGroups: [[String]] { omega.frameGroups + [["touchpad_left", "touchpad_right"]] }
     private var files: DeviceFiles { DeviceFiles.device("omega").inFolder(dir) }
     private var store: LearnedKeysStore { LearnedKeysStore(files: files, groups: groups) }
 
@@ -25,7 +27,10 @@ final class LearnedKeysTests: XCTestCase {
 
     func testTheDescriptionListsTheLearnableControlsInGroupsAndTheTouchpadsHalvesShareOne() throws {
         XCTAssertEqual(groups, [["paddle_outer_left"], ["paddle_inner_left"], ["paddle_inner_right"], ["paddle_outer_right"],
-                                ["sax_left"], ["sax_right"]], "the four paddles and the two side buttons; the touchpad is not learnable (its halves come from report 0x02)")
+                                ["sax_left"], ["sax_right"], ["g1"], ["g2"], ["g3"], ["g4"], ["g5"]],
+                       "the four paddles, the two side buttons, then G1-G5 (O7n); the touchpad is not learnable (its halves come from report 0x02)")
+        XCTAssertEqual(omega.frameGroups, [["paddle_outer_left"], ["paddle_inner_left"], ["paddle_inner_right"], ["paddle_outer_right"], ["sax_left"], ["sax_right"]],
+                       "the G-keys take no frame button after the learnable groups': they keep their own place in the frame")
         XCTAssertNil(omega.learnableGroup(of: "touchpad_right"))
         var shared = omega
         shared.learnableControls = sharedGroups
@@ -37,7 +42,11 @@ final class LearnedKeysTests: XCTestCase {
         XCTAssertEqual(shared.learnableGroup(of: "touchpad_right"), ["touchpad_left", "touchpad_right"], "a group of two shares a key")
         XCTAssertEqual(shared.learnableExtraControls, ["touchpad_left", "touchpad_right"])
         XCTAssertEqual(omega.learnableGroup(of: "paddle_inner_left"), ["paddle_inner_left"])
-        XCTAssertNil(omega.learnableGroup(of: "g1"), "a G-key's key is its own setting, not learned")
+        XCTAssertEqual(omega.learnableGroup(of: "g1"), ["g1"], "O7n: a G-key's key is the owner's setting in SCUF's app, and GDHub learns it")
+        XCTAssertEqual(omega.learnableGKey(of: "g3"), 3)
+        XCTAssertNil(omega.learnableGKey(of: "paddle_inner_left"))
+        XCTAssertEqual(omega.learnableGKeyControls, [1: "g1", 2: "g2", 3: "g3", 4: "g4", 5: "g5"])
+        XCTAssertEqual(omega.touchButtons, ["touchpad_left": 26, "touchpad_right": 27], "the touchpad's buttons are where they were: the G-keys' groups take none")
         XCTAssertNil(omega.problem)
         XCTAssertTrue(omega.keyControls.isSuperset(of: ["g1", "g5", "paddle_outer_left", "sax_right"]))
         XCTAssertFalse(omega.keyControls.contains("touchpad_left"))
@@ -61,8 +70,13 @@ final class LearnedKeysTests: XCTestCase {
         XCTAssertNotNil(d.problem, "a control in two groups")
         d.learnableControls = [[]]
         XCTAssertNotNil(d.problem, "an empty group")
+        d.learnableControls = [["g1", "paddle_inner_left"]]
+        XCTAssertNotNil(d.problem, "an own-function control is learned alone (O7n), never in a group with another")
         d.learnableControls = [["g1"]]
-        XCTAssertNotNil(d.problem, "an own-function control is not learned")
+        XCTAssertNil(d.problem, "O7n: a G-key (an own-function control on its own) may learn its key")
+        d.learnableControls = [["x1"]]
+        d.ownFunctionControls = ["x1"]
+        XCTAssertNotNil(d.problem, "an own-function control that is no G-key of the description has no key to learn")
         d.learnableControls = (0..<(LearnedKeyPlan.maxGroups + 1)).map { ["c\($0)"] }
         XCTAssertNotNil(d.problem, "more groups than frame buttons")
     }
@@ -107,7 +121,7 @@ final class LearnedKeysTests: XCTestCase {
     func testThePlanGivesEachLearnedGroupAFrameButtonAfterTheGKeysByItsPlaceInTheList() {
         let keys = LearnedKeys().assigning(0x68, to: ["paddle_inner_left"], in: sharedGroups)
             .assigning(0x6B, to: ["touchpad_left", "touchpad_right"], in: sharedGroups)
-        let plan = LearnedKeyPlan(groups: sharedGroups, keys: keys)
+        let plan = LearnedKeyPlan(groups: sharedFrameGroups, keys: keys)
         XCTAssertEqual(LearnedKeyPlan.firstButton, 20)
         XCTAssertGreaterThan(LearnedKeyPlan.firstButton, GKeySources.firstButton + GKeySources.count, "after the G-keys (and Profile's button)")
         XCTAssertEqual(plan.ownButtons, ["paddle_inner_left": 21, "touchpad_left": 26, "touchpad_right": 26],
@@ -115,10 +129,10 @@ final class LearnedKeysTests: XCTestCase {
         XCTAssertEqual(plan.buttonsByUsage, [0x68: 21, 0x6B: 26])
         XCTAssertEqual(plan.usages, [0x68, 0x6B])
         XCTAssertEqual(plan.controlUsages.map(\.control).sorted(), ["paddle_inner_left", "touchpad_left", "touchpad_right"])
-        XCTAssertEqual(LearnedKeyPlan(groups: sharedGroups, keys: .empty), .none)
+        XCTAssertEqual(LearnedKeyPlan(groups: sharedFrameGroups, keys: .empty), .none)
         // The same two keys in the other order of learning give the same plan.
         let other = LearnedKeys().assigning(0x6B, to: ["touchpad_left", "touchpad_right"], in: sharedGroups).assigning(0x68, to: ["paddle_inner_left"], in: sharedGroups)
-        XCTAssertEqual(LearnedKeyPlan(groups: sharedGroups, keys: other), plan)
+        XCTAssertEqual(LearnedKeyPlan(groups: sharedFrameGroups, keys: other), plan)
     }
 
     func testAFrameButtonOfThePlanIsAFrameButton() {
@@ -127,7 +141,7 @@ final class LearnedKeysTests: XCTestCase {
         XCTAssertTrue(f.isButtonDown(21))
         XCTAssertFalse(f.isButtonDown(20))
         XCTAssertFalse(f.isButtonDown(33))
-        let plan = LearnedKeyPlan(groups: groups, keys: LearnedKeys().assigning(0x68, to: ["paddle_inner_left"], in: groups))
+        let plan = LearnedKeyPlan(groups: omega.frameGroups, keys: LearnedKeys().assigning(0x68, to: ["paddle_inner_left"], in: groups))
         let m = plan.applying(to: .default, extraControls: omega.learnableExtraControls)
         XCTAssertTrue(m.isActive("paddle_inner_left", f), "a learned paddle is its own frame button, not its identity bits")
         XCTAssertFalse(m.isActive("paddle_inner_right", f))
