@@ -77,7 +77,7 @@ final class OmegaPadParts: @unchecked Sendable {
         pad.setTouch(layout: read.keyList.touch, buttons: description.touchControls.compactMap { description.touchButtons[$0] })
         keys.onOpenChanged = { [unowned pad, unowned keys] open in
             pad.keyboardLayoutKnown(keys.layoutKnown)
-            pad.keyboardOpenChanged(open)
+            pad.keyboardOpenChanged(open, exclusive: keys.isExclusive)          // O7m: how it was opened is chosen at every open
         }
         leases = EngineInterfaceLeases(queue: queue, targets: [description.id: EngineInterfaceLeases.Target(reader: reader)])
         // The mirror reads the pad's frame through the factory bindings (the decoder's canonical frame); it costs the pad's hot path a nil check
@@ -91,6 +91,7 @@ final class OmegaPadParts: @unchecked Sendable {
         pad.attach(mirror)
         self.mirror = mirror
         pad.setGKeyUsages(Set(GKeySources.derive(from: description).filter { $0.page == KeyListDecoder.keyboardPage }.map(\.usage)))
+        pad.setGKeySources(GKeySources.derive(from: description))
         pad.setLearned(buttonsByUsage: learned.buttonsByUsage)
         self.learned = learned
         mirrors = EngineInputMirrors(queue: queue, targets: [description.id: mirror])
@@ -115,7 +116,7 @@ final class OmegaPadParts: @unchecked Sendable {
     /// On the queue. Opens nothing until the receiver is there.
     func start() {
         dispatchPrecondition(condition: .onQueue(queue))
-        Self.log.notice("\(self.description.displayName, privacy: .public): reading its game pad (Xbox-protocol interface, IN endpoint only) and its keyboard interface (G-keys), non-exclusive")
+        Self.log.notice("\(self.description.displayName, privacy: .public): reading its game pad (Xbox-protocol interface, IN endpoint only) and its keyboard interface (its own keys; exclusive first, shared if macOS refuses)")
         reader.start()
         keys.start()
     }

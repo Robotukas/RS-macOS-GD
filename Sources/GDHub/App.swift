@@ -330,8 +330,11 @@ final class AppModel: ObservableObject {
         let feed = EngineControllerFeed(model: controllerStatus)
         // What the engine says of each controller it reads (its own active profile, the app in front) goes to that controller's page.
         let mappings = listed.compactMap { device in device.mapping.map { (id: device.id, model: $0) } }
+        let listedDevices = listed
         feed.onDevices = { devices in
             for m in mappings { m.model.receive(engine: devices.first { $0.id == m.id }) }
+            // O7m: whether the engine holds a controller's keyboard interface exclusively decides where its input monitor reads the keys from.
+            for d in listedDevices { d.receive(engineKeysExclusive: devices.first { $0.id == d.id }?.keysExclusive) }
         }
         controllerFeed = feed
         let watcher = EngineControllerStatusWatcher { report in

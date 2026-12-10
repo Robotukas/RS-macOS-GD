@@ -401,6 +401,24 @@ Links: [esp32-procon-bridge](https://github.com/NoxLoveYa/esp32-procon-bridge),
   Games that read controllers this way will probably see two controllers. Not yet tested in a game.
 - GDHub ignores it today: the app, the engine and the driver's tap all match product 0x3A08 (and 0x3A09) only.
 
+## Who else reads the keyboard interface, and what GDHub does about it (O7m, 2026-12-10)
+
+Interface 1's HID keyboard (page 1 usage 6) is what carries the G-keys, the paddles' and side buttons' own keys and the
+touchpad's report in the PC position. Apple's HID event driver owns it, so macOS types what the paddles and G-keys send. Two
+ways to hold those keys back from a program:
+
+- **The key silence** (`UserKeyMapping` on that one HID service, O3b): works for every program that takes keys through
+  macOS. It does not reach a program that reads the keyboard interface itself (macOS's window server, whose game-controller
+  keyboard path games and GeForce NOW use, and SteelSeries GG and Engine): a side button did its GDHub job and its own key.
+- **An exclusive open** (O7m, on the owner's word of 2026-12-10 09:09, "Yes, engine first"): the engine opens that
+  interface with `kIOHIDOptionsTypeSeizeDevice` first, so that nothing else receives its reports, and GDHub sends every key
+  itself (the picks, the controls' own keys where they are left as sent, the volume keys, and a key no control owns as
+  itself). This is the one seize in GDHub, in `KeyListReader.swift` only (a source scan pins it). If macOS refuses it, the
+  engine logs one notice with the refusal and opens the interface shared exactly as before, with the key silence on; the
+  choice is made again at every open (the receiver re-enumerates when the controller wakes). Nothing persists: the seize ends with the
+  engine's process, and an older build opens shared. While it is held, the app's own read of the interface (the Input
+  monitor) gets nothing and shows the engine's mirror instead.
+
 ## Still to learn (each one a Developer-mode template, see `docs/plans/omega-plan.md`)
 
 - Which byte and bit every control moves: face buttons, D-pad, sticks and their clicks, triggers, bumpers, Create, Options,

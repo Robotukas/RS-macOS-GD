@@ -34,6 +34,11 @@ import os
 ///   happened on the button. What reaches the pad's key state is `OmegaKeyDebounce`'s effective state of each element (a G-key bit, a keyboard-page usage):
 ///   down once the raw press held 10 ms, up once the raw release held 30 ms. The mirror, Learn and `onGKeysHeldChange` keep the raw reports. A pad
 ///   built without a key scheduler (a test's) passes the reports through as they come.
+/// - **The keyboard interface held exclusively** (docs/plans/omega-plan.md, O7m): when `keyboardOpenChanged` says the interface is held exclusively, the key silence
+///   (`KeyMute`) is not armed (`armed` is false: nothing else receives the receiver's keys, so there is nothing to silence), `onExclusiveChange` tells the engine
+///   (the router then types the own key of every control left "as sent"), and a keyboard-page usage that no learned control and no G-key owns is sent as itself
+///   (`unowned`, an `UnownedKeyForwarder`) from the debounced key state, so it follows the same gates and is let go with the keys. `keysExclusive` is what the
+///   engine's status says.
 /// - The G-key bits are cleared when presence leaves active, when the keyboard interface goes away, when this device stops driving, and
 ///   on wake; only a fresh key-list report sets them again.
 /// - A frame reaches the pad (`deliver`) only while the arbiter says this device drives; a controller that does not drive fires no key,
@@ -59,8 +64,13 @@ final class OmegaPad: @unchecked Sendable {
     var deliver: (GamepadFrame, UInt64) -> Void = { _, _ in }
     /// Called on the queue when the status the screens show (status, driving, layout) may have changed.
     var onStatusChange: (() -> Void)?
-    /// Called on the queue when the key silence may be armed or not (`armed`): both readers open and receiving (V3.3, `KeyMute`).
+    /// Called on the queue when the key silence may be armed or not (`armed`): both readers open and receiving (V3.3, `KeyMute`), and the keyboard
+    /// interface not held exclusively (O7m: with the interface held there is nothing left to silence).
     var onArmedChange: ((Bool) -> Void)?
+    /// Called on the queue with true when the keyboard interface is open and held exclusively, false when it is shared or gone (O7m).
+    var onExclusiveChange: ((Bool) -> Void)?
+    /// Sends the keyboard-page usages no control owns as themselves while the interface is held exclusively (O7m); nil: none (a pad built without one).
+    var unowned: UnownedKeyForwarder?
     /// Called on the queue when a G-key usage goes down (true) or none is down any more (false), whoever drives the pad: what `KeyMute`'s
     /// "never mid-press" waits on. Seen in the key-list report itself, before the arbiter's gate.
     var onGKeysHeldChange: ((Bool) -> Void)?
@@ -80,6 +90,10 @@ final class OmegaPad: @unchecked Sendable {
     /// The frame button of each learned usage (`LearnedKeyPlan.buttonsByUsage`), and the keyboard-page usages the G-keys own.
     private var learnedButtons: [Int: Int] = [:]
     private var gUsages: Set<Int> = []
+    /// Each G-key's keyboard-page usage (its digit) and the G-keys that also have a factory Consumer source (G2 and G4 on the Omega), for
+    /// `isHeldViaConsumer` (O7m).
+    private var gDigit: [Int: Int] = [:]
+    private var gConsumer: Set<Int> = []
     // The touchpad (O7c).
     private var touchLayout: TouchLayout?
     /// The frame button of each half of the pad, in the layout's order.
@@ -107,6 +121,8 @@ final class OmegaPad: @unchecked Sendable {
     private var detector = ControllerActivityDetector()
     private var xinputOpen = false
     private var keyboardOpen = false
+    /// The open keyboard interface is held exclusively (O7m); only meaningful while `keyboardOpen`.
+    private var keyboardExclusive = false
     private var keyboardLayoutKnown = true
     private var xinputLayoutKnown = true
     /// What every watched report says is down, before the gate (the driver's or not): the key silence never writes while any is.
@@ -122,6 +138,7 @@ final class OmegaPad: @unchecked Sendable {
     /// The label of a control as the controller's drawing names it ("Side button left"), for what the strip shows of a TrackPad Shifter. The engine sets it
     /// from the description's bundled drawing; until then a control's id.
     var controlLabel: (String) -> String = { $0 }
+    /// The key silence is armed (see `onArmedChange`).
     private(set) var armed = false
     /// The input mirror's hook: nil unless a client is subscribed (set and cleared on the queue by `InputMirror.onActiveChanged`).
     var mirrorSink: ((GamepadFrame, UInt64) -> Void)?
@@ -229,12 +246,23 @@ final class OmegaPad: @unchecked Sendable {
 
     // MARK: The keyboard reader
 
-    func keyboardOpenChanged(_ open: Bool) {
+    /// The keyboard interface is open (true) or gone (false); `exclusive`: it is held exclusively (O7m), so the key silence is not armed and the engine
+    /// sends the controller's own keys itself.
+    func keyboardOpenChanged(_ open: Bool, exclusive: Bool = false) {
+        let wasExclusive = keyboardOpen && keyboardExclusive
         keyboardOpen = open
+        keyboardExclusive = open && exclusive
         if !open { clearKeys(deliverIfChanged: true); observe(clear: true); clearObservedTouch() }
         updateArmed()
+        if (keyboardOpen && keyboardExclusive) != wasExclusive {
+            if !keyboardExclusive { unowned?.reset() }
+            onExclusiveChange?(keyboardOpen && keyboardExclusive)
+        }
         onStatusChange?()
     }
+
+    /// Whether the keyboard interface is held exclusively right now; nil while it is not open (the engine's status).
+    var keysExclusive: Bool? { keyboardOpen ? keyboardExclusive : nil }
 
     func keyboardLayoutKnown(_ known: Bool) {
         guard keyboardLayoutKnown != known else { return }
@@ -244,6 +272,26 @@ final class OmegaPad: @unchecked Sendable {
 
     /// Which keyboard-page usages the G-keys own (their digits): they are told by the G-key mask, never as a usage of their own.
     func setGKeyUsages(_ usages: Set<Int>) { gUsages = usages }
+
+    /// Where each G-key comes from (the description's sources): its digit, and whether it also has a factory Consumer usage.
+    func setGKeySources(_ sources: [GKeySource]) {
+        gDigit = [:]
+        gConsumer = []
+        for s in sources {
+            if s.page == KeyListDecoder.keyboardPage { gDigit[s.gKey] = s.usage } else { gConsumer.insert(s.gKey) }
+        }
+    }
+
+    /// True when control `id` is a G-key that is held in the pad's key state by its factory Consumer usage (G2's volume down, G4's volume up) and not
+    /// by its digit: the engine then sends that media key as its own (O7m), and the digit otherwise.
+    func isHeldViaConsumer(control id: String) -> Bool {
+        guard let g = GKeySources.gKey(ofControl: id), gConsumer.contains(g) else { return false }
+        for report in reportKeys.values where report.bits & (1 << UInt8(g - 1)) != 0 {
+            if let digit = gDigit[g], report.usages.contains(digit) { continue }
+            return true
+        }
+        return false
+    }
 
     /// The learned keys changed (`LearnedKeyPlan.buttonsByUsage`): what is held now is read with the new meaning at once, so a key that was an
     /// unlearned usage a moment ago is its control's button now (and the mirror is told both).
@@ -256,6 +304,7 @@ final class OmegaPad: @unchecked Sendable {
             if let mirrorSink { mirrorSink(mirrorFrame, clock()) }
         }
         updateUnlearned()
+        syncUnowned()                                               // a usage that is a learned control's now is no longer sent as itself
         let word = merged(reportKeys)
         guard word != keyWord else { return }
         keyWord = word
@@ -430,10 +479,21 @@ final class OmegaPad: @unchecked Sendable {
         if word != keyWord { arbiter.activity(id) }                // a key change is activity: the last pressed drives
         guard gate.drives else { droppedKeyChanges &+= 1; return }
         reportKeys = candidate
+        syncUnowned()
         guard word != keyWord else { return }
         keyWord = word
         framesDelivered &+= 1
         push(clock())
+    }
+
+    /// O7m: the keyboard-page usages down in the pad's key state that no learned control and no G-key owns, sent as themselves while the interface is
+    /// held exclusively (and let go otherwise). Called wherever `reportKeys` or the owners change.
+    private func syncUnowned() {
+        guard let unowned else { return }
+        guard keyboardOpen, keyboardExclusive else { unowned.reset(); return }
+        var now = Set<Int>()
+        for report in reportKeys.values { for u in report.usages where !gUsages.contains(u) && learnedButtons[u] == nil { now.insert(u) } }
+        unowned.set(now)
     }
 
     /// The key word of one report: its G-key mask, and the button of each usage in it that a learned key names.
@@ -475,9 +535,10 @@ final class OmegaPad: @unchecked Sendable {
         onStatusChange?()
     }
 
-    /// The key silence is armed while both readers are open and the Xbox stream is live (V3.3). Tells `onArmedChange` when that changes.
+    /// The key silence is armed while both readers are open and the Xbox stream is live (V3.3), and the keyboard interface is shared (O7m: held
+    /// exclusively, nothing else gets its keys and nothing is silenced). Tells `onArmedChange` when that changes.
     private func updateArmed() {
-        let now = xinputOpen && keyboardOpen && presence.status == .active
+        let now = xinputOpen && keyboardOpen && !keyboardExclusive && presence.status == .active
         guard now != armed else { return }
         armed = now
         onArmedChange?(now)
@@ -523,6 +584,7 @@ final class OmegaPad: @unchecked Sendable {
         zones?.reset()                                              // a TrackPad Shifter's zones let go with the keys
         sentZonePad = 0
         reportKeys = [:]
+        unowned?.reset()                                            // a key sent as itself (O7m) is let go with the keys
         debounce?.reset()                                           // nothing pending fires later
         keyWord = 0
         clickWord = 0                                               // the pad's click and fingers let go with the keys

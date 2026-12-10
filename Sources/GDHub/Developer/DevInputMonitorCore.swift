@@ -40,6 +40,9 @@ struct DevInputMonitorProfile: Equatable {
     var touchDescriptorSHA256: String?
     /// The bytes of a touch report that can change what it says (`TouchLayout.significantBytes`), worked out once.
     var touchSignificant: [Int] = []
+    /// The controls whose own keys arrive on the keyboard interface (the G-keys and the paddles and side buttons: `DeviceDescription.keyControls`). While the
+    /// engine holds that interface exclusively (O7m) the monitor reads their presses from the engine's input mirror.
+    var keyControls: Set<String> = []
 
     /// nil when the description has no `listen` (the device has no monitor of this kind) or no identity.
     init?(description: DeviceDescription, layout: ControlLayout?) {
@@ -57,6 +60,7 @@ struct DevInputMonitorProfile: Equatable {
         touch = description.touchLayout
         touchDescriptorSHA256 = description.touchLayout == nil ? nil : description.engineRead?.keyList.descriptorSHA256.lowercased()
         touchSignificant = description.touchLayout?.significantBytes ?? []
+        keyControls = description.keyControls
     }
 
     /// The match the taps are given: every HID interface of the listed products, and the listed USB interfaces.
@@ -224,6 +228,8 @@ struct DevInputMonitorCore {
         var row: DeviceSignalRow?
         var trigger: Trigger?
         var percent: Int?
+        /// A control the drawing lights without a signal row (what the engine's mirror says, O7m).
+        var litControl: String?
     }
 
     private struct RawSource {
@@ -481,6 +487,120 @@ struct DevInputMonitorCore {
         }
     }
 
+    // MARK: The engine's keys (O7m)
+
+    /// The source id of the engine's mirror of the keyboard interface (interfaces have the run's numbers, 0 or more; the sound is -1).
+    static let engineSource = -2
+    /// The one note line that says where the keys come from while the engine holds the keyboard interface exclusively.
+    static let engineKeysNote = "The keyboard interface is held by GDHub's engine (exclusive); keys come from the engine."
+
+    private var engineKeys = false
+    private var engineCount = 0
+    private var engineRate = Rate(startNs: 0, lastNs: 0)
+    private var engineFingers = [FingerWatch(), FingerWatch()]
+
+    /// The engine holds the controller's keyboard interface exclusively (true) or no longer does: the monitor's own read of it gets nothing then, so its key
+    /// lines (and the touchpad's, on the same interface) come from the engine's input mirror (`engineInput`). Lines the engine had given are not kept
+    /// held when it stops.
+    mutating func setEngineKeys(_ on: Bool) {
+        guard on != engineKeys else { return }
+        engineKeys = on
+        held.removeAll { $0.src == Self.engineSource }
+        engineFingers = [FingerWatch(), FingerWatch()]
+        flashAt[Self.engineSource] = nil
+    }
+
+    var engineKeysOn: Bool { engineKeys }
+
+    /// What the engine's mirror says (`EngineEvent.inputChanges`) of the controller's keys: a G-key's or a paddle's or side button's press and release (by
+    /// control), a key no control owns (`key X`), the fingers on the touchpad and its click. Anything else (the game pad, which the monitor reads itself)
+    /// is not for this. Ignored unless the engine holds the interface.
+    mutating func engineInput(_ entries: [EngineInputEntry]) {
+        guard engineKeys else { return }
+        let halves = profile.touch?.click.halves ?? []
+        for e in entries {
+            let t = e.tNs
+            if let n = e.finger {
+                engineFinger(n, e, layout: profile.touch, halves: halves)
+                continue
+            }
+            if e.isUnownedKey, let usage = e.usage, let down = e.down {
+                let named = LearnedKeyNames.name(ofUsage: usage)
+                let key = "engine|usage \(usage)"
+                setEngineHeld(key: key, name: "key " + (named.hasPrefix("key ") ? String(named.dropFirst(4)) : named), litControl: nil, down: down)
+                engineLine("key \(named.hasPrefix("key ") ? String(named.dropFirst(4)) : named) \(down ? "down" : "up")", place: "engine's mirror, no control owns it", tNs: t)
+                continue
+            }
+            guard let down = e.down, !e.control.isEmpty else { continue }
+            if let half = halves.firstIndex(where: { $0.control == e.control }) {
+                let words = halves[half].word + " half"
+                setEngineHeld(key: "engine|\(e.control)", name: "Touchpad click (\(halves[half].word) half)", litControl: e.control, down: down)
+                engineLine("Touchpad click \(down ? "down" : "up") (\(words))", place: "engine's mirror", tNs: t)
+            } else if profile.keyControls.contains(e.control) {
+                let label = profile.label(e.control)
+                setEngineHeld(key: "engine|\(e.control)", name: label, litControl: e.control, down: down)
+                engineLine("\(label) \(down ? "down" : "up")", place: "engine's mirror", tNs: t)
+            }
+        }
+    }
+
+    private mutating func setEngineHeld(key: String, name: String, litControl: String?, down: Bool) {
+        if down {
+            if !held.contains(where: { $0.key == key }) {
+                held.append(HeldEntry(key: key, src: Self.engineSource, name: name, row: nil, trigger: nil, percent: nil, litControl: litControl))
+            }
+        } else {
+            held.removeAll { $0.key == key }
+        }
+    }
+
+    private mutating func engineLine(_ text: String, place: String, tNs: UInt64) {
+        flashAt[Self.engineSource] = tNs
+        var r = engineRate
+        if r.startNs == 0 { r = Rate(startNs: tNs, lastNs: tNs) }
+        r.count += 1
+        r.lastNs = max(r.lastNs, tNs)
+        if tNs > r.startNs, tNs - r.startNs >= 1_000_000_000 {
+            r.perSecond = Double(r.count) / (Double(tNs - r.startNs) / 1e9)
+            r.startNs = tNs
+            r.count = 0
+        }
+        engineRate = r
+        append(source: "keys", text: text, place: place, tNs: tNs)
+    }
+
+    /// A finger of the engine's touch entries, told in the words the monitor uses for the touch report (`touch(_:bytes:...)`).
+    private mutating func engineFinger(_ n: Int, _ e: EngineInputEntry, layout: TouchLayout?, halves: [TouchLayout.Half]) {
+        guard (1...2).contains(n), let layout else { return }
+        var w = engineFingers[n - 1]
+        defer { engineFingers[n - 1] = w }
+        let place = "engine's mirror (touch, finger \(n))"
+        func halfWords(_ x: Int) -> String { halves[layout.half(ofX: x)].word + " half" }
+        if e.down == false {
+            guard w.down else { return }
+            w = FingerWatch()
+            engineLine("Finger \(n) lifts", place: place, tNs: e.tNs)
+        } else if let x = e.x, let y = e.y {
+            if !w.down {
+                w = FingerWatch(down: true, refX: x, refY: y, direction: nil, lastNs: e.tNs)
+                engineLine("Finger \(n) touches at \(x), \(y) (\(halfWords(x)))", place: place, tNs: e.tNs)
+            } else {
+                let dx = x - w.refX, dy = y - w.refY
+                guard max(abs(dx), abs(dy)) >= Self.moveBand else { return }
+                let direction = abs(dx) >= abs(dy) ? (dx > 0 ? "right" : "left") : (dy > 0 ? "down" : "up")
+                guard e.tNs &- w.lastNs >= (direction == w.direction ? Self.sameDirectionGapNs : Self.moveGapNs) else { return }
+                w.refX = x; w.refY = y; w.direction = direction; w.lastNs = e.tNs
+                engineLine("Finger \(n) moves \(direction) to \(x), \(y)", place: place, tNs: e.tNs)
+            }
+        }
+    }
+
+    private func engineRateText(nowNs: UInt64) -> String {
+        let r = engineRate
+        guard r.startNs != 0, nowNs < r.lastNs || nowNs - r.lastNs <= 1_500_000_000 else { return "quiet" }
+        return r.perSecond >= 1 ? "\(Int(r.perSecond.rounded()))/s" : "quiet"
+    }
+
     // MARK: Rates
 
     private mutating func count(src: Int, tNs: UInt64) {
@@ -544,11 +664,16 @@ struct DevInputMonitorCore {
     func snapshot(nowNs: UInt64) -> DevInputMonitorSnapshot {
         var s = DevInputMonitorSnapshot()
         s.paused = paused
-        s.notes = notes
+        s.notes = (engineKeys ? [Self.engineKeysNote] : []) + notes
         for src in run.attached {
             guard let info = infos[src] else { continue }
+            if engineKeys, info.short == "keys" { continue }                     // the keyboard interface is the engine's: its source is the engine's mirror
             s.sources.append(.init(id: src, title: info.title, detail: info.detail, rate: rateText(src, nowNs: nowNs),
                                    flashing: flashing(src, nowNs: nowNs), short: info.short))
+        }
+        if engineKeys {
+            s.sources.append(.init(id: Self.engineSource, title: "Keys and volume", detail: "from GDHub's engine (exclusive)",
+                                   rate: engineRateText(nowNs: nowNs), flashing: flashing(Self.engineSource, nowNs: nowNs), short: "keys"))
         }
         if soundSeen {
             let volume = defaultOutputs.compactMap { volumes[$0] }.first
@@ -573,6 +698,7 @@ struct DevInputMonitorCore {
             if let row = h.row {
                 for id in ([row.control].compactMap { $0 }) + (row.also ?? []) { lit[id] = .pressed }
             }
+            if let id = h.litControl { lit[id] = .pressed }
         }
         for h in held {
             for id in (h.row?.same ?? []) + (h.row?.maybe ?? []) where lit[id] == nil { lit[id] = .same }

@@ -8,6 +8,10 @@ import Foundation
 /// `isActive` is false and `step` is never called, so the frame path pays one bool test and allocates nothing. With some mapped, a frame costs
 /// the `isActive` of those controls only; the poster hears of changes (an edge of a control, a key of a stick), never of every frame.
 ///
+/// **The receiver's keyboard interface held exclusively** (docs/plans/omega-plan.md, O7m): the engine is then the only program that receives the
+/// controller's own keys, so every control with an own key (`setOwnKeys`) that the layer in force leaves "as the controller sends it" types that key
+/// (not only the ones a pick binds), and G2 and G4 type their factory media keys when the press arrived as those (`ownMediaHeld`).
+///
 /// A control that is already held when the mapping changes (or the controller comes back) sends nothing until it has been let go: the new
 /// mapping must not press a key the owner never pressed for it.
 final class OutputRouter {
@@ -19,6 +23,12 @@ final class OutputRouter {
         let layers: UInt16
         /// The control's place in the layer tracker, when a layer can change what it sends.
         let tracked: Int?
+        /// What kind of output this is (O7m): a pick, the control's own key, or its own factory media key.
+        var kind = Kind.pick
+        /// For an own key: the control also has a factory media key, so the key is typed only while the press did not arrive as that one.
+        var hasMedia = false
+
+        enum Kind { case pick, own, ownMedia }
     }
 
     /// What a stick does in one layer: the pointer, or four keys with their source names.
@@ -48,6 +58,14 @@ final class OutputRouter {
     /// The keys a control sends by itself (a G-key's digit, a learned control's key): where the layer that is on leaves a control that has a pick
     /// in some layer "as the controller sends it", the engine types that key itself (its own is switched off: `KeyMute`).
     private var ownKeys: [String: KeyChord] = [:]
+    /// The factory media keys of G2 and G4 (O7m) and whether the interface is held exclusively (then every control left "as sent" types its own key).
+    private var ownMedia: [String: KeyChord] = [:]
+    private var ownExclusive = false
+    /// Whether control `id` is held by its factory Consumer usage and not its digit (the pad answers; O7m). Only asked for a control that has a media key.
+    var ownMediaHeld: (String) -> Bool = { _ in false }
+    /// Whether `mapping` is the one of the controller whose keyboard interface is held (the router serves every controller one at a time; another
+    /// controller's mapping gets none of the own keys typed). Read at every rebuild.
+    var ownKeysApply: (ControlMapping) -> Bool = { _ in true }
     /// Which layer each control is in (O7e); the pad's mapper reads the mapping it makes (`layered`).
     private let tracker: LayerTracker
     private var entries: [Entry] = []
@@ -89,9 +107,13 @@ final class OutputRouter {
     var heldShifterNumbers: [Int] { tracker.heldShifters }
 
     /// What each control sends by itself (a G-key's digit, a learned control's key) changed: the engine types it where a layer says "as sent".
-    func setOwnKeys(_ keys: [String: KeyChord]) {
-        guard keys != ownKeys else { return }
+    /// `exclusive` (O7m): the engine holds the receiver's keyboard interface, so the own key of every control left "as sent" is typed, `media` being
+    /// the factory media keys of the G-keys that have them.
+    func setOwnKeys(_ keys: [String: KeyChord], media: [String: KeyChord] = [:], exclusive: Bool = false) {
+        guard keys != ownKeys || media != ownMedia || exclusive != ownExclusive else { return }
         ownKeys = keys
+        ownMedia = media
+        ownExclusive = exclusive
         if hasMapping { rebuild() }
     }
 
@@ -106,6 +128,7 @@ final class OutputRouter {
 
     private func rebuild() {
         let m = mapping
+        let exclusive = ownExclusive && ownKeysApply(m)
         let hadPlan = isActive || tracker.isActive
         entries = []
         sticks = []
@@ -116,19 +139,32 @@ final class OutputRouter {
         func mapped(_ layer: Int) -> ControlMapping { layer == 0 ? tracker.baseMapping : (tracker.layerMappings[layer] ?? tracker.baseMapping) }
         // The controller's own extra controls too (the Omega's touchpad halves, O7c): empty for the Envision.
         for id in ControlMapping.remappableIDs + m.extraControlIDs {
-            var groups: [(output: PostedOutput, layers: UInt16)] = []
+            var groups: [(output: PostedOutput, layers: UInt16, kind: Entry.Kind)] = []
+            var ownLayers: UInt16 = 0
             for layer in layerNumbers {
                 let lm = mapped(layer)
                 var posted = PostedOutput(lm.effectiveOutput(id))
+                var kind = Entry.Kind.pick
                 // A control bound in some layer has its own function switched off: where this layer leaves it "as the controller sends it", the
-                // engine types the key itself, so G1 still types 1 in Base while it is something else in Shift 1.
-                if posted == nil, lm.outputs[id] == nil, let key = ownKeys[id], m.isBound(id) { posted = .key(key) }
+                // engine types the key itself, so G1 still types 1 in Base while it is something else in Shift 1. With the receiver's keyboard interface
+                // held exclusively (O7m) the controller's own keys reach nobody else, so every control left "as sent" types its own key.
+                if posted == nil, lm.outputs[id] == nil, let key = ownKeys[id], exclusive || m.isBound(id) { posted = .key(key); kind = .own }
+                if lm.outputs[id] == nil, exclusive, ownMedia[id] != nil, (posted == nil || kind == .own) { ownLayers |= 1 << UInt16(layer) }
                 guard let posted else { continue }
-                if let k = groups.firstIndex(where: { $0.output == posted }) { groups[k].layers |= 1 << UInt16(layer) }
-                else { groups.append((posted, 1 << UInt16(layer))) }
+                if let k = groups.firstIndex(where: { $0.output == posted && $0.kind == kind }) { groups[k].layers |= 1 << UInt16(layer) }
+                else { groups.append((posted, 1 << UInt16(layer), kind)) }
             }
+            let media = ownLayers != 0 ? ownMedia[id] : nil
             for g in groups {
-                entries.append(Entry(id: id, output: g.output, isTrigger: id == "lt" || id == "rt", layers: g.layers, tracked: tracker.trackedIndex(of: id)))
+                var entry = Entry(id: id, output: g.output, isTrigger: id == "lt" || id == "rt", layers: g.layers, tracked: tracker.trackedIndex(of: id))
+                entry.kind = g.kind
+                entry.hasMedia = g.kind == .own && media != nil
+                entries.append(entry)
+            }
+            if let media {
+                var entry = Entry(id: id, output: .key(media), isTrigger: false, layers: ownLayers, tracked: tracker.trackedIndex(of: id))
+                entry.kind = .ownMedia
+                entries.append(entry)
             }
         }
         for (slot, id) in ControlMapping.stickIDs.enumerated() {
@@ -191,6 +227,9 @@ final class OutputRouter {
             }
             // The control sends this output only in the layers it is for: the one it is latched to while it is down (O7e).
             if active, let t = e.tracked, e.layers & (1 << UInt16(tracker.layer(atTracked: t))) == 0 { active = false }
+            // O7m: a G-key with a factory media key types the one it arrived as: the media key, or else its digit.
+            if active, e.kind == .ownMedia, !ownMediaHeld(e.id) { active = false }
+            if active, e.kind == .own, e.hasMedia, ownMediaHeld(e.id) { active = false }
             if needsRelease[i] {
                 if active { continue }
                 needsRelease[i] = false

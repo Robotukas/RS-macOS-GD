@@ -36,6 +36,38 @@ final class ListeningSafetyTests: XCTestCase {
         "IOHIDManagerSetProperty", "IORegistryEntrySetCFProperty", "IOConnectCall", "IOConnectSet", "IOHIDDeviceSetInputValueMatching",
     ]
 
+    // MARK: The one seize (O7m)
+
+    /// The files that may name `kIOHIDOptionsTypeSeizeDevice`, each with the owner's word that allows it. Everything else keeps safety rule 1's "no
+    /// seize" (the listening files above are scanned for the token one by one; this scan is the whole source tree).
+    private let seizeAllowList: [String: String] = [
+        // The engine's reader of the Omega receiver's keyboard interface (page 1, usage 6) opens it exclusively first, and shared when macOS refuses:
+        // the owner's word, 2026-12-10 09:09, "Yes, engine first" (docs/plans/omega-plan.md, O7m).
+        "Sources/GDHub/Engine/Omega/KeyListReader.swift": "owner's word 2026-12-10 09:09",
+    ]
+
+    func testOnlyTheKeyboardReaderMayNameTheSeizeOption() throws {
+        let sources = root.appendingPathComponent("Sources")
+        var named: [String] = []
+        let walker = try XCTUnwrap(FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil))
+        for case let url as URL in walker where url.pathExtension == "swift" {
+            let text = try String(contentsOf: url, encoding: .utf8)
+            if text.contains("SeizeDevice") { named.append(String(url.path.dropFirst(root.path.count + 1))) }
+        }
+        XCTAssertEqual(named.sorted(), seizeAllowList.keys.sorted(), "a file other than the allow-listed one names the seize option")
+        XCTAssertTrue(seizeAllowList.values.allSatisfy { $0.contains("owner's word") })
+    }
+
+    /// In the allow-listed file the seize is used in one place only: `openKeyboard`'s first try, never after a refusal, and the shared open is the
+    /// fallback with no option.
+    func testTheSeizeIsTheKeyboardReadersFirstTryAndAShareOpenFollowsARefusal() throws {
+        let text = try code("Sources/GDHub/Engine/Omega/KeyListReader.swift")
+        XCTAssertEqual(text.components(separatedBy: "kIOHIDOptionsTypeSeizeDevice").count - 1, 1)
+        XCTAssertEqual(text.components(separatedBy: "IOHIDDeviceOpen(").count - 1, 1, "one open call: the default of the `openDevice` seam")
+        XCTAssertTrue(text.contains("IOOptionBits(kIOHIDOptionsTypeNone)"))
+        XCTAssertFalse(text.contains("IOHIDManagerOpen"), "the manager opens nothing")
+    }
+
     private func source(_ relative: String) throws -> String {
         try String(contentsOf: root.appendingPathComponent(relative), encoding: .utf8)
     }

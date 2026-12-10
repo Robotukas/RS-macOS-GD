@@ -8,7 +8,14 @@ import os
 /// It never sends: input reports only. Matching always carries vendor, product and the usage pair (page 1, usage 6), all from the device's
 /// description, so the owner's own keyboard (or a second device of the same maker) can never be opened by it.
 ///
-/// - Opened non-exclusively (`kIOHIDOptionsTypeNone`, never seized) and scheduled on the engine's `vhidQueue`, on a reference of its own
+/// - **Opened exclusively first** (docs/plans/omega-plan.md, O7m; the owner's word, 2026-12-10 09:09, "Yes, engine first": the one seize in GDHub, and
+///   this file is the only one that may name it, which the source scans pin). With the receiver's keyboard interface seized, nothing else receives its raw
+///   reports (macOS's window server, whose game-controller keyboard path games and GeForce NOW read, SteelSeries GG and Engine), and GDHub sends every key
+///   itself. If macOS refuses the exclusive open, the reader logs one notice with the refusal in words and opens the interface **non-exclusively
+///   exactly as before** (`kIOHIDOptionsTypeNone`), and the key silence (`KeyMute`) stays the way keys are held back. The choice is made again at every
+///   open (the receiver re-enumerates when the controller wakes), `isExclusive` says which one this open got, and nothing persists: the seize ends with
+///   the engine process, and an older build opens shared.
+/// - Scheduled on the engine's `vhidQueue`, on a reference of its own
 ///   (`IOHIDDeviceCreate`), as `InterfaceFourReader` does: a callback registered on the manager's activated reference crashes the engine
 ///   (the C2 install of 2026-11-30).
 /// - Its callback returns at once for any report that cannot carry a G-key or a key (`KeyListDecoder.watchedMask`: the key list, and the report
@@ -36,6 +43,37 @@ final class KeyListReader: @unchecked Sendable {
         var sources: [GKeySource]
         /// The touch report's layout (the description's), or nil when no touchpad is read.
         var touch: TouchLayout? = nil
+        /// Try the exclusive open first (O7m). False: always shared, as before.
+        var exclusive = true
+    }
+
+    /// What opening the keyboard interface came to (`openKeyboard`).
+    struct KeyboardOpen: Equatable {
+        /// The result of the open that counts: the exclusive one when it worked, else the shared one.
+        var result: IOReturn
+        /// The interface is held exclusively.
+        var exclusive: Bool
+        /// The exclusive open's refusal, when there was one (the shared open followed).
+        var refused: IOReturn?
+
+        var isOpen: Bool { result == kIOReturnSuccess }
+    }
+
+    /// The one place the open's options are chosen: exclusive first (when `tryExclusive`), then, on any refusal, shared. `open` is the IOKit call
+    /// (a fake in tests); it is called at most twice, never with the exclusive option after a refusal.
+    static func openKeyboard(tryExclusive: Bool, _ open: (IOOptionBits) -> IOReturn) -> KeyboardOpen {
+        var refused: IOReturn?
+        if tryExclusive {
+            let r = open(IOOptionBits(kIOHIDOptionsTypeSeizeDevice))
+            if r == kIOReturnSuccess { return KeyboardOpen(result: r, exclusive: true, refused: nil) }
+            refused = r
+        }
+        return KeyboardOpen(result: open(IOOptionBits(kIOHIDOptionsTypeNone)), exclusive: false, refused: refused)
+    }
+
+    /// The notice for a refused exclusive open: the refusal in words, and what the engine does instead.
+    static func refusedNotice(_ refusal: IOReturn) -> String {
+        "omega: keyboard interface: exclusive open refused (\(InterfaceFourReader.describe(refusal))); reading it shared, the key silence stays on"
     }
 
     private let queue: DispatchQueue
@@ -50,6 +88,10 @@ final class KeyListReader: @unchecked Sendable {
     private var watchedMask: UInt64 = 0
     private(set) var layoutKnown = true
     private(set) var isOpen = false
+    /// The open interface is held exclusively (O7m): nothing else receives its reports. False when it is shared, and while it is not open.
+    private(set) var isExclusive = false
+    /// The IOKit open call (a test's fake). Called on `queue` with the open's options.
+    var openDevice: (IOHIDDevice, IOOptionBits) -> IOReturn = { IOHIDDeviceOpen($0, $1) }
     /// Report counts, for the log: the callback counts only what it decoded.
     private(set) var decodedReports: UInt64 = 0
     /// The touchpad: its layout once the descriptor is the pinned one (nil: no touch is decoded), the report id the callback tests first
@@ -70,7 +112,8 @@ final class KeyListReader: @unchecked Sendable {
     var onKeys: ((Int, UInt8, [Int]) -> Void)?
     /// Called on `queue` with what the touch report says, each time a byte that matters changed (docs/plans/omega-plan.md, O7c).
     var onTouch: ((TouchSample) -> Void)?
-    /// Called on `queue` with true when the keyboard interface is open for input, false when it is gone or refused.
+    /// Called on `queue` with true when the keyboard interface is open for input, false when it is gone or refused. `isExclusive` already says how it
+    /// was opened when this is called with true.
     var onOpenChanged: ((Bool) -> Void)?
 
     init(queue: DispatchQueue, config: Config) {
@@ -103,7 +146,7 @@ final class KeyListReader: @unchecked Sendable {
         IOHIDManagerSetCancelHandler(mgr) { Unmanaged<KeyListReader>.fromOpaque(ctx).release() }
         IOHIDManagerActivate(mgr)
         manager = mgr
-        Self.log.notice("omega: key list reader started (page 0x\(String(self.config.usagePage, radix: 16), privacy: .public) usage \(self.config.usage), non-exclusive); input monitoring: \(InterfaceFourReader.inputMonitoringAccess(), privacy: .public)")
+        Self.log.notice("omega: key list reader started (page 0x\(String(self.config.usagePage, radix: 16), privacy: .public) usage \(self.config.usage), \(self.config.exclusive ? "exclusive first, shared if refused" : "shared", privacy: .public)); input monitoring: \(InterfaceFourReader.inputMonitoringAccess(), privacy: .public)")
     }
 
     /// On `queue`. Cancels the device and the manager; no callback runs after the cancel handlers.
@@ -122,6 +165,7 @@ final class KeyListReader: @unchecked Sendable {
         touchLayout = nil
         touchLength = Int.max
         touchReportID = UInt32.max
+        isExclusive = false
         if isOpen {
             isOpen = false
             onOpenChanged?(false)
@@ -151,7 +195,9 @@ final class KeyListReader: @unchecked Sendable {
         }
         layoutKnown = true
         matchedKey = ObjectIdentifier(device)
-        let r = IOHIDDeviceOpen(own, IOOptionBits(kIOHIDOptionsTypeNone))
+        let opened = Self.openKeyboard(tryExclusive: config.exclusive) { [openDevice] options in openDevice(own, options) }
+        if let refusal = opened.refused { Self.log.notice("\(Self.refusedNotice(refusal), privacy: .public)") }
+        let r = opened.result
         let text = InterfaceFourReader.describe(r)
         guard r == kIOReturnSuccess else {
             Self.log.error("omega: keyboard interface: open failed: \(text, privacy: .public) (input monitoring: \(InterfaceFourReader.inputMonitoringAccess(), privacy: .public)); the G-keys are not read")
@@ -174,7 +220,8 @@ final class KeyListReader: @unchecked Sendable {
         IOHIDDeviceSetCancelHandler(own) { Unmanaged<DeviceContext>.fromOpaque(raw).release() }
         IOHIDDeviceActivate(own)
         isOpen = true
-        Self.log.notice("omega: keyboard interface open for input (\(text, privacy: .public)); input monitoring: \(InterfaceFourReader.inputMonitoringAccess(), privacy: .public); watching reports \(d.watchedReportIDs.map(String.init).joined(separator: ","), privacy: .public)")
+        isExclusive = opened.exclusive
+        Self.log.notice("omega: keyboard interface open for input (\(text, privacy: .public)), \(opened.exclusive ? "exclusive: nothing else receives its keys" : "shared", privacy: .public); input monitoring: \(InterfaceFourReader.inputMonitoringAccess(), privacy: .public); watching reports \(d.watchedReportIDs.map(String.init).joined(separator: ","), privacy: .public)")
         onOpenChanged?(true)
     }
 

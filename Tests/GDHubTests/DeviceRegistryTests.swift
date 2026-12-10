@@ -188,7 +188,8 @@ final class DeviceRegistryTests: XCTestCase {
 
     // MARK: Source scan
 
-    /// The watch reads the registry and nothing else (the Omega plan's safety rule 1).
+    /// The watch reads the registry and nothing else (the Omega plan's safety rule 1). The seize option stays forbidden here: the one file that may name it
+    /// is the engine's `KeyListReader.swift` (the owner's word, 2026-12-10 09:09; allow-listed in `ListeningSafetyTests.seizeAllowList`).
     func testTheUSBWatcherNeverOpensOrAsksAnything() throws {
         let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().appendingPathComponent("Sources/GDHub/HID/USBPresenceWatcher.swift")

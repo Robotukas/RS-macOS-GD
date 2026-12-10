@@ -123,6 +123,9 @@ final class ListedDevice: ObservableObject, Identifiable {
         }
         self.mapping = description.allowsMapping ? layout.map { ListedMappingModel(description: description, layout: $0, stores: mappingStores) } : nil
         self.inputMonitor = DevInputMonitor(description: description, layout: layout, factories: monitorFactories)
+        // O7m: while the engine holds the controller's keyboard interface exclusively, the input monitor reads its keys from the engine's mirror, so the
+        // page asks for the mirror when the monitor does.
+        inputMonitor?.onEngineInputWantedChange = { [weak self] in self?.reconcileMirror() }
         // The page redraws for a change of the layout or of what the editor shows, and for a move of a view on any controller's page.
         layoutForward = layoutEdit?.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         // What Mapping mode reads (its drawing's controls, the roles worked out from their labels) follows the layout.
@@ -230,14 +233,22 @@ final class ListedDevice: ObservableObject, Identifiable {
     /// went away is not lit.
     func receive(inputChanges entries: [EngineInputEntry]) {
         guard mirrorWanted, pressLights.isUp else { return }
+        inputMonitor?.receive(engineInput: entries)         // O7m: the monitor's key lines, while the engine holds the keyboard interface
         pressLights.apply(entries)                          // a key no control owns lights nothing (`EngineInputLive.apply` skips it)
         mapping?.receive(input: entries)                    // "Learn its key…" reads them (a key no control owns, and the presses)
     }
 
     var inputMirrorWanted: Bool { mirrorWanted }
 
+    /// The engine's status says whether it holds this controller's keyboard interface exclusively (`EngineDeviceStatus.keysExclusive`; nil: it says
+    /// nothing, no engine or an older one). The input monitor then reads the keys from the engine's mirror (docs/plans/omega-plan.md, O7m).
+    func receive(engineKeysExclusive exclusive: Bool?) {
+        inputMonitor?.setEngineHoldsKeys(exclusive == true)
+    }
+
     private func reconcileMirror() {
-        let wanted = (pageShown || (stripWanted && appShowsStrip)) && engineLinkUp && inputMirror != nil && description.engineRead != nil
+        let wanted = (pageShown || (stripWanted && appShowsStrip) || (inputMonitor?.wantsEngineInput ?? false))
+            && engineLinkUp && inputMirror != nil && description.engineRead != nil
         guard wanted != mirrorWanted else { return }
         mirrorWanted = wanted
         mirrorGeneration += 1

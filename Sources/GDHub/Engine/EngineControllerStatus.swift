@@ -147,6 +147,10 @@ struct EngineDeviceStatus: Codable, Equatable, Sendable {
     /// a game: what its page's profile chip shows (additive; nil from an older engine).
     var profile: ProfileReadout?
     var frontApp: FrontAppReadout?
+    /// The controller's keyboard interface is held exclusively by the engine (docs/plans/omega-plan.md, O7m): nothing else receives its raw keys, and the app's
+    /// own read of it gets nothing (its Input monitor then shows the engine's mirror). false: shared (the key silence is the way its keys are held back); nil:
+    /// not open, or an older engine.
+    var keysExclusive: Bool?
 }
 
 /// What the engine publishes about the controller's connection: `state/engine-controller-status.json`, next to the tap

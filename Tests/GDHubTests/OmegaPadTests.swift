@@ -304,7 +304,10 @@ final class OmegaPadTests: XCTestCase {
         for name in try FileManager.default.contentsOfDirectory(atPath: root.path) where name.hasSuffix(".swift") {
             let text = try String(contentsOf: root.appendingPathComponent(name), encoding: .utf8)
             if name != "KeyMute.swift" { XCTAssertFalse(text.contains("UserKeyMapping"), "\(name): only KeyMute.swift (O3b) writes the key silence") }
-            XCTAssertFalse(text.contains("IOHIDDeviceSetReport") || text.contains("IOHIDDeviceGetReport") || text.contains("SeizeDevice"), name)
+            XCTAssertFalse(text.contains("IOHIDDeviceSetReport") || text.contains("IOHIDDeviceGetReport"), name)
+            // O7m: the one seize in GDHub is the reader's exclusive open of the receiver's keyboard interface (the owner's word, 2026-12-10 09:09,
+            // "Yes, engine first"); no other file of the Omega's path names it (`ListeningSafetyTests` pins it across the whole source tree).
+            if name != "KeyListReader.swift" { XCTAssertFalse(text.contains("SeizeDevice"), name) }
         }
     }
 

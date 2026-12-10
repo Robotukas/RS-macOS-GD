@@ -68,6 +68,12 @@ final class DevInputMonitor: ObservableObject {
     @Published private(set) var developerMode = false
     @Published private(set) var receiverPresent = false
 
+    /// The engine holds the controller's keyboard interface exclusively (docs/plans/omega-plan.md, O7m; its status says so): the monitor's own read of that
+    /// interface gets nothing, so its key lines come from the engine's input mirror (`receive(engineInput:)`) with a note that says so.
+    @Published private(set) var engineHoldsKeys = false
+    /// Told when the monitor starts or stops needing the engine's mirror (`wantsEngineInput`): the page's subscription follows.
+    var onEngineInputWantedChange: (() -> Void)?
+
     private var core: DevInputMonitorCore
     private var rawTap: DevRawTapping?
     private var usbTap: DevUSBInterfaceTapping?
@@ -154,6 +160,28 @@ final class DevInputMonitor: ObservableObject {
         if shouldRun { startReading() } else { stopReading() }
     }
 
+    // MARK: The engine's keys (O7m)
+
+    /// The monitor reads the engine's mirror of the keys now (it is running and the engine holds the interface).
+    var wantsEngineInput: Bool { isRunning && engineHoldsKeys }
+
+    /// The engine's status says whether it holds the keyboard interface exclusively (`EngineDeviceStatus.keysExclusive`).
+    func setEngineHoldsKeys(_ on: Bool) {
+        guard on != engineHoldsKeys else { return }
+        let wanted = wantsEngineInput
+        engineHoldsKeys = on
+        core.setEngineKeys(on)
+        dirty = true
+        if wanted != wantsEngineInput { onEngineInputWantedChange?() }
+    }
+
+    /// The engine's mirror of this controller's input (`EngineEvent.inputChanges`): the keys and the touchpad while the engine holds their interface.
+    func receive(engineInput entries: [EngineInputEntry]) {
+        guard isRunning, engineHoldsKeys else { return }
+        core.engineInput(entries)
+        dirty = true
+    }
+
     // MARK: Record
 
     /// Record can start now (not while Developer mode has the monitor stopped); the button is greyed, not hidden, when not.
@@ -220,6 +248,7 @@ final class DevInputMonitor: ObservableObject {
         isRunning = true
         core = DevInputMonitorCore(profile: profile)
         core.setPaused(isPaused)
+        core.setEngineKeys(engineHoldsKeys)
         wall = (factories.nowNs(), factories.recording.now())
         core.onLine = { [weak self] line in self?.recordLine(line) }
         let match = profile.match
@@ -245,10 +274,12 @@ final class DevInputMonitor: ObservableObject {
             MainActor.assumeIsolated { self?.tick() }
         }
         flush()
+        if engineHoldsKeys { onEngineInputWantedChange?() }
     }
 
     private func stopReading() {
         guard isRunning else { return }
+        let wasWantingEngineInput = engineHoldsKeys
         isRunning = false
         timer?.invalidate()
         timer = nil
@@ -263,6 +294,7 @@ final class DevInputMonitor: ObservableObject {
         empty.paused = isPaused
         snapshot = empty
         lights.set([:])
+        if wasWantingEngineInput { onEngineInputWantedChange?() }
     }
 
     // MARK: Refresh

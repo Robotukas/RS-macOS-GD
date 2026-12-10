@@ -33,7 +33,11 @@ final class EnginePadEffects: PadArbiterEffects {
 
     func resetEchoState() { core.sink.resetEchoState() }
 
+    /// Called with the device whose mapping is about to be the router's, before it is (O7m: the own keys are typed for the Omega's mapping only).
+    var onMappingDevice: ((String) -> Void)?
+
     func setMapping(forDevice id: String) {
+        onMappingDevice?(id)
         core.setMapping(mappingFor(id))
         router.setMapping(core.mapping)                           // lets go of what the old mapping held
     }

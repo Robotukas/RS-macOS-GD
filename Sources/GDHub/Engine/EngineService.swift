@@ -85,6 +85,8 @@ final class EngineService: @unchecked Sendable {
     /// P2: whether the controller-hold is engaged (on `vhidQueue`). While it is, the engine drives the mapping with the paddles and SAX keys
     /// composed (`ProfileComposer.forHold`), never the stored one.
     private var holdEngaged = false
+    /// The Omega's keyboard interface is held exclusively by the engine (docs/plans/omega-plan.md, O7m). On `vhidQueue`.
+    private var omegaKeysExclusive = false
     /// Switches off the volume function of a remapped G2-G4. Its own queue; the engine is its one writer in engine mode.
     private let volumeKeys = ConsumerKeyMute()
     private var power: PowerObserver?
@@ -211,7 +213,17 @@ final class EngineService: @unchecked Sendable {
             let sources = GKeySources.derive(from: omegaPlan)
             omegaGKeySources = sources
             // O7e: the keys the controls send by themselves, which the engine types where a Button Shifter layer leaves a bound control "as sent".
-            router.setOwnKeys(OwnKeys.make(sources: sources, learned: firstPlan.controlUsages))
+            router.setOwnKeys(OwnKeys.make(sources: sources, learned: firstPlan.controlUsages), media: OwnKeys.media(sources: sources))
+            // O7m: while the engine holds the receiver's keyboard interface exclusively it types every control's own key itself (the router), a
+            // G-key that arrived as its factory media key types that (the pad answers which), and a key no control owns goes out as itself.
+            router.ownMediaHeld = { [pad = parts.pad] id in pad.isHeldViaConsumer(control: id) }
+            // The router serves one controller's mapping at a time: the own keys are typed for the Omega's alone (the effects say whose it is, just
+            // before the router takes it).
+            let omegaMappingInForce = Locked(false)
+            let omegaID = omegaPlan.id
+            router.ownKeysApply = { _ in omegaMappingInForce.get() }
+            effects.onMappingDevice = { id in omegaMappingInForce.update { $0 = (id == omegaID) } }
+            parts.pad.unowned = UnownedKeyForwarder(poster: outputPoster)
             let keyMute = KeyMute.match(for: omegaPlan).map { KeyMute(match: $0, sources: sources, watcher: KeyServiceWatcher(match: $0)) }
             omegaKeyMute = keyMute
             if let keyMute { keyProbeTargets[omegaPlan.id] = EngineKeyMuteProbe.Target(keyMute: keyMute, sources: sources) }
@@ -383,6 +395,7 @@ final class EngineService: @unchecked Sendable {
             self?.refreshDeviceStatus()
         }
         omega?.pad.onStatusChange = { [weak self] in self?.refreshDeviceStatus() }
+        omega?.pad.onExclusiveChange = { [weak self] on in self?.omegaKeysExclusiveChanged(on) }
         // The key silence follows the readers (armed while both are open and receiving) and the G-keys held (never a change mid-press).
         if let keyMute = omegaKeyMute {
             omega?.pad.onArmedChange = { [keyMute] armed in keyMute.setArmed(armed) }
@@ -564,9 +577,24 @@ final class EngineService: @unchecked Sendable {
         vhidQueue.async { [weak self] in
             omega.applyLearned(plan)
             omega.pad.setZoneMapping(omegaProfiles.composed())              // O7f: a learned control may be a TrackPad Shifter now
-            if let self { self.router.setOwnKeys(OwnKeys.make(sources: self.omegaGKeySources, learned: plan.controlUsages)) }
+            self?.applyOwnKeys(plan)
             self?.applyOmegaMapping()
         }
+    }
+
+    /// On `vhidQueue`: the keys the controls send by themselves, for the router (and whether the engine holds the interface exclusively: O7m).
+    private func applyOwnKeys(_ plan: LearnedKeyPlan) {
+        router.setOwnKeys(OwnKeys.make(sources: omegaGKeySources, learned: plan.controlUsages), media: OwnKeys.media(sources: omegaGKeySources),
+                          exclusive: omegaKeysExclusive)
+    }
+
+    /// On `vhidQueue`: the Omega's keyboard interface is held exclusively now, or is shared or gone (O7m). The key silence follows through the pad's
+    /// `onArmedChange` (not armed while exclusive); here the router starts or stops typing every control's own key.
+    private func omegaKeysExclusiveChanged(_ on: Bool) {
+        guard on != omegaKeysExclusive else { return }
+        omegaKeysExclusive = on
+        Self.log.notice("omega: the engine \(on ? "holds" : "no longer holds", privacy: .public) the receiver's keyboard interface exclusively; \(on ? "it sends every key itself" : "the key silence is how its keys are held back", privacy: .public)")
+        applyOwnKeys(omegaLearnedPlan.get())
     }
 
     /// On `vhidQueue`: the Omega's profile or library changed: when the Omega's mapping is the pad's, the pad runs the new one (the router lets go of
@@ -586,7 +614,8 @@ final class EngineService: @unchecked Sendable {
         if let omega {
             list.append(EngineDeviceStatus(id: omega.pad.id, status: omega.pad.presence.status.rawValue,
                                            driving: arbiter.drives(omega.pad.id), layoutKnown: omega.pad.layoutKnown,
-                                           profile: omegaProfiles?.activeProfile, frontApp: frontAppReadout.get()))
+                                           profile: omegaProfiles?.activeProfile, frontApp: frontAppReadout.get(),
+                                           keysExclusive: omega.pad.keysExclusive))
         }
         let changed = deviceStatus.update { current -> Bool in
             guard current != list else { return false }
