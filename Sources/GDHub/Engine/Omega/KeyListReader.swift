@@ -43,8 +43,11 @@ final class KeyListReader: @unchecked Sendable {
         var sources: [GKeySource]
         /// The touch report's layout (the description's), or nil when no touchpad is read.
         var touch: TouchLayout? = nil
-        /// Try the exclusive open first (O7m). False: always shared, as before.
-        var exclusive = true
+        /// Try the exclusive open first (O7m). Off (2026-12-10): macOS refuses the engine ("not privileged", 0xe00002c1), and after that
+        /// refusal the shared open on the same device reference delivered no input reports at all (the engine counted 0 key reports from
+        /// 09:41 to 10:45 while the owner pressed; 264 before O7m), so the shifters went dead. Shared only, exactly as before O7m; the
+        /// exclusive source is the driver's (Plan K, docs/plans/omega-keys-driver-plan.md).
+        var exclusive = false
     }
 
     /// What opening the keyboard interface came to (`openKeyboard`).

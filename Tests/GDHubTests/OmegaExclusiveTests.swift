@@ -57,8 +57,8 @@ final class OmegaExclusiveTests: XCTestCase {
         let r = KeyListReader.openKeyboard(tryExclusive: false) { o in options.append(o); return kIOReturnSuccess }
         XCTAssertEqual(options, [IOOptionBits(kIOHIDOptionsTypeNone)])
         XCTAssertFalse(r.exclusive); XCTAssertNil(r.refused)
-        XCTAssertTrue(KeyListReader.Config(vendorId: 1, productId: 2, usagePage: 1, usage: 6, keyListReportID: 1, descriptorSHA256: "", sources: []).exclusive,
-                      "exclusive first is the default (the owner's word); it is chosen at every open")
+        XCTAssertFalse(KeyListReader.Config(vendorId: 1, productId: 2, usagePage: 1, usage: 6, keyListReportID: 1, descriptorSHA256: "", sources: []).exclusive,
+                       "shared only by default: macOS refuses the engine the exclusive open, and the shared open after the refusal got no reports (2026-12-10)")
     }
 
     func testTheRefusalNoticeSaysWhatHappenedInWords() {
