@@ -279,6 +279,12 @@ What K1 changed for K2: the claim works (Q1, Q4, Q5, Q7), but while it held inte
 - The owner: "Install now" when free; about 25 minutes for the row (a little more with the optional sleep step).
 - Rollback: unchanged (see "Rollback").
 
+**K2 installed (2026-12-11 17:12 "Install now"; 17:15, driver build 28 with the app).** By U1–U7 with the steps for 28 over 27:
+- data folder copied to the rollback folder first; the owner's layout, mapping, profiles and window files equal to the copy afterwards;
+- after U2 the installed build-27 app's `--keys-probe terminate` ended the old keys process (pid 701, protocol 1); U4 then replaced the driver, `activated enabled` after 5 s with no approval asked; two new driver processes, no old one left; the new keys process answers protocol 2, not armed, interface 5 declined (not armed), interface 1 not offered (Apple's driver keeps it until the next link);
+- dext log lines are live-only, so U5's "root start build 28" log check finds nothing afterwards; the build is read from `systemextensionsctl` and the engine's `connected(dextBuild: 28)` instead;
+- engine: one run, steady for 30 s, no new crash report; the Omega drives the pad (`keys-source=shared`); the receiver's firmware memory was written at once (bcdDevice 0x0402, descriptor 356 bytes, the pinned SHA); one GDHub.app.
+
 **K2a + K2b built together (2026-12-11, not installed).** Protocol 2 changes both sides of the driver, so one implementer did both and they are one commit; `swift test` 3,964 tests green, `scripts/build-xcode.sh --check` passed plain and with `--keys-decline`. The protocol header moved to `Core/GDHubKeysProtocol.h` (the core needs its numbers). The measuring row arms with a 10 s lease and does not renew it until K2d. Open until K2e: whether DriverKit accepts a repeated `AsyncCompletion` on one completion (nothing in the driver called it before).
 
 **K2c built (2026-12-11, app side, not installed).** The engine reads the keys from the driver when the defaults key `omegaKeysPath` is `driver` (shared by default, so nothing changes until the switch). It arms interface 1 only, renews the 10 s lease every 2 s, remembers the receiver's firmware (`devices/omega/state/receiver-firmware.json`) from a shared read under the pinned descriptor and arms only with it, replays the snapshot on a gap, and lets go of every key before sleep. Switching back to shared disarms at once but keeps the feed until the driver lets go at the next off/on, so the keys never go dead in between. `swift test` 4,036 green; nothing yet against the real driver.
