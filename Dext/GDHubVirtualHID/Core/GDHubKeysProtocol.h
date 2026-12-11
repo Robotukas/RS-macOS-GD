@@ -11,13 +11,15 @@
 #define GK_USERCLIENT_TYPE      0
 
 // Selectors. The Team ID check runs inside `hello`; every other selector needs a passed hello.
-#define GK_SEL_HELLO            0   // scalars in: protocol version. out: protocol, build, pid, nonce
+#define GK_SEL_HELLO            0   // scalars in: protocol version (any value: hello is the one selector that works with every version). out: protocol, build, pid, nonce
 #define GK_SEL_ARM              1   // scalars in: interface mask, buffers (1...4), lease ms (1...10000), expected bcdDevice (0 = not checked),
                                     //   expected interface-1 report descriptor length (0 = not checked). out: the mask now armed.
                                     //   Calling it again renews the lease (deadline = now + lease). Only a Start after it claims, until the lease runs out
 #define GK_SEL_DISARM           2   // no arguments. Mask 0, deadline 0: the next Start declines. Nothing that is already claimed is let go
 #define GK_SEL_STATUS           3   // structure out: GK_STATUS_SIZE bytes (layout below)
-#define GK_SEL_TERMINATE        4   // no arguments; only in a build with GDHUB_DEV_TERMINATE (as the main driver's devTerminate). Interface services, then the root, end
+#define GK_SEL_TERMINATE        4   // no arguments; only in a build with GDHUB_DEV_TERMINATE (as the main driver's devTerminate). Interface services, then the root, end.
+                                    //   THE NUMBER 4 STAYS FOREVER, and the driver lets it through for an authorized caller (the Team ID check of hello passed) whatever
+                                    //   protocol version that caller asked for, so a newer or older app can always end this process before a driver update
 #define GK_SEL_REGISTER_FEED    5   // async (the caller's completion is stored; a new one replaces the old; the feed ends when that user client stops).
                                     //   Each pushed report arrives as the 8 async words of GKC_PUSH_* (below)
 #define GK_SEL_SET_MASKS        6   // scalars in: slot, report ID (0...7), mask bytes 0...7, 8...15, 16...23, 24...31 (little-endian words; all zero removes the mask)
@@ -94,7 +96,7 @@
 //   w3: the process nonce (changes when the keys process restarts)
 //   w4...w7: the first 32 bytes of the report, zero-padded (a longer report is cut at 32; the length is in w0)
 #define GKC_PUSH_WORDS          8
-#define GKC_PUSH_FLAG_FIRST     1u      // the first push after the interface was (re)started
+#define GKC_PUSH_FLAG_FIRST     1u      // the first push after the interface was claimed (a Start). Never set again by a feed change: the snapshot covers a new connection
 
 // One event of the ring. 16 bytes.
 typedef struct {
@@ -152,14 +154,16 @@ typedef struct {
     uint32_t bcdDevice;          // 280  the receiver's bcdDevice from the host's cached device descriptor (0 = not read)
     uint32_t reportDescLen;      // 284  interface 1's HID report descriptor length from the cached configuration descriptor (0 = not found / not interface 1)
     uint32_t consecErrMax;       // 288  longest run of errors in a row
-    uint32_t stalled;            // 292  1 = reads stopped after too many errors in a row
+    uint32_t stalled;            // 292  1 = reads stopped after too many errors in a row (completions or failed submits); a good read, or a kick, clears it
     uint32_t restarts;           // 296  times reads were submitted again (power-on or kick)
     uint32_t kicks;              // 300
     int32_t  errCode[GK_ERR_SLOTS];     // 304  the first distinct IOReturn codes (cut reads included)
     uint32_t errCount[GK_ERR_SLOTS];    // 320
     uint32_t errOther;           // 336  errors whose code did not fit the table
     uint32_t inflightMask;       // 340  one bit per read buffer that is in flight
-    uint32_t reserved[42];       // 344..511
+    uint32_t readsIdle;          // 344  1 = the interface is claimed, powered and not stopping, and NO read is in flight (the last one was cut or could not be
+                                 //      submitted): nothing will complete by itself, the engine kicks. Cleared by the next successful submit, Start and Stop
+    uint32_t reserved[41];       // 348..511
 } gk_iface_wire;
 
 // Offsets, for the Swift mirror and its test (the dext asserts them against the struct).
@@ -215,6 +219,7 @@ typedef struct {
 #define GK_IF_OFF_ERR_COUNT         320
 #define GK_IF_OFF_ERR_OTHER         336
 #define GK_IF_OFF_INFLIGHT_MASK     340
+#define GK_IF_OFF_READS_IDLE        344
 #define GK_IF_SIZE                  512
 
 // The status structure (selector 3): a 128-byte header, the events, then one gk_iface_wire per slot.

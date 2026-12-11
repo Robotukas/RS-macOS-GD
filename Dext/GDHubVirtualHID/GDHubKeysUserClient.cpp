@@ -222,7 +222,9 @@ kern_return_t GDHubKeysUserClient::ExternalMethod(uint64_t selector, IOUserClien
     if (selector >= GK_SEL_COUNT) return kIOReturnBadArgument;
     if (selector != GK_SEL_HELLO) {
         if (!ivars->authorized) return kIOReturnNotPermitted;
-        if (!ivars->protocolOK) return kIOReturnUnsupported;
+        // terminate is let through for an authorized caller whatever protocol it asked for (selector 4 never changes): a newer or older app must be able to
+        // end this process before a driver update. Every other selector needs the version this driver speaks.
+        if (!ivars->protocolOK && selector != GK_SEL_TERMINATE) return kIOReturnUnsupported;
     }
     return super::ExternalMethod(selector, arguments, &sMethods[selector], this, nullptr);
 }

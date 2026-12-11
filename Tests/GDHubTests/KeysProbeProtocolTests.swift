@@ -96,7 +96,7 @@ final class KeysProbeProtocolTests: XCTestCase {
             "GK_IF_OFF_REPORT_DESC_LEN": u(P.IfOff.reportDescLen), "GK_IF_OFF_CONSEC_ERR_MAX": u(P.IfOff.consecErrMax),
             "GK_IF_OFF_STALLED": u(P.IfOff.stalled), "GK_IF_OFF_RESTARTS": u(P.IfOff.restarts), "GK_IF_OFF_KICKS": u(P.IfOff.kicks),
             "GK_IF_OFF_ERR_CODE": u(P.IfOff.errCode), "GK_IF_OFF_ERR_COUNT": u(P.IfOff.errCount), "GK_IF_OFF_ERR_OTHER": u(P.IfOff.errOther),
-            "GK_IF_OFF_INFLIGHT_MASK": u(P.IfOff.inflightMask),
+            "GK_IF_OFF_INFLIGHT_MASK": u(P.IfOff.inflightMask), "GK_IF_OFF_READS_IDLE": u(P.IfOff.readsIdle),
             // the snapshot
             "GK_SNAP_VERSION": u(P.Snap.version), "GK_SNAP_OFF_VERSION": u(P.Snap.offVersion), "GK_SNAP_OFF_SIZE": u(P.Snap.offSize),
             "GK_SNAP_OFF_SLOT_COUNT": u(P.Snap.offSlotCount), "GK_SNAP_OFF_SLOT_STRIDE": u(P.Snap.offSlotStride),
@@ -203,14 +203,14 @@ final class KeysProbeProtocolTests: XCTestCase {
             put(P.IfOff.ifNumber, 1, 4); put(P.IfOff.errors, 11, 8); put(P.IfOff.cutReads, 4, 8); put(P.IfOff.endOfLink, 3, 8); put(P.IfOff.retried, 2, 8)
             put(P.IfOff.firstPacket, 500, 8); put(P.IfOff.lastPacket, 900, 8); put(P.IfOff.consecErrMax, 5, 4); put(P.IfOff.stalled, 1, 4)
             put(P.IfOff.restarts, 6, 4); put(P.IfOff.kicks, 7, 4); put(P.IfOff.errCode, 0xE000_02EB, 4); put(P.IfOff.errCount, 4, 4)
-            put(P.IfOff.errCode + 4, 0xE000_02BC, 4); put(P.IfOff.errCount + 4, 2, 4); put(P.IfOff.errOther, 1, 4); put(P.IfOff.inflightMask, 3, 4)
+            put(P.IfOff.errCode + 4, 0xE000_02BC, 4); put(P.IfOff.errCount + 4, 2, 4); put(P.IfOff.errOther, 1, 4); put(P.IfOff.inflightMask, 3, 4); put(P.IfOff.readsIdle, 1, 4)
             put(P.IfOff.outstanding, 2, 4); put(P.IfOff.lastDecline, UInt64(P.Decline.lease.rawValue), 4)
         })
         let i = try XCTUnwrap(KeysProbeStatus(bytes: bytes)?.interface(0))
         XCTAssertEqual([i.errors, i.cutReads, i.endOfLinkReads, i.retriedErrors], [11, 4, 3, 2])
         XCTAssertEqual([i.firstPacketTicks, i.lastPacketTicks], [500, 900])
         XCTAssertEqual([i.consecutiveErrorsMax, i.restarts, i.kicks, i.errorsOther, i.inflightMask, i.outstanding], [5, 6, 7, 1, 3, 2])
-        XCTAssertTrue(i.stalled); XCTAssertEqual(i.lastDecline, .lease)
+        XCTAssertTrue(i.stalled); XCTAssertTrue(i.readsIdle); XCTAssertEqual(i.lastDecline, .lease)
         XCTAssertEqual(i.errorCodes.map(\.code), [Int32(bitPattern: 0xE000_02EB), Int32(bitPattern: 0xE000_02BC)]); XCTAssertEqual(i.errorCodes.map(\.count), [4, 2])
     }
 

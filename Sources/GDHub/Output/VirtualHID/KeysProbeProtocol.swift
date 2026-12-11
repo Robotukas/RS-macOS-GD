@@ -61,7 +61,7 @@ enum KeysProbeProtocol {
         static let inEndpoints = 116, outEndpoints = 120, outstanding = 124, packets = 128, bytes = 136, errors = 144, cutReads = 152
         static let endOfLink = 160, retried = 168, pushes = 176, dedupeSkips = 184, pushSeq = 192, firstPacket = 200, lastPacket = 208
         static let reportCount = 216, bcdDevice = 280, reportDescLen = 284, consecErrMax = 288, stalled = 292, restarts = 296, kicks = 300
-        static let errCode = 304, errCount = 320, errOther = 336, inflightMask = 340
+        static let errCode = 304, errCount = 320, errOther = 336, inflightMask = 340, readsIdle = 344
     }
 
     enum Decline: UInt32 {
@@ -232,6 +232,8 @@ struct KeysProbeInterface: Equatable {
     var errorCodes: [(code: Int32, count: UInt32)]
     var errorsOther: Int
     var inflightMask: Int
+    /// Claimed and powered with no read in flight (the last was cut or could not be submitted): nothing completes by itself, the engine kicks.
+    var readsIdle: Bool
 
     /// The descriptor was read in some Start (a slot that never saw a service has interface number 0).
     var seen: Bool { interfaceNumber != 0 }
@@ -276,6 +278,7 @@ struct KeysProbeInterface: Equatable {
         }
         errorsOther = u(O.errOther)
         inflightMask = u(O.inflightMask)
+        readsIdle = r.u32(base + O.readsIdle) != 0
     }
 }
 

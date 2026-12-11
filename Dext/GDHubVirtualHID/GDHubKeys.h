@@ -83,7 +83,8 @@ uint64_t gk_uptime_ns(void);                                               // ma
 uint32_t gk_gate(uint32_t slot, uint32_t observedBcd, uint32_t observedDescLen, gkc_arm * armOut);
 void     gk_register_service(uint32_t slot, OSObject * svc, GKFeedCopy * out);   // sets the slot's service and copies feed and masks in one step
 void     gk_copy_state(uint32_t slot, GKFeedCopy * out);                   // the current feed (+1 on each) and the slot's masks, under the lock
-void     gk_unregister_service(uint32_t slot, OSObject * svc);
+bool     gk_unregister_service(uint32_t slot, OSObject * svc);             // true if `svc` was the slot's service (a late Stop of an older instance gets false)
+bool     gk_slot_listed(uint32_t slot);                                    // the current arm lists this slot (any lease state): the firmware is read only then
 void     gk_terminate_services(void);                                      // selector terminate: interface services end (asynchronously)
 void     gk_build_status(uint8_t * buf);                                   // GK_STATUS_SIZE bytes; a short-lived inconsistency between fields is tolerated
 void     gk_build_snapshot(uint8_t * buf);                                 // GK_SNAP_SIZE bytes

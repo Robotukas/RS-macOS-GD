@@ -98,6 +98,14 @@ final class DextKeysCoreTests: XCTestCase {
         XCTAssertEqual(gate(a, now: 11_999 * ms), UInt32(GK_DECLINE_NONE))
     }
 
+    /// K2f: the driver records 0 when the interface has no `bcdDevice` property; a non-zero expected firmware then declines (and 0 expected is "not checked").
+    func testAMissingFirmwareReadsAsZeroAndDeclinesAgainstANonZeroExpectation() {
+        var arm = gkc_arm(); gkc_arm_set(&arm, 3, 2, 5000, 0x0123, 0, 1_000)
+        XCTAssertEqual(gkc_gate(&arm, 0, 2_000, 0, 0, 0, 0), UInt32(GK_DECLINE_FIRMWARE))
+        gkc_arm_set(&arm, 3, 2, 5000, 0, 0, 1_000)
+        XCTAssertEqual(gkc_gate(&arm, 0, 2_000, 0, 0, 0, 0), UInt32(GK_DECLINE_NONE))
+    }
+
     func testTheHidReportDescriptorLengthIsReadFromTheCachedConfiguration() {
         // configuration (9) | interface 0 (9) HID (9: 0x22 length 0x0033) endpoint (7) | interface 1 (9) HID (9: 0x22 length 0x01C4) endpoint (7)
         var cfg: [UInt8] = [9, 2, 0, 0, 6, 1, 0, 0xA0, 0xFA]
@@ -369,6 +377,26 @@ final class DextKeysCoreTests: XCTestCase {
         run = outcome(0, run: run).run
         XCTAssertEqual(run, 0)
         XCTAssertEqual(outcome(0xE000_02BC, run: run).action, UInt32(GKC_READ_RETRY), "seven more would be needed")
+    }
+
+    /// K2f: the driver judges a submit that failed (AsyncIO refused) with the same rule as a read that failed, so a failed resubmit goes into the same run.
+    func testAFailedSubmitIsJudgedLikeAFailedReadAndStallsAfterEightInARowAcrossBoth() {
+        let noMemory: UInt32 = 0xE000_02BD, busy: UInt32 = 0xE000_02D5     // submit refusals that are not "the link went away"
+        XCTAssertEqual(gkc_status_is_link_gone(Int32(bitPattern: noMemory)), 0); XCTAssertEqual(gkc_status_is_link_gone(Int32(bitPattern: busy)), 0)
+        var run: UInt32 = 0
+        var last: UInt32 = 0
+        // reads that failed and submits that failed share one run
+        for i in 0..<8 {
+            let r = outcome(i % 2 == 0 ? 0xE000_02BC : noMemory, run: run); last = r.action; run = r.run
+        }
+        XCTAssertEqual(run, 8); XCTAssertEqual(last, UInt32(GKC_READ_STALL))
+        // a submit refused because the link or the power went away is cut (never a fault); one refused during the driver's own Stop is nothing
+        XCTAssertEqual(outcome(UInt32(GKC_IORETURN_NO_DEVICE), run: 3).action, UInt32(GKC_READ_CUT))
+        XCTAssertEqual(outcome(UInt32(GKC_IORETURN_NOT_READY), run: 3).run, 3)
+        XCTAssertEqual(outcome(noMemory, powered: false, run: 3).action, UInt32(GKC_READ_CUT))
+        XCTAssertEqual(outcome(noMemory, own: true, run: 3).action, UInt32(GKC_READ_NONE))
+        // a good read after a stall is a success: the run goes to 0 (the driver clears `stalled` on it)
+        XCTAssertEqual(outcome(0, run: 8).action, UInt32(GKC_READ_RESUBMIT)); XCTAssertEqual(outcome(0, run: 8).run, 0)
     }
 
     // MARK: The files

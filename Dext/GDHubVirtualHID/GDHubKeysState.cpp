@@ -43,6 +43,7 @@ static_assert(offsetof(gk_iface_wire, errCode) == GK_IF_OFF_ERR_CODE, "offset");
 static_assert(offsetof(gk_iface_wire, errCount) == GK_IF_OFF_ERR_COUNT, "offset");
 static_assert(offsetof(gk_iface_wire, errOther) == GK_IF_OFF_ERR_OTHER, "offset");
 static_assert(offsetof(gk_iface_wire, inflightMask) == GK_IF_OFF_INFLIGHT_MASK, "offset");
+static_assert(offsetof(gk_iface_wire, readsIdle) == GK_IF_OFF_READS_IDLE, "offset");
 static_assert(sizeof(gk_iface_wire) % 8 == 0 && offsetof(gk_iface_wire, packets) % 8 == 0, "status copies the slot as 64-bit words");
 
 void gk_init_once(void)
@@ -177,12 +178,23 @@ void gk_register_service(uint32_t slot, OSObject * svc, GKFeedCopy * out)
     IOLockUnlock(gGK.lock);
 }
 
-void gk_unregister_service(uint32_t slot, OSObject * svc)
+bool gk_unregister_service(uint32_t slot, OSObject * svc)
 {
-    if (slot >= GK_SLOT_COUNT || !gGK.lock) return;
+    if (slot >= GK_SLOT_COUNT || !gGK.lock) return false;
+    bool was = false;
     IOLockLock(gGK.lock);
-    if (gGK.slot[slot].svc == svc) gGK.slot[slot].svc = nullptr;
+    if (gGK.slot[slot].svc == svc) { gGK.slot[slot].svc = nullptr; was = true; }
     IOLockUnlock(gGK.lock);
+    return was;
+}
+
+bool gk_slot_listed(uint32_t slot)
+{
+    if (slot >= GK_SLOT_COUNT || !gGK.lock) return false;
+    IOLockLock(gGK.lock);
+    bool listed = (gGK.arm.mask & (1u << slot)) != 0;
+    IOLockUnlock(gGK.lock);
+    return listed;
 }
 
 // Each live service of the slots in `slotMask` gets a +1 for the time of the poke; the pokes are made with the lock dropped. Returns the slots that had one.

@@ -137,7 +137,7 @@ uint32_t gkc_snap_pack(const gkc_snap *snaps, uint32_t count, uint64_t nonce, ui
 #define GKC_READ_NONE       2   /* the driver's own Stop ended the read: nothing */
 #define GKC_READ_CUT        3   /* the link or the power went away: not resubmitted now, counted apart, never a fault */
 #define GKC_READ_RETRY      4   /* any other error: submit again (the run of errors goes up) */
-#define GKC_READ_STALL      5   /* GK_MAX_CONSECUTIVE_ERRORS in a row: reads stop; the status says so; only a kick starts them again */
+#define GKC_READ_STALL      5   /* GK_MAX_CONSECUTIVE_ERRORS in a row: reads stop; the status says so; a kick or a power-on starts them again, a good read clears it */
 
 /* 1 when `status` means the link or the power went away (aborted, not responding, no device, not ready, offline). */
 uint32_t gkc_status_is_link_gone(int32_t status);

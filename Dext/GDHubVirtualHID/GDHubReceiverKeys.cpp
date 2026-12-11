@@ -60,7 +60,44 @@ void GDHubReceiverKeys::free()
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// The one place a read is submitted (Start, a completion, a restart): a buffer that is already in flight is never submitted again.
+// Read bookkeeping and the one place a read is submitted (Start, a completion, a restart): a buffer that is already in flight is never submitted again.
+
+static void noteError(gk_iface_wire * w, int32_t status)
+{
+    int found = -1;
+    for (int j = 0; j < GK_ERR_SLOTS; j++) if (GK_ALOAD(w->errCount[j]) && GK_ALOAD(w->errCode[j]) == status) { found = j; break; }
+    if (found < 0) for (int j = 0; j < GK_ERR_SLOTS; j++) if (GK_ALOAD(w->errCount[j]) == 0) { GK_ASTORE(w->errCode[j], status); found = j; break; }
+    if (found >= 0) GK_INC(w->errCount[found]); else GK_INC(w->errOther);
+}
+
+// readsIdle: a claimed, powered, not stopping interface with no read in flight (a cut read, or a submit that failed, was the last one). The engine kicks on it.
+static void noteIdle(GDHubReceiverKeys_IVars * iv, gk_iface_wire * w)
+{
+    if (iv->claimed && iv->inflight == 0 && GK_ALOAD(gGK.powered) && !__atomic_load_n(&iv->stopping, __ATOMIC_RELAXED)) GK_ASTORE(w->readsIdle, 1u);
+}
+
+// A submit that failed counts like a read that failed: it goes into the run (consec), it is recorded, and GK_MAX_CONSECUTIVE_ERRORS in a row stall the
+// interface, so the status never shows a held interface with nothing in flight and `stalled` 0. A submit refused because the link or the power went
+// away (the core's cut rule), or because the driver's own Stop is running, is not a fault: it is only recorded (and readsIdle says so).
+static void noteSubmitFailed(GDHubReceiverKeys_IVars * iv, gk_iface_wire * w, kern_return_t kr)
+{
+    int32_t status = (int32_t)kr;
+    uint32_t run = iv->consec;
+    uint32_t act = gkc_read_outcome(status, __atomic_load_n(&iv->stopping, __ATOMIC_RELAXED) ? 1u : 0u, GK_ALOAD(gGK.powered), iv->consec, &run);
+    if (iv->errEvents < GK_ERROR_EVENTS_MAX) { iv->errEvents++; gk_event_add(GK_EV_SUBMIT_FAILED, (uint16_t)iv->slot, (uint32_t)kr); }
+    if (act == GKC_READ_NONE) return;
+    GK_INC(w->errors);
+    noteError(w, status);
+    if (act != GKC_READ_CUT) {
+        iv->consec = run;
+        if (run > GK_ALOAD(w->consecErrMax)) GK_ASTORE(w->consecErrMax, run);
+        if (act == GKC_READ_STALL) {
+            GK_ASTORE(w->stalled, 1u);
+            gk_event_add(GK_EV_STALLED, (uint16_t)iv->slot, (uint32_t)status);
+        }
+    }
+    noteIdle(iv, w);
+}
 
 static kern_return_t submitRead(GDHubReceiverKeys_IVars * iv, gk_iface_wire * w, uint32_t idx)
 {
@@ -73,8 +110,9 @@ static kern_return_t submitRead(GDHubReceiverKeys_IVars * iv, gk_iface_wire * w,
         iv->inflight |= bit;
         GK_ASTORE(w->outstanding, (uint32_t)__builtin_popcount(iv->inflight));
         GK_ASTORE(w->inflightMask, iv->inflight);
+        GK_ASTORE(w->readsIdle, 0u);
     } else {
-        gk_event_add(GK_EV_SUBMIT_FAILED, (uint16_t)iv->slot, (uint32_t)kr);
+        noteSubmitFailed(iv, w, kr);
     }
     return kr;
 }
@@ -151,14 +189,17 @@ kern_return_t IMPL(GDHubReceiverKeys, Start)
             outCount++;                         // counted from the descriptor only: no OUT pipe is ever opened
         }
     }
-    // The receiver's firmware (bcdDevice) from the host's cached device descriptor, and interface 1's HID report descriptor length from the cached
-    // configuration descriptor: both are memory the host already holds, nothing goes on the bus. Both are recorded even when the Start declines.
+    // The receiver's firmware (bcdDevice) from the interface's own registry properties (the USB interface nub carries it; the device object is never
+    // touched), read only when the arm lists this interface (a declined Start in shared mode reads nothing extra). A missing property is 0: the gate
+    // treats a non-zero expected firmware as a mismatch and declines. Interface 1's HID report descriptor length comes from the cached configuration
+    // descriptor. Neither goes on the bus; both are recorded even when the Start declines.
     uint32_t bcd = 0;
-    IOUSBHostDevice * dev = nullptr;
-    if (ivars->itf->CopyDevice(&dev) == kIOReturnSuccess && dev) {
-        const IOUSBDeviceDescriptor * dd = dev->CopyDeviceDescriptor();
-        if (dd) { bcd = dd->bcdDevice; IOUSBHostFreeDescriptor(dd); }
-        dev->release();
+    if (gk_slot_listed(slot)) {
+        OSDictionary * props = nullptr;
+        if (ivars->itf->CopyProperties(&props) == kIOReturnSuccess && props) {
+            bcd = (uint32_t)OSDictionaryGetUInt64Value(props, "bcdDevice");
+            props->release();
+        }
     }
     uint32_t descLen = slot == GK_SLOT_IF1 ? gkc_hid_report_desc_len((const uint8_t *)cfg, cfg->wTotalLength, ifNumber) : 0;
 
@@ -227,6 +268,7 @@ kern_return_t IMPL(GDHubReceiverKeys, Start)
     // A fresh claim starts from nothing held: the dedupe has no last report, and (interface 1) the snapshot is empty, so the engine never sees a key
     // that was down before the link went away. The push sequence is not reset: it counts while the process lives.
     gkc_dedupe_reset(&ivars->dedupe);
+    ivars->pushedLife = 0;                      // "first" is the first push after THIS claim: it is never set again by a feed change
     if (slot == GK_SLOT_IF1) gkc_snap_clear(&gGK.snap[GK_SLOT_IF1]);
     // Registered and given the current feed and masks in one step under the lock: a feed registered later reaches this queue as a poke.
     GKFeedCopy fc;
@@ -243,6 +285,7 @@ kern_return_t IMPL(GDHubReceiverKeys, Start)
     GK_ASTORE(w->outstanding, 0u);
     GK_ASTORE(w->inflightMask, 0u);
     GK_ASTORE(w->stalled, 0u);
+    GK_ASTORE(w->readsIdle, 0u);
     gk_event_add(GK_EV_IF_CLAIMED, (uint16_t)slot, ifNumber);
     GKLog("interface %u claimed: ep 0x%02x maxpkt %u interval %u, %u buffers of %u bytes", (unsigned)ifNumber, (unsigned)epAddr,
           (unsigned)epMax, (unsigned)epInt, (unsigned)n, (unsigned)bytes);
@@ -264,11 +307,16 @@ kern_return_t IMPL(GDHubReceiverKeys, Stop)
     __atomic_store_n(&ivars->stopping, true, __ATOMIC_RELAXED);      // completions that are still queued return at once
     if (ivars->claimed) {
         GKSlot * s = &gGK.slot[ivars->slot];
-        gk_unregister_service(ivars->slot, this);
-        GK_ASTORE(s->w.present, 0u);
-        GK_INC(s->w.stops);
-        GK_ASTORE(s->w.lastStopTicks, mach_absolute_time());
-        GK_ADD(s->w.endOfLinkReads, (uint64_t)ivars->cutLife);       // the reads cut before this Stop were the end of a link, not a fault
+        // A late Stop of an old instance must not undo a newer claim of the same slot: the per-claim fields (present, the snapshot, the counters of the
+        // link) are touched only while this service is still the slot's service. gk_unregister_service says so (under the lock, in the same step).
+        if (gk_unregister_service(ivars->slot, this)) {
+            GK_ASTORE(s->w.present, 0u);
+            GK_ASTORE(s->w.readsIdle, 0u);
+            GK_INC(s->w.stops);
+            GK_ASTORE(s->w.lastStopTicks, mach_absolute_time());
+            GK_ADD(s->w.endOfLinkReads, (uint64_t)ivars->cutLife);   // the reads cut before this Stop were the end of a link, not a fault
+            if (ivars->slot == GK_SLOT_IF1) gkc_snap_clear(&gGK.snap[GK_SLOT_IF1]);   // a snapshot taken between links is empty
+        }
         gk_event_add(GK_EV_IF_STOP, (uint16_t)ivars->slot, 1);
         GKLog("interface slot %u stop", (unsigned)ivars->slot);
     } else if (ivars->slot != 0xFFFF) {
@@ -313,7 +361,6 @@ static void applyPoke(GDHubReceiverKeys_IVars * iv, uint32_t what)
             iv->feedAction = fc.action;
             if (oldAction) oldAction->release();
             if (oldUC) oldUC->release();
-            iv->pushedLife = 0;                                     // the next push to a new feed is a "first" one
         } else {
             if (fc.action) fc.action->release();
             if (fc.uc) fc.uc->release();
@@ -325,7 +372,7 @@ static void applyPoke(GDHubReceiverKeys_IVars * iv, uint32_t what)
         GK_ASTORE(w->stalled, 0u);
         restartReads(iv, w, GK_RESTART_KICK);
     }
-    if ((what & GK_POKE_POWER) && !GK_ALOAD(w->stalled)) restartReads(iv, w, GK_RESTART_POWER);   // a stalled interface waits for a kick
+    if (what & GK_POKE_POWER) restartReads(iv, w, GK_RESTART_POWER);   // every buffer that is not in flight, even if an earlier one stalled
 }
 
 void gk_service_poke(OSObject * svc, uint32_t what)
@@ -355,14 +402,6 @@ kern_return_t IMPL(GDHubReceiverKeys, SetPowerState)
 // ---------------------------------------------------------------------------------------------------------------
 // The packet path. No allocation, no lock, no log, no clock.
 
-static void noteError(gk_iface_wire * w, int32_t status)
-{
-    int found = -1;
-    for (int j = 0; j < GK_ERR_SLOTS; j++) if (GK_ALOAD(w->errCount[j]) && GK_ALOAD(w->errCode[j]) == status) { found = j; break; }
-    if (found < 0) for (int j = 0; j < GK_ERR_SLOTS; j++) if (GK_ALOAD(w->errCount[j]) == 0) { GK_ASTORE(w->errCode[j], status); found = j; break; }
-    if (found >= 0) GK_INC(w->errCount[found]); else GK_INC(w->errOther);
-}
-
 void IMPL(GDHubReceiverKeys, ReadComplete)
 {
     auto iv = ivars;
@@ -378,6 +417,7 @@ void IMPL(GDHubReceiverKeys, ReadComplete)
     GK_ASTORE(w->inflightMask, iv->inflight);
     iv->consec = run;
     if (act == GKC_READ_RESUBMIT) {
+        if (GK_ALOAD(w->stalled)) GK_ASTORE(w->stalled, 0u);        // a good read ends a stall (another buffer, started by a kick or a power-on)
         uint32_t n = actualByteCount > iv->bufBytes ? iv->bufBytes : actualByteCount;
         const uint8_t * p = iv->addr[idx];
         if (GK_ALOAD(w->packets) == 0) {
@@ -418,6 +458,7 @@ void IMPL(GDHubReceiverKeys, ReadComplete)
         GK_INC(w->cutReads);
         iv->cutLife++;
         if (iv->cutEvents < GK_ERROR_EVENTS_MAX) { iv->cutEvents++; gk_event_add(GK_EV_READS_CUT, (uint16_t)iv->slot, (uint32_t)status); }
+        noteIdle(iv, w);                                            // the last read cut on a powered interface that is not stopping: the engine will kick
         return;
     }
     if (run > GK_ALOAD(w->consecErrMax)) GK_ASTORE(w->consecErrMax, run);
@@ -427,6 +468,7 @@ void IMPL(GDHubReceiverKeys, ReadComplete)
         // request to the controller); a kick starts the reads again.
         GK_ASTORE(w->stalled, 1u);
         gk_event_add(GK_EV_STALLED, (uint16_t)iv->slot, (uint32_t)status);
+        noteIdle(iv, w);
         return;
     }
     GK_INC(w->retriedErrors);

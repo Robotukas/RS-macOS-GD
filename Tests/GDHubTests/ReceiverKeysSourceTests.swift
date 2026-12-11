@@ -51,7 +51,9 @@ final class ReceiverKeysSourceTests: XCTestCase {
         for forbidden in ["DeviceRequest", "AsyncDeviceRequest", "AbortDeviceRequests", "ClearStall", "SelectAlternateSetting", "kOpenOptionsSelectAlternateInterface",
                           "CopyStringDescriptor", "CopyDescriptor", "IsochIO", "AsyncIOBundled", "SetIdlePolicy", "AdjustPipe", "CopyDeviceRequest",
                           "kIOUSBEndpointDescriptorDirectionOut", "kIOMemoryDirectionOut", "SET_IDLE", "SET_PROTOCOL", "GET_DESCRIPTOR", "USBmakebmRequestType", "->IO(",
-                          "WritePipe", "GetFrameNumber"] {
+                          "WritePipe", "GetFrameNumber",
+                          // K2f: the firmware is read from the interface's own registry properties; the device object is never touched
+                          "CopyDevice", "IOUSBHostDevice", "CopyDeviceDescriptor"] {
             XCTAssertFalse(all.contains(forbidden), "the keys driver must not use \(forbidden)")
         }
     }
@@ -104,22 +106,27 @@ final class ReceiverKeysSourceTests: XCTestCase {
         XCTAssertTrue(c.contains("GetInterfaceDescriptor(cfg)"))
     }
 
-    /// K2b: the firmware check reads the host's cached device descriptor and nothing else of the device object.
-    func testTheDeviceDescriptorIsTheHostsCachedCopyAndTheOnlyThingReadFromTheDevice() throws {
-        let c = code(try source("GDHubReceiverKeys.cpp"))
-        XCTAssertEqual(c.components(separatedBy: "CopyDevice(").count - 1, 1, "one CopyDevice")
-        XCTAssertEqual(c.components(separatedBy: "CopyDeviceDescriptor()").count - 1, 1, "the cached copy: LOCALONLY, no bus traffic")
-        XCTAssertTrue(c.contains("IOUSBHostFreeDescriptor(dd)") && c.contains("dev->release()"))
-        // every use of the device object is one of those two calls
-        let uses = c.components(separatedBy: "dev->").dropFirst().map { String($0.prefix(while: { $0 != "(" })) }
-        XCTAssertEqual(uses.sorted(), ["CopyDeviceDescriptor", "release"])
-        XCTAssertEqual(c.components(separatedBy: "IOUSBHostDevice").count - 1, 1, "the type is named once, for the pointer")
+    /// K2f: the firmware (bcdDevice) comes from the interface's own registry properties, never from the device object, and only when the arm lists the interface.
+    func testTheFirmwareIsReadFromTheInterfacesRegistryPropertiesOnlyWhenTheArmListsIt() throws {
+        for f in keysFiles {
+            let c = code(try source(f))
+            for banned in ["CopyDevice", "IOUSBHostDevice", "CopyDeviceDescriptor", "IOUSBDeviceDescriptor"] { XCTAssertFalse(c.contains(banned), "\(f) must not use \(banned)") }
+        }
+        let impl = try source("GDHubReceiverKeys.cpp")
+        let c = code(impl)
+        XCTAssertEqual(c.components(separatedBy: "CopyProperties(").count - 1, 1, "one CopyProperties, on the interface")
+        XCTAssertTrue(c.contains("ivars->itf->CopyProperties(&props)") && c.contains("OSDictionaryGetUInt64Value(props, \"bcdDevice\")") && c.contains("props->release();"))
         XCTAssertTrue(c.contains("gkc_hid_report_desc_len((const uint8_t *)cfg, cfg->wTotalLength, ifNumber)"), "the report descriptor length comes from the cached configuration")
-        // both are recorded before the gate runs (so a declined Start still shows them)
-        let start = try body(try source("GDHubReceiverKeys.cpp"), from: "kern_return_t IMPL(GDHubReceiverKeys, Start)")
+        let start = try body(impl, from: "kern_return_t IMPL(GDHubReceiverKeys, Start)")
+        let listed = try XCTUnwrap(start.range(of: "if (gk_slot_listed(slot)) {")), props = try XCTUnwrap(start.range(of: "CopyProperties(&props)"))
         let recorded = try XCTUnwrap(start.range(of: "GK_ASTORE(w->bcdDevice, bcd);")), gate = try XCTUnwrap(start.range(of: "uint32_t why = gk_gate("))
-        XCTAssertLessThan(recorded.lowerBound, gate.lowerBound)
+        XCTAssertLessThan(listed.lowerBound, props.lowerBound, "the properties are read only inside the 'listed' branch")
+        XCTAssertLessThan(props.lowerBound, recorded.lowerBound)
+        XCTAssertLessThan(recorded.lowerBound, gate.lowerBound, "recorded before the gate runs (so a declined Start still shows it)")
+        XCTAssertTrue(start.contains("uint32_t bcd = 0;"), "a missing property (or an unlisted interface) is 0")
         XCTAssertTrue(start.contains("GK_ASTORE(w->reportDescLen, descLen);"))
+        let state = code(try body(try source("GDHubKeysState.cpp"), from: "bool gk_slot_listed("))
+        XCTAssertTrue(state.contains("IOLockLock(gGK.lock);") && state.contains("(gGK.arm.mask & (1u << slot)) != 0"))
     }
 
     // MARK: The gate
@@ -191,6 +198,7 @@ final class ReceiverKeysSourceTests: XCTestCase {
         XCTAssertTrue(hello.contains("return kIOReturnNotPermitted;"))
         let ext = try body(uc, from: "kern_return_t GDHubKeysUserClient::ExternalMethod(")
         XCTAssertTrue(ext.contains("if (selector != GK_SEL_HELLO) {\n        if (!ivars->authorized) return kIOReturnNotPermitted;"), "nothing but hello before the check")
+        XCTAssertFalse(ext.contains("if (!ivars->protocolOK) return"), "the protocol check is never unconditional")
         // the same team and application identifier as the real driver's check (it is the real driver's own header that defines them)
         let real = try text(dir + "GDHubInternal.h")
         for define in ["#define GDHUB_TEAM_ID               \"79XF6HYX8A\"", "#define GDHUB_APP_ID                GDHUB_TEAM_ID \".com.interlinked.gdhub\""] {
@@ -252,7 +260,8 @@ final class ReceiverKeysSourceTests: XCTestCase {
         let impl = try source("GDHubReceiverKeys.cpp")
         let state = try source("GDHubKeysState.cpp")
         let path = code(try body(impl, from: "void IMPL(GDHubReceiverKeys, ReadComplete)")) + "\n" + code(try body(impl, from: "static kern_return_t submitRead("))
-            + "\n" + code(try body(impl, from: "static void noteError("))
+            + "\n" + code(try body(impl, from: "static void noteError(")) + "\n" + code(try body(impl, from: "static void noteIdle("))
+            + "\n" + code(try body(impl, from: "static void noteSubmitFailed("))
             + "\n" + code(try body(state, from: "void gk_event_add("))
         // gk_event_add stamps the ring with the one clock the driver has always used on this path; nothing else on the path may read a clock
         for forbidden in readPathBanned where forbidden != "mach_absolute_time" { XCTAssertFalse(path.contains(forbidden), "the packet path must not use \(forbidden)") }
@@ -336,7 +345,8 @@ final class ReceiverKeysSourceTests: XCTestCase {
         }
         XCTAssertTrue(restart.contains("submitRead(iv, w, i) == kIOReturnSuccess"), "the only thing a restart does to the device is submit a read")
         XCTAssertEqual(code(src).components(separatedBy: "AsyncIO(").count - 1, 1, "every read is submitted by submitRead")
-        XCTAssertTrue(apply.contains("if ((what & GK_POKE_POWER) && !GK_ALOAD(w->stalled)) restartReads(iv, w, GK_RESTART_POWER);"), "power-on does not restart a stalled interface")
+        XCTAssertTrue(apply.contains("if (what & GK_POKE_POWER) restartReads(iv, w, GK_RESTART_POWER);"), "power-on resubmits every buffer that is not in flight, even if an earlier one stalled")
+        XCTAssertFalse(apply.contains("!GK_ALOAD(w->stalled)"))
         XCTAssertTrue(apply.contains("GK_ASTORE(w->stalled, 0u);") && apply.contains("restartReads(iv, w, GK_RESTART_KICK);"), "a kick clears the stall and restarts")
         // power-on comes only from SetPowerState, as a poke
         let power = code(try body(src, from: "kern_return_t IMPL(GDHubReceiverKeys, SetPowerState)"))
@@ -388,6 +398,98 @@ final class ReceiverKeysSourceTests: XCTestCase {
         XCTAssertLessThan(teardown.lowerBound, superStop.lowerBound)
         let td = try body(impl, from: "static void teardown(")
         XCTAssertTrue(td.contains("Cancel(^{})") && td.contains("->Close(self, 0)"))
+    }
+
+    // MARK: K2f: what the pre-install review found
+
+    /// Finding 1: an authorized caller can always end the keys process, whatever protocol it speaks; nothing else is let through without the match.
+    func testTerminateIsLetThroughForAnAuthorizedCallerOfAnyProtocolAndNothingElseIs() throws {
+        let uc = code(try source("GDHubKeysUserClient.cpp"))
+        let ext = code(try body(try source("GDHubKeysUserClient.cpp"), from: "kern_return_t GDHubKeysUserClient::ExternalMethod("))
+        let notPermitted = try XCTUnwrap(ext.range(of: "if (!ivars->authorized) return kIOReturnNotPermitted;"))
+        let protocolCheck = try XCTUnwrap(ext.range(of: "if (!ivars->protocolOK && selector != GK_SEL_TERMINATE) return kIOReturnUnsupported;"))
+        XCTAssertLessThan(notPermitted.lowerBound, protocolCheck.lowerBound, "authorization first: an unauthorized caller gets nothing, terminate included")
+        XCTAssertEqual(ext.components(separatedBy: "GK_SEL_TERMINATE").count - 1, 1, "terminate is the one exception")
+        // hello works with any version: it only records whether the version matches
+        let hello = code(try body(try source("GDHubKeysUserClient.cpp"), from: "static kern_return_t sHello("))
+        XCTAssertTrue(hello.contains("iv->protocolOK = (a->scalarInput[0] == GK_PROTOCOL_VERSION);") && !hello.contains("return kIOReturnUnsupported"))
+        XCTAssertTrue(uc.contains("/* 4 terminate    */ { sTerminate,    0, 0, 0, 0, 0 }"))
+        let h = try source("Core/GDHubKeysProtocol.h")
+        XCTAssertTrue(h.contains("#define GK_SEL_TERMINATE        4") && h.contains("THE NUMBER 4 STAYS FOREVER"))
+    }
+
+    /// Finding 2: a submit that failed goes into the run like a read that failed; a read cut with nothing left in flight sets readsIdle.
+    func testAFailedSubmitCountsTowardTheStallAndAnIdleInterfaceSaysSo() throws {
+        let src = try source("GDHubReceiverKeys.cpp")
+        let submit = code(try body(src, from: "static kern_return_t submitRead("))
+        XCTAssertTrue(submit.contains("noteSubmitFailed(iv, w, kr);") && submit.contains("GK_ASTORE(w->readsIdle, 0u);"), "a failed submit is counted; a good one ends 'idle'")
+        let failed = code(try body(src, from: "static void noteSubmitFailed("))
+        XCTAssertTrue(failed.contains("gkc_read_outcome(status,"), "the same rule as a failed read")
+        XCTAssertTrue(failed.contains("iv->consec = run;") && failed.contains("GK_INC(w->errors);") && failed.contains("noteError(w, status);"), "into the run, counted, recorded")
+        XCTAssertTrue(failed.contains("if (act == GKC_READ_STALL) {") && failed.contains("GK_ASTORE(w->stalled, 1u);") && failed.contains("GK_EV_STALLED"))
+        XCTAssertTrue(failed.contains("GK_EV_SUBMIT_FAILED") && failed.contains("noteIdle(iv, w);"))
+        let idle = code(try body(src, from: "static void noteIdle("))
+        for part in ["iv->claimed", "iv->inflight == 0", "GK_ALOAD(gGK.powered)", "!__atomic_load_n(&iv->stopping, __ATOMIC_RELAXED)", "GK_ASTORE(w->readsIdle, 1u);"] {
+            XCTAssertTrue(idle.contains(part), part)
+        }
+        let rc = code(try body(src, from: "void IMPL(GDHubReceiverKeys, ReadComplete)"))
+        let cut = try XCTUnwrap(rc.range(of: "if (act == GKC_READ_CUT) {")), stallAt = try XCTUnwrap(rc.range(of: "if (act == GKC_READ_STALL) {"))
+        XCTAssertTrue(rc[cut.lowerBound..<stallAt.lowerBound].contains("noteIdle(iv, w);"), "a cut read that leaves nothing in flight")
+        // Start and Stop clear it; the wire struct and the header carry it
+        XCTAssertTrue(code(try body(src, from: "kern_return_t IMPL(GDHubReceiverKeys, Start)")).contains("GK_ASTORE(w->readsIdle, 0u);"))
+        let h = try source("Core/GDHubKeysProtocol.h")
+        XCTAssertTrue(h.contains("uint32_t readsIdle;          // 344") && h.contains("#define GK_IF_OFF_READS_IDLE        344") && h.contains("uint32_t reserved[41];"))
+        XCTAssertTrue(code(try source("GDHubKeysState.cpp")).contains("offsetof(gk_iface_wire, readsIdle) == GK_IF_OFF_READS_IDLE"))
+    }
+
+    /// Finding 3: "first" is the first push after a claim Start, never after a feed change.
+    func testTheFirstFlagIsSetOnlyAfterAClaimStartNeverByAFeedChange() throws {
+        let src = code(try source("GDHubReceiverKeys.cpp"))
+        let resets = src.components(separatedBy: "\n").filter { $0.contains("pushedLife = 0") }
+        XCTAssertEqual(resets.count, 1, "one reset: \(resets)")
+        let start = code(try body(try source("GDHubReceiverKeys.cpp"), from: "kern_return_t IMPL(GDHubReceiverKeys, Start)"))
+        XCTAssertTrue(start.contains("ivars->pushedLife = 0;"))
+        XCTAssertFalse(code(try body(try source("GDHubReceiverKeys.cpp"), from: "static void applyPoke(")).contains("pushedLife"), "a feed change does not touch it")
+        XCTAssertTrue(src.contains("iv->pushedLife == 0 ? GKC_PUSH_FLAG_FIRST : 0u"))
+    }
+
+    /// Finding 6 (snapshot): the interface-1 snapshot is empty between links.
+    func testTheSnapshotIsClearedWhenTheClaimedInterfaceStopsAsWellAsAtStart() throws {
+        let src = try source("GDHubReceiverKeys.cpp")
+        let stop = code(try body(src, from: "kern_return_t IMPL(GDHubReceiverKeys, Stop)"))
+        XCTAssertTrue(stop.contains("if (ivars->slot == GK_SLOT_IF1) gkc_snap_clear(&gGK.snap[GK_SLOT_IF1]);"))
+        XCTAssertTrue(code(try body(src, from: "kern_return_t IMPL(GDHubReceiverKeys, Start)")).contains("if (slot == GK_SLOT_IF1) gkc_snap_clear(&gGK.snap[GK_SLOT_IF1]);"))
+        // before the interface is closed and the super Stop runs
+        XCTAssertLessThan(try XCTUnwrap(stop.range(of: "gkc_snap_clear(")).lowerBound, try XCTUnwrap(stop.range(of: "teardown(this, ivars);")).lowerBound)
+    }
+
+    /// Finding 7: a good read clears `stalled`; a power-on restart resubmits every buffer that is not in flight.
+    func testAGoodReadClearsTheStallAndPowerOnRestartsEveryBufferNotInFlight() throws {
+        let src = try source("GDHubReceiverKeys.cpp")
+        let rc = code(try body(src, from: "void IMPL(GDHubReceiverKeys, ReadComplete)"))
+        let good = try XCTUnwrap(rc.range(of: "if (act == GKC_READ_RESUBMIT) {"))
+        let clear = try XCTUnwrap(rc.range(of: "if (GK_ALOAD(w->stalled)) GK_ASTORE(w->stalled, 0u);"))
+        let resubmit = try XCTUnwrap(rc.range(of: "submitRead(iv, w, idx);\n        return;"))
+        XCTAssertTrue(good.lowerBound < clear.lowerBound && clear.lowerBound < resubmit.lowerBound, "cleared inside the success branch")
+        let restart = code(try body(src, from: "static void restartReads("))
+        XCTAssertTrue(restart.contains("for (uint32_t i = 0; i < iv->nBuf; i++)") && restart.contains("submitRead(iv, w, i) == kIOReturnSuccess"), "every buffer, each skipped if in flight")
+        XCTAssertFalse(restart.contains("stalled"))
+    }
+
+    /// Finding 10: a late Stop of an old instance must not undo a newer claim of the same slot.
+    func testALateStopOfAnOldInstanceLeavesANewerClaimAlone() throws {
+        let src = try source("GDHubReceiverKeys.cpp")
+        let stop = code(try body(src, from: "kern_return_t IMPL(GDHubReceiverKeys, Stop)"))
+        let guardAt = try XCTUnwrap(stop.range(of: "if (gk_unregister_service(ivars->slot, this)) {"))
+        for perClaim in ["GK_ASTORE(s->w.present, 0u);", "GK_INC(s->w.stops);", "GK_ASTORE(s->w.lastStopTicks", "GK_ADD(s->w.endOfLinkReads", "gkc_snap_clear(", "GK_ASTORE(s->w.readsIdle, 0u);"] {
+            let r = try XCTUnwrap(stop.range(of: perClaim), perClaim)
+            XCTAssertGreaterThan(r.lowerBound, guardAt.lowerBound, "\(perClaim) only inside the guard")
+        }
+        let teardownAt = try XCTUnwrap(stop.range(of: "teardown(this, ivars);"))
+        XCTAssertLessThan(guardAt.lowerBound, teardownAt.lowerBound)
+        // the guard is the slot's service identity, compared under the lock
+        let state = code(try body(try source("GDHubKeysState.cpp"), from: "bool gk_unregister_service("))
+        XCTAssertTrue(state.contains("IOLockLock(gGK.lock);") && state.contains("if (gGK.slot[slot].svc == svc) { gGK.slot[slot].svc = nullptr; was = true; }"))
     }
 
     // MARK: Personalities, entitlements, the build
