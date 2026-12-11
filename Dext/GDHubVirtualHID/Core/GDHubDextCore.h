@@ -8,12 +8,14 @@
  *   2. Meter (plan §9.1): fixed-bucket histograms for `hop` and `hr`, 10 s windows, a seqlock-published summary.
  *   3. GDHubStatus2 packer and CRC-32.
  *   4. (D8) The watchdog's per-slot rule: when a slot's neutral report is due, and the flag that stops it repeating.
+ *   5. (K2a) GDHubKeysCore.h: the receiver-keys driver's gate, touch dedupe, push packing, snapshot and read-error rule.
  */
 #ifndef GDHubDextCore_h
 #define GDHubDextCore_h
 
 #include <stddef.h>
 #include <stdint.h>
+#include "GDHubKeysCore.h"      /* the receiver-keys driver's core (K2a); one umbrella header, so SwiftPM exposes it to the tests */
 
 #ifdef __cplusplus
 extern "C" {

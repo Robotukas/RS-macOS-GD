@@ -1,7 +1,7 @@
 import Foundation
 import IOKit
 
-// K1b of docs/plans/omega-keys-driver-plan.md: the app's side of the keys root's user client, in the second process of GDHub's own driver.
+// K1b/K2a of docs/plans/omega-keys-driver-plan.md: the app's side of the keys root's user client, in the second process of GDHub's own driver.
 // Stateless on purpose: every call finds the root, opens a connection, says hello, does its one thing and closes, so a driver that
 // went away, was reinstalled or was terminated is simply found again at the next call (a status that follows a restart carries a new nonce).
 
@@ -20,13 +20,22 @@ struct KeysProbeReply: Equatable {
 
 /// The thing a template step and the command line talk to. The real one is `KeysProbeClient`; tests use a fake.
 protocol KeysProbeControlling: AnyObject, Sendable {
-    /// The next Start of an interface personality claims the interface (`buffers`: 1...4 reads in flight).
-    func arm(buffers: Int) -> KeysProbeReply
+    /// Arms (or renews the lease of) the keys driver: the next Start of a listed interface claims it (`interfaces`: a mask, 1 = interface 1,
+    /// 2 = interface 5; `buffers`: 1...4 reads in flight; `leaseMs`: 1...10 000, the lease runs from this call; `bcdDevice`: the receiver's firmware it must
+    /// have, 0 = not checked; `reportDescriptorLength`: interface 1's HID report descriptor length it must have, 0 = not checked).
+    func arm(interfaces: Int, buffers: Int, leaseMs: Int, bcdDevice: Int, reportDescriptorLength: Int) -> KeysProbeReply
     func disarm() -> KeysProbeReply
     /// The keys root's status.
     func status() -> (reply: KeysProbeReply, status: KeysProbeStatus?)
     /// Interface services, then the keys root, end, so the keys process can exit (a DEBUG-only selector, as the main driver's devTerminate).
     func terminate() -> KeysProbeReply
+}
+
+extension KeysProbeControlling {
+    /// The measuring row's and the command line's arm: both interfaces, the longest lease, firmware and descriptor not checked.
+    func armForProbe(buffers: Int) -> KeysProbeReply {
+        arm(interfaces: KeysProbeProtocol.Mask.all, buffers: buffers, leaseMs: KeysProbeProtocol.leaseMaxMs, bcdDevice: 0, reportDescriptorLength: 0)
+    }
 }
 
 /// The raw call: `(selector, scalarsIn, scalarOutCount, structOutCapacity)`. The real one opens an IOKit connection; tests answer by hand.
@@ -37,9 +46,12 @@ final class KeysProbeClient: KeysProbeControlling, @unchecked Sendable {
     /// The app build number is sent nowhere: the hello takes only the protocol version.
     init(call: @escaping KeysProbeCall = KeysProbeClient.ioKitCall) { self.call = call }
 
-    func arm(buffers: Int) -> KeysProbeReply {
+    func arm(interfaces: Int, buffers: Int, leaseMs: Int, bcdDevice: Int, reportDescriptorLength: Int) -> KeysProbeReply {
+        guard (1...KeysProbeProtocol.Mask.all).contains(interfaces) else { return .failure(kIOReturnBadArgument, "interfaces must be a mask of 1...\(KeysProbeProtocol.Mask.all)") }
         guard (1...KeysProbeProtocol.maxBuffers).contains(buffers) else { return .failure(kIOReturnBadArgument, "buffers must be 1...\(KeysProbeProtocol.maxBuffers)") }
-        return call(KeysProbeProtocol.Selector.arm, [UInt64(buffers)], 1, 0)
+        guard (1...KeysProbeProtocol.leaseMaxMs).contains(leaseMs) else { return .failure(kIOReturnBadArgument, "the lease must be 1...\(KeysProbeProtocol.leaseMaxMs) ms") }
+        guard (0...0xFFFF).contains(bcdDevice), (0...0xFFFF).contains(reportDescriptorLength) else { return .failure(kIOReturnBadArgument, "firmware and descriptor length are 16-bit values") }
+        return call(KeysProbeProtocol.Selector.arm, [UInt64(interfaces), UInt64(buffers), UInt64(leaseMs), UInt64(bcdDevice), UInt64(reportDescriptorLength)], 1, 0)
     }
 
     func disarm() -> KeysProbeReply { call(KeysProbeProtocol.Selector.disarm, [], 0, 0) }
@@ -54,6 +66,34 @@ final class KeysProbeClient: KeysProbeControlling, @unchecked Sendable {
     }
 
     func terminate() -> KeysProbeReply { call(KeysProbeProtocol.Selector.terminate, [], 0, 0) }
+
+    /// Which interface reports matter: `mask` is 32 bytes, bit i of byte j set = that bit of byte j of a report of this ID counts; all zero removes the mask.
+    /// (The mask is applied by the interface's own queue; one connection at a time is enough for a one-shot call, but a lasting feed needs a lasting connection:
+    /// that is K2c's client.)
+    func setMasks(slot: Int, reportID: Int, mask: [UInt8]) -> KeysProbeReply {
+        guard (0..<2).contains(slot), (0..<KeysProbeProtocol.reportIDs).contains(reportID), mask.count == KeysProbeProtocol.payloadBytes else {
+            return .failure(kIOReturnBadArgument, "slot 0...1, report ID 0...7 and a 32-byte mask")
+        }
+        let words = (0..<4).map { w in (0..<8).reduce(UInt64(0)) { $0 | UInt64(mask[8 * w + $1]) << (8 * UInt64($1)) } }
+        return call(KeysProbeProtocol.Selector.setMasks, [UInt64(slot), UInt64(reportID)] + words, 0, 0)
+    }
+
+    /// The last pushed report of every ID on every slot.
+    func snapshot() -> (reply: KeysProbeReply, snapshot: KeysSnapshot?) {
+        let r = call(KeysProbeProtocol.Selector.snapshot, [], 0, KeysProbeProtocol.Snap.size)
+        guard r.ok else { return (r, nil) }
+        guard let s = KeysSnapshot(bytes: r.bytes) else {
+            return (.failure(kIOReturnUnsupported, "the keys driver's snapshot is not a structure this build understands (\(r.bytes.count) bytes)"), nil)
+        }
+        return (r, s)
+    }
+
+    /// Reads only: each claimed interface in `slots` (a mask) clears its stall and submits every read that is not in flight. The reply's scalar is the mask
+    /// of slots that had a service.
+    func kick(slots: Int) -> KeysProbeReply {
+        guard (1...KeysProbeProtocol.Mask.all).contains(slots) else { return .failure(kIOReturnBadArgument, "slots must be a mask of 1...\(KeysProbeProtocol.Mask.all)") }
+        return call(KeysProbeProtocol.Selector.kick, [UInt64(slots)], 1, 0)
+    }
 
     // MARK: IOKit
 

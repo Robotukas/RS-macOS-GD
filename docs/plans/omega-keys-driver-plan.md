@@ -275,6 +275,10 @@ What K1 changed for K2: the claim works (Q1, Q4, Q5, Q7), but while it held inte
 - The owner: "Install now" when free; about 25 minutes for the row (a little more with the optional sleep step).
 - Rollback: unchanged (see "Rollback").
 
+**K2a + K2b built together (2026-12-11, not installed).** Protocol 2 changes both sides of the driver, so one implementer did both and they are one commit; `swift test` 3,964 tests green, `scripts/build-xcode.sh --check` passed plain and with `--keys-decline`. The protocol header moved to `Core/GDHubKeysProtocol.h` (the core needs its numbers). The measuring row arms with a 10 s lease and does not renew it until K2d. Open until K2e: whether DriverKit accepts a repeated `AsyncCompletion` on one completion (nothing in the driver called it before).
+
+**A correction to K1's Q6:** the app's table of error names was wrong (it called 0x2D8 "aborted" and 0x2ED "not ready"). K1's switch-off reads ended with 0xE00002ED (*not responding*) and 0xE00002EB (*aborted*), one each per interface. Both are in the core's "cut" list, so the D4 rule is unchanged.
+
 **Size:** about 4 days: K2a 0.5–0.75, K2b 1, K2c 1–1.25, K2d 0.75, K2e 0.5; plus your 25 minutes.
 
 #### Decisions for the owner

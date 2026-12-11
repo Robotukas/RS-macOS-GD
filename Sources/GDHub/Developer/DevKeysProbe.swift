@@ -3,7 +3,7 @@ import Foundation
 // K1b of docs/plans/omega-keys-driver-plan.md: what a Developer template's `keysProbe…` ops do. The app asks the keys driver (the keys root of GDHub's
 // own driver) itself (through `KeysProbeControlling`), never the engine and never the controller. Each op ends as a `DevControllerOpRecord`, so the run's
 // report keeps what the driver said at that step: `note` is the one-line summary (who holds the receiver's interfaces, what was counted since the last status),
-// `raw` the last packet of each byte 0 as hex.
+// `raw` the counts per byte 0 and what was passed on.
 
 final class DevKeysProbeRunner: @unchecked Sendable {
     /// The status op before this one (the baseline of "+N packets" and of the CPU share); nil after a terminate or a new driver process.
@@ -57,7 +57,9 @@ final class DevKeysProbeRunner: @unchecked Sendable {
         switch spec.op {
         case "keysProbeArm":
             let n = spec.buffers ?? defaultBuffers
-            return (answer(probe.arm(buffers: n), ok: "armed with \(n) read\(n == 1 ? "" : "s") in flight: the next link of the receiver is claimed (GDHub's own mapping and pad output stop while it is held)"), nil)
+            // Interfaces 1 and 5, firmware and descriptor not checked, the longest lease (10 s). The lease is renewed by whoever armed: the row does not do it
+            // yet (K2d), so a link that comes more than 10 s after this op is not claimed.
+            return (answer(probe.armForProbe(buffers: n), ok: "armed with \(n) read\(n == 1 ? "" : "s") in flight: the next link of the receiver is claimed within the \(KeysProbeProtocol.leaseMaxMs / 1000) s lease (GDHub's own mapping and pad output stop while it is held)"), nil)
         case "keysProbeDisarm":
             return (answer(probe.disarm(), ok: "disarmed: the next link of the receiver is left to Apple's driver"), nil)
         case "keysProbeTerminate":
@@ -71,7 +73,7 @@ final class DevKeysProbeRunner: @unchecked Sendable {
             note += " | keys process pid \(s.pid)"
             var raw: [String] = []
             for i in s.interfaces where i.packets > 0 {
-                for (b, rep) in i.reports.enumerated() where rep.count > 0 { raw.append("if\(i.slot == 0 ? 1 : 5) byte0 \(b == 7 ? "7+" : String(b)) len \(rep.lastLength): \(i.lastHex(bucket: b))") }
+                raw.append("if\(i.slot == 0 ? 1 : 5) byte0 \(KeysProbeWords.reportCounts(i)); pushes \(i.pushes), skipped \(i.dedupeSkips), seq \(i.pushSequence), cut \(i.cutReads)")
             }
             return (DevControllerOpRecord(op: spec.op, status: ControllerOpStatus.ok, tMs: tMs, raw: raw.isEmpty ? nil : raw, note: note), s)
         default:

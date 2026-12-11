@@ -189,7 +189,7 @@ final class KeysProbeTemplateTests: XCTestCase {
 
     func testTheRunnerArmsDisarmsAndReadsTheStatusWithTheGrowthSinceTheLastOne() async throws {
         let probe = KeysProbeProtocolTests.FakeProbe()
-        probe.bytes = KeysProbeProtocolTests.status(cpuNs: 1_000_000_000, uptimeNs: 10_000_000_000) { b, at in KeysProbeProtocolTests.fillInterface1(&b, at, packets: 400) }
+        probe.bytes = KeysProbeProtocolTests.status(uptimeNs: 10_000_000_000) { b, at in KeysProbeProtocolTests.fillInterface1(&b, at, packets: 400) }
         let runner = DevKeysProbeRunner(probe: probe)
         let arm = await runner.perform(DevControllerOpSpec(op: "keysProbeArm", buffers: 3), tMs: 5)
         XCTAssertEqual(arm.status, 0); XCTAssertTrue(probe.armed); XCTAssertEqual(probe.armBuffers, 3)
@@ -198,10 +198,12 @@ final class KeysProbeTemplateTests: XCTestCase {
         XCTAssertEqual(first.status, 0)
         XCTAssertTrue(first.note?.contains("400 packets") == true && first.note?.contains("(+") == false, first.note ?? "")
         XCTAssertTrue(first.note?.contains("keys process pid 4242") == true, first.note ?? "")
-        XCTAssertEqual(first.raw?.first, "if1 byte0 1 len 7: 01 ab 00 00 00 00 00")
-        probe.bytes = KeysProbeProtocolTests.status(cpuNs: 1_020_000_000, uptimeNs: 11_000_000_000) { b, at in KeysProbeProtocolTests.fillInterface1(&b, at, packets: 1000) }
+        XCTAssertEqual(first.raw?.first, "if1 byte0 1:600 2:390 3:10; pushes 40, skipped 390, seq 43, cut 0")
+        XCTAssertEqual(probe.armCalls.last?.interfaces, 3, "the measuring row arms interfaces 1 and 5")
+        XCTAssertEqual(probe.armCalls.last?.bcd, 0, "firmware not checked"); XCTAssertEqual(probe.armCalls.last?.leaseMs, 10_000)
+        probe.bytes = KeysProbeProtocolTests.status(uptimeNs: 11_000_000_000) { b, at in KeysProbeProtocolTests.fillInterface1(&b, at, packets: 1000) }
         let second = await runner.perform(DevControllerOpSpec(op: "keysProbeStatus"), tMs: 20)
-        XCTAssertTrue(second.note?.contains("1000 packets (+600)") == true && second.note?.contains("cpu 2.00%") == true, second.note ?? "")
+        XCTAssertTrue(second.note?.contains("1000 packets (+600)") == true, second.note ?? "")
         let off = await runner.perform(DevControllerOpSpec(op: "keysProbeDisarm"), tMs: 30)
         XCTAssertEqual(off.status, 0); XCTAssertFalse(probe.armed)
         // a terminate forgets the baseline: the next status is a new process

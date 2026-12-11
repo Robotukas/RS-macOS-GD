@@ -2,8 +2,9 @@
 #define GDHubKeysUserClient_h
 #include <Availability.h>
 #include <DriverKit/IOUserClient.iig>
-// The keys root's user client (K1b of docs/plans/omega-keys-driver-plan.md). One per connected GDHub (app or CLI). The Team ID check runs in `hello`;
-// the selectors are hello, arm, disarm, status and terminate (GDHubKeysProtocol.h). There is no crash selector.
+// The keys root's user client (K1b/K2b of docs/plans/omega-keys-driver-plan.md). One per connected GDHub (app or CLI). The Team ID check runs in `hello`;
+// the selectors are hello, arm (a lease), disarm, status, terminate, registerFeed, setMasks, snapshot and kick (Core/GDHubKeysProtocol.h: protocol 2). There is
+// no crash selector.
 class GDHubKeysUserClient : public IOUserClient {
 public:
     virtual bool init() override;

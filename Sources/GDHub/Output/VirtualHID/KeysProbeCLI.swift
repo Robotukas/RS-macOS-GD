@@ -6,8 +6,9 @@ import Foundation
 ///
 ///     GDHub --keys-probe status                           one status line (and the keys process's pid)
 ///     GDHub --keys-probe watch [--seconds N] [--buffers N] [--no-arm] [--disarm-at-end]
-///                                                         arm (unless --no-arm), then one line a second
-///     GDHub --keys-probe arm [--buffers N]                the next Start of an interface claims it
+///                                                         arm (unless --no-arm, renewed every 2 s), then one line a second
+///     GDHub --keys-probe arm [--buffers N] [--for S]      the next Start of interface 1 or 5 claims it; the 10 s lease is renewed every 2 s for S
+///                                                         seconds (default 60), then no more
 ///     GDHub --keys-probe disarm                           the next Start declines (nothing claimed is let go)
 ///     GDHub --keys-probe terminate                        interface services and the keys root end, so the keys process can exit
 ///
@@ -16,7 +17,7 @@ enum KeysProbeCLI {
     enum Command: Equatable {
         case status
         case watch(seconds: Int?, buffers: Int, arm: Bool, disarmAtEnd: Bool)
-        case arm(buffers: Int)
+        case arm(buffers: Int, seconds: Int)
         case disarm
         case terminate
     }
@@ -29,10 +30,11 @@ enum KeysProbeCLI {
 
     static let flag = "--keys-probe"
     static let defaultBuffers = 2
+    static let defaultArmSeconds = 60
     static let usageText = """
         usage: GDHub --keys-probe status
                GDHub --keys-probe watch [--seconds N] [--buffers 1-4] [--no-arm] [--disarm-at-end]
-               GDHub --keys-probe arm [--buffers 1-4]
+               GDHub --keys-probe arm [--buffers 1-4] [--for SECONDS]
                GDHub --keys-probe disarm
                GDHub --keys-probe terminate
         """
@@ -64,12 +66,12 @@ enum KeysProbeCLI {
             guard options.isEmpty else { return .usage(usageText) }
             return .run(word == "status" ? .status : word == "disarm" ? .disarm : .terminate)
         case "arm":
-            guard onlyKnown([], valued: ["--buffers"]) else { return .usage(usageText) }
-            switch number("--buffers", in: 1...KeysProbeProtocol.maxBuffers) {
-            case .some(nil): return .usage(usageText)
-            case .some(let n?): return .run(.arm(buffers: n))
-            case .none: return .run(.arm(buffers: defaultBuffers))
-            }
+            guard onlyKnown([], valued: ["--buffers", "--for"]) else { return .usage(usageText) }
+            let buffers = number("--buffers", in: 1...KeysProbeProtocol.maxBuffers)
+            let seconds = number("--for", in: 1...86_400)
+            if case .some(nil) = buffers { return .usage(usageText) }
+            if case .some(nil) = seconds { return .usage(usageText) }
+            return .run(.arm(buffers: (buffers ?? nil) ?? defaultBuffers, seconds: (seconds ?? nil) ?? defaultArmSeconds))
         case "watch":
             guard onlyKnown(["--no-arm", "--disarm-at-end"], valued: ["--seconds", "--buffers"]) else { return .usage(usageText) }
             let seconds = number("--seconds", in: 1...86_400)
@@ -113,10 +115,20 @@ enum KeysProbeCLI {
             out("events: " + KeysProbeWords.events(s, last: 8))
             out("keys process: pid \(s.pid) (it should be a process of its own, com.interlinked.gdhub.VirtualHID.keys: compare `ps -axo pid,comm | grep VirtualHID`)")
             return 0
-        case .arm(let buffers):
-            let r = probe.arm(buffers: buffers)
+        case .arm(let buffers, let seconds):
+            let r = probe.armForProbe(buffers: buffers)
             guard r.ok else { return fail(r, "arm") }
-            out("armed with \(buffers) buffer\(buffers == 1 ? "" : "s"): the next Start of interface 1 or 5 claims it (switch the controller off and on)")
+            out("armed interfaces 1 and 5 with \(buffers) buffer\(buffers == 1 ? "" : "s"), firmware not checked: renewing the \(KeysProbeProtocol.leaseMaxMs / 1000) s lease every \(KeysProbeProtocol.renewSeconds) s for \(seconds) s (switch the controller off and on now)")
+            var elapsed = 0
+            while elapsed < seconds {
+                let step = min(KeysProbeProtocol.renewSeconds, seconds - elapsed)
+                sleep(TimeInterval(step))
+                elapsed += step
+                guard elapsed < seconds else { break }
+                let renewal = probe.armForProbe(buffers: buffers)
+                guard renewal.ok else { return fail(renewal, "renewing the lease") }
+            }
+            out("not renewing any more: the lease runs out within \(KeysProbeProtocol.leaseMaxMs / 1000) s, and a claimed interface stays claimed until the controller is switched off and on")
             return 0
         case .disarm:
             let r = probe.disarm()
@@ -130,13 +142,17 @@ enum KeysProbeCLI {
             return 0
         case .watch(let seconds, let buffers, let arm, let disarmAtEnd):
             if arm {
-                let r = probe.arm(buffers: buffers)
+                let r = probe.armForProbe(buffers: buffers)
                 guard r.ok else { return fail(r, "arm") }
-                out("armed with \(buffers) buffer\(buffers == 1 ? "" : "s"); watching" + (seconds.map { " for \($0) s" } ?? " until stopped"))
+                out("armed with \(buffers) buffer\(buffers == 1 ? "" : "s") (the lease is renewed every \(KeysProbeProtocol.renewSeconds) s); watching" + (seconds.map { " for \($0) s" } ?? " until stopped"))
             }
             var previous: KeysProbeStatus?
             var tick = 0
             while true {
+                if arm && tick > 0 && tick % KeysProbeProtocol.renewSeconds == 0 {
+                    let renewal = probe.armForProbe(buffers: buffers)
+                    guard renewal.ok else { return fail(renewal, "renewing the lease") }
+                }
                 guard let s = status() else { return 1 }
                 out(String(format: "%4d s  ", tick) + KeysProbeWords.summary(s, since: previous))
                 previous = s

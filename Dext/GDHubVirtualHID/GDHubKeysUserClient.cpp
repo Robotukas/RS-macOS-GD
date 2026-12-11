@@ -6,6 +6,7 @@
 struct GDHubKeysUserClient_IVars {
     IOService * root;               // the provider, retained by DriverKit until Stop; not retained here
     bool authorized, protocolOK;
+    bool feedOwner;                 // this user client registered a feed (gk_feed_end on Stop only matters then, but it is harmless otherwise)
 };
 
 // Compares an entitlement held as an OSString by length and bytes (the real driver found strcmp unreliable here).
@@ -58,17 +59,16 @@ static kern_return_t sHello(OSObject * target, void * reference, IOUserClientMet
     return kIOReturnSuccess;
 }
 
+// arm: interface mask, buffers, lease ms, expected bcdDevice (0 = not checked), expected interface-1 report descriptor length (0 = not checked). Calling it
+// again is the renewal: the lease runs from now. The arm is state under the process lock (gk_arm); it is read at each Start, never on the packet path.
 static kern_return_t sArm(OSObject * target, void * reference, IOUserClientMethodArguments * a)
 {
     (void)target; (void)reference;
-    uint64_t n = a->scalarInput[0];
-    if (n < 1 || n > GK_MAX_BUFFERS) return kIOReturnBadArgument;
-    GK_ASTORE(gGK.armBuffers, (uint32_t)n);
-    GK_ASTORE(gGK.armNs, gk_timebase_ns(mach_absolute_time()));   // never clock_gettime in a driver (see gk_build_status)
-    GK_ASTORE(gGK.armed, 1u);
-    gk_event_add(GK_EV_ARMED, 0xFFFF, (uint32_t)n);
-    GKLog("armed: the next interface Start claims (%u buffers)", (unsigned)n);
-    a->scalarOutput[0] = 1;
+    for (uint32_t i = 0; i < 5; i++) if (a->scalarInput[i] > 0xFFFFFFFFull) return kIOReturnBadArgument;
+    uint32_t mask = (uint32_t)a->scalarInput[0], buffers = (uint32_t)a->scalarInput[1], lease = (uint32_t)a->scalarInput[2];
+    uint32_t bcd = (uint32_t)a->scalarInput[3], desc = (uint32_t)a->scalarInput[4];
+    if (gkc_arm_validate(mask, buffers, lease, bcd, desc) != GKC_OK) return kIOReturnBadArgument;
+    a->scalarOutput[0] = gk_arm(mask, buffers, lease, bcd, desc);
     a->scalarOutputCount = 1;
     return kIOReturnSuccess;
 }
@@ -76,18 +76,13 @@ static kern_return_t sArm(OSObject * target, void * reference, IOUserClientMetho
 static kern_return_t sDisarm(OSObject * target, void * reference, IOUserClientMethodArguments * a)
 {
     (void)target; (void)reference; (void)a;
-    GK_ASTORE(gGK.armed, 0u);
-    gk_event_add(GK_EV_DISARMED, 0xFFFF, 0);
-    GKLog("disarmed: the next interface Start declines");
+    gk_disarm();
     return kIOReturnSuccess;
 }
 
-static kern_return_t sStatus(OSObject * target, void * reference, IOUserClientMethodArguments * a)
+// Copies `n` bytes into the caller's structure output (a descriptor to map, or an OSData the OS releases).
+static kern_return_t copyOut(IOUserClientMethodArguments * a, const uint8_t * buf, size_t n)
 {
-    (void)target; (void)reference;
-    uint8_t buf[GK_STATUS_SIZE];
-    gk_build_status(buf);
-    size_t n = GK_STATUS_SIZE;
     if (a->structureOutputDescriptor) {
         IOMemoryMap * map = nullptr;
         kern_return_t kr = a->structureOutputDescriptor->CreateMapping(0, 0, 0, 0, 0, &map);
@@ -101,6 +96,14 @@ static kern_return_t sStatus(OSObject * target, void * reference, IOUserClientMe
     if (!out) return kIOReturnNoMemory;
     a->structureOutput = out;                                    // released by the OS
     return kIOReturnSuccess;
+}
+
+static kern_return_t sStatus(OSObject * target, void * reference, IOUserClientMethodArguments * a)
+{
+    (void)target; (void)reference;
+    uint8_t buf[GK_STATUS_SIZE];
+    gk_build_status(buf);
+    return copyOut(a, buf, GK_STATUS_SIZE);
 }
 
 // The main driver's devTerminate pattern (GDHUB_DEV_TERMINATE, DEBUG-only), for this process: interface services first (a Start from now on
@@ -123,14 +126,61 @@ static kern_return_t sTerminate(OSObject * target, void * reference, IOUserClien
 #endif
 }
 
+// registerFeed (asynchronous): the caller's completion is kept (retained) as the feed; a new one replaces the old one; the feed ends when this user
+// client stops. Each pushed report arrives through it as 8 words (GDHubKeysProtocol.h). Nothing is sent from this call itself.
+static kern_return_t sRegisterFeed(OSObject * target, void * reference, IOUserClientMethodArguments * a)
+{
+    (void)reference;
+    auto uc = OSRequiredCast(GDHubKeysUserClient, target);
+    if (!a->completion) return kIOReturnBadArgument;
+    gk_feed_set(uc, a->completion);
+    uc->ivars->feedOwner = true;
+    return kIOReturnSuccess;
+}
+
+// setMasks: slot, report ID, then the 32 mask bytes as four little-endian words. All zero removes the mask. Applied by the interface's own queue.
+static kern_return_t sSetMasks(OSObject * target, void * reference, IOUserClientMethodArguments * a)
+{
+    (void)target; (void)reference;
+    uint64_t slot = a->scalarInput[0], id = a->scalarInput[1];
+    if (slot >= GK_SLOT_COUNT || id >= GK_REPORT_IDS) return kIOReturnBadArgument;
+    uint8_t mask[GK_PAYLOAD_BYTES];
+    for (uint32_t i = 0; i < GK_PAYLOAD_BYTES; i++) mask[i] = (uint8_t)(a->scalarInput[2 + i / 8] >> (8u * (i % 8u)));
+    gk_set_masks((uint32_t)slot, (uint32_t)id, mask);
+    return kIOReturnSuccess;
+}
+
+static kern_return_t sSnapshot(OSObject * target, void * reference, IOUserClientMethodArguments * a)
+{
+    (void)target; (void)reference;
+    uint8_t buf[GK_SNAP_SIZE];
+    gk_build_snapshot(buf);
+    return copyOut(a, buf, GK_SNAP_SIZE);
+}
+
+// kick: reads only. Each claimed interface in the mask clears its stall and error run and submits every read that is not in flight, on its own queue.
+static kern_return_t sKick(OSObject * target, void * reference, IOUserClientMethodArguments * a)
+{
+    (void)target; (void)reference;
+    uint64_t mask = a->scalarInput[0];
+    if (mask == 0 || (mask & ~(uint64_t)GK_MASK_ALL) != 0) return kIOReturnBadArgument;
+    a->scalarOutput[0] = gk_kick((uint32_t)mask);
+    a->scalarOutputCount = 1;
+    return kIOReturnSuccess;
+}
+
 // Positional, in selector order. Columns: function, checkCompletionExists, checkScalarInputCount, checkStructureInputSize,
 // checkScalarOutputCount, checkStructureOutputSize.
 static const IOUserClientMethodDispatch sMethods[GK_SEL_COUNT] = {
-    /* 0 hello     */ { sHello,     0, 1, 0, 4, 0 },
-    /* 1 arm       */ { sArm,       0, 1, 0, 1, 0 },
-    /* 2 disarm    */ { sDisarm,    0, 0, 0, 0, 0 },
-    /* 3 status    */ { sStatus,    0, 0, 0, 0, kIOUserClientVariableStructureSize },
-    /* 4 terminate */ { sTerminate, 0, 0, 0, 0, 0 },
+    /* 0 hello        */ { sHello,        0, 1, 0, 4, 0 },
+    /* 1 arm          */ { sArm,          0, 5, 0, 1, 0 },
+    /* 2 disarm       */ { sDisarm,       0, 0, 0, 0, 0 },
+    /* 3 status       */ { sStatus,       0, 0, 0, 0, kIOUserClientVariableStructureSize },
+    /* 4 terminate    */ { sTerminate,    0, 0, 0, 0, 0 },
+    /* 5 registerFeed */ { sRegisterFeed, 1, 0, 0, 0, 0 },
+    /* 6 setMasks     */ { sSetMasks,     0, 6, 0, 0, 0 },
+    /* 7 snapshot     */ { sSnapshot,     0, 0, 0, 0, kIOUserClientVariableStructureSize },
+    /* 8 kick         */ { sKick,         0, 1, 0, 1, 0 },
 };
 
 bool GDHubKeysUserClient::init()
@@ -158,6 +208,7 @@ kern_return_t IMPL(GDHubKeysUserClient, Start)
 
 kern_return_t IMPL(GDHubKeysUserClient, Stop)
 {
+    if (ivars->feedOwner) gk_feed_end(this);                      // the feed ends with the user client that registered it, on every service's own queue
     gk_event_add(GK_EV_USER_CLIENT, 0xFFFF, 0);
     GKLog("client stop");
     return Stop(provider, SUPERDISPATCH);

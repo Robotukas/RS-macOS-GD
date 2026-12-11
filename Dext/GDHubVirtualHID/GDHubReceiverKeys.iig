@@ -7,7 +7,8 @@
 // The keys driver's USB interface service (K1b of docs/plans/omega-keys-driver-plan.md). Matches the Omega receiver's interface 1 or interface 5
 // (1B1C:3A2A, configuration 1; one class, two personalities GDHubReceiverKeysIf1 and GDHubReceiverKeysIf5). When the keys driver is armed it opens the
 // interface and READS its interrupt IN endpoint; otherwise its Start declines and Apple's driver attaches. Every packet is counted in the
-// keys process's state and nothing is sent to the device.
+// keys process's state and nothing is sent to the device. On interface 1 a report that matters is also copied to the snapshot and passed on to the engine's
+// feed (K2b); interface 5 only counts.
 class GDHubReceiverKeys : public IOService {
 public:
     virtual bool init() override;
