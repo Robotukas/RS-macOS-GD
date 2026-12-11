@@ -143,17 +143,17 @@ If Q1 or Q3 fails, the next step is Plan S: a seize from the driver's `IOHIDInte
 - **The fault:** the first status call killed the keys process (Q15). Nothing in daily use calls it; the template does, so the owner's run waits for build 27.
 - **Build 27 (installed 11:16, the owner's "Install now" at 11:13):** status sends CPU 0 and uptime from `mach_absolute_time`; `--dev-terminate-driver` also terminates the keys root (the review: devTerminate ends only the first process, and an old keys root would keep the `.keys` match category until a reboot). Before U4 of 26 → 27 nothing else is needed: the build-27 app's U4 ends both of build 26's processes.
 - **Build 27 install, checked:** backup `pre-k1c-1211-1114`; U4 at 11:16:00, `0.1.0/27 activated enabled` after 6 s with no approval prompt, and both driver processes new (build 26's two ended, so the terminate of the keys root works). The engine ran 30 s with runs = 1, the strip helper stayed up, no new crash report. The owner's files equal their copies; one app copy. `--keys-probe status` now answers ("not armed", neither interface started since launch) and the keys process kept its pid.
-- **The switch was in the PlayStation position** (receiver 3A29, interfaces 0–4, no Xbox interface 5) at 11:14, before the install: the engine's status file in the backup already showed the Omega disconnected. At 07:44 it was 3A2A and driving. GDHub reads the Omega in the PC position only, and the keys driver matches 3A2A only, so nothing of the keys test applied. The template's second step asks for the PC position. The engine's reconnection with build 27 is checked when the switch is back on PC.
+- **The controller was off, not the switch** (the owner, 12:05: "it was always on PC mode, but it was off"). With the switch on PC, the receiver re-enumerates as **3A29 with interfaces 0–4 when the controller goes off** (07:54:45: the engine's interface 5 read ended, the receiver's keyboard interface went away) and as **3A2A when it links again** (12:05:54). So 3A29 alone does not mean the PlayStation position. Build 27's engine opened interface 5 at 12:05:54 and drives the pad since 12:05:56 (engine pid unchanged since the install); its `refused` count (about 1,600 at link-up) is the receiver's other message types, as this morning.
 - **Open from the review, not in 27:** an arm survives the app going away (each call opens and closes its own connection, so a disarm on client Stop would undo every arm at once); the app or engine should disarm a stale arm at launch (K2). Mac sleep while armed may leave the interfaces held but silent until an off/on (Q6/Q17).
 
 #### K1 results (to be filled after the owner's run of the driver's row)
 
 | Q | Question | Result |
 |---|---|---|
-| Q1 | Does the USB match win interface 1, and only it? | |
+| Q1 | Does the USB match win interface 1, and only it? | **Partly** (build 27, 2026-12-11 12:05:54, not armed): at the receiver's re-enumeration matching offered interfaces 1 and 5, and only those, to the keys driver before Apple's driver; it declined both. Holding interface 1 while armed is still to be seen in the owner's run |
 | Q2 | Does a second server name give a second process? (the pid in `--keys-probe status` against the driver processes `ps -axo pid,comm` lists, look for VirtualHID) | **Yes** (build 26, 2026-12-11 07:44): kernelmanagerd launched `com.interlinked.gdhub.VirtualHID.keys` as its own process (07:44:04) beside the main one (07:44:05); one main process, one keys process |
 | Q3 | Are packets the same as under Apple's driver (report IDs 1/2/3 first, lengths, rates) without SET_IDLE or SET_PROTOCOL? | |
-| Q4 | Does a declined `Start` hand the interface to Apple's driver? | |
+| Q4 | Does a declined `Start` hand the interface to Apple's driver? | **Yes** (build 27, 2026-12-11 12:05:54, not armed): after both declines interface 1 went to Apple's `AppleUserHIDDevice` and the engine's keyboard open succeeded (shared), and interface 5 was free for the engine's user-space open (success, IN 0x84); the pad drove 2 s later. No replug was needed |
 | Q5 | While held: no `hidutil` keyboard, TextEdit gets nothing, the volume does not move, SteelSeries loses it, GeForce NOW gets no side-button key? | |
 | Q6 | What happens on controller off/on and on Mac sleep/wake? | |
 | Q7 | Does deactivating give Apple's driver back without a replug? | |
@@ -165,7 +165,7 @@ If Q1 or Q3 fails, the next step is Plan S: a seize from the driver's `IOHIDInte
 | Q13 | CPU at about 490 XInput and 900 touch completions a second | To be measured from the Mac side (`ps -o %cpu,time -p <keys pid>` reads the keys process, checked 2026-12-11): the driver may not read its own CPU time (see Q15) |
 | Q14 | A shared-memory mirror ring (not testable by K1b; stays open for K2) | |
 | Q15 | What a driver crash does | **Seen once, by accident** (build 26, 2026-12-11 07:44:45): the first `--keys-probe status` SIGKILLed the keys process (getrusage, reached through `clock_gettime_nsec_np(CLOCK_PROCESS_CPUTIME_ID)`, is forbidden by DriverKit's sandbox). macOS started a new keys process at once; the main process (pad, keyboard, mouse, tap) kept running and the engine kept driving. Fixed in build 27 (no CPU-time call; a source test forbids clock_gettime, rusage and proc_ calls in the driver); after its install (11:17) the status call returned and the keys process kept its pid |
-| Q16 | `bInterval`, `wMaxPacketSize`, endpoint address, and the reads that must be outstanding (1 to 4 buffers) | |
+| Q16 | `bInterval`, `wMaxPacketSize`, endpoint address, and the reads that must be outstanding (1 to 4 buffers) | **Read at the declined Start** (build 27, 12:05:54): interface 1 IN 0x82, interface 5 IN 0x84, both 1 ms interval and 32-byte max packet. The reads in flight are set by the arm (1 to 4), to be tried in the owner's run |
 | Q17 | Sleep and wake order | |
 | Q18 | Do the claims run with no client connected? | |
 | Q19 | Does the engine's own open of interface 5 fail cleanly while the driver holds it? | |
@@ -216,7 +216,7 @@ App-only, `--same-build`. A mockup of the status texts comes first. Templates: "
 
 **What could rule the route out**, each answered by K1:
 - Apple's class driver keeps interface 1 whatever the score (Q1).
-- A declined `Start` leaves interface 1 driverless (Q4). The gate would then have to become "always claim, with passthrough" (Plan D).
+- A declined `Start` leaves interface 1 driverless (Q4). *Not so: measured 2026-12-11 12:05, Apple's driver took it at once.* The gate would then have to become "always claim, with passthrough" (Plan D).
 - ~~macOS rejects `idVendor 6940` against the profile.~~ Moot since K1b: the entitlement equals the profile's `*`.
 
 **Other risks:**
