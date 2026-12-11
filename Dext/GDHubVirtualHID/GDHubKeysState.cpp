@@ -153,8 +153,12 @@ void gk_build_status(uint8_t * buf)
     put64(buf, GK_ST_OFF_NOW_TICKS, mach_absolute_time());
     put32(buf, GK_ST_OFF_TB_NUMER, tb.numer);
     put32(buf, GK_ST_OFF_TB_DENOM, tb.denom);
-    put64(buf, GK_ST_OFF_CPU_NS, clock_gettime_nsec_np(CLOCK_PROCESS_CPUTIME_ID));
-    put64(buf, GK_ST_OFF_UPTIME_NS, clock_gettime_nsec_np(CLOCK_UPTIME_RAW));
+    // No CPU time from inside the driver: DriverKit's sandbox SIGKILLs a driver that calls getrusage, which
+    // clock_gettime_nsec_np(CLOCK_PROCESS_CPUTIME_ID) does (build 26, 2026-12-11: the first status call killed the keys process). Q13 is
+    // measured from the Mac side (ps on the keys process). The field stays, always 0; the app reads 0 as "not measured here". Uptime comes
+    // from mach_absolute_time and mach_timebase_info, both proven in this process (init and the lines above), never from clock_gettime.
+    put64(buf, GK_ST_OFF_CPU_NS, 0);
+    put64(buf, GK_ST_OFF_UPTIME_NS, gk_timebase_ns(mach_absolute_time()));
     uint32_t total = GK_ALOAD(gGK.evCount);
     put32(buf, GK_ST_OFF_EVENT_COUNT, total);
     put32(buf, GK_ST_OFF_EVENT_CAP, GK_EVENT_CAP);

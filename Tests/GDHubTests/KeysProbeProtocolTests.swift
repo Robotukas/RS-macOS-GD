@@ -202,6 +202,10 @@ final class KeysProbeProtocolTests: XCTestCase {
         // A new process (another nonce) has no baseline: no CPU and no growth.
         let reborn = try XCTUnwrap(KeysProbeStatus(bytes: Self.status(nonce: 0x9999, cpuNs: 5_000_000, uptimeNs: 500_000_000) { b, at in Self.fillInterface1(&b, at, packets: 10) }))
         XCTAssertNil(reborn.cpuPercent(since: earlier))
+        // From build 27 the driver sends 0 (it may not read its own CPU time): no CPU share, and the summary does not print one.
+        let unmeasured = try XCTUnwrap(KeysProbeStatus(bytes: Self.status(cpuNs: 0, uptimeNs: 12_000_000_000) { b, at in Self.fillInterface1(&b, at, packets: 1100) }))
+        XCTAssertNil(unmeasured.cpuPercent(since: now))
+        XCTAssertFalse(KeysProbeWords.summary(unmeasured, since: now).contains("cpu"))
         let line2 = KeysProbeWords.summary(reborn, since: earlier)
         XCTAssertFalse(line2.contains("cpu"), line2)
         XCTAssertFalse(line2.contains("(+"), line2)

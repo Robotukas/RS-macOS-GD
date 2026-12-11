@@ -73,6 +73,27 @@ final class ReceiverKeysSourceTests: XCTestCase {
         XCTAssertTrue(c.contains("timeoutMs") == false && c.contains("iv->bufBytes, iv->action[idx], 0)"), "completion timeout 0, as an interrupt endpoint needs")
     }
 
+    /// Build 26 (2026-12-11): the first status call SIGKILLed the keys process in getrusage, reached through
+    /// clock_gettime_nsec_np(CLOCK_PROCESS_CPUTIME_ID). DriverKit's sandbox forbids it; no clock_gettime, rusage or proc_ call in the driver.
+    func testTheDriverMakesNoCallTheDriverKitSandboxKills() throws {
+        let files = try FileManager.default.contentsOfDirectory(atPath: repo.appendingPathComponent(dir).path).filter { $0.hasSuffix(".cpp") || $0.hasSuffix(".h") }
+        XCTAssertFalse(files.isEmpty)
+        for f in files {
+            let c = code(try source(f))
+            for forbidden in ["clock_gettime", "getrusage", "CLOCK_PROCESS_CPUTIME_ID", "CLOCK_THREAD_CPUTIME_ID", "proc_pid", "task_info(", "thread_info(", "sysctl"] {
+                XCTAssertFalse(c.contains(forbidden), "\(f) must not call \(forbidden): DriverKit's sandbox kills the driver")
+            }
+        }
+    }
+
+    /// devTerminate ends only the first driver process; the app's driver update must end the keys root too (the reviewer's note on build 26).
+    func testTheDriverUpdateEndsTheKeysRootToo() throws {
+        let dm = code(try text("Sources/GDHub/Output/VirtualHID/DriverManager.swift"))
+        let a = try XCTUnwrap(dm.range(of: "dext.devTerminate()"))
+        let after = dm[a.upperBound...].prefix(600)
+        XCTAssertTrue(after.contains("KeysProbeClient().terminate()"), "the --dev-terminate-driver path must also terminate the keys root")
+    }
+
     func testTheConfigurationDescriptorIsTheHostsCachedCopy() throws {
         let c = code(try source("GDHubReceiverKeys.cpp"))
         XCTAssertTrue(c.contains("CopyConfigurationDescriptor()"))

@@ -137,12 +137,19 @@ If Q1 or Q3 fails, the next step is Plan S: a seize from the driver's `IOHIDInte
 - **What the owner must know before the row:** while the keys driver is armed and holds the interfaces, GDHub's own mapping and pad output stop too (the engine loses interface 1's keys and interface 5's pad); they come back after disarm plus a controller off/on.
 - **Not installed.** The next driver install is asked first (the takeover plan's U1–U7), as a new build number; the new files must be tracked in git before a real build (the source hash refuses untracked files under `Dext/`).
 
+#### K1b installed (2026-12-11 07:44, build 26), and build 27
+
+- **Build 26:** installed by §7.1 U1–U7 after an independent pre-install review (verdict: install, with notes). `activated enabled` 5 s after U4; macOS asked for no approval. Two driver processes (Q2). The engine reconnected and drives the Omega; interface 1 stays on Apple's `AppleUserHIDDevice` and interface 5 on the engine's user-space open (the keys driver is disarmed); the owner's files equal their copies.
+- **The fault:** the first status call killed the keys process (Q15). Nothing in daily use calls it; the template does, so the owner's run waits for build 27.
+- **Build 27 (built, not installed):** status sends CPU 0 and uptime from `mach_absolute_time`; `--dev-terminate-driver` also terminates the keys root (the review: devTerminate ends only the first process, and an old keys root would keep the `.keys` match category until a reboot). Before U4 of 26 → 27 nothing else is needed: the build-27 app's U4 ends both of build 26's processes.
+- **Open from the review, not in 27:** an arm survives the app going away (each call opens and closes its own connection, so a disarm on client Stop would undo every arm at once); the app or engine should disarm a stale arm at launch (K2). Mac sleep while armed may leave the interfaces held but silent until an off/on (Q6/Q17).
+
 #### K1 results (to be filled after the owner's run of the driver's row)
 
 | Q | Question | Result |
 |---|---|---|
 | Q1 | Does the USB match win interface 1, and only it? | |
-| Q2 | Does a second server name give a second process? (the pid in `--keys-probe status` against the driver processes `ps -axo pid,comm` lists, look for VirtualHID) | |
+| Q2 | Does a second server name give a second process? (the pid in `--keys-probe status` against the driver processes `ps -axo pid,comm` lists, look for VirtualHID) | **Yes** (build 26, 2026-12-11 07:44): kernelmanagerd launched `com.interlinked.gdhub.VirtualHID.keys` as its own process (07:44:04) beside the main one (07:44:05); one main process, one keys process |
 | Q3 | Are packets the same as under Apple's driver (report IDs 1/2/3 first, lengths, rates) without SET_IDLE or SET_PROTOCOL? | |
 | Q4 | Does a declined `Start` hand the interface to Apple's driver? | |
 | Q5 | While held: no `hidutil` keyboard, TextEdit gets nothing, the volume does not move, SteelSeries loses it, GeForce NOW gets no side-button key? | |
@@ -151,11 +158,11 @@ If Q1 or Q3 fails, the next step is Plan S: a seize from the driver's `IOHIDInte
 | Q8 | Does self-terminate not rematch? | |
 | Q9 | Does a USB match win interface 5, and does its IN pipe stream under a driver without a start message? | |
 | Q10 | Can both claims share one queue, and in what order and with what latency? | |
-| Q11 | Does a second server name give a second process? Can process 2 create virtual HID devices? (this build answers only the first half: process 2 makes no virtual device) | |
+| Q11 | Does a second server name give a second process? Can process 2 create virtual HID devices? (this build answers only the first half: process 2 makes no virtual device) | First half **yes**, as Q2. Second half open for L |
 | Q12 | A second GDHub keyboard: Keyboard Setup Assistant, GeForce NOW, modifiers across keyboards? (not testable by K1b; stays open for K2) | |
-| Q13 | CPU at about 490 XInput and 900 touch completions a second | |
+| Q13 | CPU at about 490 XInput and 900 touch completions a second | To be measured from the Mac side (`ps -o %cpu,time -p <keys pid>` reads the keys process, checked 2026-12-11): the driver may not read its own CPU time (see Q15) |
 | Q14 | A shared-memory mirror ring (not testable by K1b; stays open for K2) | |
-| Q15 | What a driver crash does | **Open.** The owner allowed a crash of the throwaway probe only; the real driver has no crash selector. Settled only if a driver crashes by itself, or with a new word from the owner |
+| Q15 | What a driver crash does | **Seen once, by accident** (build 26, 2026-12-11 07:44:45): the first `--keys-probe status` SIGKILLed the keys process (getrusage, reached through `clock_gettime_nsec_np(CLOCK_PROCESS_CPUTIME_ID)`, is forbidden by DriverKit's sandbox). macOS started a new keys process at once; the main process (pad, keyboard, mouse, tap) kept running and the engine kept driving. Fixed in build 27 (no CPU-time call; a source test forbids clock_gettime, rusage and proc_ calls in the driver) |
 | Q16 | `bInterval`, `wMaxPacketSize`, endpoint address, and the reads that must be outstanding (1 to 4 buffers) | |
 | Q17 | Sleep and wake order | |
 | Q18 | Do the claims run with no client connected? | |

@@ -227,6 +227,11 @@ final class DriverManager: NSObject, ObservableObject, OSSystemExtensionRequestD
         vhidQueue.asyncAfter(deadline: .now() + 1) { [dext] in
             Self.log.info("--dev-terminate-driver: calling devTerminate")
             dext.devTerminate()
+            // From build 26 the driver has a second process (the receiver-keys root, K1b). devTerminate ends only the first; the keys root is
+            // ended here too, or the old build's keys process keeps the `.keys` match category and the new build's keys root never starts
+            // until a reboot. Best effort: a driver without the keys root (25 and older) answers with an error, which changes nothing.
+            let keys = KeysProbeClient().terminate()
+            Self.log.info("--dev-terminate-driver: keys root terminate: \(keys.ok ? "ok" : (keys.note ?? "refused"), privacy: .public)")
             Task { @MainActor [weak self] in
                 try? await Task.sleep(for: .seconds(2))
                 self?.devTerminateOutstanding = false

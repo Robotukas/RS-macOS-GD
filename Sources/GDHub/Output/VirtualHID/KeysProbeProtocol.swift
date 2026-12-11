@@ -307,7 +307,8 @@ struct KeysProbeStatus: Equatable {
 
     /// Process CPU between two statuses of the same process, in percent of one core (Q13); nil when they are not comparable.
     func cpuPercent(since earlier: KeysProbeStatus) -> Double? {
-        guard nonce == earlier.nonce, uptimeNs > earlier.uptimeNs, cpuNs >= earlier.cpuNs else { return nil }
+        // 0 = not measured in the driver (from build 27 the driver never reads its CPU time: DriverKit's sandbox kills a getrusage call).
+        guard cpuNs > 0, nonce == earlier.nonce, uptimeNs > earlier.uptimeNs, cpuNs >= earlier.cpuNs else { return nil }
         return Double(cpuNs - earlier.cpuNs) / Double(uptimeNs - earlier.uptimeNs) * 100
     }
 

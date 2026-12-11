@@ -64,7 +64,7 @@ static kern_return_t sArm(OSObject * target, void * reference, IOUserClientMetho
     uint64_t n = a->scalarInput[0];
     if (n < 1 || n > GK_MAX_BUFFERS) return kIOReturnBadArgument;
     GK_ASTORE(gGK.armBuffers, (uint32_t)n);
-    GK_ASTORE(gGK.armNs, clock_gettime_nsec_np(CLOCK_UPTIME_RAW));
+    GK_ASTORE(gGK.armNs, gk_timebase_ns(mach_absolute_time()));   // never clock_gettime in a driver (see gk_build_status)
     GK_ASTORE(gGK.armed, 1u);
     gk_event_add(GK_EV_ARMED, 0xFFFF, (uint32_t)n);
     GKLog("armed: the next interface Start claims (%u buffers)", (unsigned)n);
