@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GDHub K2 mockup: what GDHub says about the Omega's keys</title>
+<!-- data-source: the situations and their first wording from docs/plans/omega-keys-driver-plan.md ("Engine side", its status table, and
+     "K2 slices", D3, D4 and D6, 2026-12-11); driver build numbers from the same plan (K1b installed as build 27; K2's driver is the next build);
+     the sidebar row and the status words ("Connected", "Receiver idle (controller off)", "Disconnected") from Sources/GDHub/Shared/ControllerStatus.swift;
+     the page's structure (drawing, then the status line with its dot and words) from Sources/GDHub/UI/ListedDeviceScreen.swift; the device names
+     from Sources/GDHub/Resources/omega-device.json and the Envision's sidebar row in docs/mockups/omega-mapping.html; the Driver menu's existing
+     lines (shown only with GDHub > Developer ticked) from Sources/GDHub/UI/DriverCommands.swift, EngineAgent.swift and DriverManager.swift,
+     abbreviated. No owner files were read. The controller's drawing is a placeholder: it does not change in K2. Style as
+     docs/mockups/omega-discovery.html. -->
+<style>
+:root{--bg:#141416;--panel:#1c1c1f;--line:#34343a;--text:#ececf0;--muted:#9a9aa6;--accent:#ff8a1f;
+--chip:#2a2a2f;--new:#4c9dff;--new-soft:#16283f;--menu:#2b2b30;--ok:#39c16c;--ok-soft:#163a24;--bad:#ff5d5d;
+--dev:#c77dff;--dev-soft:#2d1f3a;--amber:#ffb833;--grey:#8a8a94}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+main{max-width:880px;margin:0 auto;padding:20px 16px 72px}
+h1{font-size:1.4rem;margin:4px 0 6px}
+h2{font-size:1.08rem;margin:34px 0 8px;padding-top:16px;border-top:1px solid var(--line)}
+p{margin:8px 0}
+.lead{color:var(--muted)}
+.small{font-size:.8rem;color:var(--muted)}
+.tag{display:inline-block;font-size:.7rem;font-weight:700;padding:1px 7px;border-radius:999px;vertical-align:middle;white-space:nowrap}
+.tag.new{background:var(--new-soft);color:var(--new)}
+.tag.dev{background:var(--dev-soft);color:var(--dev)}
+.tag.k3{background:#3a3217;color:var(--amber)}
+.demo{border:1px dashed #5b5b66;border-radius:10px;padding:8px 10px;margin:12px 0;background:#18181b}
+.demo .t{font-size:.72rem;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;margin-bottom:4px}
+.demo .row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0}
+.demo .lbl{font-size:.78rem;color:var(--muted);min-width:74px}
+.btn{background:#2c2c31;border:1px solid #414149;color:var(--text);border-radius:7px;padding:3px 10px;font-size:.8rem;white-space:nowrap;cursor:pointer;font-family:inherit;user-select:none;display:inline-block}
+.btn.on{background:var(--new-soft);border-color:var(--new);color:#d7e8ff}
+.win{background:var(--panel);border:1px solid var(--line);border-radius:12px;margin:12px 0;position:relative;overflow:hidden}
+.winbar{display:flex;align-items:center;gap:6px;padding:8px 12px;border-bottom:1px solid var(--line);color:var(--muted);font-size:.8rem}
+.dot{width:10px;height:10px;border-radius:50%;background:#45454c;flex:none}
+.split{display:flex;min-height:300px}
+.side{flex:none;width:190px;border-right:1px solid var(--line);padding:10px 8px;background:#18181b}
+.side .sec{font-size:.72rem;color:var(--muted);font-weight:700;margin:0 4px 6px}
+.drow{display:flex;gap:8px;align-items:flex-start;padding:6px 6px;border-radius:7px}
+.drow.sel{background:#2f3a52}
+.drow .sd{width:9px;height:9px;border-radius:50%;margin-top:6px;flex:none}
+.drow .nm{font-size:.86rem}
+.drow .st{font-size:.74rem;color:var(--muted)}
+.detail{flex:1;min-width:0;padding:12px 0 0;display:flex;flex-direction:column}
+.pad{margin:0 16px;flex:1;min-height:170px;border:1px dashed #45454d;border-radius:12px;display:flex;align-items:center;justify-content:center;color:#6c6c76;font-size:.82rem;text-align:center;padding:12px}
+.pad svg{display:block;margin:0 auto 6px;opacity:.55}
+.status{padding:10px 20px 14px}
+.status .l1{display:flex;align-items:center;gap:8px}
+.status .sd{width:9px;height:9px;border-radius:50%;flex:none}
+.status .l2{display:flex;align-items:flex-start;gap:8px;margin-top:4px;font-size:.9rem;position:relative}
+.status .l2 .sym{width:9px;flex:none;text-align:center;color:var(--muted);font-size:.86rem;line-height:1.5}
+.status .l2.warn{color:var(--amber)}
+.status .l2.okk .w{color:#cfe9d8}
+.status .l2 .w{cursor:help;border-bottom:1px dotted #5b5b66}
+.tip{display:none;position:absolute;left:18px;top:100%;margin-top:6px;z-index:5;background:#2b2b30;border:1px solid #55555e;border-radius:8px;padding:7px 10px;font-size:.78rem;color:#e2e2e8;max-width:420px;box-shadow:0 6px 20px rgba(0,0,0,.45)}
+.status .l2:hover .tip,.status .l2.showtip .tip{display:block}
+.none{color:#6c6c76;font-size:.82rem;font-style:italic;margin-top:4px;padding-left:17px}
+@media (max-width:620px){.split{display:block}.side{width:auto;border-right:0;border-bottom:1px solid var(--line)}}
+.desk{border:1px solid var(--line);border-radius:12px;margin:12px 0;overflow:hidden;background:linear-gradient(135deg,#232a3d,#2c2237 55%,#33252a);padding-bottom:16px}
+.mbar{display:flex;align-items:center;gap:2px;overflow-x:auto;white-space:nowrap;background:rgba(10,10,12,.55);padding:3px 8px;font-size:.82rem;color:#e9e9ee}
+.mbar span{padding:1px 9px;border-radius:5px}
+.mbar .ap{font-weight:700}
+.mbar .on{background:#3d6fd1;color:#fff}
+.deskin{padding:4px 12px 0;display:flex;flex-wrap:wrap;gap:10px;align-items:flex-start}
+.menu{background:rgba(52,52,58,.97);border:1px solid #55555e;border-radius:9px;padding:5px;box-shadow:0 6px 20px rgba(0,0,0,.45);font-size:.84rem;width:max-content;max-width:100%}
+.menu .it{padding:3px 9px 3px 24px;border-radius:5px;position:relative;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.menu .it.on::before{content:"\2713";position:absolute;left:8px}
+.menu .it.hl{background:#3d6fd1}
+.menu .it .ar{float:right;margin-left:18px;color:#cfcfd6}
+.menu .tx{padding:3px 9px 3px 24px;color:#b9b9c2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.menu .tx.newl{color:#f2f2f5;background:rgba(76,157,255,.12);border-radius:5px}
+.menu .tx.newl.warn{color:var(--amber)}
+.menu .sep{height:1px;background:#4a4a52;margin:5px 4px}
+.menu .old{color:#85858f}
+.gone{display:none}
+table{border-collapse:collapse;width:100%;font-size:.84rem;margin:10px 0}
+th,td{border:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
+th{background:#202024;color:var(--muted);font-weight:700;font-size:.76rem}
+td.q{color:#ffd9a0}
+td .na{color:#6c6c76}
+tr.cur td{background:rgba(76,157,255,.08)}
+.scrollx{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.note{background:#101012;border:1px dashed #5b5b66;border-radius:8px;padding:10px 12px;margin:10px 0;font-size:.84rem;color:var(--muted)}
+.ask{background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--new);border-radius:8px;padding:10px 14px;margin:12px 0}
+.ask b{display:block;margin-bottom:2px}
+ul{padding-left:1.3em;margin:6px 0}
+li{margin:5px 0}
+code{font:12.5px ui-monospace,SFMono-Regular,Menlo,monospace;color:#d8d8e0}
+</style>
+</head>
+<body>
+<main>
+<h1>What GDHub says about the Omega's keys <span class="tag new">K2</span></h1>
+<p class="lead">Plan K, K2 (docs/plans/omega-keys-driver-plan.md). From K2, GDHub's driver can hold the Omega receiver's keyboard channel (its paddles,
+side buttons, G-keys and touchpad), so that no other program gets those keys and only GDHub's mapping reaches the Mac. This page shows, for every
+situation, the words GDHub would show and where. Nothing else on the page changes: the drawing, the profile chip and the sidebar stay as they are.</p>
+<p class="small">In K2 the choice is a Developer switch, off by default, so every line below shows only with <b>GDHub ▸ Developer</b> ticked
+<span class="tag dev">Developer</span>. In K3 GDHub uses its driver by default; then the lines that need your hands (rows 3, 7 and 8) also show without
+Developer, in plainer words <span class="tag k3">K3, without Developer</span>.</p>
+
+<div class="demo" id="demo">
+  <div class="t">Mockup controls (not part of GDHub)</div>
+  <div class="row"><span class="lbl">Situation</span><span id="sitBtns" style="display:contents"></span></div>
+  <div class="row"><span class="lbl">Show as</span>
+    <span class="btn on" data-mode="dev">K2 or K3, Developer ticked</span>
+    <span class="btn" data-mode="k3">K3, Developer not ticked</span>
+  </div>
+</div>
+
+<h2>1. The Omega's page</h2>
+<p class="small">The new line sits under the status line at the bottom of the page, under the drawing. Pointing at it shows what it means (the tooltip).
+The sidebar row keeps its one word.</p>
+
+<div class="win">
+  <div class="winbar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span style="margin-left:8px">SCUF Omega</span></div>
+  <div class="split">
+    <div class="side">
+      <div class="sec">Devices</div>
+      <div class="drow"><span class="sd" style="background:#8a8a94"></span><div><div class="nm">SCUF Envision Pro</div><div class="st">Disconnected</div></div></div>
+      <div class="drow sel"><span class="sd" id="sideDot" style="background:#39c16c"></span><div><div class="nm">SCUF Omega</div><div class="st" id="sideWord">Connected</div></div></div>
+    </div>
+    <div class="detail">
+      <div class="pad">
+        <div>
+          <svg width="150" height="86" viewBox="0 0 150 86" aria-hidden="true"><path d="M30 14 Q75 2 120 14 Q146 22 146 56 Q146 82 126 80 Q112 78 100 60 L50 60 Q38 78 24 80 Q4 82 4 56 Q4 22 30 14 Z" fill="none" stroke="#7a7a84" stroke-width="2"/><circle cx="44" cy="36" r="8" fill="none" stroke="#7a7a84" stroke-width="2"/><circle cx="96" cy="44" r="8" fill="none" stroke="#7a7a84" stroke-width="2"/><rect x="62" y="22" width="26" height="14" rx="4" fill="none" stroke="#7a7a84" stroke-width="2"/></svg>
+          The Omega's drawing, as today (placeholder: it does not change in K2)
+        </div>
+      </div>
+      <div class="status">
+        <div class="l1"><span class="sd" id="pageDot" style="background:#39c16c"></span><span id="pageWord">Connected</span></div>
+        <div id="keysLine"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<h2>2. The Driver menu <span class="tag dev">Developer</span></h2>
+<p class="small">The Driver menu is there only with GDHub ▸ Developer ticked. Two things are new (blue): a line that says who reads the keys,
+and the switch under "Controller driven by". The greyed lines are today's, unchanged and shortened.</p>
+
+<div class="desk" id="deskBox">
+  <div class="mbar"><span class="ap">GDHub</span><span>File</span><span>Edit</span><span>View</span><span>Developer</span><span class="on">Driver</span><span>Layout</span><span>Window</span></div>
+  <div class="deskin">
+    <div class="menu" id="driverMenu">
+      <div class="tx old">Engine: running (launchd)</div>
+      <div class="tx old">Game pad driven by: SCUF Omega (App)</div>
+      <div class="tx old">Keyboard: on</div>
+      <div class="tx old">Mouse: on</div>
+      <div class="tx newl" id="menuLine">Omega keys: …</div>
+      <div class="it old">Controller driven by<span class="ar">▸</span></div>
+      <div class="it hl">Omega keys read by<span class="ar">▸</span></div>
+      <div class="tx old">Pad is controlled by the background engine</div>
+      <div class="it old">Restart engine</div>
+      <div class="sep"></div>
+      <div class="tx old">…the driver's own lines, unchanged</div>
+    </div>
+    <div class="menu" id="subMenu" style="margin-top:118px">
+      <div class="it" id="optShared">Shared, as before</div>
+      <div class="it" id="optDriver">GDHub's driver</div>
+      <div class="sep"></div>
+      <div class="tx" style="white-space:normal;max-width:250px;font-size:.76rem">A change takes effect the next time the controller links: switch it off and on.</div>
+    </div>
+  </div>
+  <p class="small" id="deskHidden" style="display:none;padding:8px 14px 0;color:#c9c9d2">With Developer not ticked there is no Driver menu at all (hidden, not greyed).</p>
+</div>
+
+<h2>3. Every situation</h2>
+<p class="small">Click a row to show it above. "—" means nothing is shown there.</p>
+<div class="scrollx">
+<table id="sitTable">
+  <thead><tr><th>Situation</th><th>When it happens</th><th>Page line (Developer)</th><th>Driver menu line</th><th>K3, without Developer</th></tr></thead>
+  <tbody></tbody>
+</table>
+</div>
+
+<div class="note">
+<b style="color:#d8d8e0">Rules these texts follow</b>
+<ul>
+<li>One line, plain words; the longer meaning is in the tooltip.</li>
+<li>Amber only when your hands are needed (switch the controller off and on). Nothing is red: an off and on always gives the keys back, to GDHub or to macOS.</li>
+<li>Without Developer, a line shows only when you have to act. Everything about drivers, builds and firmware is Developer-only.</li>
+<li>Controller off: no keys line at all; the status word already says it.</li>
+<li>Row 8 comes from GDHub's driver itself, because the engine is not there to say it.</li>
+</ul>
+</div>
+
+<h2>4. For you to answer</h2>
+<div class="ask"><b>Are these the words you want?</b>Answer in your own words. For example: "OK", "change row N to …", "show it in the sidebar too",
+"hide row N", or "put it somewhere else".</div>
+<div class="ask"><b>K3, without Developer: are rows 3, 7 and 8 the right ones to show you?</b>They are the ones that ask for an off and on.
+The rest stay hidden unless Developer is ticked.</div>
+</main>
+
+<script>
+(function () {
+  // Each situation: key, short name, when, the page line (Developer), its tooltip, the Driver menu line, the K3 line without Developer
+  // (null = nothing shown), whether it is amber, and the controller's status word.
+  var S = [
+    {k:"held", name:"1. GDHub only", when:"The switch says GDHub's driver, and the driver took the keys when the controller linked.",
+     page:"Keys: GDHub only (driver)", tip:"GDHub's driver reads the Omega's paddles, side buttons, G-keys and touchpad. No other program gets them (GeForce NOW, games, the Mac's own keys); GDHub sends what you mapped.",
+     menu:"Omega keys: GDHub's driver holds them", k3:null, warn:false, word:"Connected", opt:"driver"},
+    {k:"shared", name:"2. Shared", when:"The switch says Shared, as before (K2's default).",
+     page:"Keys: shared — other programs get them too", tip:"macOS reads the Omega's keys as it always did. GDHub still maps them, but programs that read the keys themselves (GeForce NOW) also get the controller's own key.",
+     menu:"Omega keys: shared (as macOS reads them)", k3:null, warn:false, word:"Connected", opt:"shared"},
+    {k:"next", name:"3. At the next connect", when:"The switch says GDHub's driver, but macOS already had the keys when it was set (or after a restart of the Mac or of GDHub with the controller on).",
+     page:"Keys: shared until the next connect — switch the controller off and on", tip:"GDHub's driver takes the keys only when the controller links. Until then macOS reads them as before.",
+     menu:"Omega keys: GDHub's driver takes them at the next connect", k3:"Switch the controller off and on so that only GDHub gets its keys", warn:true, word:"Connected", opt:"driver"},
+    {k:"old", name:"4. Driver too old", when:"The installed driver is build 27 or older: it can hold the keys but cannot pass them to GDHub.",
+     page:"Keys: shared — driver build 27 cannot pass keys to GDHub (needs build 28)", tip:"Install the new driver (Driver menu) to use this. Until then macOS reads the keys as before.",
+     menu:"Omega keys: shared — driver build 27 is too old", k3:null, warn:false, word:"Connected", opt:"driver"},
+    {k:"check", name:"5. Receiver not checked", when:"First time with this receiver: GDHub checks it while macOS reads it (a few seconds), then row 3 follows.",
+     page:"Keys: shared — GDHub is checking this receiver first", tip:"GDHub takes the keys only from a receiver whose keyboard description it has checked. It does that once, while macOS reads the keys.",
+     menu:"Omega keys: shared — checking the receiver", k3:null, warn:false, word:"Connected", opt:"driver"},
+    {k:"fw", name:"6. New firmware", when:"The receiver's firmware changed and its keyboard description is not the one GDHub knows.",
+     page:"Keys: shared — this receiver firmware is new to GDHub", tip:"GDHub leaves the keys to macOS rather than read a layout it does not know. GDHub's mapping keeps working the shared way.",
+     menu:"Omega keys: shared — new receiver firmware", k3:null, warn:false, word:"Connected", opt:"driver"},
+    {k:"stall", name:"7. Stalled", when:"The driver holds the keys but no report has come for 3 s (for example after a Mac sleep), and one restart of its reads did not help.",
+     page:"Keys: stalled — switch the controller off and on", tip:"GDHub's driver still holds the keys, but nothing arrives. An off and on starts them again. GDHub never resets the receiver itself, because that would send it a request.",
+     menu:"Omega keys: stalled (nothing for 3 s)", k3:"The Omega's keys stopped — switch the controller off and on", warn:true, word:"Connected", opt:"driver"},
+    {k:"noengine", name:"8. Engine away", when:"GDHub's driver holds the keys but GDHub's background engine is not running (it normally restarts by itself).",
+     page:"Keys: held by GDHub's driver, waiting for GDHub's engine", tip:"The keys pause until the engine is back (your choice: keep the last mapping). Switch the controller off and on to give them back to macOS meanwhile.",
+     menu:"Omega keys: held, no engine connected", k3:"The Omega's keys pause until GDHub is running again — switch the controller off and on to use them without GDHub", warn:true, word:"Connected", opt:"driver"},
+    {k:"off", name:"9. Controller off", when:"The controller is off; the receiver has no keyboard channel then.",
+     page:null, tip:"", menu:"Omega keys: controller off", k3:null, warn:false, word:"Receiver idle (controller off)", opt:"driver"}
+  ];
+  var cur = "held", mode = "dev";
+  var esc = function (s) { return String(s).replace(/[&<>"]/g, function (c) { return {"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c]; }); };
+  var btns = document.getElementById("sitBtns");
+  S.forEach(function (s) {
+    var b = document.createElement("span");
+    b.className = "btn"; b.textContent = s.name; b.dataset.sit = s.k;
+    b.onclick = function () { cur = s.k; draw(); };
+    btns.appendChild(b);
+  });
+  document.querySelectorAll("[data-mode]").forEach(function (b) { b.onclick = function () { mode = b.dataset.mode; draw(); }; });
+  var tb = document.querySelector("#sitTable tbody");
+  S.forEach(function (s) {
+    var tr = document.createElement("tr"); tr.dataset.sit = s.k; tr.style.cursor = "pointer";
+    tr.innerHTML = "<td><b>" + esc(s.name) + "</b></td><td>" + esc(s.when) + "</td><td" + (s.warn ? " class=q" : "") + ">" + (s.page ? esc(s.page) : "<span class=na>— (no keys line)</span>") +
+      "</td><td>" + esc(s.menu) + "</td><td" + (s.k3 ? " class=q" : "") + ">" + (s.k3 ? esc(s.k3) : "<span class=na>—</span>") + "</td>";
+    tr.onclick = function () { cur = s.k; draw(); window.scrollTo({top: document.getElementById("demo").offsetTop - 8, behavior: "smooth"}); };
+    tb.appendChild(tr);
+  });
+  function draw() {
+    var s = S.filter(function (x) { return x.k === cur; })[0];
+    document.querySelectorAll("#sitBtns .btn").forEach(function (b) { b.classList.toggle("on", b.dataset.sit === cur); });
+    document.querySelectorAll("[data-mode]").forEach(function (b) { b.classList.toggle("on", b.dataset.mode === mode); });
+    document.querySelectorAll("#sitTable tbody tr").forEach(function (r) { r.classList.toggle("cur", r.dataset.sit === cur); });
+    var off = s.k === "off";
+    var dotCol = off ? "#ff8a1f" : "#39c16c";
+    document.getElementById("sideDot").style.background = dotCol;
+    document.getElementById("pageDot").style.background = dotCol;
+    document.getElementById("sideWord").textContent = s.word;
+    document.getElementById("pageWord").textContent = s.word;
+    var line = document.getElementById("keysLine");
+    var text = mode === "dev" ? s.page : s.k3;
+    if (!text) {
+      line.innerHTML = '<div class="none">' + (mode === "dev" ? "No keys line: the status word already says it." : "Nothing shown: all is well, or it is a Developer matter.") + "</div>";
+    } else {
+      var tip = mode === "dev" ? s.tip : (s.k === "noengine" ? "GDHub's background engine is restarting or was stopped. Until it is back, the Omega's paddles, side buttons and G-keys do nothing." : "Only GDHub should get the Omega's paddles, side buttons and G-keys. An off and on lets GDHub take them.");
+      line.innerHTML = '<div class="l2 ' + (s.warn ? "warn" : (s.k === "held" ? "okk" : "")) + '"><span class="sym">⌨︎</span><span class="w">' + esc(text) +
+        '</span><span class="tip">' + esc(tip) + "</span></div>";
+      var l2 = line.querySelector(".l2");
+      l2.onclick = function () { l2.classList.toggle("showtip"); };
+    }
+    var desk = document.getElementById("deskBox");
+    var dev = mode === "dev";
+    desk.querySelector(".deskin").style.display = dev ? "" : "none";
+    desk.querySelector(".mbar").innerHTML = dev
+      ? '<span class="ap">GDHub</span><span>File</span><span>Edit</span><span>View</span><span>Developer</span><span class="on">Driver</span><span>Layout</span><span>Window</span>'
+      : '<span class="ap">GDHub</span><span>File</span><span>Edit</span><span>View</span><span>Window</span>';
+    document.getElementById("deskHidden").style.display = dev ? "none" : "";
+    var ml = document.getElementById("menuLine");
+    ml.textContent = s.menu;
+    ml.classList.toggle("warn", s.warn);
+    document.getElementById("optShared").classList.toggle("on", s.opt === "shared");
+    document.getElementById("optDriver").classList.toggle("on", s.opt === "driver");
+  }
+  draw();
+})();
+</script>
+</body>
+</html>

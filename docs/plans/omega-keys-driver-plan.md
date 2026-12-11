@@ -50,7 +50,7 @@ Rules for the driver:
 - **`DriverKeyboardFeed` and `ReceiverKeysClient`.** The engine arms the driver, sends the dedupe masks, decodes pushes and resyncs. `KeyboardSourceMux` feeds `OmegaPad` from whichever source is open (they cannot both be open). With the driver source, `exclusive` is true, so O7l and O7m behave as tested: no key silence, GDHub types every key.
 - **Descriptor without a HID device.** The 356 bytes are already committed (`scuf-omega/captures/desc_pc_if1_keyboard.hex`) and pinned (`GKeySourcesTests.swift:50-57`). The engine arms only for a `bcdDevice` it has seen in shared mode with that exact descriptor, so a firmware change falls back to shared by itself.
 - **Policy:** the defaults key `omegaKeysPath` is `driver` or `shared`. It stays `shared` until K3.
-- **Status:** `EngineDeviceStatus.keysSource` (driver or shared). The texts need a mockup first:
+- **Status:** `EngineDeviceStatus.keysSource` (driver or shared). The texts need a mockup first (K2's is `docs/mockups/k2-keys-status.html`, which also covers shared by choice, new firmware, the engine away and the controller off):
 
   | Situation | Text |
   |---|---|
@@ -94,7 +94,7 @@ Rules for the driver:
 |---|---|---|
 | K0 | The owner's approval (2026-12-10 13:09, below); read-only facts with the controller on (above) | shipped ✅ |
 | K1 | The claim's checks, first as a throwaway probe (built, never signed), then **K1b: inside GDHub's own driver** (driver build 27, installed 2026-12-11; the owner's run 12:19–12:35): does the claim win, decline, read and hide the keys? **Yes** (results below) | shipped ✅ |
-| K2 | The real claim, off by default; the engine feed, mux and status | ▶ current |
+| K2 | The real claim of interface 1 (keys), off by default; the engine feed, mux and status (slices K2a–K2e, "K2 slices" below) | ▶ current |
 | K3 | On by default, plus the status wording (after a mockup) | planned |
 | K4 | Passthrough when GDHub is gone (the owner decides) | planned |
 | K5 | Results in the protocol doc, omega-plan.md and HANDOFF | planned |
@@ -196,8 +196,146 @@ If Q1 or Q3 fails, the next step is Plan S: a seize from the driver's `IOHIDInte
   4. controller off and on;
   5. 30 s crash watch;
   6. "1. Full check" on the Envision.
-- **The owner:** template "Omega 15. Keys only through GDHub". Developer sets driver; then off/on, TextEdit, volume, SteelSeries, GeForce NOW and trackpad shifters; then back to shared.
-- **Size:** about 3 days.
+- **The owner:** template "Omega 12. Keys only through GDHub" (planned as "Omega 15"; its steps are in "K2 slices", D5).
+- **Size:** about 4 days (K2 slices).
+
+### K2 slices (planned 2026-12-11, after K1)
+
+What K1 changed for K2: the claim works (Q1, Q4, Q5, Q7), but while it held interface 5 the engine's pad stopped (Q19), the keys process used about 10 % of one core (Q13), an arm outlives the app that made it, and Mac sleep was never tried (Q6, Q17). The slices assume the recommendations under "Decisions for the owner" below; a different answer changes the slice named there.
+
+**Today's cost, for comparison** (a `ps` sample only, 2026-12-11 12:50–12:51, controller on and linked, keys driver not armed; whether the controller was in use is not known): Apple's HID driver process 14.7 % of one core (it serves every HID device, the Omega's interfaces 0 and 1 among them), GDHub's engine 16.6 %, GDHub's main driver process 2.9 %, the keys process 0. K1's hold: 143.7 s of CPU in 24 min 13 s at about 1,850 reads a second, so about 53 µs per read.
+
+**K2a. The keys core and protocol 2** (no install)
+- Delivers: plain-C `GDHubKeysCore`:
+  - the gate: this interface is in the arm's list, the arm's lease has not run out, the receiver's `bcdDevice` and descriptor length are the armed ones, not terminating, not a decline build;
+  - the touch dedupe (the description's significant bytes as a mask);
+  - push packing, the snapshot (the last pushed report per ID), and the read-error rule (D4).
+- Protocol 2 (`GDHubKeysProtocol.h` and its Swift mirror):
+  - `arm` takes the interfaces, a lease (10 s) and the verified `bcdDevice` + descriptor length; new `registerFeed` (async), `setMasks`, `snapshot`, `kick` (restart the reads; reads only);
+  - a push is 8 words: interface, report ID and length; sequence; USB arrival time; nonce; 32 payload bytes;
+  - status 2 keeps counts, errors and events; no histograms.
+- Files: `Dext/GDHubVirtualHID/Core/GDHubKeysCore.{h,c}` (new; the dext target and SwiftPM's `GDHubDextCore` already take the whole `Core/` folder), `Core/GDHubDextCore.h`, `GDHubKeysProtocol.h`, `Sources/GDHub/Output/VirtualHID/KeysProbeProtocol.swift`.
+- Tests: the gate's truth table (lease run out, interface not listed, other firmware, decline build); dedupe; push words against the Swift parser (golden); snapshot and gap replay; the error rule's table; `KeysProbeProtocolTests` at version 2 on both sides.
+- Implementer: sonnet/high. Install: none. The owner: nothing.
+
+**K2b. The driver passes the keys on** (dext; installed in K2e)
+- Delivers:
+  - `GDHubReceiverKeys` uses the core. Per read only: a count per report ID, the dedupe compare, then the snapshot copy and the push for a report that matters, and the resubmit. Gap timing, histograms, length ranges, the copy of every packet and the per-read seqlock leave the read path (D2);
+  - interface 5 declines unless the arm lists it. Only the measuring row, "Omega 11. Driver probe: who gets the receiver's keys", lists it, and there it still only counts (D1);
+  - the feed's completion is set and cleared on each interface's own queue, so the read path takes no lock; no feed registered means the snapshot still updates and nothing is pushed;
+  - reads restart at power-on and on `kick` (D3, D4);
+  - the firmware check reads the host's cached device and configuration descriptors (no bus traffic).
+- Files: `GDHubReceiverKeys.{cpp,iig}`, `GDHubKeysUserClient.cpp`, `GDHubKeysState.cpp`, `GDHubKeys.h`.
+- Tests (`ReceiverKeysSourceTests`, extended):
+  - still nothing sent: IN pipe only, no `DeviceRequest`, `ClearStall` or OUT pipe;
+  - nothing allocated, locked or logged on the read path, push included; the feed touched only on the interface's queue;
+  - `kick` and power-on only resubmit reads; no `getrusage`, `clock_gettime` or `proc_` call;
+  - the personalities exactly the five, the entitlement unchanged;
+  - `scripts/build-xcode.sh --check` passes, with and without `--keys-decline`.
+- Implementer: sonnet/high. Install: the driver (the next build, 28 unless another comes first), together with K2c–K2d's app in one install (K2e). The owner: nothing yet.
+
+**K2c. The engine reads the keys from the driver** (Swift; off by default)
+- Delivers:
+  - `KeyboardReportDecoding`: the descriptor guard and decode moved out of `KeyListReader`, behaviour unchanged;
+  - `ReceiverKeysClient`: one lasting connection (hello, `registerFeed` on the engine's queue, masks from the description's touch layout); `arm` for interface 1, renewed every 2 s while `omegaKeysPath = driver`; the snapshot on a sequence gap or a new nonce; `kick` after a wake;
+  - `DriverKeyboardFeed` with `exclusive` true, so O7l and O7m behave as tested (no key silence, GDHub types every key), and `KeyboardSourceMux`;
+  - the firmware memory: a `bcdDevice` seen in shared mode with the pinned descriptor, kept in the engine's state folder;
+  - `omegaKeysPath` (shared by default); sleep: every key let go before, the flow checked 3 s after wake (D3);
+  - `EngineDeviceStatus.keysSource` with its reason; the push delay (now minus USB arrival) in the engine's meter, for the latency Plan K promised to measure.
+- Files: `Sources/GDHub/Engine/Omega/KeyListReader.swift`, new `KeyboardReportDecoding.swift`, `DriverKeyboardFeed.swift` and `KeyboardSourceMux.swift`, `OmegaPadParts.swift`; new `Sources/GDHub/Output/VirtualHID/ReceiverKeysClient.swift` (`KeysProbeClient` stays for the command line and the measuring row); `EngineService.swift`; `EngineControllerStatus.swift`.
+- Tests:
+  - `OmegaExclusiveTests` through the feed; the mux;
+  - the arm policy: shared never arms; driver arms interface 1 only, never 5; the renew cadence; renewing stops on shared;
+  - the descriptor SHA and the firmware gate; an old driver (protocol 1) means shared, unchanged;
+  - a gap or a new nonce replays the snapshot and lets go of a stuck key;
+  - the K1 run's report 1 (17 bytes) and report 2 (15 bytes) decode the same through both sources;
+  - `EngineIsolationTests` unchanged.
+- Implementer: sonnet/medium. Install: none on its own. The owner: nothing.
+
+**K2d. The switch, the status texts and the template** (Swift, app; after the mockup is approved)
+- Delivers:
+  - Driver menu (Developer only): "Omega keys read by ▸ Shared, as before / GDHub's driver";
+  - the status texts of `docs/mockups/k2-keys-status.html` (D6), once approved, on the Omega's page and in the Driver menu;
+  - the measuring row's arm becomes a lease the app renews while the row runs;
+  - the template "Omega 12. Keys only through GDHub" (D5) and its engine ops (`keysPath`, `keysPathStatus`).
+- Files: `Sources/GDHub/UI/DriverCommands.swift`, `UI/ListedDeviceScreen.swift`, `Devices/ListedDevice.swift`, `Developer/DevOmegaTemplates.swift`, `Developer/DevKeysProbe.swift`, `Developer/DevEngineOps.swift`, `App.swift` (the status feed).
+- Tests:
+  - `OmegaTemplatesTests`: row 12 with its exact title;
+  - the new row: no listen step between the two off/ons (as K1d's test); back to shared on Stop, on Back past the switch and when the app closes; every ask lists every outcome plus "Something else" and "Not sure";
+  - the status texts equal the mockup's.
+- Implementer: sonnet/medium; the test runs haiku/low. Install: none on its own. The owner: approves (or marks up) the mockup first.
+
+**K2e. Install and the owner's run**
+- Delivers:
+  - before the install, an independent read of the driver diff (as before build 26);
+  - the install by the takeover plan's U1–U7, asked first and never while you may be testing: data backup; both driver processes ended; approval only if macOS asks; 30 s crash watch; "1. Full check" on the Envision;
+  - your run of "Omega 12. Keys only through GDHub";
+  - CPU in the four phases (D2); the results written here as "K2 results".
+- Models: the review opus/xhigh (read-only); the install sonnet/medium; the `ps` samples and log reads haiku/low.
+- The owner: "Install now" when free; about 25 minutes for the row (a little more with the optional sleep step).
+- Rollback: unchanged (see "Rollback").
+
+**Size:** about 4 days: K2a 0.5–0.75, K2b 1, K2c 1–1.25, K2d 0.75, K2e 0.5; plus your 25 minutes.
+
+#### Decisions for the owner
+
+**D1. Interface 5 (the game pad's channel) in K2**
+- (a) K2 takes only interface 1: the paddles, side buttons, G-keys and touchpad. Interface 5 stays with GDHub's engine exactly as today, and moves into the driver in Plan L's L3, where the mapping needs it.
+- (b) K2 takes both and passes interface 5's pad messages on to the engine too (K2b passes them, K2c adds a pad source beside `XInputInterfaceReader`, the row adds pad questions; about a day more).
+- **Recommended: (a).** Nothing but GDHub reads interface 5, so holding it stops no stray key. It would only put the pad, the part you use most, on a new path, double the driver's CPU and add a day, and L3 rebuilds that part anyway in its one driver update. So (a) reaches "mapping in the driver" sooner. The arm takes a list of interfaces, so L3 adds 5 without a protocol change. If you choose (a), Plan L's K2 row and L3 get one line each.
+
+**D2. CPU**
+- Target: the keys process at most **4 % of one core** while it holds the keys (K1: about 10 % holding both interfaces). Also, Apple's HID driver, GDHub's engine and both GDHub driver processes together are no busier in driver mode than in shared mode.
+- What leaves each read: the timing statistics and histograms, the copy of every packet, the length ranges, and the per-read seqlock (a counter pair that lets the status read safely). What stays: counts, errors, and the snapshot copy when a report is passed on.
+- What reaches the engine: one message per report that matters. Keys and consumer reports always; touch only when a finger, a position or the click changed, never the scan counter, so nothing at rest.
+  - No batching timer: it would add delay.
+  - Every report carries the whole state (the keys down, the fingers), so a lost message is repaired from the snapshot.
+  - Under a moving finger the engine gets up to about 850 messages a second, about what its HID callback gets today for every touch report.
+- How it is measured: from the shell only, never inside the driver (DriverKit's sandbox kills a driver that reads its own CPU time).
+  - `ps -o %cpu,time -p <pid>` twice, 60 s apart, for the keys process, the main driver process, the engine and Apple's HID driver process;
+  - four phases: shared with the controller on; shared with it off; held, hands off; held, touchpad in use.
+- **Recommended:** take the 4 % target. If DriverKit's own cost per read keeps it above 4 % (850 reads a second come with or without a finger), the bar becomes "no more than Apple's own driver spent on the same interface" (controller on minus off), and K2e records that.
+
+**D3. A forgotten arm, and Mac sleep**
+- The arm:
+  - (a) the engine clears any arm when it starts. Misses an app that quits mid-row while the engine keeps running.
+  - (b) the arm lasts only while the engine's connection is open. The measuring row would then have to go through the engine.
+  - (c) every arm is a 10-second lease that whoever made it renews every 2 s (the engine while the switch says driver; the app while the measuring row runs). The driver checks it only when the controller links, so it needs no timer.
+- Sleep:
+  - before sleep the engine lets go of every key, as the pad does;
+  - the driver keeps its reads across the sleep: a read cut off by something other than its own stop is read again at wake;
+  - 3 s after wake the engine checks that reports flow (touch reports arrive about 850 a second even at rest). If not, it asks the driver once to restart its reads, then shows "Keys: stalled — switch the controller off and on".
+- **Recommended: (c)** plus the sleep handling. An arm then never outlives whoever made it by more than 10 s, crash or quit included. A hold already in place stays until an off/on, as you chose ("Keep last mapping": the keys pause until GDHub's engine is back). The row's optional sleep step tests it; K1 never did.
+
+**D4. Read errors**
+- (a) Three kinds:
+  - At a switch-off each read in flight ends once with an error (K1: one "not ready" and one "aborted" per interface, one per read). That is the normal end of a link: counted apart, never shown as a fault, not retried.
+  - A read cut off by something other than the driver's own stop (a Mac sleep): read again at wake, or when the engine asks.
+  - Any other error: retried up to 8 times in a row, then the reads stop and the status asks for an off/on. The driver never clears a stall itself: that would send a request to the controller.
+- (b) Any error ends the reads until the next link. Simpler, but a Mac sleep could leave the keys dead until an off/on.
+- **Recommended: (a).**
+
+**D5. The template: "Omega 12. Keys only through GDHub"**
+- The plans called it "Omega 15". In the picker it is the Omega's 12th row, after "11. Driver probe: who gets the receiver's keys"; K3's "Omega 16" and K4's "Omega 17" get their picker numbers the same way when they are built.
+- Steps:
+  1. consent; the controller on;
+  2. GDHub switches the keys to its driver; off/on;
+  3. what the keys line says;
+  4. side buttons, paddles and G-keys: does each do its GDHub mapping, once?
+  5. G2 and G4: does the volume change as GDHub maps it? (twice per press would mean a leak);
+  6. a paddle shifter, then a TrackPad Shifter, each with a face button;
+  7. the touchpad as you use it;
+  8. hold a paddle 3 s and let go: nothing stuck;
+  9. GeForce NOW in a stream: only GDHub's mapping, no extra key;
+  10. optional: Mac sleep and wake, then a paddle and a G-key;
+  11. back to shared on entry, off/on; the mapping back; as it was.
+- Between the two off/ons there is no listen step (K1d: the app's own listener gets nothing while the driver holds). Every step there is a question that lists every outcome, "Something else" and "Not sure", and records the engine's count of keys from the driver. No TextEdit question (the G-keys send F13–F23 now); no SteelSeries question.
+- **Recommended:** this row. Lighting the drawing from the engine's mirror during the hold is possible later (K3), if you want to see the presses.
+
+**D6. Status texts**
+- They need a mockup first: `docs/mockups/k2-keys-status.html`. It shows each situation where you would see it: the Omega's page status line and the Driver menu.
+- In K2 they show only with GDHub ▸ Developer on. In K3 (on by default) only the three that need your hands show without Developer, and without the word "driver": the keys wait for the next connect, the keys stalled, and the engine away. Each asks you to switch the controller off and on.
+- **Recommended:** approve the mockup, or mark it up, before K2d.
 
 ### K3, on by default
 
