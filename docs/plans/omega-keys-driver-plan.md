@@ -94,7 +94,7 @@ Rules for the driver:
 |---|---|---|
 | K0 | The owner's approval (2026-12-10 13:09, below); read-only facts with the controller on (above) | shipped ✅ |
 | K1 | The claim's checks, first as a throwaway probe (built, never signed), then **K1b: inside GDHub's own driver** (driver build 27, installed 2026-12-11; the owner's run 12:19–12:35): does the claim win, decline, read and hide the keys? **Yes** (results below) | shipped ✅ |
-| K2 | The real claim of interface 1 (keys), off by default; the engine feed, mux and status (slices K2a–K2e, "K2 slices" below) | ▶ current |
+| K2 | The real claim of interface 1 (keys), off by default; the engine feed, mux and status (slices K2a–K2e, "K2 slices" below; the owner's OK 2026-12-11 14:19) | ▶ current |
 | K3 | On by default, plus the status wording (after a mockup) | planned |
 | K4 | Passthrough when GDHub is gone (the owner decides) | planned |
 | K5 | Results in the protocol doc, omega-plan.md and HANDOFF | planned |
@@ -336,6 +336,8 @@ What K1 changed for K2: the claim works (Q1, Q4, Q5, Q7), but while it held inte
 - They need a mockup first: `docs/mockups/k2-keys-status.html`. It shows each situation where you would see it: the Omega's page status line and the Driver menu.
 - In K2 they show only with GDHub ▸ Developer on. In K3 (on by default) only the three that need your hands show without Developer, and without the word "driver": the keys wait for the next connect, the keys stalled, and the engine away. Each asks you to switch the controller off and on.
 - **Recommended:** approve the mockup, or mark it up, before K2d.
+
+**The owner's answer (2026-12-11 14:19): "Go as recommended".** So D1 (a): K2 takes interface 1 only; D2: the 4 % target, with the fallback bar; D3 (c): the 10-second lease, plus the sleep handling; D4 (a); D5: the row "Omega 12. Keys only through GDHub"; D6: the mockup's texts as drawn. K2a starts now.
 
 ### K3, on by default
 

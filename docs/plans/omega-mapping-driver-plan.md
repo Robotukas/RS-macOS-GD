@@ -124,13 +124,13 @@ The Plan K amendments, then L0–L6:
 |---|---|---|
 | K0 | The owner's approval; read-only facts with the controller on | ▶ current |
 | K1 | Plan K's Q1–Q8, plus Q9–Q19 below, in GDHub's own driver (K1b, 2026-12-10: the separate throwaway probe could not be signed, so its checks moved into the real driver; see omega-keys-driver-plan.md, "K1b as built") | built and compile-checked, not installed |
-| K2 | Process 2 as a second driver stack: claims interface 1 (and interface 5 if K1 passes) and forwards raw reports. The engine still maps and posts on process 1. Off by default. **First point at which GeForce NOW follows the layers (Developer switch)** | planned |
+| K2 | Process 2 as a second driver stack: claims interface 1 only and forwards raw reports (the owner's "Go as recommended", 2026-12-11 14:19, Plan K's D1 (a); interface 5 moves into the driver at L3). The engine still maps and posts on process 1. Off by default. **First point at which GeForce NOW follows the layers (Developer switch)** | planned |
 | K3 | On by default, plus the status wording (after a mockup) | planned |
 | L0 | Swift only: the two debounce fixes, a pure output-hold model taken out of the poster, the `OmegaOracle` harness, the race rule (Q-L1), replay fixtures. 2–3 days, `--same-build` | planned |
 | L1 | `Shared/GDHubMap.{h,c}`, the encoder and all parity tests. On a branch, no install. 6–8 days | planned |
 | L2 | App only: the engine posts the Omega's outputs on process 2's pad, keyboard and mouse. 3–4 days | planned |
-| L3 | Driver build 27: the C core in the driver in SHADOW (computes, posts nothing, compares), interface 5 claimed, supervisor. 5–6 days. Template "Omega 20. Layers in the driver, shadow: play 10 minutes" (pass: 0 mismatches) | planned |
-| L4 | Driver build 28: LIVE, with the driver posting. 5–7 days. Templates "Omega 21. Every Button Shifter, layer pick and zone on the driver path", **"Omega 22. GeForce NOW follows the layers (driver path, in a stream)"** and "Omega 23. Off/on, Mac sleep and an engine restart" | planned |
+| L3 | One driver build with L4 (the owner's "One update"; the first build after K2's, since 26 and 27 went to K1b): the C core in the driver in SHADOW (computes, posts nothing, compares), interface 5 claimed (the arm's interface list gains 5, no protocol change), supervisor. 5–6 days. Template "Omega 20. Layers in the driver, shadow: play 10 minutes" (pass: 0 mismatches) | planned |
+| L4 | The same driver build as L3: LIVE, with the driver posting, switched on by the engine. 5–7 days. Templates "Omega 21. Every Button Shifter, layer pick and zone on the driver path", **"Omega 22. GeForce NOW follows the layers (driver path, in a stream)"** and "Omega 23. Off/on, Mac sleep and an engine restart" | planned |
 | L5 | App only: the driver path by default, after a mockup. 0.5–1 day | planned |
 | L6 | Results in the protocol doc, omega-plan.md and HANDOFF | planned |
 
