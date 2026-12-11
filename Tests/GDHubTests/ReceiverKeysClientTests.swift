@@ -18,6 +18,8 @@ final class ReceiverKeysClientTests: XCTestCase {
         var memory: ReceiverFirmwareMemory?
         var pushes: [KeysPush] = [], snapshots: [KeysSnapshot] = [], held: [Bool] = []
         var factChanges = 0
+        var logs: [String] = []
+        var feedEnded = 0
         var connectResult: ReceiverKeysConnect?
         let client: ReceiverKeysClient
 
@@ -27,7 +29,7 @@ final class ReceiverKeysClientTests: XCTestCase {
             client = ReceiverKeysClient(queue: queue, scheduler: sched, masks: masks, connector: { _ in
                 rig.connects += 1
                 return rig.connectResult ?? .connected(rig.driver)
-            })
+            }, log: { rig.logs.append($0) })
             rig = self
             client.wanted = { [unowned self] in path }
             client.firmware = { [unowned self] in memory }
@@ -35,21 +37,56 @@ final class ReceiverKeysClientTests: XCTestCase {
             client.onSnapshot = { [unowned self] in snapshots.append($0) }
             client.onHeld = { [unowned self] in held.append($0) }
             client.onFactsChanged = { [unowned self] in factChanges += 1 }
+            client.onFeedEnded = { [unowned self] in feedEnded += 1 }
         }
         func seconds(_ n: Int) { sched.advance(by: n * 1000) }
     }
 
     // MARK: Off by default
 
-    func testSharedNeverConnectsArmsOrRegistersAFeed() {
+    func testSharedLooksOnceWithoutArmingAndLetsGoWhenNothingIsHeld() {
         let r = Rig(queue: q)
         r.client.start()
         r.seconds(30)
-        XCTAssertEqual(r.connects, 0, "the switch says shared: the keys root is never even opened")
-        XCTAssertEqual(r.driver.calls.count, 0)
-        XCTAssertNil(r.driver.feed)
-        XCTAssertEqual(r.client.facts, EngineKeysSource.DriverFacts())
+        XCTAssertEqual(r.connects, 1, "one look at engine start, never again while the connection is not needed")
+        XCTAssertEqual(r.driver.count(KeysProbeProtocol.Selector.arm), 0, "never armed in shared mode")
+        XCTAssertEqual(r.driver.count(KeysProbeProtocol.Selector.disarm), 0)
+        XCTAssertTrue(r.driver.closed)
+        XCTAssertFalse(r.client.isConnected)
+        XCTAssertEqual(r.client.facts.held, false); XCTAssertNil(r.client.facts.tooOld)
         r.client.stop()
+    }
+
+    func testSharedWithNoKeysRootIsAskedAgainOnTheRetryCadenceAndSaysNothing() {
+        let r = Rig(queue: q)
+        r.connectResult = .tooOld(build: nil, note: "the keys driver is not running")
+        var lines: [String] = []
+        let client = ReceiverKeysClient(queue: q, scheduler: r.sched, connector: { _ in r.connects += 1; return r.connectResult! }, log: { lines.append($0) })
+        client.start()
+        XCTAssertEqual(r.connects, 1)
+        r.seconds(8); XCTAssertEqual(r.connects, 1)
+        r.seconds(2); XCTAssertEqual(r.connects, 2)
+        XCTAssertNil(client.facts.tooOld, "shared does not report a driver it does not want"); XCTAssertEqual(lines, [])
+        client.stop()
+    }
+
+    func testSharedTakesAHeldFeedLeftFromBeforeAnEngineRestartAndNeverArms() {
+        let r = Rig(queue: q)
+        r.driver.status = KeysFixtures.statusBytes(present: true)
+        r.driver.snapshot = KeysFixtures.snapshotBytes(sequence: 7, reports: [1: KeysFixtures.keyReport([0x1E])])
+        r.client.start()
+        XCTAssertEqual(r.connects, 1); XCTAssertTrue(r.client.isConnected); XCTAssertTrue(r.client.isHeld)
+        XCTAssertEqual(r.held, [true]); XCTAssertEqual(r.snapshots.count, 1, "the keys down at the connect are known")
+        XCTAssertNotNil(r.driver.feed)
+        r.driver.feed!(KeysFixtures.pushWords(reportID: 1, sequence: 8, payload: KeysFixtures.keyReport()))
+        XCTAssertEqual(r.pushes.map(\.sequence), [8])
+        r.seconds(20)
+        XCTAssertEqual(r.driver.count(KeysProbeProtocol.Selector.arm), 0, "shared never arms")
+        XCTAssertEqual(r.connects, 1); XCTAssertFalse(r.driver.closed, "read until the slot goes")
+        r.driver.status = KeysFixtures.statusBytes(present: false)
+        r.seconds(2)
+        XCTAssertEqual(r.held, [true, false]); XCTAssertTrue(r.driver.closed); XCTAssertFalse(r.client.isConnected)
+        r.seconds(30); XCTAssertEqual(r.connects, 1, "and it does not look again")
     }
 
     // MARK: The arm
@@ -349,10 +386,11 @@ final class ReceiverKeysClientTests: XCTestCase {
         r.driver.status = KeysFixtures.statusBytes(present: true, packets: 500)
         r.seconds(2)
         r.client.didWake()
-        r.driver.status = KeysFixtures.statusBytes(present: true, packets: 900)
-        r.sched.advance(by: 3000)
-        XCTAssertEqual(r.driver.count(KeysProbeProtocol.Selector.kick), 0)
-        r.sched.advance(by: 6000)
+        for n in 1...5 {                                                            // a real slot's count moves between every two ticks
+            r.driver.status = KeysFixtures.statusBytes(present: true, packets: UInt64(500 + 400 * n))
+            r.sched.advance(by: 2000)
+            XCTAssertEqual(r.driver.count(KeysProbeProtocol.Selector.kick), 0)
+        }
         XCTAssertEqual(r.driver.count(KeysProbeProtocol.Selector.kick), 0); XCTAssertFalse(r.client.facts.stalled)
     }
 
@@ -380,5 +418,121 @@ final class ReceiverKeysClientTests: XCTestCase {
         r.driver.status = KeysFixtures.statusBytes(present: true, stalled: true)
         r.seconds(2)
         XCTAssertTrue(r.client.facts.stalled)
+    }
+
+    // MARK: K2f: the flow check of every tick while held
+
+    func testAHeldSlotWhosePacketCountDidNotMoveIsKickedOnceThenStalledAndMovementClearsIt() {
+        let r = started()
+        r.driver.status = KeysFixtures.statusBytes(present: true, packets: 500)
+        r.seconds(2)                                                                // the baseline
+        XCTAssertEqual(r.driver.count(KeysProbeProtocol.Selector.kick), 0)
+        r.driver.status = KeysFixtures.statusBytes(present: true, packets: 1700)
+        r.seconds(2)                                                                // moved: nothing
+        XCTAssertEqual(r.driver.count(KeysProbeProtocol.Selector.kick), 0); XCTAssertFalse(r.client.facts.stalled)
+        r.seconds(2)                                                                // no movement: one kick, reads only
+        XCTAssertEqual(r.driver.count(KeysProbeProtocol.Selector.kick), 1)
+        XCTAssertEqual(r.driver.last(KeysProbeProtocol.Selector.kick), [1], "interface 1's slot")
+        XCTAssertFalse(r.client.facts.stalled)
+        r.seconds(2)                                                                // still none: stalled, and no second kick
+        XCTAssertEqual(r.driver.count(KeysProbeProtocol.Selector.kick), 1)
+        XCTAssertTrue(r.client.facts.stalled)
+        XCTAssertEqual(EngineKeysSource.decide(wants: .driver, hasMemory: true, sharedLayoutKnown: true, driver: r.client.facts).kind, .stalled)
+        r.seconds(6)
+        XCTAssertEqual(r.driver.count(KeysProbeProtocol.Selector.kick), 1, "kicked once, not every tick"); XCTAssertTrue(r.client.facts.stalled)
+        r.driver.status = KeysFixtures.statusBytes(present: true, packets: 1800)
+        r.seconds(2)
+        XCTAssertFalse(r.client.facts.stalled, "movement clears it")
+        r.seconds(2)                                                                // stopped again later: a new round starts with a kick
+        XCTAssertEqual(r.driver.count(KeysProbeProtocol.Selector.kick), 2); XCTAssertFalse(r.client.facts.stalled)
+    }
+
+    func testMovementAfterTheKickMeansNoStall() {
+        let r = started()
+        r.driver.status = KeysFixtures.statusBytes(present: true, packets: 500)
+        r.seconds(4)
+        XCTAssertEqual(r.driver.count(KeysProbeProtocol.Selector.kick), 1)
+        r.driver.status = KeysFixtures.statusBytes(present: true, packets: 560)
+        r.seconds(2)
+        XCTAssertFalse(r.client.facts.stalled)
+        for n in 1...5 {
+            r.driver.status = KeysFixtures.statusBytes(present: true, packets: UInt64(900 + 400 * n))
+            r.seconds(2)
+        }
+        XCTAssertEqual(r.driver.count(KeysProbeProtocol.Selector.kick), 1, "a flowing slot is never kicked again")
+    }
+
+    func testTheDriversReadsIdleFlagKicksAtOnce() {
+        let r = started()
+        r.driver.status = KeysFixtures.statusBytes(present: true, packets: 500)
+        r.seconds(2)
+        r.driver.status = KeysFixtures.statusBytes(present: true, packets: 900, readsIdle: true)      // packets moved, but the driver says nothing is in flight
+        r.seconds(2)
+        XCTAssertEqual(r.driver.count(KeysProbeProtocol.Selector.kick), 1, "readsIdle: one kick")
+        XCTAssertFalse(r.client.facts.stalled)
+        r.driver.status = KeysFixtures.statusBytes(present: true, packets: 1300, readsIdle: true)
+        r.seconds(2)
+        XCTAssertEqual(r.driver.count(KeysProbeProtocol.Selector.kick), 1); XCTAssertTrue(r.client.facts.stalled, "still idle at the next tick")
+        r.driver.status = KeysFixtures.statusBytes(present: true, packets: 1800)
+        r.seconds(2)
+        XCTAssertFalse(r.client.facts.stalled)
+    }
+
+    func testNothingHeldIsNeverKicked() {
+        let r = started(held: false)
+        r.seconds(20)
+        XCTAssertEqual(r.driver.count(KeysProbeProtocol.Selector.kick), 0); XCTAssertFalse(r.client.facts.stalled)
+    }
+
+    func testTheFlowCheckAlsoRunsInSharedModeWhileAHeldFeedIsRead() {
+        let r = Rig(queue: q)
+        r.driver.status = KeysFixtures.statusBytes(present: true, packets: 500)
+        r.client.start()
+        r.seconds(4)
+        XCTAssertEqual(r.driver.count(KeysProbeProtocol.Selector.kick), 1)
+        r.seconds(2)
+        XCTAssertTrue(r.client.facts.stalled)
+        XCTAssertEqual(r.driver.count(KeysProbeProtocol.Selector.arm), 0)
+    }
+
+    // MARK: K2f: resyncs are logged once, keys let go at the status
+
+    func testEachResyncIsOneLogLineWithItsReasonAndSequencesAndNeverOnePerPush() {
+        let r = started()
+        r.logs = []
+        for n in 1...50 { r.driver.feed!(KeysFixtures.pushWords(reportID: 1, sequence: UInt64(n), payload: KeysFixtures.keyReport([0x1E]))) }
+        XCTAssertEqual(r.logs.filter { $0.contains("resync") }.count, 0, "pushes in order log nothing")
+        r.driver.snapshot = KeysFixtures.snapshotBytes(sequence: 59, reports: [:])
+        r.driver.feed!(KeysFixtures.pushWords(reportID: 1, sequence: 60, payload: KeysFixtures.keyReport()))
+        XCTAssertEqual(r.logs.count, 1)
+        XCTAssertTrue(r.logs[0].contains("gap") && r.logs[0].contains("expected 51") && r.logs[0].contains("got 60") && r.logs[0].contains("sequence 59"), r.logs[0])
+        r.driver.snapshot = KeysFixtures.snapshotBytes(nonce: 0x9999, sequence: 1, reports: [:])
+        r.driver.feed!(KeysFixtures.pushWords(reportID: 1, sequence: 2, nonce: 0x9999, payload: KeysFixtures.keyReport()))
+        XCTAssertEqual(r.logs.count, 2)
+        XCTAssertTrue(r.logs[1].contains("new driver process"), r.logs[1])
+        for n in 3...40 { r.driver.feed!(KeysFixtures.pushWords(reportID: 1, sequence: UInt64(n), nonce: 0x9999, payload: KeysFixtures.keyReport())) }
+        XCTAssertEqual(r.logs.count, 2, "no line per push")
+    }
+
+    func testAStatusThatSaysNotHeldEndsTheFeedAtOnceEvenWhenTheClientNeverSawItHeld() {
+        let r = started(held: false)
+        XCTAssertGreaterThan(r.feedEnded, 0, "a status that says slot 0 is not held tells the feed (a waiting snapshot is stale)")
+        let n = r.feedEnded
+        r.seconds(2)
+        XCTAssertEqual(r.feedEnded, n + 1, "on every such status")
+        r.driver.status = KeysFixtures.statusBytes(present: true)
+        r.seconds(2)
+        XCTAssertEqual(r.feedEnded, n + 1, "not while held")
+        r.driver.status = KeysFixtures.statusBytes(present: false)
+        r.seconds(2)
+        XCTAssertEqual(r.held, [true, false], "and the held change reaches the feed first, in the same status")
+        XCTAssertEqual(r.feedEnded, n + 2)
+    }
+
+    func testTheConnectionEndingTellsTheFeed() {
+        let r = started()
+        let n = r.feedEnded
+        r.client.stop()
+        XCTAssertEqual(r.feedEnded, n + 1)
     }
 }

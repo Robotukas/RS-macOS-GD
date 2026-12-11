@@ -82,6 +82,7 @@ final class DriverKeyboardFeed: @unchecked Sendable {
     // MARK: The driver holds the interface, or lets go
 
     func setHeld(_ now: Bool) {
+        if !now { pendingSnapshot = nil }                       // a snapshot waiting for a claim that is not there is stale, whatever `held` was
         guard now != held else { return }
         held = now
         if now { openIfReady() } else { closeFeed() }

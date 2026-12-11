@@ -85,6 +85,9 @@ final class ReceiverKeysClient: @unchecked Sendable {
     var onSnapshot: ((KeysSnapshot) -> Void)?
     /// The driver holds interface 1 (true) or no longer does (false).
     var onHeld: ((Bool) -> Void)?
+    /// The driver's picture of slot 0 says it is not held (every status that says so), or the connection ended: a snapshot not yet replayed is stale,
+    /// and whatever the feed still held down is let go (the feed closes; the mux tells the pad).
+    var onFeedEnded: (() -> Void)?
     /// A tick has run (the switch may have changed what the engine says, even when the driver's facts did not).
     var onTicked: (() -> Void)?
     /// What the engine says of the driver side changed (`EngineKeysSource.decide`'s facts).
@@ -101,6 +104,13 @@ final class ReceiverKeysClient: @unchecked Sendable {
     private var needsResync = false
     private var retryIn = 0
     private var lastPackets: UInt64 = 0
+    /// Shared mode looks at the keys root once (at the first tick that finds it) for a claim left from a driver session before an engine restart.
+    private var sharedLooked = false
+    private var lastSlot: KeysProbeInterface?
+    // K2f: the flow check of every tick while slot 0 is held.
+    private var tickBaseline: UInt64?
+    private var tickKicked = false
+    private var tickStalled = false
     /// The arms sent (a test's and the log's count).
     private(set) var arms = 0
     private(set) var resyncs = 0
@@ -159,8 +169,14 @@ final class ReceiverKeysClient: @unchecked Sendable {
         let path = wanted()
         guard path == .driver else {
             if armed { disarmNow() }
+            if connection == nil, !sharedLooked {
+                // A claim can outlive an engine restart (the driver holds interface 1 until the controller's next off/on): look once, never arm, and
+                // read the feed until the slot goes, exactly as after a switch back to shared.
+                if retryIn > 0 { retryIn -= 1 } else if connect(forDriver: false) { sharedLooked = true } else { retryIn = Self.retryTicks - 1 }
+            }
             if connection != nil {
-                if held { pollStatus() }                         // still held: the driver keeps pushing until the controller's next off/on
+                pollStatus()                                     // held: the driver keeps pushing until the controller's next off/on
+                if connection != nil { flowCheck() }
                 if !held { dropConnection(note: nil) }
             }
             setFacts { $0.tooOld = nil; $0.declinedFirmware = false; $0.stalled = $0.held && $0.stalled }
@@ -168,15 +184,17 @@ final class ReceiverKeysClient: @unchecked Sendable {
         }
         if connection == nil {
             if retryIn > 0 { retryIn -= 1; return }
-            guard connect() else { retryIn = Self.retryTicks - 1; return }
+            guard connect(forDriver: true) else { retryIn = Self.retryTicks - 1; return }
         }
         guard let memory = firmware() else {
             // No firmware to hold the driver to: never arm (the shared reader records it first). A claim may still be held from before.
             pollStatus()
+            if connection != nil { flowCheck() }
             return
         }
         arm(memory)
         pollStatus()
+        if connection != nil { flowCheck() }
         if needsResync { resync() }
     }
 
@@ -200,13 +218,15 @@ final class ReceiverKeysClient: @unchecked Sendable {
 
     // MARK: Connecting
 
-    private func connect() -> Bool {
+    private func connect(forDriver: Bool) -> Bool {
         switch connector(queue) {
         case .tooOld(let build, let note):
+            guard forDriver else { return false }               // shared mode says nothing of a driver it does not want
             setFacts { $0.tooOld = (build, note); $0.build = build ?? $0.build }
             log("keys driver: not usable: \(note)")
             return false
         case .failed(let note):
+            guard forDriver else { return false }
             setFacts { $0.tooOld = (nil, note) }
             log("keys driver: not usable: \(note)")
             return false
@@ -215,16 +235,16 @@ final class ReceiverKeysClient: @unchecked Sendable {
             for m in masks {
                 let words = (0..<4).map { w in (0..<8).reduce(UInt64(0)) { $0 | UInt64(m.bytes[8 * w + $1]) << (8 * UInt64($1)) } }
                 let r = c.call(KeysProbeProtocol.Selector.setMasks, [UInt64(m.slot), UInt64(m.reportID)] + words, scalarOutCount: 0, structOutCapacity: 0)
-                guard r.ok else { c.close(); setFacts { $0.tooOld = (c.hello.build, "setMasks refused: \(r.note ?? "kr \(r.kr)")") }; return false }
+                guard r.ok else { c.close(); if forDriver { setFacts { $0.tooOld = (c.hello.build, "setMasks refused: \(r.note ?? "kr \(r.kr)")") } }; return false }
             }
             let fr = c.registerFeed { [weak self] words in self?.handle(words: words) }
-            guard fr.ok else { c.close(); setFacts { $0.tooOld = (c.hello.build, "the feed could not be registered: \(fr.note ?? "kr \(fr.kr)")") }; return false }
+            guard fr.ok else { c.close(); if forDriver { setFacts { $0.tooOld = (c.hello.build, "the feed could not be registered: \(fr.note ?? "kr \(fr.kr)")") } }; return false }
             connection = c
             knownNonce = c.hello.nonce
             lastSequence = nil
             needsResync = false
             setFacts { $0.tooOld = nil; $0.build = c.hello.build }
-            resync()
+            resync(reason: "new connection")
             return true
         }
     }
@@ -239,7 +259,9 @@ final class ReceiverKeysClient: @unchecked Sendable {
         wakeGeneration += 1
         wakeTimer?.cancel(); wakeTimer = nil
         wakeBaseline = nil; wakeKicked = false; wakeStalled = false
+        lastSlot = nil; tickBaseline = nil; tickKicked = false; tickStalled = false
         if wasHeld { onHeld?(false) }
+        onFeedEnded?()
         setFacts {
             $0.held = false; $0.stalled = false
             if let note { $0.tooOld = ($0.build, note); retryIn = Self.retryTicks - 1 }
@@ -255,9 +277,11 @@ final class ReceiverKeysClient: @unchecked Sendable {
         guard connection != nil, let p = KeysPush(words: words), p.slot == KeysProbeProtocol.Slot.if1 else { return }
         if let last = lastSequence, p.nonce == knownNonce {
             if p.sequence <= last { return }                     // older than what a snapshot or an earlier push already told
-            if p.sequence != last &+ 1 { resync() }
+            if p.sequence != last &+ 1 { resync(reason: "gap in the pushes: expected \(last &+ 1), got \(p.sequence)") }
+        } else if p.nonce != knownNonce {
+            resync(reason: "new driver process: push sequence \(p.sequence)")
         } else {
-            resync()
+            resync(reason: "first push after connecting: sequence \(p.sequence)")
         }
         if let last = lastSequence, p.nonce == knownNonce, p.sequence <= last { return }
         lastSequence = p.sequence
@@ -267,11 +291,16 @@ final class ReceiverKeysClient: @unchecked Sendable {
     }
 
     /// Asks for the driver's whole picture and gives it to the feed (a lost push, a new nonce, a new connection).
-    func resync() {
+    func resync(reason: String? = nil) {
         guard let c = connection else { return }
         resyncs += 1
         let r = c.call(KeysProbeProtocol.Selector.snapshot, [], scalarOutCount: 0, structOutCapacity: KeysProbeProtocol.Snap.size)
-        guard r.ok, let s = KeysSnapshot(bytes: r.bytes), let slot = s.slots.first else { needsResync = true; return }
+        guard r.ok, let s = KeysSnapshot(bytes: r.bytes), let slot = s.slots.first else {
+            if let reason { log("keys driver: snapshot resync failed (\(reason)); asked again at the next tick") }
+            needsResync = true
+            return
+        }
+        if let reason { log("keys driver: snapshot resync (\(reason)), snapshot at sequence \(slot.sequence)") }
         needsResync = false
         knownNonce = s.nonce
         lastSequence = slot.sequence
@@ -303,7 +332,9 @@ final class ReceiverKeysClient: @unchecked Sendable {
             if let base = wakeBaseline, p > base { wakeStalled = false; wakeBaseline = nil; wakeKicked = false }
             lastPackets = p
         }
-        let stalled = nowHeld && ((slot?.stalled ?? false) || wakeStalled)
+        lastSlot = nowHeld ? slot : nil
+        if !nowHeld { tickBaseline = nil; tickKicked = false; tickStalled = false }
+        let stalled = nowHeld && ((slot?.stalled ?? false) || wakeStalled || tickStalled)
         let changedHeld = nowHeld != held
         held = nowHeld
         setFacts { $0.held = nowHeld; $0.declinedFirmware = declined; $0.stalled = stalled }
@@ -311,6 +342,39 @@ final class ReceiverKeysClient: @unchecked Sendable {
             if !nowHeld { lastSequence = nil }
             onHeld?(nowHeld)
         }
+        // Not held: every key the feed delivered is up at once, and a snapshot waiting for a claim that never came is stale.
+        if !nowHeld { onFeedEnded?() }
+    }
+
+    // MARK: The flow check (every tick while held)
+
+    /// Touch reports arrive about 850 a second even at rest, so two ticks (4 s) without a packet mean the reads stopped. A held slot whose packet count has
+    /// not moved since the last tick, or that the driver flags "reads idle", gets one kick (reads only); if the next tick still shows no movement the
+    /// status says stalled. Movement clears it. (The wake check below runs its own timing and keeps this one out of its way.)
+    private func flowCheck() {
+        guard held, let slot = lastSlot, connection != nil else { return }
+        let packets = slot.packets
+        let moved = tickBaseline.map { packets != $0 } ?? true
+        tickBaseline = packets
+        if wakeBaseline != nil { return }                         // the after-wake check is on it
+        if moved && !slot.readsIdle {
+            tickKicked = false
+            if tickStalled { tickStalled = false; refreshStalled() }
+            return
+        }
+        if !tickKicked {
+            tickKicked = true
+            kicks += 1
+            _ = connection?.call(KeysProbeProtocol.Selector.kick, [UInt64(KeysProbeProtocol.Mask.if1)], scalarOutCount: 1, structOutCapacity: 0)
+        } else if !tickStalled {
+            tickStalled = true
+            refreshStalled()
+        }
+    }
+
+    private func refreshStalled() {
+        let stalled = held && ((lastSlot?.stalled ?? false) || wakeStalled || tickStalled)
+        setFacts { $0.stalled = stalled }
     }
 
     // MARK: Sleep and wake (D3)

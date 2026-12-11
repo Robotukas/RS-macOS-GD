@@ -43,8 +43,12 @@ typealias KeysProbeCall = (_ selector: UInt32, _ scalarsIn: [UInt64], _ scalarOu
 
 final class KeysProbeClient: KeysProbeControlling, @unchecked Sendable {
     private let call: KeysProbeCall
+    /// Terminate's own call: it goes out after a hello whatever protocol the driver answers (K2f), which every other call refuses.
+    private let terminateCall: KeysProbeCall
     /// The app build number is sent nowhere: the hello takes only the protocol version.
-    init(call: @escaping KeysProbeCall = KeysProbeClient.ioKitCall) { self.call = call }
+    init() { call = KeysProbeClient.ioKitCall; terminateCall = KeysProbeClient.ioKitTerminateCall }
+    /// A test's: every call, terminate included, goes to `call` unless `terminateCall` says otherwise.
+    init(call: @escaping KeysProbeCall, terminateCall: KeysProbeCall? = nil) { self.call = call; self.terminateCall = terminateCall ?? call }
 
     func arm(interfaces: Int, buffers: Int, leaseMs: Int, bcdDevice: Int, reportDescriptorLength: Int) -> KeysProbeReply {
         guard (1...KeysProbeProtocol.Mask.all).contains(interfaces) else { return .failure(kIOReturnBadArgument, "interfaces must be a mask of 1...\(KeysProbeProtocol.Mask.all)") }
@@ -65,7 +69,7 @@ final class KeysProbeClient: KeysProbeControlling, @unchecked Sendable {
         return (r, s)
     }
 
-    func terminate() -> KeysProbeReply { call(KeysProbeProtocol.Selector.terminate, [], 0, 0) }
+    func terminate() -> KeysProbeReply { terminateCall(KeysProbeProtocol.Selector.terminate, [], 0, 0) }
 
     /// Which interface reports matter: `mask` is 32 bytes, bit i of byte j set = that bit of byte j of a report of this ID counts; all zero removes the mask.
     /// (The mask is applied by the interface's own queue; one connection at a time is enough for a one-shot call, but a lasting feed needs a lasting connection:
@@ -108,6 +112,16 @@ final class KeysProbeClient: KeysProbeControlling, @unchecked Sendable {
 
     /// Finds the root, opens a connection, says hello, makes the call, closes. Every failure is a reply with a note, never a throw.
     static let ioKitCall: KeysProbeCall = { selector, scalarsIn, scalarOutCount, structOutCapacity in
+        ioKit(selector, scalarsIn, scalarOutCount, structOutCapacity, anyProtocol: false)
+    }
+
+    /// The same for terminate: a driver that answers another protocol than this build's (build 27 answers 1, a later one may answer 3) is still ended,
+    /// because the driver lets an authorized caller terminate whatever protocol it asked for. Only an authorization refusal stops it.
+    static let ioKitTerminateCall: KeysProbeCall = { selector, scalarsIn, scalarOutCount, structOutCapacity in
+        ioKit(selector, scalarsIn, scalarOutCount, structOutCapacity, anyProtocol: true)
+    }
+
+    private static func ioKit(_ selector: UInt32, _ scalarsIn: [UInt64], _ scalarOutCount: Int, _ structOutCapacity: Int, anyProtocol: Bool) -> KeysProbeReply {
         let svc = IOServiceGetMatchingService(kIOMainPortDefault, matching())
         guard svc != 0 else { return .failure(kIOReturnNotFound, "the keys driver (the keys root of GDHub's driver) is not running: is the driver with the receiver-keys path installed and approved?") }
         defer { IOObjectRelease(svc) }
@@ -115,18 +129,28 @@ final class KeysProbeClient: KeysProbeControlling, @unchecked Sendable {
         let open = IOServiceOpen(svc, mach_task_self_, KeysProbeProtocol.userClientType, &conn)
         guard open == KERN_SUCCESS else { return .failure(open, "IOServiceOpen failed: 0x\(String(UInt32(bitPattern: open), radix: 16))") }
         defer { IOServiceClose(conn) }
+        return greeted(hello: {
+            var helloIn: [UInt64] = [KeysProbeProtocol.version]
+            var helloOut = [UInt64](repeating: 0, count: 4)
+            var helloN: UInt32 = 4
+            let hr = IOConnectCallScalarMethod(conn, KeysProbeProtocol.Selector.hello, &helloIn, 1, &helloOut, &helloN)
+            return (hr, Array(helloOut.prefix(Int(helloN))))
+        }, then: { invoke(conn, selector, scalarsIn, scalarOutCount, structOutCapacity) }, anyProtocol: anyProtocol)
+    }
 
-        var helloIn: [UInt64] = [KeysProbeProtocol.version]
-        var helloOut = [UInt64](repeating: 0, count: 4)
-        var helloN: UInt32 = 4
-        let hr = IOConnectCallScalarMethod(conn, KeysProbeProtocol.Selector.hello, &helloIn, 1, &helloOut, &helloN)
+    /// The greeting and what it allows, apart from IOKit (tests drive it with a fake hello): a refused hello ends the call; an answer of another protocol
+    /// ends it too unless `anyProtocol` (terminate).
+    static func greeted(hello: () -> (kr: Int32, out: [UInt64]), then run: () -> KeysProbeReply, anyProtocol: Bool) -> KeysProbeReply {
+        let (hr, out) = hello()
         guard hr == KERN_SUCCESS else {
-            let words = UInt32(bitPattern: hr) == 0xE000_02E2 ? "the keys driver refused hello: this copy is not signed by the driver's team" : "hello failed"
+            let refused = UInt32(bitPattern: hr) == 0xE000_02E2
+            if anyProtocol && !refused { return run() }          // only an authorization refusal stops a terminate
+            let words = refused ? "the keys driver refused hello: this copy is not signed by the driver's team" : "hello failed"
             return .failure(hr, "\(words) (0x\(String(UInt32(bitPattern: hr), radix: 16)))")
         }
-        guard helloOut[0] == KeysProbeProtocol.version else { return .failure(kIOReturnUnsupported, "the keys driver speaks protocol \(helloOut[0]), this build \(KeysProbeProtocol.version)") }
-
-        return invoke(conn, selector, scalarsIn, scalarOutCount, structOutCapacity)
+        let answered = out.first ?? 0
+        guard anyProtocol || answered == KeysProbeProtocol.version else { return .failure(kIOReturnUnsupported, "the keys driver speaks protocol \(answered), this build \(KeysProbeProtocol.version)") }
+        return run()
     }
 
     /// One call on an open, greeted connection: the scalars in, the scalars and the structure out (`ReceiverKeysClient`'s lasting connection makes the same call).

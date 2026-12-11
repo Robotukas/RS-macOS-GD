@@ -78,11 +78,12 @@ enum KeysFixtures {
 
     /// A status: interface 1 present or not, with the packet count, the stall flag and the last decline.
     static func statusBytes(nonce: UInt64 = 0x1234, present: Bool = true, packets: UInt64 = 1000, stalled: Bool = false,
-                            decline: KeysProbeProtocol.Decline = .none, armed: Bool = true) -> [UInt8] {
+                            decline: KeysProbeProtocol.Decline = .none, armed: Bool = true, readsIdle: Bool = false) -> [UInt8] {
         KeysProbeProtocolTests.status(armed: armed, nonce: nonce, if1: { b, at in
             KeysProbeProtocolTests.fillInterface1(&b, at, packets: packets, present: present)
             func put(_ o: Int, _ v: UInt64, _ n: Int) { for i in 0..<n { b[at + o + i] = UInt8((v >> (8 * UInt64(i))) & 0xFF) } }
             put(KeysProbeProtocol.IfOff.stalled, stalled ? 1 : 0, 4)
+            put(KeysProbeProtocol.IfOff.readsIdle, readsIdle ? 1 : 0, 4)
             put(KeysProbeProtocol.IfOff.lastDecline, UInt64(decline.rawValue), 4)
             if decline != .none { put(KeysProbeProtocol.IfOff.declines, 1, 4) }
         })

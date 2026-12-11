@@ -5,6 +5,8 @@
 
 enum KeysProbeProtocol {
     static let version: UInt64 = 2
+    /// The status structure's own version (GK_STATUS_VERSION): equal to the protocol's today, but not the same thing.
+    static let statusVersion: UInt64 = 2
     static let userClientType: UInt32 = 0
     /// GDHub's own driver's bundle id (DriverManager activates it; this file never does). The keys root runs in a second process of it, under the
     /// server name `<id>.keys`.
@@ -324,7 +326,7 @@ struct KeysProbeStatus: Equatable {
     init?(bytes: [UInt8]) {
         typealias H = KeysProbeProtocol.Header
         let r = KeysProbeBytes(bytes)
-        guard bytes.count >= KeysProbeProtocol.headerSize, Int(r.u16(H.version)) == Int(KeysProbeProtocol.version) else { return nil }
+        guard bytes.count >= KeysProbeProtocol.headerSize, Int(r.u16(H.version)) == Int(KeysProbeProtocol.statusVersion) else { return nil }
         version = Int(r.u16(H.version))
         build = Int(r.u32(H.build))
         nonce = r.u64(H.nonce)

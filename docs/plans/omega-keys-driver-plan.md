@@ -271,6 +271,10 @@ What K1 changed for K2: the claim works (Q1, Q4, Q5, Q7), but while it held inte
   - the install by the takeover plan's U1–U7, asked first and never while you may be testing: data backup; both driver processes ended; approval only if macOS asks; 30 s crash watch; "1. Full check" on the Envision;
   - your run of "Omega 12. Keys only through GDHub";
   - CPU in the four phases (D2); the results written here as "K2 results".
+- **The steps that differ for build 28 over build 27** (the pre-install review, finding 1: build 27's driver answers protocol 1, and a protocol-2 app cannot talk to it, so its keys process would survive U4 and keep the `.keys` match category):
+  - after U2 (app quit) and before U3 (build): end the old keys driver with the **installed** build-27 app's own command line, `/Applications/GDHub.app/Contents/MacOS/GDHub --keys-probe terminate` (that app speaks protocol 1, so its hello is accepted);
+  - after U5: check that exactly one keys process runs and that it is new (`ps -axo pid,lstart,comm | grep -i virtualhid`, compared with the pids from before), and that `--keys-probe status` from the new app answers build 28; if the old keys process is still there, the fallback is a Mac restart (asked first);
+  - from build 28 on the normal U4 (`--dev-terminate-driver`) ends both driver processes whatever protocol they speak (terminate is sent after any hello, and the driver lets an authorized caller terminate whatever protocol it asked for).
 - Models: the review opus/xhigh (read-only); the install sonnet/medium; the `ps` samples and log reads haiku/low.
 - The owner: "Install now" when free; about 25 minutes for the row (a little more with the optional sleep step).
 - Rollback: unchanged (see "Rollback").

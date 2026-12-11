@@ -138,4 +138,30 @@ final class DriverKeyboardFeedTests: XCTestCase {
         XCTAssertTrue(s.logText.hasPrefix("keys-push n=4 p50/p99/max "), s.logText)
         XCTAssertNil(feed.collectDelays(), "the window starts empty")
     }
+
+    /// K2f finding 6: a snapshot that came before the claim (the connect found nothing held) is never replayed at a later claim.
+    func testAStaleSnapshotWaitingForAClaimIsDroppedWhenAStatusSaysNotHeld() {
+        let r = Rig()
+        r.feed.receive(snapshot: KeysFixtures.snapshot(sequence: 3, reports: [1: KeysFixtures.keyReport([0x68])]))
+        XCTAssertEqual(r.take(), [], "not open: kept")
+        r.feed.setHeld(false)                                                       // the status says slot 0 is not held (the feed was never held)
+        r.feed.setHeld(true)
+        XCTAssertEqual(r.take(), ["open exclusive=true"], "the old snapshot's key is not replayed at the new claim")
+    }
+
+    func testAPendingSnapshotIsKeptForTheClaimThatComesAfterwardsWhenNothingSaidNotHeld() {
+        let r = Rig()
+        r.feed.receive(snapshot: KeysFixtures.snapshot(sequence: 3, reports: [1: KeysFixtures.keyReport([0x68])]))
+        r.feed.setHeld(true)
+        let events = r.take()
+        XCTAssertEqual(events.first, "open exclusive=true"); XCTAssertGreaterThan(events.count, 1, "the waiting snapshot is replayed at the claim")
+    }
+
+    /// K2f finding 8: the feed closing lets go of every key through the pad's open(false), at the status, not at the next push.
+    func testNotHeldLetsGoOfEveryKeyAtOnce() {
+        let r = Rig()
+        r.feed.receive(KeysFixtures.push(reportID: 1, KeysFixtures.keyReport([0x1E]), sequence: 1)); _ = r.take()
+        r.feed.setHeld(false)
+        XCTAssertEqual(r.take(), ["close"], "the close is what the mux hands the pad as open(false): every key up")
+    }
 }

@@ -179,7 +179,9 @@ final class OmegaKeysSourceTests: XCTestCase {
         p.parts.receiverKeys.start()
         p.sched.advance(by: 30_000)
         XCTAssertEqual(p.kind, .shared)
-        XCTAssertEqual(p.connects, 0); XCTAssertEqual(p.fake.calls.count, 0)
+        XCTAssertEqual(p.connects, 1, "K2f: shared looks once for a claim left from before an engine restart")
+        XCTAssertEqual(p.fake.count(KeysProbeProtocol.Selector.arm), 0); XCTAssertEqual(p.fake.count(KeysProbeProtocol.Selector.disarm), 0)
+        XCTAssertTrue(p.fake.closed, "nothing held: let go of again")
         XCTAssertFalse(p.parts.driverFeed.isOpen)
         XCTAssertEqual(p.parts.pad.keysExclusive, nil)
     }
@@ -289,5 +291,36 @@ final class OmegaKeysSourceTests: XCTestCase {
         told = []
         p.parts.keysWillSleep()
         XCTAssertEqual(told, ["1:0:[]"])
+    }
+
+    /// K2f finding 5: in shared mode the engine still reads a feed the driver holds from before an engine restart, without ever arming.
+    func testSharedModeReadsAHeldFeedLeftFromBeforeAnEngineRestartAndNeverArms() {
+        let p = Parts(store: store(), queue: q)
+        p.seen()
+        p.fake.status = KeysFixtures.statusBytes(present: true)
+        p.parts.receiverKeys.start()
+        XCTAssertEqual(p.kind, .driver, "switched to shared, but the driver still holds it")
+        XCTAssertTrue(p.parts.driverFeed.isOpen); XCTAssertEqual(p.parts.keySource.active, .driver)
+        p.fake.feed!(KeysFixtures.pushWords(reportID: 1, sequence: 1, payload: KeysFixtures.keyReport([0x1E])))
+        XCTAssertEqual(p.parts.pad.keyChanges, 1)
+        p.sched.advance(by: 20_000)
+        XCTAssertEqual(p.fake.count(KeysProbeProtocol.Selector.arm), 0)
+        p.fake.status = KeysFixtures.statusBytes(present: false)
+        p.sched.advance(by: 2000)
+        XCTAssertFalse(p.parts.driverFeed.isOpen); XCTAssertNil(p.parts.pad.keysExclusive); XCTAssertEqual(p.kind, .shared)
+    }
+
+    /// K2f finding 6: the snapshot the connect fetched while nothing was held is not replayed when the driver claims later.
+    func testAStaleSnapshotFromTheConnectIsNotReplayedAtALaterClaim() {
+        let p = Parts(store: store(), queue: q)
+        p.path = .driver
+        p.seen()
+        p.fake.snapshot = KeysFixtures.snapshotBytes(sequence: 5, reports: [1: KeysFixtures.keyReport([0x1E])])
+        p.fake.status = KeysFixtures.statusBytes(present: false)
+        p.parts.receiverKeys.start()
+        p.fake.status = KeysFixtures.statusBytes(present: true)
+        p.sched.advance(by: 2000)
+        XCTAssertTrue(p.parts.driverFeed.isOpen)
+        XCTAssertEqual(p.parts.pad.keyChanges, 0, "the old snapshot's key never reaches the pad")
     }
 }

@@ -128,6 +128,7 @@ final class OmegaPadParts: @unchecked Sendable {
         client.onPush = { [unowned feed] push in feed.receive(push) }
         client.onSnapshot = { [unowned feed] snapshot in feed.receive(snapshot: snapshot) }
         client.onHeld = { [unowned feed] held in feed.setHeld(held) }
+        client.onFeedEnded = { [unowned feed] in feed.setHeld(false) }
         self.keysPin = pin
         leases = EngineInterfaceLeases(queue: queue, targets: [description.id: EngineInterfaceLeases.Target(reader: reader)])
         // The mirror reads the pad's frame through the factory bindings (the decoder's canonical frame); it costs the pad's hot path a nil check

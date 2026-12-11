@@ -39,7 +39,7 @@ final class KeysProbeProtocolTests: XCTestCase {
             "GK_MASK_IF1": u(P.Mask.if1), "GK_MASK_IF5": u(P.Mask.if5), "GK_MASK_ALL": u(P.Mask.all),
             "GK_REPORT_IDS": u(P.reportIDs), "GK_PAYLOAD_BYTES": u(P.payloadBytes),
             "GK_EVENT_CAP": u(P.eventCap), "GK_ERR_SLOTS": 4, "GK_MAX_CONSECUTIVE_ERRORS": 8,
-            "GK_IF_SIZE": u(P.ifaceSize), "GK_ST_HEADER_SIZE": u(P.headerSize), "GK_STATUS_VERSION": P.version, "GK_ST_EVENT_BYTES": 16,
+            "GK_IF_SIZE": u(P.ifaceSize), "GK_ST_HEADER_SIZE": u(P.headerSize), "GK_STATUS_VERSION": P.statusVersion, "GK_ST_EVENT_BYTES": 16,
             "GK_FLAG_ARMED": u(P.Flag.armed), "GK_FLAG_DECLINE_BUILD": u(P.Flag.declineBuild), "GK_FLAG_TERMINATING": u(P.Flag.terminating),
             "GK_FLAG_POWERED": u(P.Flag.powered),
             "GK_DECLINE_NONE": 0, "GK_DECLINE_BUILD": u(P.Decline.build.rawValue), "GK_DECLINE_NOT_ARMED": u(P.Decline.notArmed.rawValue),
