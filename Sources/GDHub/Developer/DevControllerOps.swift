@@ -79,6 +79,8 @@ struct DevControllerOpSpec: Codable, Equatable {
     var device: String?
     /// `keysProbeArm`: how many reads the keys driver keeps in flight (1...4; 2 when left out). Left out of the file when nil.
     var buffers: Int?
+    /// `keysPath`: where the Omega's keys are read from, `driver` or `shared` (K2d). Left out of the file when nil.
+    var path: String?
 
     static let writeOps: Set<String> = ["softwareMode", "lights", "keysToApp", "keysToController", "lightRewrite"]
     static let readOps: Set<String> = ["readKeyTable", "readMode", "readProfile"]
@@ -99,17 +101,22 @@ struct DevControllerOpSpec: Codable, Equatable {
     /// interfaces at the next link (arm only after the owner's yes in a consent ask); `keysProbeStatus` reads what it has counted and says it in the step's
     /// record; `keysProbeTerminate` ends the keys process's services so it can exit. Nothing is sent to the controller by any of them. There is no crash op.
     static let keysProbeOps: Set<String> = ["keysProbeArm", "keysProbeDisarm", "keysProbeStatus", "keysProbeTerminate"]
+    /// K2d: the app switches where the Omega's keys are read from (`keysPath` with `path` driver or shared: the `omegaKeysPath` key the engine polls; `driver` only
+    /// after the owner's yes in a consent ask) and writes down what the engine says of it (`keysPathStatus`). Done by the app itself, like the keys driver's ops,
+    /// and counted with them (`isKeysProbeOp`). Nothing is sent to the controller.
+    static let keysPathOps: Set<String> = ["keysPath", "keysPathStatus"]
     /// A status that cannot be read is a finding, not a failure of the step.
-    static let keysProbeFindingOps: Set<String> = ["keysProbeStatus"]
+    static let keysProbeFindingOps: Set<String> = ["keysProbeStatus", "keysPathStatus"]
     /// The engine's keys and mouse tests: a refusal of one is an answer to the question that follows, not a failure.
     static let keysTestOps: Set<String> = ["postTestInput", "postTestKeys", "postTestWheel"]
     static let knownOps = ["softwareMode", "lights", "keysToApp", "keysToController", "heartbeat", "quiet", "readKeyTable", "readMode", "readProfile", "restore", "lightRewrite",
                            "testSet", "testSetEnd", "postTestInput", "postTestKeys", "postTestWheel", "padTrial", "padTrialEnd", "keyMute", "keyMuteEnd",
-                           "keysProbeArm", "keysProbeDisarm", "keysProbeStatus", "keysProbeTerminate"]
+                           "keysProbeArm", "keysProbeDisarm", "keysProbeStatus", "keysProbeTerminate", "keysPath", "keysPathStatus"]
 
     init(op: String, led: Int? = nil, color: String? = nil, others: String? = nil, all: String? = nil,
          controls: [String]? = nil, on: Bool? = nil, expectRefusal: Bool? = nil, seconds: Double? = nil, keepLights: Bool? = nil,
-         app: String? = nil, pad: String? = nil, pattern: String? = nil, device: String? = nil, buffers: Int? = nil) {
+         app: String? = nil, pad: String? = nil, pattern: String? = nil, device: String? = nil, buffers: Int? = nil, path: String? = nil) {
+        self.path = path
         self.pad = pad; self.pattern = pattern; self.device = device; self.buffers = buffers
         self.op = op; self.led = led; self.color = color; self.others = others; self.all = all
         self.controls = controls; self.on = on; self.expectRefusal = expectRefusal
@@ -133,16 +140,17 @@ struct DevControllerOpSpec: Codable, Equatable {
         pattern = try c.decodeIfPresent(String.self, forKey: .pattern)
         device = try c.decodeIfPresent(String.self, forKey: .device)
         buffers = try c.decodeIfPresent(Int.self, forKey: .buffers)
+        path = try c.decodeIfPresent(String.self, forKey: .path)
     }
 
     /// The op changes the controller (software mode, the lights, the key table): it needs the owner's yes first (rule 3).
     var changesController: Bool { Self.writeOps.contains(op) }
 
     /// An ask of something other than the controller's own channel: the engine (`engineOps`) or the keys driver (`keysProbeOps`). Neither takes a lease.
-    var isEngineOp: Bool { Self.engineOps.contains(op) || Self.keysProbeOps.contains(op) }
+    var isEngineOp: Bool { Self.engineOps.contains(op) || isKeysProbeOp }
 
-    /// An ask of the keys driver, which the app does itself (never the engine).
-    var isKeysProbeOp: Bool { Self.keysProbeOps.contains(op) }
+    /// An ask of the keys driver, or the switch of where the Omega's keys are read from (K2d), which the app does itself (never the engine).
+    var isKeysProbeOp: Bool { Self.keysProbeOps.contains(op) || Self.keysPathOps.contains(op) }
 
     /// Every op but the three reads has to be accepted; a read that gets no answer is a finding, not a failure. The keys test is a finding too: the
     /// engine refusing it (no permission, GDHub in front after the 5 s) is what the question that follows is about.
@@ -423,9 +431,14 @@ extension DevTemplate {
             case "keysProbeArm":
                 // Never without the owner's yes: while armed the keys driver takes the receiver's keys from GDHub's own mapping and every other program.
                 if !state.consentSeen { v.errors.append("\(op): keysProbeArm takes the receiver's keys from every other program, so an ask step with consent: true must come in an earlier step") }
+            case "keysPath":
+                if spec.path != "driver", spec.path != "shared" { v.errors.append("\(op): keysPath needs path, driver or shared") }
+                // Never without the owner's yes: the driver takes the Omega's keys from every other program (GeForce NOW, the Mac's own keys).
+                if spec.path == "driver", !state.consentSeen { v.errors.append("\(op): keysPath driver takes the Omega's keys from every other program, so an ask step with consent: true must come in an earlier step") }
             default:
                 break
             }
+            if spec.path != nil, spec.op != "keysPath" { v.errors.append("\(op): path only applies to keysPath") }
             if let b = spec.buffers, spec.op != "keysProbeArm" || !(1...4).contains(b) {
                 v.errors.append("\(op): buffers only applies to keysProbeArm and must be 1...4")
             }

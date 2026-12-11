@@ -10,14 +10,14 @@ final class KeysProbeTemplateTests: XCTestCase {
     private func emptyFolder() -> URL { FileManager.default.temporaryDirectory.appendingPathComponent("none-\(UUID().uuidString)") }
 
     func testTheRowIsLastInTheOmegasListWithItsExactTitle() throws {
-        XCTAssertEqual(DevBuiltins.omegaRowIDs.last, "omega-keys-probe")
+        XCTAssertEqual(DevBuiltins.omegaRowIDs[10], "omega-keys-probe")
         XCTAssertEqual(row.id, "omega-keys-probe")
         XCTAssertEqual(row.title, "Driver probe: who gets the receiver's keys")
         XCTAssertEqual(row.device, "omega"); XCTAssertTrue(row.isListening)
         XCTAssertEqual(row.match, DevMatch(vendorId: 0x1b1c, productIds: [0x3a2a]), "3A2A only, HID side only")
         let list = DevTemplates.load(device: DevBuiltins.omegaID, folder: emptyFolder(), layout: layout)
         let numbers = DeveloperBar.numbers(list)
-        let entry = try XCTUnwrap(list.last)
+        let entry = try XCTUnwrap(list.first { $0.id == "omega-keys-probe" })
         XCTAssertEqual(entry.id, "omega-keys-probe")
         XCTAssertEqual(DeveloperBar.rowLabel(entry, number: numbers[entry.id]), "11. Driver probe: who gets the receiver's keys",
                        "the picker numbers by position: the plans' \"Omega 15\" is row 11 until rows 11 to 14 exist")

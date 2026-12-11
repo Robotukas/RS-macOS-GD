@@ -54,7 +54,11 @@ final class ListedDevice: ObservableObject, Identifiable {
     func receive(engineControllerStatus raw: String?) {
         let c = raw.flatMap(ControllerStatus.init(rawValue:))
         if c != engineController { engineController = c }
+        keysStatus?.setController(on: shownController != nil)
     }
+
+    /// K2d: what the Omega's page and the Driver menu say of where its keys come from (Developer only); nil for every other controller.
+    var keysStatus: KeysStatusModel?
 
     /// Developer mode on this device's page (GDHub ▸ Developer must be on): the picker of its own rows, "Driven by Listening only",
     /// Start / Stop. nil while the mode is off. The Envision's mode lives on `EnvisionProDevice.dev` and is not touched by this one.
@@ -319,6 +323,7 @@ final class ListedDevice: ObservableObject, Identifiable {
     func update(present: Set<USBID>) {
         let s = ListedDeviceStatus.from(present: present, description: description)
         if s != status { status = s }
+        keysStatus?.setController(on: shownController != nil)
         inputMonitor?.setReceiverPresent(s.isPluggedIn)
     }
 }

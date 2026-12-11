@@ -7,6 +7,8 @@ struct DriverCommands: View {
     var device: EnvisionProDevice?
     /// Engine mode: what the engine's status file says of its keyboard and mouse (the app holds no driver connection of its own there).
     var keys: ControllerStatusModel?
+    /// K2d: where the Omega's keys come from, and the switch for it (this menu is Developer only); nil when no Omega is listed.
+    var keysStatus: KeysStatusModel?
 
     var statusText: String {
         switch driver.state {
@@ -103,6 +105,7 @@ struct DriverCommands: View {
         if let by = driver.gamePadDrivenByText { Text(by) }
         if let pad = driver.gamePadIdentityText { Text(pad) }
         if let keys { KeyDeviceLines(status: keys) }
+        if let keysStatus { KeysStatusMenu(model: keysStatus) }
         if let device {
             DevRunWatcher(device: device) { inputPathMenu(devRunActive: $0) }
         } else {

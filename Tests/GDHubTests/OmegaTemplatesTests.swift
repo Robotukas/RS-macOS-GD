@@ -19,7 +19,7 @@ final class OmegaTemplatesTests: XCTestCase {
                           "The PlayStation / PC switch", "Who else sees it or holds it (PC position: Mac, Steam, Shadow, GeForce NOW)",
                           "By USB-C cable", "G-keys and Profile: what each one does (listen only)", "The touchpad's touch",
                           "Keys 1–5 switched off for G1 (changes a Mac setting; not listen-only)",
-                          "Driver probe: who gets the receiver's keys"]
+                          "Driver probe: who gets the receiver's keys", "Keys only through GDHub"]
 
     func testWriteBundledOmegaTemplates() throws {
         let writing = ProcessInfo.processInfo.environment["GDHUB_WRITE_DEV_TEMPLATES"] == "1"
@@ -44,7 +44,7 @@ final class OmegaTemplatesTests: XCTestCase {
         }
     }
 
-    func testThePickerListsTheElevenTitlesNumberedOneToElevenAndTheEnvisionsListIsUnchanged() throws {
+    func testThePickerListsTheTwelveTitlesNumberedOneToTwelveAndTheEnvisionsListIsUnchanged() throws {
         let list = DevTemplates.load(device: DevBuiltins.omegaID, folder: emptyFolder(), layout: layout)
         let numbers = DeveloperBar.numbers(list)
         XCTAssertEqual(list.map { DeveloperBar.rowLabel($0, number: numbers[$0.id]) }, titles.enumerated().map { "\($0.offset + 1). \($0.element)" })
@@ -60,8 +60,8 @@ final class OmegaTemplatesTests: XCTestCase {
     }
 
     func testEveryOmegaRowIsAListeningTemplateOfAskAndListenStepsWithNoControls() {
-        XCTAssertEqual(omega.count, 11)
-        for t in omega where t.id != "omega-keymute" && t.id != "omega-keys-probe" {
+        XCTAssertEqual(omega.count, 12)
+        for t in omega where t.id != "omega-keymute" && t.id != "omega-keys-probe" && t.id != "omega-keys-only" {
             XCTAssertEqual(t.device, "omega", t.id)
             // Row 7 (the cable) also reads 3A27, the identity reported for PlayStation mode, probably by cable.
             let ids = t.id == "omega-cable" ? [0x3a29, 0x3a2a, 0x3a28, 0x3a27] : [0x3a29, 0x3a2a, 0x3a28]
@@ -285,7 +285,7 @@ final class OmegaTemplatesTests: XCTestCase {
             XCTAssertTrue(omega[i].steps[0].detail.contains("GDHub only listens"), omega[i].id)
             XCTAssertTrue(omega[i].steps[0].detail.contains("Stop ends the row with nothing lost"), omega[i].id)
         }
-        XCTAssertEqual(omega.filter { $0.steps.contains(where: \.isConsentAsk) }.count, 6, "the four rows that change the controller's state, the key silence's check and the keys probe's")
+        XCTAssertEqual(omega.filter { $0.steps.contains(where: \.isConsentAsk) }.count, 7, "the four rows that change the controller's state, the key silence's check, the keys probe's and Keys only through GDHub")
     }
 
     /// Every ask of every built-in of every device: "Something else" and "Not sure" last, no answer twice, and a timed ask has at least
@@ -295,7 +295,7 @@ final class OmegaTemplatesTests: XCTestCase {
         for device in DeviceRegistry.all.map(\.id) where device != DeviceRegistry.envisionID {
             rows += DevBuiltins.generate(device: device, layout: layout)
         }
-        XCTAssertEqual(rows.count, 24 + 11)
+        XCTAssertEqual(rows.count, 24 + 12)
         var asks = 0
         for t in rows {
             for s in t.steps where s.kind == "ask" {
@@ -477,6 +477,8 @@ final class OmegaTemplatesTests: XCTestCase {
             let text = ([t.title, t.notes] + t.steps.flatMap { [$0.title, $0.detail] + ($0.expect?.choices?.answers(lights: .bundled) ?? []) })
             for w in text {
                 // The plan's own title of Omega 10 has an en dash ("Keys 1–5", V3.5 P2): the one place a dash is the owner's wording.
+                // Omega 12's keys-line answers are the approved mockup's texts for the Omega's page (K2d), dash and all.
+                if t.id == "omega-keys-only", w.hasPrefix("Keys: ") { continue }
                 if t.id != "omega-keymute" || w != t.title { XCTAssertFalse(w.contains("—") || w.contains("–"), "\(t.id): a dash in \(w)") }
                 XCTAssertFalse(w.contains("/Users/") || w.contains("@"), "\(t.id): \(w)")
                 XCTAssertFalse(w.lowercased().contains("serial"), "\(t.id): \(w)")

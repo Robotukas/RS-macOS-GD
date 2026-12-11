@@ -334,6 +334,7 @@ final class DevSession: ObservableObject {
         endPadTrialIfHeld()
         endKeyMuteIfHeld()
         endKeysProbeIfArmed()
+        endKeysPathIfDriver()
         closed = true
         pumpTask?.cancel()
         matchedTask?.cancel()
@@ -738,7 +739,12 @@ final class DevSession: ObservableObject {
     func resume() { send(.resume) }
     func back() { send(.back) }
     func skip() { send(.skip) }
-    func stop() { send(.stop) }
+    func stop() {
+        // K2d: Stop stops the lease's renewal and puts the keys switch back to shared at once, not only when the run's end comes round.
+        keysProbeRunner.stopRenewing()
+        endKeysPathIfDriver()
+        send(.stop)
+    }
     /// The owner's answer to the open question (one of `ask.choices`). Only "Go on" on the consent ask lets the run change the controller.
     func answer(_ choice: String) { send(.answer(choice)) }
     /// The owner's own words for the open question.
@@ -791,6 +797,7 @@ final class DevSession: ObservableObject {
     func finishForTermination() {
         endKeyMuteIfHeld()                             // the keys the run switched off are put back (the engine does it when the link ends too)
         endKeysProbeIfArmed(wait: true)
+        endKeysPathIfDriver()
         guard core.isRunning else { return }
         send(.terminate)
     }
@@ -1005,11 +1012,18 @@ final class DevSession: ObservableObject {
                 let record: DevControllerOpRecord
                 if spec.isKeysProbeOp, let runner = self?.keysProbeRunner {
                     // K1b: the app asks the keys driver itself (no engine, no lease). Armed is remembered, so the run can put it back.
+                    // K2d: the same for the keys switch (`keysPath`) and what the engine says of it (`keysPathStatus`).
                     let tMs = Int((LatencyMeter.nowNs() &- startNs) / 1_000_000)
+                    if spec.op == "keysPathStatus" { runner.setEngineKeysIfUnset { [weak self] in await self?.engineKeysSource() } }
                     record = await runner.perform(spec, tMs: tMs)
                     if record.status == ControllerOpStatus.ok {
                         if spec.op == "keysProbeArm" { self?.keysProbeArmed = true }
                         else if ["keysProbeDisarm", "keysProbeTerminate"].contains(spec.op) { self?.keysProbeArmed = false }
+                    }
+                    // The run was stopped while the op was in flight: nobody will ask for the end any more.
+                    if self?.isRunning == false {
+                        self?.endKeysProbeIfArmed()
+                        self?.endKeysPathIfDriver()
                     }
                 } else if spec.isEngineOp {
                     let tMs = Int((LatencyMeter.nowNs() &- startNs) / 1_000_000)
@@ -1088,6 +1102,16 @@ final class DevSession: ObservableObject {
         keysProbeRunner.disarm(wait: wait)
     }
 
+    /// K2d: the run is over (or the mode is closed): the switch for the Omega's keys goes back to shared, whatever the run set. The renewal of a lease stops too.
+    private func endKeysPathIfDriver() {
+        keysProbeRunner.putKeysPathBack()
+    }
+
+    /// What the engine's status says of the Omega's keys source now (`keysPathStatus`); nil when it says nothing.
+    private func engineKeysSource() -> EngineKeysSource? {
+        listedHost?.keysStatus?.engineKeysSource
+    }
+
     /// The run is over: give the controller back its own settings, then tell the core what the read-back found.
     private func restoreController() {
         opsCutOff = true
@@ -1152,6 +1176,7 @@ final class DevSession: ObservableObject {
         endPadTrialIfHeld()
         endKeyMuteIfHeld()
         endKeysProbeIfArmed()
+        endKeysPathIfDriver()
         pumpTask?.cancel()
         generation += 1
         device?.frameTap = nil

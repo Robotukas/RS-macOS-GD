@@ -2775,7 +2775,7 @@ struct DevRunCore {
                 supersedeLast(of: order[p])
                 let rewind = rewindApplies(at: p)
                 noteBackAfterChange(to: order[p], rewind: rewind)
-                backPrefix = padTrialBackPrefix(from: pos, to: p) + keyMuteBackPrefix(from: pos, to: p)
+                backPrefix = padTrialBackPrefix(from: pos, to: p) + keyMuteBackPrefix(from: pos, to: p) + keysBackPrefix(from: pos, to: p)
                 forgetOps(from: p)
                 enterStep(at: p, rewind: rewind, a: &a)
             } else {
@@ -2789,7 +2789,7 @@ struct DevRunCore {
                 supersedeLast(of: order[p])
                 let rewind = rewindApplies(at: p)
                 noteBackAfterChange(to: order[p], rewind: rewind)
-                backPrefix = padTrialBackPrefix(from: at, to: p) + keyMuteBackPrefix(from: at, to: p)
+                backPrefix = padTrialBackPrefix(from: at, to: p) + keyMuteBackPrefix(from: at, to: p) + keysBackPrefix(from: at, to: p)
                 forgetOps(from: p)
                 rewindOnResume = rewind
                 pos = p
@@ -2847,6 +2847,45 @@ struct DevRunCore {
         if (s.steps[order[p]].step.controller ?? []).contains(where: { DevControllerOpSpec.keyMuteOps.contains($0.op) }) { return [] }
         if let e = entering { return [DevControllerOpSpec(op: "keyMute", controls: e.controls, device: e.device)] }
         return [DevControllerOpSpec(op: "keyMuteEnd", device: now?.device)]
+    }
+
+    /// K2d: where the Omega's keys are read from when the step at position `p` begins, by the `keysPath` ops of the earlier steps (not skipped); nil = nothing
+    /// set yet, which is the shared default. With `includingOwn`, the step at `p`'s own ops count too.
+    private func keysPathState(before p: Int, includingOwn: Bool = false) -> String {
+        guard let s = setup else { return "shared" }
+        var state = "shared"
+        for q in 0..<min(includingOwn ? p + 1 : p, order.count) where s.steps[order[q]].skipReason == nil {
+            for op in s.steps[order[q]].step.controller ?? [] where op.op == "keysPath" { state = op.path ?? state }
+        }
+        return state
+    }
+
+    /// Whether the keys driver is armed when the step at position `p` begins, by the arm and disarm ops of the earlier steps (not skipped).
+    private func keysProbeArmedState(before p: Int, includingOwn: Bool = false) -> Bool {
+        guard let s = setup else { return false }
+        var armed = false
+        for q in 0..<min(includingOwn ? p + 1 : p, order.count) where s.steps[order[q]].skipReason == nil {
+            for op in s.steps[order[q]].step.controller ?? [] {
+                if op.op == "keysProbeArm" { armed = true } else if op.op == "keysProbeDisarm" || op.op == "keysProbeTerminate" { armed = false }
+            }
+        }
+        return armed
+    }
+
+    /// A Back from position `from` to `p` leaves the keys switch (and the driver's arm) as the steps in between set them, which is not what the step it
+    /// lands on expects: a Back past the step that switched to the driver puts the switch back to shared first (and a Back from the step that put it back
+    /// switches to the driver again, as the same rule does for the key silence); a Back past the arm disarms the driver, which also ends the lease's renewal.
+    /// A step that sets either by its own ops needs no prefix.
+    private func keysBackPrefix(from: Int, to p: Int) -> [DevControllerOpSpec] {
+        guard let s = setup, p < order.count else { return [] }
+        let own = s.steps[order[p]].step.controller ?? []
+        var prefix: [DevControllerOpSpec] = []
+        let nowPath = keysPathState(before: from, includingOwn: true), enteringPath = keysPathState(before: p)
+        if nowPath != enteringPath, !own.contains(where: { $0.op == "keysPath" }) { prefix.append(DevControllerOpSpec(op: "keysPath", path: enteringPath)) }
+        if keysProbeArmedState(before: from, includingOwn: true), !keysProbeArmedState(before: p), !own.contains(where: { $0.op == "keysProbeArm" }) {
+            prefix.append(DevControllerOpSpec(op: "keysProbeDisarm"))
+        }
+        return prefix
     }
 
     /// The ops of the step at `p` and of every later step are done again when they are entered: the controller is no longer as

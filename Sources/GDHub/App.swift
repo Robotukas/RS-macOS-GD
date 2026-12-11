@@ -11,6 +11,8 @@ final class AppModel: ObservableObject {
     /// The other registered devices: listed in the sidebar, watched in the I/O Registry only (nothing is opened). The Envision
     /// is not here, it has its own object above.
     let listed: [ListedDevice]
+    /// K2d: the Omega's keys line and switch (engine mode, while an Omega is registered); nil otherwise.
+    private(set) var keysStatus: KeysStatusModel?
     private var usbWatcher: USBPresenceWatcher?
     let modules: [DeviceModule]
     let monitor: HIDMonitor
@@ -154,6 +156,14 @@ final class AppModel: ObservableObject {
         listed.forEach { $0.layoutEdit?.recoverInterruptedEditIfNeeded() }        // each controller's own files only
         envision.driverForDeveloper = driver
         listed.forEach { $0.driverForDeveloper = driver }
+        // K2d: the Omega's keys line and the Driver menu's switch (Developer only; the model reads the keys driver only while Developer is ticked).
+        if mode == .engine, let omega = listed.first(where: { $0.id == DevBuiltins.omegaID }) {
+            let driver = driver
+            let keys = KeysStatusModel(installedBuild: { driver.installedBuildNumber }, bundledBuild: { driver.embeddedBuild.flatMap(Int.init) })
+            omega.keysStatus = keys
+            keysStatus = keys
+            keys.start()
+        }
         // A Developer run that never finished (crash, kill) left the input path switched: put it back.
         if let note = DevInputPathControl().restoreOnLaunchIfNeeded(mode: mode) {
             Logger(subsystem: "com.interlinked.gdhub", category: "devmode").notice("\(note, privacy: .public)")
@@ -339,6 +349,8 @@ final class AppModel: ObservableObject {
             for d in listedDevices { d.receive(enginePadWanted: devices.first { $0.id == d.id }?.padWanted) }
             // The controller itself on or asleep: the row and the status line say "Connected" or "Asleep", not only "Receiver plugged in".
             for d in listedDevices { d.receive(engineControllerStatus: devices.first { $0.id == d.id }?.status) }
+            // K2d: where the Omega's keys come from.
+            for d in listedDevices { d.keysStatus?.receive(keysSource: devices.first { $0.id == d.id }?.keysSource) }
         }
         controllerFeed = feed
         let watcher = EngineControllerStatusWatcher { report in
@@ -468,7 +480,7 @@ struct GDHubApp: App {
                 if let listedDevice = selectedListed {
                     CommandMenu("Developer") { ListedDeveloperCommands(device: listedDevice) }
                 }
-                CommandMenu("Driver") { DriverCommands(driver: model.driver, device: model.envision, keys: model.controllerStatus) }
+                CommandMenu("Driver") { DriverCommands(driver: model.driver, device: model.envision, keys: model.controllerStatus, keysStatus: model.keysStatus) }
                 if envisionSelected, LayoutMenu.isShown(developer: developer, host: model.envision) {
                     CommandMenu("Layout") { LayoutCommands(host: model.envision) }
                 }

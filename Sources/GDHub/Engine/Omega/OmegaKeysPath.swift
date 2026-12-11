@@ -19,6 +19,12 @@ enum OmegaKeysPath: String, Equatable, Sendable {
     }
 
     static func current(defaults: UserDefaults = .standard) -> OmegaKeysPath { OmegaKeysPath(defaultsValue: defaults.object(forKey: defaultsKey)) }
+
+    /// K2d: the one way the app changes the switch (the Developer-only Driver menu and the template "Keys only through GDHub"): the same key the engine's keys
+    /// client polls every 2 s, written the way `DriverManager.writeInputPath` writes `inputPath`. Nothing else is written: the engine needs no choice counter.
+    static func write(_ value: OmegaKeysPath, defaults: UserDefaults = .standard) {
+        defaults.set(value.rawValue, forKey: defaultsKey)
+    }
 }
 
 /// Where the Omega's keys come from right now, for the status file (additive: `EngineDeviceStatus.keysSource`, nil from an older engine). The cases are the

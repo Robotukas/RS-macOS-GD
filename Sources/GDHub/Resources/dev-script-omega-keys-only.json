@@ -1,0 +1,383 @@
+{
+  "device" : "omega",
+  "id" : "omega-keys-only",
+  "match" : {
+    "productIds" : [
+      "0x3a2a"
+    ],
+    "vendorId" : "0x1b1c"
+  },
+  "notes" : "This row is not listen-only: it switches the Omega's keys to GDHub's own driver (the switch in the Driver menu), which then takes the keyboard channel from every other program at the next link. It asks first, only reads, and sends nothing to the controller. You switch the controller off and on so the driver takes the keys, check every control against GDHub's mapping alone, and say what the Omega's page, the volume, the shifters, the touchpad and GeForce NOW did; GDHub writes down the engine's word on the keys at each step. Then it switches back to shared and you switch off and on again, which gives the keys back. It needs the installed driver with the receiver-keys path and the controller in the PC position.",
+  "schema" : 1,
+  "steps" : [
+    {
+      "consent" : true,
+      "controls" : [
+
+      ],
+      "detail" : "While the switch says GDHub's driver and the controller has been switched off and on, only GDHub's driver reads the Omega's keyboard channel. Only GDHub's mapping reaches the Mac: no other program gets the paddles, side buttons, G-keys or touchpad (typing, volume, GeForce NOW). Nothing is sent to the controller. The row switches back to shared at the end, on Stop, on Back past the switch and when the app closes; an off and on of the controller then gives the keys back to macOS.",
+      "id" : "consent",
+      "kind" : "ask",
+      "title" : "This row makes GDHub's own driver take the Omega's keys from every other program"
+    },
+    {
+      "controller" : [
+        {
+          "op" : "keysPathStatus"
+        }
+      ],
+      "controls" : [
+
+      ],
+      "detail" : "GDHub reads what the engine says of the keys first, before switching anything.",
+      "expect" : {
+        "choices" : [
+          "Yes, on and linked",
+          "It is off",
+          "The switch is on PlayStation",
+          "The light is blinking",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "controller-on",
+      "kind" : "ask",
+      "title" : "Is the Omega on and linked, with the switch on PC?"
+    },
+    {
+      "controller" : [
+        {
+          "op" : "keysPath",
+          "path" : "driver"
+        }
+      ],
+      "controls" : [
+
+      ],
+      "detail" : "GDHub has just switched the keys to its driver. This off and on lets the driver take them at the link. Press the answer when it is linked again. The question moves on by itself after 2 minutes.",
+      "expect" : {
+        "choices" : [
+          "Done, it came back",
+          "It did not come back",
+          "It came back with a different light",
+          "It came back only after pressing PS",
+          "The Mac showed a message",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "off-on-driver",
+      "kind" : "ask",
+      "seconds" : 120,
+      "title" : "Switch the controller off, wait 5 seconds, then switch it on."
+    },
+    {
+      "controller" : [
+        {
+          "op" : "keysPathStatus"
+        }
+      ],
+      "controls" : [
+
+      ],
+      "detail" : "Developer mode shows it under the status line of the Omega's page. Choose the words that match, or the last answer if there is no line.",
+      "expect" : {
+        "choices" : [
+          "Keys: GDHub only (driver)",
+          "Keys: shared until the next connect — switch the controller off and on",
+          "Keys: shared — driver build … cannot pass keys to GDHub (needs build …)",
+          "Keys: shared — GDHub is checking this receiver first",
+          "Keys: shared — this receiver firmware is new to GDHub",
+          "Keys: stalled — switch the controller off and on",
+          "No keys line",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "keys-line",
+      "kind" : "ask",
+      "title" : "What does the Omega's page say on its keys line?"
+    },
+    {
+      "controller" : [
+        {
+          "op" : "keysPathStatus"
+        }
+      ],
+      "controls" : [
+
+      ],
+      "detail" : "GDHub's driver holds the keys now, so this screen shows nothing moving; GDHub reads what the engine says instead. Answer when you have done it.",
+      "expect" : {
+        "choices" : [
+          "Yes, each did its mapping once",
+          "Some did nothing",
+          "Some did their mapping twice",
+          "A key was typed or a Mac key acted as well",
+          "Nothing happened at all",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "buttons",
+      "kind" : "ask",
+      "title" : "Press the left and right side buttons, the four paddles and G1 to G5 once each. Does each do its GDHub mapping, exactly once?"
+    },
+    {
+      "controller" : [
+        {
+          "op" : "keysPathStatus"
+        }
+      ],
+      "controls" : [
+
+      ],
+      "detail" : "Look at the volume in the menu bar or in System Settings ▸ Sound. Two steps per press means the Omega's own key leaked.",
+      "expect" : {
+        "choices" : [
+          "One step per press, as GDHub maps it",
+          "Two steps per press (the key leaked)",
+          "The volume did not change",
+          "It changed, but not the way I pressed",
+          "The mute switched",
+          "The headset changed instead",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "volume",
+      "kind" : "ask",
+      "title" : "Press G2 and G4 once each. Does the volume change as GDHub maps it, one step per press?"
+    },
+    {
+      "controller" : [
+        {
+          "op" : "keysPathStatus"
+        }
+      ],
+      "controls" : [
+
+      ],
+      "detail" : "GDHub's driver holds the keys now, so this screen shows nothing moving; GDHub reads what the engine says instead. Answer when you have done it.",
+      "expect" : {
+        "choices" : [
+          "Both gave the shifted mapping",
+          "Only the paddle shifter worked",
+          "Only the TrackPad Shifter worked",
+          "Neither worked",
+          "The face button did its normal mapping",
+          "I have no shifter set up",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "shifters",
+      "kind" : "ask",
+      "title" : "Hold a paddle shifter and press a face button, then hold a TrackPad Shifter and press a face button. Does the face button do the shifted mapping?"
+    },
+    {
+      "controller" : [
+        {
+          "op" : "keysPathStatus"
+        }
+      ],
+      "controls" : [
+
+      ],
+      "detail" : "GDHub's driver holds the keys now, so this screen shows nothing moving; GDHub reads what the engine says instead. Answer when you have done it.",
+      "expect" : {
+        "choices" : [
+          "It works as it did before",
+          "The pointer jumps or lags",
+          "Nothing happens",
+          "A click or a scroll stuck",
+          "It moves or clicks more than I did",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "touchpad",
+      "kind" : "ask",
+      "title" : "Use the touchpad as you do: rest a finger, slide it, lift it, press it down once."
+    },
+    {
+      "controller" : [
+        {
+          "op" : "keysPathStatus"
+        }
+      ],
+      "controls" : [
+
+      ],
+      "detail" : "GDHub's driver holds the keys now, so this screen shows nothing moving; GDHub reads what the engine says instead. Answer when you have done it.",
+      "expect" : {
+        "choices" : [
+          "Nothing stayed held",
+          "A key stayed held",
+          "A mouse button stayed held",
+          "The paddle's action stayed on",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "hold-paddle",
+      "kind" : "ask",
+      "title" : "Hold a paddle for 3 seconds and let go. Does anything stay held?"
+    },
+    {
+      "controller" : [
+        {
+          "op" : "keysPathStatus"
+        }
+      ],
+      "controls" : [
+
+      ],
+      "detail" : "Look at what the game or the stream's key display shows. No extra key should arrive.",
+      "expect" : {
+        "choices" : [
+          "GeForce NOW is not installed or not open",
+          "Only GDHub's mapping arrived",
+          "An extra key arrived in the stream",
+          "The stream got a key twice",
+          "GeForce NOW stopped seeing the Omega",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "geforce-now",
+      "kind" : "ask",
+      "title" : "Open GeForce NOW in a stream and press a paddle, a side button and a G-key. Does the stream get only GDHub's mapping?"
+    },
+    {
+      "controller" : [
+        {
+          "op" : "keysPathStatus"
+        }
+      ],
+      "controls" : [
+
+      ],
+      "detail" : "Skip this by answering Skipped. The question moves on by itself after 5 minutes.",
+      "expect" : {
+        "choices" : [
+          "Done, the controller came back",
+          "Skipped",
+          "The controller did not come back",
+          "The controller came back only after switching it off and on",
+          "The Mac did not wake properly",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "sleep",
+      "kind" : "ask",
+      "seconds" : 300,
+      "title" : "(Optional) Put the Mac to sleep, wake it, and wait for the controller to link again."
+    },
+    {
+      "controller" : [
+        {
+          "op" : "keysPathStatus"
+        }
+      ],
+      "controls" : [
+
+      ],
+      "detail" : "GDHub's driver holds the keys, so this screen shows nothing moving; GDHub reads what the engine says to see whether the keys survived the sleep. Answer when you have done it.",
+      "expect" : {
+        "choices" : [
+          "Each did its GDHub mapping once",
+          "Some did nothing",
+          "A key was typed or a Mac key acted as well",
+          "Skipped",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "after-sleep",
+      "kind" : "ask",
+      "title" : "Press a paddle and a G-key once each"
+    },
+    {
+      "controller" : [
+        {
+          "op" : "keysPathStatus"
+        },
+        {
+          "op" : "keysPath",
+          "path" : "shared"
+        }
+      ],
+      "controls" : [
+
+      ],
+      "detail" : "GDHub has just switched the keys back to shared. This off and on gives them back to macOS and to GDHub's mapping. Press the answer when it is linked again. The question moves on by itself after 2 minutes.",
+      "expect" : {
+        "choices" : [
+          "Done, it came back",
+          "It did not come back",
+          "It came back with a different light",
+          "It came back only after pressing PS",
+          "The Mac showed a message",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "off-on-shared",
+      "kind" : "ask",
+      "seconds" : 120,
+      "title" : "Switch the controller off, wait 5 seconds, then switch it on."
+    },
+    {
+      "controller" : [
+        {
+          "op" : "keysPathStatus"
+        }
+      ],
+      "controls" : [
+
+      ],
+      "detail" : "The keys are back with macOS and GDHub.",
+      "expect" : {
+        "choices" : [
+          "Yes, as before",
+          "Some do, some don't",
+          "Nothing happens",
+          "A key was typed or a Mac key acted instead",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "mapping-back",
+      "kind" : "ask",
+      "title" : "Press a side button, a paddle and a G-key. Does the mapping work as before?"
+    },
+    {
+      "controller" : [
+        {
+          "op" : "keysPathStatus"
+        }
+      ],
+      "controls" : [
+
+      ],
+      "detail" : "Is the controller working on the Mac as it did before the row?",
+      "expect" : {
+        "choices" : [
+          "Back as it was",
+          "Still the other identity",
+          "Nothing appears on the Mac",
+          "The controller turned off",
+          "Something else",
+          "Not sure"
+        ]
+      },
+      "id" : "as-was",
+      "kind" : "ask",
+      "title" : "Is it as it was?"
+    }
+  ],
+  "title" : "Keys only through GDHub",
+  "version" : 1
+}

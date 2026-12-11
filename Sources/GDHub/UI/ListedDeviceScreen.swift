@@ -43,6 +43,8 @@ struct ListedDeviceScreen: View {
                     .layoutPriority(1)
             }
             statusLine
+            // K2d: where the Omega's keys come from (Developer only; no line while the controller is off).
+            if developer, let keys = device.keysStatus { KeysStatusLine(model: keys) }
             // The input monitor, under the drawing and its status strip, as on the Envision's page: for developers (GDHub ▸ Developer),
             // hidden, not greyed, otherwise. Its panel is bounded, so that the page still fits on the screen.
             if developer, let monitor = device.inputMonitor {

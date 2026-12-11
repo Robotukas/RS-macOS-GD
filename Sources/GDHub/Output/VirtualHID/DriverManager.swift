@@ -602,6 +602,13 @@ final class DriverManager: NSObject, ObservableObject, OSSystemExtensionRequestD
 
 extension DriverManager {
     /// The pid launchd reports for the running engine (nil when it is not running).
+    /// K2d: the installed driver's build as a number, for the Omega's keys line (row 4): the main driver's own (the connection's, else the state's); nil when unknown.
+    var installedBuildNumber: Int? {
+        if case .connected(let build) = connection { return Int(build) }
+        if case .active(let b) = state { return Int(b) }
+        return nil
+    }
+
     var runningEnginePid: Int32? { engineStatus.isRunning ? engineStatus.pid : nil }
 
     /// The Driver menu's input-path status line.

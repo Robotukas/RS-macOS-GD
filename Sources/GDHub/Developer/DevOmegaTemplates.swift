@@ -10,7 +10,7 @@ extension DevBuiltins {
 
     /// The rows in picker order: the numbers 1 to 9 (row 8 is the G-keys and Profile, with the sound-device watch; row 9 the touchpad's touch).
     static let omegaRowIDs = ["omega-linked", "omega-every-control", "omega-paddles-profiles", "omega-power", "omega-platform-switch",
-                              "omega-who-sees", "omega-cable", "omega-gkeys", "omega-touchpad", "omega-keymute", "omega-keys-probe"]
+                              "omega-who-sees", "omega-cable", "omega-gkeys", "omega-touchpad", "omega-keymute", "omega-keys-probe", "omega-keys-only"]
 
     /// Each listed controller's built-in rows, by device id, in picker order.
     static let listedRowOrders: [String: [String]] = [omegaID: omegaRowIDs]
@@ -20,7 +20,7 @@ extension DevBuiltins {
 
     static func omegaTemplates() -> [DevTemplate] {
         [omegaLinked(), omegaEveryControl(), omegaPaddlesProfiles(), omegaPower(), omegaPlatformSwitch(), omegaWhoSees(), omegaCable(),
-         omegaGKeys(), omegaTouchpad(), omegaKeyMute(), omegaKeysProbe()]
+         omegaGKeys(), omegaTouchpad(), omegaKeyMute(), omegaKeysProbe(), omegaKeysOnly()]
     }
 
     // MARK: The listening scope
@@ -629,6 +629,92 @@ extension DevBuiltins {
                             + "the Mac, GDHub's mapping and GeForce NOW did; GDHub writes down the driver's own count at each step. Then it disarms the driver "
                             + "and you switch off and on again, which gives the keys, the mapping and the pad back. It needs the driver installed with the receiver-keys "
                             + "path and the controller in the PC position. It is for finding out whether GDHub's driver can hold the receiver's keys.",
+                        match: omegaKeyboardMatch, steps: steps)
+    }
+
+    // MARK: Omega 12 (K2d)
+
+    /// K2d of docs/plans/omega-keys-driver-plan.md: the hands-on test of the keys path the app uses for real (not the measuring row's raw arm). After the owner's yes
+    /// the app switches the Omega's keys to GDHub's driver (`keysPath driver`, the `omegaKeysPath` key the engine polls); the owner switches the controller off
+    /// and on so the driver takes the keys at the link; then every control is checked against GDHub's own mapping only. While the driver holds the keyboard
+    /// channel the app's own listener gets nothing, so every step between the two off/ons is a question, never a listen step, and each reads the engine's
+    /// word on the keys source (`keysPathStatus`). The switch goes back to shared on the second off/on's entry, on Stop, on Back past the switch step and
+    /// when the app closes. Nothing is ever sent to the controller.
+    static let keysOnlyTitle = "Keys only through GDHub"
+
+    static func omegaKeysOnly() -> DevTemplate {
+        func op(_ name: String, path: String? = nil) -> DevControllerOpSpec { DevControllerOpSpec(op: name, path: path) }
+        func with(_ step: DevStep, _ ops: [DevControllerOpSpec]) -> DevStep {
+            var s = step
+            s.controller = ops
+            return s
+        }
+        let status = [op("keysPathStatus")]
+        let offOnAnswers = ["Done, it came back", "It did not come back", "It came back with a different light", "It came back only after pressing PS",
+                            "The Mac showed a message"]
+        let held = "GDHub's driver holds the keys now, so this screen shows nothing moving; GDHub reads what the engine says instead. Answer when you have done it."
+        // The page's keys line, as the mockup words it (docs/mockups/k2-keys-status.html): rows 1, 3, 4, 5, 6 and 7. Row 4's build numbers differ from Mac to Mac.
+        let lineAnswers = [OmegaKeysSituation.driver, .nextConnect, .driverTooOld(installed: nil, needed: nil), .checkingReceiver, .newFirmware, .stalled]
+            .compactMap { $0.texts.page?.replacingOccurrences(of: "?", with: "…") } + ["No keys line"]
+        var steps: [DevStep] = []
+        steps.append(omegaConsent("This row makes GDHub's own driver take the Omega's keys from every other program",
+                                  "While the switch says GDHub's driver and the controller has been switched off and on, only GDHub's driver reads the Omega's keyboard channel. "
+                                      + "Only GDHub's mapping reaches the Mac: no other program gets the paddles, side buttons, G-keys or touchpad (typing, volume, GeForce NOW). "
+                                      + "Nothing is sent to the controller. The row switches back to shared at the end, on Stop, on Back past the switch and when the app closes; "
+                                      + "an off and on of the controller then gives the keys back to macOS."))
+        steps.append(with(omegaAsk("controller-on", "Is the Omega on and linked, with the switch on PC?",
+                                   "GDHub reads what the engine says of the keys first, before switching anything.",
+                                   ["Yes, on and linked", "It is off", "The switch is on PlayStation", "The light is blinking"]), status))
+        steps.append(with(omegaAsk("off-on-driver", "Switch the controller off, wait 5 seconds, then switch it on.",
+                                   "GDHub has just switched the keys to its driver. This off and on lets the driver take them at the link. Press the answer when it is linked again. The question moves on by itself after 2 minutes.",
+                                   offOnAnswers, seconds: 120), [op("keysPath", path: "driver")]))
+        steps.append(with(omegaAsk("keys-line", "What does the Omega's page say on its keys line?",
+                                   "Developer mode shows it under the status line of the Omega's page. Choose the words that match, or the last answer if there is no line.",
+                                   lineAnswers), status))
+        steps.append(with(omegaAsk("buttons", "Press the left and right side buttons, the four paddles and G1 to G5 once each. Does each do its GDHub mapping, exactly once?",
+                                   held,
+                                   ["Yes, each did its mapping once", "Some did nothing", "Some did their mapping twice", "A key was typed or a Mac key acted as well",
+                                    "Nothing happened at all"]), status))
+        steps.append(with(omegaAsk("volume", "Press G2 and G4 once each. Does the volume change as GDHub maps it, one step per press?",
+                                   "Look at the volume in the menu bar or in System Settings ▸ Sound. Two steps per press means the Omega's own key leaked.",
+                                   ["One step per press, as GDHub maps it", "Two steps per press (the key leaked)", "The volume did not change", "It changed, but not the way I pressed",
+                                    "The mute switched", "The headset changed instead"]), status))
+        steps.append(with(omegaAsk("shifters", "Hold a paddle shifter and press a face button, then hold a TrackPad Shifter and press a face button. Does the face button do the shifted mapping?",
+                                   held,
+                                   ["Both gave the shifted mapping", "Only the paddle shifter worked", "Only the TrackPad Shifter worked", "Neither worked",
+                                    "The face button did its normal mapping", "I have no shifter set up"]), status))
+        steps.append(with(omegaAsk("touchpad", "Use the touchpad as you do: rest a finger, slide it, lift it, press it down once.",
+                                   held,
+                                   ["It works as it did before", "The pointer jumps or lags", "Nothing happens", "A click or a scroll stuck", "It moves or clicks more than I did"]), status))
+        steps.append(with(omegaAsk("hold-paddle", "Hold a paddle for 3 seconds and let go. Does anything stay held?",
+                                   held,
+                                   ["Nothing stayed held", "A key stayed held", "A mouse button stayed held", "The paddle's action stayed on"]), status))
+        steps.append(with(omegaAsk("geforce-now", "Open GeForce NOW in a stream and press a paddle, a side button and a G-key. Does the stream get only GDHub's mapping?",
+                                   "Look at what the game or the stream's key display shows. No extra key should arrive.",
+                                   ["GeForce NOW is not installed or not open", "Only GDHub's mapping arrived", "An extra key arrived in the stream", "The stream got a key twice",
+                                    "GeForce NOW stopped seeing the Omega"]), status))
+        steps.append(with(omegaAsk("sleep", "(Optional) Put the Mac to sleep, wake it, and wait for the controller to link again.",
+                                   "Skip this by answering Skipped. The question moves on by itself after 5 minutes.",
+                                   ["Done, the controller came back", "Skipped", "The controller did not come back",
+                                    "The controller came back only after switching it off and on", "The Mac did not wake properly"], seconds: 300), status))
+        steps.append(with(omegaAsk("after-sleep", "Press a paddle and a G-key once each",
+                                   "GDHub's driver holds the keys, so this screen shows nothing moving; GDHub reads what the engine says to see whether the keys survived the sleep. Answer when you have done it.",
+                                   ["Each did its GDHub mapping once", "Some did nothing", "A key was typed or a Mac key acted as well", "Skipped"]), status))
+        // the switch goes back to shared on entry, before the owner switches off: the next link is left to Apple's driver
+        steps.append(with(omegaAsk("off-on-shared", "Switch the controller off, wait 5 seconds, then switch it on.",
+                                   "GDHub has just switched the keys back to shared. This off and on gives them back to macOS and to GDHub's mapping. Press the answer when it is linked again. The question moves on by itself after 2 minutes.",
+                                   offOnAnswers, seconds: 120), status + [op("keysPath", path: "shared")]))
+        steps.append(with(omegaAsk("mapping-back", "Press a side button, a paddle and a G-key. Does the mapping work as before?",
+                                   "The keys are back with macOS and GDHub.",
+                                   ["Yes, as before", "Some do, some don't", "Nothing happens", "A key was typed or a Mac key acted instead"]), status))
+        steps.append(with(omegaAsk("as-was", "Is it as it was?", "Is the controller working on the Mac as it did before the row?", endCheck), status))
+        return omegaRow("omega-keys-only", keysOnlyTitle,
+                        notes: "This row is not listen-only: it switches the Omega's keys to GDHub's own driver (the switch in the Driver menu), which then takes the keyboard "
+                            + "channel from every other program at the next link. It asks first, only reads, and sends nothing to the controller. You switch the "
+                            + "controller off and on so the driver takes the keys, check every control against GDHub's mapping alone, and say what the Omega's page, the "
+                            + "volume, the shifters, the touchpad and GeForce NOW did; GDHub writes down the engine's word on the keys at each step. Then it switches back to "
+                            + "shared and you switch off and on again, which gives the keys back. It needs the installed driver with the receiver-keys path and the controller "
+                            + "in the PC position.",
                         match: omegaKeyboardMatch, steps: steps)
     }
 }
