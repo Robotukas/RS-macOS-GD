@@ -307,18 +307,19 @@ final class OmegaTouchTests: XCTestCase {
 
     func testTheReaderComparesOnlyTheBytesThatMatterBeforeAnythingIsDecoded() throws {
         // Source guard: the callback tests the report id, then compares `touchSignificant` in place and returns; the decode, the allocation of a
-        // sample and the call to the pad come only after a change.
-        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("Sources/GDHub/Engine/Omega/KeyListReader.swift")
-        let text = try String(contentsOf: url, encoding: .utf8)
-        let body = try XCTUnwrap(text.range(of: "private func handleTouch").map { String(text[$0.lowerBound...]) })
+        // sample and the call to the pad come only after a change. (K2c moved the compare into `KeyboardReportDecoding`, which the shared reader and the
+        // driver's feed both call; the reader's callback keeps the first test.)
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let decodingText = try String(contentsOf: root.appendingPathComponent("Sources/GDHub/Engine/Omega/KeyboardReportDecoding.swift"), encoding: .utf8)
+        let body = try XCTUnwrap(decodingText.range(of: "mutating func touchChange").map { String(decodingText[$0.lowerBound...]) })
         let lines = body.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
         let compare = try XCTUnwrap(lines.firstIndex { $0.hasPrefix("for i in touchSignificant where report[i] != touchLast[i]") })
         let decode = try XCTUnwrap(lines.firstIndex { $0.contains("layout.sample(") })
-        let unchanged = try XCTUnwrap(lines.firstIndex { $0.hasPrefix("guard changed else { return }") })
+        let unchanged = try XCTUnwrap(lines.firstIndex { $0.hasPrefix("guard changed else { return nil }") })
         XCTAssertLessThan(compare, unchanged); XCTAssertLessThan(unchanged, decode, "an unchanged report returns before the decode")
-        let handle = try XCTUnwrap(text.range(of: "private func handle(reportID"))
-        let first = text[handle.lowerBound...].split(separator: "\n").prefix(3).joined(separator: "\n")
-        XCTAssertTrue(first.contains("if reportID == touchReportID { handleTouch"), "the report id is the first test in the callback")
+        let text = try String(contentsOf: root.appendingPathComponent("Sources/GDHub/Engine/Omega/KeyListReader.swift"), encoding: .utf8)
+        let handle = try XCTUnwrap(text.range(of: "func handle(reportID"))
+        let first = text[handle.lowerBound...].split(separator: "\n").prefix(4).joined(separator: "\n")
+        XCTAssertTrue(first.contains("if reportID == decoding!.touchReportID { handleTouch"), "the report id is the first test in the callback")
     }
 }

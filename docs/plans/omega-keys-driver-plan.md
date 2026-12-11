@@ -277,6 +277,8 @@ What K1 changed for K2: the claim works (Q1, Q4, Q5, Q7), but while it held inte
 
 **K2a + K2b built together (2026-12-11, not installed).** Protocol 2 changes both sides of the driver, so one implementer did both and they are one commit; `swift test` 3,964 tests green, `scripts/build-xcode.sh --check` passed plain and with `--keys-decline`. The protocol header moved to `Core/GDHubKeysProtocol.h` (the core needs its numbers). The measuring row arms with a 10 s lease and does not renew it until K2d. Open until K2e: whether DriverKit accepts a repeated `AsyncCompletion` on one completion (nothing in the driver called it before).
 
+**K2c built (2026-12-11, app side, not installed).** The engine reads the keys from the driver when the defaults key `omegaKeysPath` is `driver` (shared by default, so nothing changes until the switch). It arms interface 1 only, renews the 10 s lease every 2 s, remembers the receiver's firmware (`devices/omega/state/receiver-firmware.json`) from a shared read under the pinned descriptor and arms only with it, replays the snapshot on a gap, and lets go of every key before sleep. Switching back to shared disarms at once but keeps the feed until the driver lets go at the next off/on, so the keys never go dead in between. `swift test` 4,036 green; nothing yet against the real driver.
+
 **A correction to K1's Q6:** the app's table of error names was wrong (it called 0x2D8 "aborted" and 0x2ED "not ready"). K1's switch-off reads ended with 0xE00002ED (*not responding*) and 0xE00002EB (*aborted*), one each per interface. Both are in the core's "cut" list, so the D4 rule is unchanged.
 
 **Size:** about 4 days: K2a 0.5–0.75, K2b 1, K2c 1–1.25, K2d 0.75, K2e 0.5; plus your 25 minutes.

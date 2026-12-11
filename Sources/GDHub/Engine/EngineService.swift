@@ -404,6 +404,7 @@ final class EngineService: @unchecked Sendable {
         omega?.pad.onStatusChange = { [weak self] in self?.refreshDeviceStatus() }
         omega?.pad.onExclusiveChange = { [weak self] on in self?.omegaKeysExclusiveChanged(on) }
         omega?.reader.onWantedChanged = { [weak self] _ in self?.refreshDeviceStatus() }       // O7o: the app's Input monitor follows it
+        omega?.onKeysSourceChange = { [weak self] in self?.refreshDeviceStatus() }             // K2c: where the keys come from
         // The key silence follows the readers (armed while both are open and receiving) and the G-keys held (never a change mid-press).
         if let keyMute = omegaKeyMute {
             omega?.pad.onArmedChange = { [keyMute] armed in keyMute.setArmed(armed) }
@@ -541,6 +542,7 @@ final class EngineService: @unchecked Sendable {
 
         let p = PowerObserver(vhidQueue: vhidQueue,
                               willSleep: { [weak self] in
+                                  self?.omega?.keysWillSleep()           // K2c: every key the driver's feed told the pad is let go first
                                   self?.router.reset(); self?.poster.releaseAll(.sleep, wait: true)       // K: key-ups before the Mac sleeps
                                   self?.driverSink.drainPending()      // D8: the poster handed them over with async; this is vhidQueue, so they go now
                                   self?.core.macWillSleep()            // the neutral, then a PlayStation pad's keep-alive stops
@@ -549,6 +551,7 @@ final class EngineService: @unchecked Sendable {
                                   self?.core.macDidWake()               // a PlayStation pad's keep-alive starts again
                                   self?.presence.didWake(); self?.tapSupervisor.didWake()
                                   self?.omega?.pad.didWake()               // every controller's presence starts asleep until real reports arrive
+                                  self?.omega?.keysDidWake()               // K2c: 3 s on, the driver's flow is checked (D3)
                                   self?.controllerHost?.macDidWake()
                               },
                               wakeOffFrame: { [weak self] in self?.volumeKeys.didWake(); self?.omegaKeyMute?.didWake() },
@@ -629,7 +632,8 @@ final class EngineService: @unchecked Sendable {
             list.append(EngineDeviceStatus(id: omega.pad.id, status: omega.pad.presence.status.rawValue,
                                            driving: arbiter.drives(omega.pad.id), layoutKnown: omega.pad.layoutKnown,
                                            profile: omegaProfiles?.activeProfile, frontApp: frontAppReadout.get(),
-                                           keysExclusive: omega.pad.keysExclusive, padWanted: omega.reader.wantsInterface))
+                                           keysExclusive: omega.pad.keysExclusive, padWanted: omega.reader.wantsInterface,
+                                           keysSource: omega.keysSource))
         }
         let changed = deviceStatus.update { current -> Bool in
             guard current != list else { return false }
@@ -655,7 +659,8 @@ final class EngineService: @unchecked Sendable {
             let shadowText = self.tapSupervisor.shadowText.map { " | " + $0 } ?? ""
             if let o = self.omega {
                 let c = o.reader.counters
-                Self.log.notice("omega: \(o.pad.presence.status.rawValue, privacy: .public) driving=\(o.pad.isDriving ? "yes" : "no", privacy: .public) packets=\(c.packets) refused=\(c.refused) keys=\(o.pad.keyChanges) keys-dropped=\(o.pad.droppedKeyChanges)")
+                let keysText = "keys-source=" + o.keysSource.kind.rawValue + (o.collectKeysMeterText().map { " " + $0 } ?? "")      // K2c: the push delay of the window
+                Self.log.notice("omega: \(o.pad.presence.status.rawValue, privacy: .public) driving=\(o.pad.isDriving ? "yes" : "no", privacy: .public) packets=\(c.packets) refused=\(c.refused) keys=\(o.pad.keyChanges) keys-dropped=\(o.pad.droppedKeyChanges) \(keysText, privacy: .public)")
             }
             let dextText = (self.dext.status2()?.meterLogText.map { " | " + $0 } ?? "") + shadowText
             self.meterQueue.async {

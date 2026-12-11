@@ -61,6 +61,9 @@ struct DeviceFiles: Equatable, Sendable {
     /// page 7 (`LearnedKeysStore`). Only a controller whose description lists learnable controls ever has one; the Envision's name exists only so
     /// that no other controller's keys could ever be put in one of the Envision's files.
     var learnedKeys: String { isEnvision ? "envision-pro-learned-keys.json" : folder + "learned-keys.json" }
+    /// What the engine remembers of the receiver's firmware and its keyboard interface's report descriptor (K2c, docs/plans/omega-keys-driver-plan.md): the
+    /// `bcdDevice` and the descriptor bytes the shared reader saw under the pinned descriptor, which the driver mode decodes with and arms against.
+    var receiverFirmware: String { isEnvision ? "state/receiver-firmware.json" : folder + "state/receiver-firmware.json" }
     /// The previous learned-keys file, kept each time it is replaced.
     static let learnedKeysBackupsName = "learned-keys-backups"
     var learnedKeysBackups: String { folder + Self.learnedKeysBackupsName }
@@ -86,7 +89,7 @@ struct DeviceFiles: Equatable, Sendable {
     /// Every path this controller owns, shared ones included, relative to the data folder.
     var allPaths: [String] {
         [layout, layoutBeforeEdit, layoutBackups, mapping, mappingBackups, profiles, profileBackups, profilesState, profilesTestSet,
-         holdSetting, holdSetUps, inflight, learnedKeys, learnedKeysBackups]
+         holdSetting, holdSetUps, inflight, learnedKeys, learnedKeysBackups, receiverFirmware]
     }
 
     /// The paths that belong to this controller alone.
@@ -105,6 +108,7 @@ struct DeviceFiles: Equatable, Sendable {
     var mappingURL: URL { url(mapping) }
     var learnedKeysURL: URL { url(learnedKeys) }
     var learnedKeysBackupsURL: URL { url(learnedKeysBackups) }
+    var receiverFirmwareURL: URL { url(receiverFirmware) }
     var profilesURL: URL { url(profiles) }
     var profilesStateURL: URL { url(profilesState) }
     var profilesTestSetURL: URL { url(profilesTestSet) }

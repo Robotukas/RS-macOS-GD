@@ -97,7 +97,7 @@ final class KeysProbeClient: KeysProbeControlling, @unchecked Sendable {
 
     // MARK: IOKit
 
-    private static func matching() -> CFDictionary {
+    static func matching() -> CFDictionary {
         let dict = IOServiceMatching("IOUserService") as NSMutableDictionary
         dict[kIOPropertyMatchKey] = [
             "IOUserServerName": KeysProbeProtocol.keysServerName,
@@ -126,6 +126,11 @@ final class KeysProbeClient: KeysProbeControlling, @unchecked Sendable {
         }
         guard helloOut[0] == KeysProbeProtocol.version else { return .failure(kIOReturnUnsupported, "the keys driver speaks protocol \(helloOut[0]), this build \(KeysProbeProtocol.version)") }
 
+        return invoke(conn, selector, scalarsIn, scalarOutCount, structOutCapacity)
+    }
+
+    /// One call on an open, greeted connection: the scalars in, the scalars and the structure out (`ReceiverKeysClient`'s lasting connection makes the same call).
+    static func invoke(_ conn: io_connect_t, _ selector: UInt32, _ scalarsIn: [UInt64], _ scalarOutCount: Int, _ structOutCapacity: Int) -> KeysProbeReply {
         var sIn = scalarsIn
         let sOut = UnsafeMutablePointer<UInt64>.allocate(capacity: max(scalarOutCount, 1))
         let nOut = UnsafeMutablePointer<UInt32>.allocate(capacity: 1)

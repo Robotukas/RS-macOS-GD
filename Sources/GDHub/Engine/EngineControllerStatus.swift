@@ -156,6 +156,9 @@ struct EngineDeviceStatus: Codable, Equatable, Sendable {
     /// monitor then does not open that interface itself (it reads the engine's input mirror), so nothing of the app's is ever in the engine's way. nil: an
     /// older engine, or it does not read this controller.
     var padWanted: Bool?
+    /// Where this controller's keys come from (docs/plans/omega-keys-driver-plan.md, K2c): the keys driver, or macOS's own HID driver beside the engine's reader,
+    /// and why not the driver when that is what the switch asks for. nil: an older engine, or a controller whose keys have no driver path.
+    var keysSource: EngineKeysSource?
 }
 
 /// What the engine publishes about the controller's connection: `state/engine-controller-status.json`, next to the tap

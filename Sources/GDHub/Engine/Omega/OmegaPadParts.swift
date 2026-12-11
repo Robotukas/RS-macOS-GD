@@ -13,6 +13,21 @@ final class OmegaPadParts: @unchecked Sendable {
     let pad: OmegaPad
     let reader: XInputInterfaceReader
     let keys: KeyListReader
+    /// K2c (docs/plans/omega-keys-driver-plan.md): the keys driver's side of the same interface (off by default: `omegaKeysPath` is `shared`), the one place
+    /// that decides which source feeds the pad, the client that holds the lasting connection and arms, and the firmware the shared reader last recorded.
+    let driverFeed: DriverKeyboardFeed
+    let keySource: KeyboardSourceMux
+    let receiverKeys: ReceiverKeysClient
+    let firmwareStore: ReceiverFirmwareStore
+    /// The firmware memory (validated against the description's pin), or nil while none was recorded.
+    private(set) var firmware: ReceiverFirmwareMemory?
+    /// The shared reader's verdict on the descriptor it last saw: false = not the described one, nil = it has not seen one.
+    private(set) var sharedLayoutKnown: Bool?
+    private let keysPath: () -> OmegaKeysPath
+    private let keysPin: KeyboardReportDecoding.Pin
+    private var publishedKeysSource: EngineKeysSource?
+    /// Called on the queue when `keysSource` may have changed (the engine refreshes its status).
+    var onKeysSourceChange: (() -> Void)?
     let leases: EngineInterfaceLeases
     /// The app's view of this controller's input (docs/plans/omega-plan.md V3-Q5): the pad's hook is set only while a client is subscribed.
     let mirror: InputMirror
@@ -51,7 +66,9 @@ final class OmegaPadParts: @unchecked Sendable {
 
     /// `description` must have passed `plan`.
     init(description: DeviceDescription, queue: DispatchQueue, arbiter: PadArbiter, scheduler: SinkScheduler,
-         backend: XInputUSBBackend, mapping: ControlMapping, learned: LearnedKeyPlan = .none, gKeySources: [GKeySource]? = nil) {
+         backend: XInputUSBBackend, mapping: ControlMapping, learned: LearnedKeyPlan = .none, gKeySources: [GKeySource]? = nil,
+         firmwareStore: ReceiverFirmwareStore? = nil, keysPath: @escaping () -> OmegaKeysPath = { OmegaKeysPath.current() },
+         keysScheduler: SinkScheduler? = nil, keysConnector: @escaping ReceiverKeysConnector = ReceiverKeysClient.ioKitConnector) {
         let read = description.engineRead!
         let identity = description.identities.first { $0.role == read.role }!
         let sources = gKeySources ?? GKeySources.derive(from: description)          // O7n: the keys learned for the G-keys are already in them
@@ -73,13 +90,45 @@ final class OmegaPadParts: @unchecked Sendable {
             keyListReportID: read.keyList.reportID, descriptorSHA256: read.keyList.descriptorSHA256, sources: sources,
             touch: read.keyList.touch))
         self.keys = keys
-        keys.onKeys = { [unowned pad] reportID, bits, usages in pad.keys(reportID: reportID, bits: bits, usages: usages) }
-        keys.onTouch = { [unowned pad] sample in pad.touch(sample) }
+        // Both sources reach the pad through the mux (K2c): one place decides which feeds it, and the pad hears every open and close once.
+        let mux = KeyboardSourceMux(.init(
+            keys: { [unowned pad] reportID, bits, usages in pad.keys(reportID: reportID, bits: bits, usages: usages) },
+            touch: { [unowned pad] sample in pad.touch(sample) },
+            open: { [unowned pad] open, exclusive in pad.keyboardOpenChanged(open, exclusive: exclusive) },       // O7m: how it was opened is chosen at every open
+            layoutKnown: { [unowned pad] known in pad.keyboardLayoutKnown(known) }))
+        keySource = mux
+        keys.onKeys = { [unowned mux] reportID, bits, usages in mux.keys(from: .shared, reportID: reportID, bits: bits, usages: usages) }
+        keys.onTouch = { [unowned mux] sample in mux.touch(from: .shared, sample) }
         pad.setTouch(layout: read.keyList.touch, buttons: description.touchControls.compactMap { description.touchButtons[$0] })
-        keys.onOpenChanged = { [unowned pad, unowned keys] open in
-            pad.keyboardLayoutKnown(keys.layoutKnown)
-            pad.keyboardOpenChanged(open, exclusive: keys.isExclusive)          // O7m: how it was opened is chosen at every open
+        keys.onOpenChanged = { [unowned mux, unowned keys] open in
+            mux.layoutKnown(from: .shared, keys.layoutKnown)
+            if open { mux.opened(.shared, exclusive: keys.isExclusive) } else { mux.closed(.shared) }
         }
+        // The driver's side (off until `omegaKeysPath` says driver): the firmware memory, the feed over the memory's descriptor, the client.
+        let store = firmwareStore ?? ReceiverFirmwareStore(files: DeviceFiles.device(description.id))
+        self.firmwareStore = store
+        self.keysPath = keysPath
+        let pin = KeyboardReportDecoding.Pin(descriptorSHA256: read.keyList.descriptorSHA256, keyListReportID: read.keyList.reportID, touch: read.keyList.touch)
+        let feed = DriverKeyboardFeed(pin: pin, sources: sources)
+        driverFeed = feed
+        let masks = ReceiverKeysClient.touchMask(read.keyList.touch).map { [$0] } ?? []
+        let client = ReceiverKeysClient(queue: queue, scheduler: keysScheduler ?? DispatchSinkScheduler(queue: queue), masks: masks, connector: keysConnector,
+                                        log: { Self.log.notice("omega: \($0, privacy: .public)") })
+        receiverKeys = client
+        let remembered = store.load()
+        let descriptor = remembered?.validatedDescriptor(pin: pin.descriptorSHA256)
+        firmware = descriptor == nil ? nil : remembered
+        feed.setDescriptor(descriptor)
+        feed.onKeys = { [unowned mux] reportID, bits, usages in mux.keys(from: .driver, reportID: reportID, bits: bits, usages: usages) }
+        feed.onTouch = { [unowned mux] sample in mux.touch(from: .driver, sample) }
+        feed.onOpenChanged = { [unowned mux] open in
+            if open { mux.opened(.driver, exclusive: true) } else { mux.closed(.driver) }
+        }
+        client.wanted = keysPath
+        client.onPush = { [unowned feed] push in feed.receive(push) }
+        client.onSnapshot = { [unowned feed] snapshot in feed.receive(snapshot: snapshot) }
+        client.onHeld = { [unowned feed] held in feed.setHeld(held) }
+        self.keysPin = pin
         leases = EngineInterfaceLeases(queue: queue, targets: [description.id: EngineInterfaceLeases.Target(reader: reader)])
         // The mirror reads the pad's frame through the factory bindings (the decoder's canonical frame); it costs the pad's hot path a nil check
         // until a client subscribes, and only then is its sink set.
@@ -96,6 +145,11 @@ final class OmegaPadParts: @unchecked Sendable {
         pad.setLearned(buttonsByUsage: learned.buttonsByUsage)
         self.learned = learned
         mirrors = EngineInputMirrors(queue: queue, targets: [description.id: mirror])
+        // The driver's callbacks that name this object, once it is whole.
+        client.firmware = { [unowned self] in self.firmware }
+        client.onFactsChanged = { [unowned self] in self.publishKeysSource() }
+        client.onTicked = { [unowned self] in self.publishKeysSource() }
+        keys.onDescriptorSeen = { [unowned self] seen in self.sharedDescriptorSeen(seen, pin: self.keysPin) }
     }
 
     /// The mirror's map for a plan: the factory mapping told which controls are buttons of their own now (a learned key's control, as a G-key).
@@ -134,6 +188,7 @@ final class OmegaPadParts: @unchecked Sendable {
         Self.log.notice("\(self.description.displayName, privacy: .public): reading its game pad (Xbox-protocol interface, IN endpoint only) and its keyboard interface (its own keys; exclusive first, shared if macOS refuses)")
         reader.start()
         keys.start()
+        receiverKeys.start()                                  // reads the switch every 2 s; connects and arms only when it says `driver`
     }
 
     /// On the queue. Closes both readers (the interface is destroyed once).
@@ -141,6 +196,58 @@ final class OmegaPadParts: @unchecked Sendable {
         dispatchPrecondition(condition: .onQueue(queue))
         reader.stop()
         keys.stop()
+        receiverKeys.stop()
+        driverFeed.close()
         pad.shutdown()
+    }
+
+    // MARK: The keys driver (K2c)
+
+    /// Where the Omega's keys come from now, for the status file.
+    var keysSource: EngineKeysSource {
+        EngineKeysSource.decide(wants: keysPath(), hasMemory: firmware != nil, sharedLayoutKnown: sharedLayoutKnown, driver: receiverKeys.facts)
+    }
+
+    private func publishKeysSource() {
+        let now = keysSource
+        guard now != publishedKeysSource else { return }
+        if let was = publishedKeysSource?.kind, was != now.kind {
+            Self.log.notice("omega: keys source \(was.rawValue, privacy: .public) -> \(now.kind.rawValue, privacy: .public)\(now.reason.map { " (" + $0 + ")" } ?? "", privacy: .public)")
+        }
+        publishedKeysSource = now
+        onKeysSourceChange?()
+    }
+
+    /// On the queue: the shared reader read the interface's descriptor. Under the pinned one it is the firmware the driver is later armed against: written
+    /// down (atomically, when it changed) together with the receiver's `bcdDevice`, and the feed decodes with it from now on.
+    func sharedDescriptorSeen(_ seen: KeyListReader.DescriptorObservation, pin: KeyboardReportDecoding.Pin) {
+        sharedLayoutKnown = seen.pinned
+        if seen.pinned, let d = seen.descriptor {
+            if let memory = ReceiverFirmwareMemory(bcdDevice: seen.bcdDevice, descriptor: d), let valid = memory.validatedDescriptor(pin: pin.descriptorSHA256) {
+                if firmwareStore.record(memory) {
+                    Self.log.notice("omega: receiver firmware remembered: bcdDevice 0x\(String(memory.bcdDevice, radix: 16), privacy: .public), keyboard descriptor \(memory.descriptorLength) bytes")
+                }
+                firmware = memory
+                driverFeed.setDescriptor(valid)
+            } else {
+                Self.log.error("omega: receiver firmware not remembered: the registry gave no bcdDevice")
+            }
+        }
+        publishKeysSource()
+    }
+
+    /// On the queue, before the Mac sleeps: every key the driver feed told the pad is let go (the pad's own wake clears the rest), and no wake check is
+    /// left running.
+    func keysWillSleep() {
+        driverFeed.letGoAll()
+        receiverKeys.willSleep()
+    }
+
+    /// On the queue, after a wake: 3 s later the flow is checked (a kick if the packet count has not moved, then the status).
+    func keysDidWake() { receiverKeys.didWake() }
+
+    /// The push delay window as one log fragment (nil: no push since the last call); on the queue.
+    func collectKeysMeterText() -> String? {
+        driverFeed.collectDelays()?.logText
     }
 }
