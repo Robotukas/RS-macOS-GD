@@ -7,7 +7,7 @@
     ],
     "vendorId" : "0x1b1c"
   },
-  "notes" : "This row is not listen-only: it arms the receiver-keys part of GDHub's own driver, which then takes the receiver's keyboard and game-pad channels from every other program, and from GDHub's own mapping and pad output, while it is armed. It asks first, only reads, and sends nothing to the controller. You switch the controller off and on so the claim happens at the link, press every control once, and say what TextEdit, the volume, SteelSeries and GeForce NOW did; GDHub writes down the driver's own count at each step. Then it disarms the driver and you switch off and on again, which gives the keys, the mapping and the pad back. It needs the driver installed with the receiver-keys path and the controller in the PC position. It is for finding out whether GDHub's driver can hold the receiver's keys.",
+  "notes" : "This row is not listen-only: it arms the receiver-keys part of GDHub's own driver, which then takes the receiver's keyboard and game-pad channels from every other program, and from GDHub's own mapping and pad output, while it is armed. It asks first, only reads, and sends nothing to the controller. You switch the controller off and on so the claim happens at the link, press every control once, and say what the Mac, GDHub's mapping and GeForce NOW did; GDHub writes down the driver's own count at each step. Then it disarms the driver and you switch off and on again, which gives the keys, the mapping and the pad back. It needs the driver installed with the receiver-keys path and the controller in the PC position. It is for finding out whether GDHub's driver can hold the receiver's keys.",
   "schema" : 1,
   "steps" : [
     {
@@ -15,7 +15,7 @@
       "controls" : [
 
       ],
-      "detail" : "While the driver is armed and the controller is switched off and on, only the driver reads the receiver's keyboard and game-pad channels. No other program gets the Omega's keys (typing, volume, SteelSeries, GeForce NOW), and GDHub's own mapping and pad output stop too: the engine loses interface 1's keys and interface 5's pad until the row disarms the driver and you switch the controller off and on. They then come back. The driver only reads and sends nothing to the controller. The row disarms it at the end, on Stop and when the app closes. Stop ends the row with nothing lost.",
+      "detail" : "While the driver is armed and the controller is switched off and on, only the driver reads the receiver's keyboard and game-pad channels. No other program gets the Omega's keys (typing, volume, GeForce NOW), and GDHub's own mapping and pad output stop too: the engine loses interface 1's keys and interface 5's pad until the row disarms the driver and you switch the controller off and on. They then come back. The driver only reads and sends nothing to the controller. The row disarms it at the end, on Stop and when the app closes. Stop ends the row with nothing lost.",
       "id" : "consent",
       "kind" : "ask",
       "title" : "This row arms GDHub's own driver to take the receiver's keys from every other program, and from GDHub itself"
@@ -90,24 +90,18 @@
       "controls" : [
 
       ],
-      "detail" : "GDHub reads the driver: did it claim the receiver at the link, and are reports coming?",
-      "id" : "lying-still",
-      "kind" : "listen",
-      "seconds" : 6,
-      "title" : "Leave the controller lying still on the desk"
-    },
-    {
-      "controls" : [
-
-      ],
-      "detail" : "",
+      "detail" : "The driver holds the receiver now, so this screen shows nothing moving; GDHub reads the driver's count instead. Answer when you have done it.",
+      "expect" : {
+        "choices" : [
+          "Done, nothing happened on the Mac",
+          "Done, something happened on the Mac or in GDHub",
+          "I could not do it",
+          "Something else",
+          "Not sure"
+        ]
+      },
       "id" : "side-buttons",
-      "kind" : "listen",
-      "seconds" : 8,
-      "shows" : [
-        "sax_left",
-        "sax_right"
-      ],
+      "kind" : "ask",
       "title" : "Press the left side button, then the right side button, once each"
     },
     {
@@ -119,16 +113,18 @@
       "controls" : [
 
       ],
-      "detail" : "The paddles are named as seen from the back.",
+      "detail" : "The driver holds the receiver now, so this screen shows nothing moving; GDHub reads the driver's count instead. Answer when you have done it.",
+      "expect" : {
+        "choices" : [
+          "Done, nothing happened on the Mac",
+          "Done, something happened on the Mac or in GDHub",
+          "I could not do it",
+          "Something else",
+          "Not sure"
+        ]
+      },
       "id" : "paddles",
-      "kind" : "listen",
-      "seconds" : 12,
-      "shows" : [
-        "paddle_outer_left",
-        "paddle_inner_left",
-        "paddle_inner_right",
-        "paddle_outer_right"
-      ],
+      "kind" : "ask",
       "title" : "Press each of the four paddles once, from the outer left to the outer right"
     },
     {
@@ -140,17 +136,18 @@
       "controls" : [
 
       ],
-      "detail" : "",
+      "detail" : "The driver holds the receiver now, so this screen shows nothing moving; GDHub reads the driver's count instead. Answer when you have done it.",
+      "expect" : {
+        "choices" : [
+          "Done, nothing happened on the Mac",
+          "Done, something happened on the Mac or in GDHub",
+          "I could not do it",
+          "Something else",
+          "Not sure"
+        ]
+      },
       "id" : "g-keys",
-      "kind" : "listen",
-      "seconds" : 12,
-      "shows" : [
-        "g1",
-        "g2",
-        "g3",
-        "g4",
-        "g5"
-      ],
+      "kind" : "ask",
       "title" : "Press G1, G2, G3, G4 and G5 once each"
     },
     {
@@ -162,14 +159,18 @@
       "controls" : [
 
       ],
-      "detail" : "",
+      "detail" : "The driver holds the receiver now, so this screen shows nothing moving; GDHub reads the driver's count instead. Answer when you have done it.",
+      "expect" : {
+        "choices" : [
+          "Done, nothing happened on the Mac",
+          "Done, something happened on the Mac or in GDHub",
+          "I could not do it",
+          "Something else",
+          "Not sure"
+        ]
+      },
       "id" : "touchpad",
-      "kind" : "listen",
-      "seconds" : 8,
-      "shows" : [
-        "touchpad_left",
-        "touchpad_right"
-      ],
+      "kind" : "ask",
       "title" : "Rest a finger on the touchpad, slide it a little, lift it, then press the pad down once"
     },
     {
@@ -181,13 +182,18 @@
       "controls" : [
 
       ],
-      "detail" : "",
+      "detail" : "The driver holds the receiver now, so this screen shows nothing moving; GDHub reads the driver's count instead. Answer when you have done it.",
+      "expect" : {
+        "choices" : [
+          "Done, nothing happened on the Mac",
+          "Done, something happened on the Mac or in GDHub",
+          "I could not do it",
+          "Something else",
+          "Not sure"
+        ]
+      },
       "id" : "stick",
-      "kind" : "listen",
-      "seconds" : 8,
-      "shows" : [
-        "left_stick"
-      ],
+      "kind" : "ask",
       "title" : "Move the left stick slowly round in a full circle, twice"
     },
     {
@@ -199,13 +205,18 @@
       "controls" : [
 
       ],
-      "detail" : "",
+      "detail" : "The driver holds the receiver now, so this screen shows nothing moving; GDHub reads the driver's count instead. Answer when you have done it.",
+      "expect" : {
+        "choices" : [
+          "Done, nothing happened on the Mac",
+          "Done, something happened on the Mac or in GDHub",
+          "I could not do it",
+          "Something else",
+          "Not sure"
+        ]
+      },
       "id" : "press-a",
-      "kind" : "listen",
-      "seconds" : 5,
-      "shows" : [
-        "a"
-      ],
+      "kind" : "ask",
       "title" : "Press A once, then let go"
     },
     {
@@ -217,21 +228,20 @@
       "controls" : [
 
       ],
-      "detail" : "Choose what appeared. Choose Nothing if TextEdit stayed empty.",
+      "detail" : "While the driver holds the receiver, nothing should reach GDHub's mapping or any program.",
       "expect" : {
         "choices" : [
-          "Nothing was typed",
-          "Digits or letters were typed",
-          "A function key did something (brightness, Mission Control, Launchpad)",
+          "Nothing happened",
+          "GDHub's mapping did something",
+          "A key was typed or a Mac key acted",
           "The Mac's volume or mute changed",
-          "A media key did something",
           "Something else",
           "Not sure"
         ]
       },
-      "id" : "textedit",
+      "id" : "mapping-held",
       "kind" : "ask",
-      "title" : "Open TextEdit and click in an empty document. Press a side button, a paddle and a G-key. What did TextEdit get?"
+      "title" : "Press a side button, a paddle and a G-key. Did anything happen, in GDHub or on the Mac?"
     },
     {
       "controls" : [
@@ -252,26 +262,6 @@
       "id" : "volume",
       "kind" : "ask",
       "title" : "Press G2 and G4 once each. Did the Mac's volume change?"
-    },
-    {
-      "controls" : [
-
-      ],
-      "detail" : "Look in its device list.",
-      "expect" : {
-        "choices" : [
-          "SteelSeries is not installed or not open",
-          "The Omega's keyboard is gone from its list",
-          "The Omega's keyboard is still listed",
-          "It lists the Omega but not its keyboard",
-          "SteelSeries stopped working",
-          "Something else",
-          "Not sure"
-        ]
-      },
-      "id" : "steelseries",
-      "kind" : "ask",
-      "title" : "Open SteelSeries GG or SteelSeries Engine. Does it still list the Omega's keyboard?"
     },
     {
       "controls" : [
@@ -323,14 +313,18 @@
       "controls" : [
 
       ],
-      "detail" : "GDHub reads the driver: did the claim and the reads survive the sleep, or did the link start again?",
+      "detail" : "The driver holds the receiver, so this screen shows nothing moving; GDHub reads the driver's count to see whether the claim and the reads survived the sleep. Answer when you have done it.",
+      "expect" : {
+        "choices" : [
+          "Done, nothing happened on the Mac",
+          "Done, something happened on the Mac or in GDHub",
+          "I skipped the sleep step",
+          "Something else",
+          "Not sure"
+        ]
+      },
       "id" : "after-sleep",
-      "kind" : "listen",
-      "seconds" : 8,
-      "shows" : [
-        "paddle_outer_left",
-        "g1"
-      ],
+      "kind" : "ask",
       "title" : "Press a paddle and a G-key once each"
     },
     {
@@ -345,17 +339,7 @@
       "controls" : [
 
       ],
-      "detail" : "The driver keeps what it holds until the controller is switched off and on; the next link is left to Apple's driver, and GDHub's own mapping and pad output come back with it.",
-      "id" : "disarm",
-      "kind" : "listen",
-      "seconds" : 4,
-      "title" : "GDHub disarms its driver now. Leave the controller alone for a moment"
-    },
-    {
-      "controls" : [
-
-      ],
-      "detail" : "Press the answer when it is linked again. The question moves on by itself after 2 minutes.",
+      "detail" : "GDHub has just disarmed the driver. This off and on gives the receiver back to Apple's driver and to GDHub. Press the answer when it is linked again. The question moves on by itself after 2 minutes.",
       "expect" : {
         "choices" : [
           "Done, it came back",
@@ -400,20 +384,20 @@
       "controls" : [
 
       ],
-      "detail" : "Click in TextEdit first if it lost the focus.",
+      "detail" : "The receiver is back with Apple's driver and GDHub.",
       "expect" : {
         "choices" : [
-          "Yes, G1's key was typed again",
-          "Nothing was typed",
-          "Something else was typed",
-          "The Mac's volume or mute changed",
+          "Yes, as before",
+          "Some do, some don't",
+          "Nothing happens",
+          "A key was typed or a Mac key acted instead",
           "Something else",
           "Not sure"
         ]
       },
-      "id" : "typed-again",
+      "id" : "mapping-back",
       "kind" : "ask",
-      "title" : "Did TextEdit get G1's key again?"
+      "title" : "Press a side button, a paddle and a G-key again. Do they do their GDHub mapping again?"
     },
     {
       "controller" : [
@@ -441,5 +425,5 @@
     }
   ],
   "title" : "Driver probe: who gets the receiver's keys",
-  "version" : 1
+  "version" : 2
 }

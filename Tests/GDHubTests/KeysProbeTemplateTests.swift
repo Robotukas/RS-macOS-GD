@@ -30,16 +30,36 @@ final class KeysProbeTemplateTests: XCTestCase {
         XCTAssertTrue(row.steps.allSatisfy { $0.kind == "ask" || $0.kind == "listen" })
         XCTAssertTrue(row.steps.allSatisfy { $0.controls.isEmpty })
         XCTAssertEqual(Set(row.steps.map(\.id)).count, row.steps.count)
-        let order = ["controller-on", "arm", "off-on", "lying-still", "side-buttons", "paddles", "g-keys", "touchpad", "stick", "press-a", "textedit", "volume",
-                     "steelseries", "geforce-now", "sleep", "after-sleep", "disarm", "off-on-apple", "apple-back", "typed-again", "as-was"]
+        let order = ["controller-on", "arm", "off-on", "side-buttons", "paddles", "g-keys", "touchpad", "stick", "press-a", "mapping-held", "volume",
+                     "geforce-now", "sleep", "after-sleep", "off-on-apple", "apple-back", "mapping-back", "as-was"]
+        for gone in ["lying-still", "disarm", "steelseries", "textedit", "typed-again"] { XCTAssertFalse(row.steps.contains { $0.id == gone }, gone) }
+        XCTAssertFalse(row.steps.contains { $0.title.contains("TextEdit") || $0.title.contains("SteelSeries") || $0.detail.contains("TextEdit") || $0.detail.contains("SteelSeries") })
+        XCTAssertFalse(row.notes.contains("TextEdit") || row.notes.contains("SteelSeries"))
         let ids = row.steps.map(\.id)
         var last = -1
         for id in order { let i = ids.firstIndex(of: id); XCTAssertNotNil(i, id); XCTAssertGreaterThan(i ?? -1, last, id); last = i ?? last }
         XCTAssertLessThan(index("arm"), index("off-on"), "armed before the controller is switched off and on, so the claim happens at the link")
         XCTAssertLessThan(index("arm"), index("side-buttons"))
-        XCTAssertLessThan(index("disarm"), index("off-on-apple"))
         XCTAssertLessThan(index("off-on-apple"), index("apple-back"))
         XCTAssertEqual(row.steps.last?.id, "as-was", "disarm, off and on, then done")
+    }
+
+    /// The regression K1d fixes: while the armed driver holds the receiver the app's own listener gets no reports, so a listen step there never starts.
+    func testNoListenStepBetweenTheFirstAndTheSecondOffOn() {
+        let held = row.steps[(index("off-on") + 1)..<index("off-on-apple")]
+        XCTAssertFalse(held.isEmpty)
+        for s in held { XCTAssertEqual(s.kind, "ask", "\(s.id) waits for reports only the armed driver gets") }
+        for id in ["side-buttons", "paddles", "g-keys", "touchpad", "stick", "press-a", "mapping-held", "after-sleep"] {
+            XCTAssertEqual(row.steps[index(id)].controller?.first?.op, "keysProbeStatus", id)
+        }
+    }
+
+    func testTheDisarmRidesOnTheSecondOffOnAndEveryPathAfterTheArmDisarms() {
+        let carriers = row.steps.filter { ($0.controller ?? []).contains { $0.op == "keysProbeDisarm" } }
+        XCTAssertEqual(carriers.map(\.id), ["off-on-apple"])
+        XCTAssertLessThan(index("arm"), index("off-on-apple"))
+        XCTAssertEqual(row.steps[index("off-on-apple")].controller?.map(\.op), ["keysProbeStatus", "keysProbeDisarm"], "read, then disarmed, on entry")
+        XCTAssertTrue(row.steps[index("off-on-apple")].detail.contains("disarmed"))
     }
 
     func testEveryOpIsKnownThereIsNoCrashAndTheArmFollowsTheConsentAboutIt() throws {
@@ -62,7 +82,7 @@ final class KeysProbeTemplateTests: XCTestCase {
         XCTAssertTrue(consent.detail.contains("They then come back"), consent.detail)
         XCTAssertTrue(row.notes.contains("from GDHub's own mapping and pad output"), row.notes)
         XCTAssertFalse(row.notes.contains("probe") || row.steps.contains { $0.title.contains("probe") || $0.detail.contains("probe") }, "no throwaway probe is left to talk about")
-        XCTAssertLessThan(index("arm"), index("disarm"))
+        XCTAssertLessThan(index("arm"), index("off-on-apple"))
         let armStep = row.steps[index("arm")]
         XCTAssertEqual(armStep.controller?.map(\.op), ["keysProbeArm"])
         // a template whose arm has no consent before it does not validate
@@ -73,13 +93,12 @@ final class KeysProbeTemplateTests: XCTestCase {
     }
 
     func testEveryHandsOnWindowIsReadByTheStatusOpOfTheStepAfterIt() {
-        let windows = ["side-buttons", "paddles", "g-keys", "touchpad", "stick", "press-a", "after-sleep", "apple-back"]
+        let windows = ["apple-back"]
         for id in windows {
             let next = row.steps[index(id) + 1]
             XCTAssertEqual(next.controller?.first?.op, "keysProbeStatus", "after \(id) comes \(next.id), which reads the probe first")
         }
         XCTAssertEqual(row.steps[index("controller-on")].controller?.map(\.op), ["keysProbeStatus"], "the probe is read before it is armed")
-        XCTAssertEqual(row.steps[index("disarm")].controller?.map(\.op), ["keysProbeStatus", "keysProbeDisarm"], "read, then disarmed")
     }
 
     func testEveryQuestionListsEveryOutcomeAndTheTwoClosingAnswers() throws {
@@ -90,8 +109,8 @@ final class KeysProbeTemplateTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(a.count, 5, s.id)
             if s.askSeconds != nil { XCTAssertGreaterThanOrEqual(a.count, 6, s.id) }
         }
-        let typed = try XCTUnwrap(row.steps[index("textedit")].expect?.choices?.answers(lights: .bundled))
-        XCTAssertTrue(typed.contains("Nothing was typed"))
+        let typed = try XCTUnwrap(row.steps[index("mapping-held")].expect?.choices?.answers(lights: .bundled))
+        XCTAssertTrue(typed.contains("Nothing happened"))
     }
 
     func testNoEngineIsNeededAndTheRowCannotBeRunAgainStepByStep() {
@@ -156,11 +175,11 @@ final class KeysProbeTemplateTests: XCTestCase {
     func testTheCoreHandsOutTheProbeOpsInOrderAndNothingGoesToAController() {
         let r = Rig()
         r.rig.start(row)
-        for id in ["controller-on", "arm", "lying-still", "paddles"] {
+        for id in ["controller-on", "arm", "side-buttons", "paddles"] {
             r.play(untilOpsOf: index(id))
             r.answerOps(step: index(id), note: "answered \(id)")
         }
-        XCTAssertEqual(r.batches.map(\.step), ["controller-on", "arm", "lying-still", "paddles"].map(index))
+        XCTAssertEqual(r.batches.map(\.step), ["controller-on", "arm", "side-buttons", "paddles"].map(index))
         XCTAssertEqual(r.batches.map { $0.ops.map(\.op) }, [["keysProbeStatus"], ["keysProbeArm"], ["keysProbeStatus"], ["keysProbeStatus"]])
         XCTAssertEqual(r.batches[1].ops.first?.buffers, 2)
         XCTAssertFalse(r.rig.log.contains { if case .grantConsent = $0 { return true } else { return false } }, "a listening run holds no lease")

@@ -551,8 +551,9 @@ extension DevBuiltins {
 
     /// The keys driver's hands-on part (docs/plans/omega-keys-driver-plan.md, K1b: K1's checks inside GDHub's own driver; Q1 to Q8, and the mapping plan's
     /// Q9 to Q19): the app arms the receiver-keys driver, the owner switches the controller off and on so the claim happens at the link, presses every control
-    /// of the receiver's keyboard and game-pad channels, and says what the Mac, SteelSeries and GeForce NOW did. Every step that follows a hands-on step starts
-    /// with a `keysProbeStatus` op, so the report holds the driver's own count at that point (who holds the interfaces, packets per byte 0 and interface, gaps,
+    /// of the receiver's keyboard and game-pad channels, and says what the Mac, GDHub's mapping and GeForce NOW did. While the driver holds the receiver (from the first off/on to the second) the app's own listener gets no reports at all, so every
+    /// hands-on step in between is a question, never a listen step (a listen step could never start); the disarm rides on the second off/on's entry. Each of those
+    /// steps starts with a `keysProbeStatus` op, so the report holds the driver's own count at that point (who holds the interfaces, packets per byte 0 and interface, gaps,
     /// errors, events). Consent is asked once, at the start: while armed the driver takes the receiver's keys from every other program AND from GDHub's own
     /// engine (its mapping and its pad output stop), until the row disarms it and the controller is switched off and on. There is no crash step: the real
     /// driver has no crash selector. Nothing is ever sent to the controller.
@@ -571,7 +572,7 @@ extension DevBuiltins {
         var steps: [DevStep] = []
         steps.append(omegaConsent("This row arms GDHub's own driver to take the receiver's keys from every other program, and from GDHub itself",
                                   "While the driver is armed and the controller is switched off and on, only the driver reads the receiver's keyboard and game-pad "
-                                      + "channels. No other program gets the Omega's keys (typing, volume, SteelSeries, GeForce NOW), and GDHub's own mapping and pad "
+                                      + "channels. No other program gets the Omega's keys (typing, volume, GeForce NOW), and GDHub's own mapping and pad "
                                       + "output stop too: the engine loses interface 1's keys and interface 5's pad until the row disarms the driver and you switch the "
                                       + "controller off and on. They then come back. The driver only reads and sends nothing to the controller. The row disarms it at the "
                                       + "end, on Stop and when the app closes. Stop ends the row with nothing lost."))
@@ -583,28 +584,22 @@ extension DevBuiltins {
                           [op("keysProbeArm", buffers: 2)]))
         steps.append(omegaAsk("off-on", "Switch the controller off, wait 5 seconds, then switch it on.",
                               "Press the answer when it is linked again. The question moves on by itself after 2 minutes.", offOnAnswers, seconds: 120))
-        steps.append(with(omegaWindow("lying-still", "Leave the controller lying still on the desk",
-                                      "GDHub reads the driver: did it claim the receiver at the link, and are reports coming?", seconds: 6), status))
-        steps.append(omegaWindow("side-buttons", "Press the left side button, then the right side button, once each", seconds: 8, shows: ["sax_left", "sax_right"]))
-        steps.append(with(omegaWindow("paddles", "Press each of the four paddles once, from the outer left to the outer right",
-                                      backNote, seconds: 12,
-                                      shows: ["paddle_outer_left", "paddle_inner_left", "paddle_inner_right", "paddle_outer_right"]), status))
-        steps.append(with(omegaWindow("g-keys", "Press G1, G2, G3, G4 and G5 once each", seconds: 12, shows: ["g1", "g2", "g3", "g4", "g5"]), status))
-        steps.append(with(omegaWindow("touchpad", "Rest a finger on the touchpad, slide it a little, lift it, then press the pad down once",
-                                      seconds: 8, shows: ["touchpad_left", "touchpad_right"]), status))
-        steps.append(with(omegaWindow("stick", "Move the left stick slowly round in a full circle, twice", seconds: 8, shows: ["left_stick"]), status))
-        steps.append(with(omegaWindow("press-a", "Press A once, then let go", seconds: 5, shows: ["a"]), status))
-        steps.append(with(omegaAsk("textedit", "Open TextEdit and click in an empty document. Press a side button, a paddle and a G-key. What did TextEdit get?",
-                                   "Choose what appeared. Choose Nothing if TextEdit stayed empty.",
-                                   ["Nothing was typed", "Digits or letters were typed", "A function key did something (brightness, Mission Control, Launchpad)",
-                                    "The Mac's volume or mute changed", "A media key did something"]), status))
+        // The driver holds the receiver from the first off/on until the second one, so the app's own listener gets no reports at all in between: every
+        // hands-on step there is a question (a listen step would wait for reports only the armed driver gets). The driver's count is read at each entry.
+        let held = "The driver holds the receiver now, so this screen shows nothing moving; GDHub reads the driver's count instead. Answer when you have done it."
+        let doneAnswers = ["Done, nothing happened on the Mac", "Done, something happened on the Mac or in GDHub", "I could not do it"]
+        steps.append(with(omegaAsk("side-buttons", "Press the left side button, then the right side button, once each", held, doneAnswers), status))
+        steps.append(with(omegaAsk("paddles", "Press each of the four paddles once, from the outer left to the outer right", held, doneAnswers), status))
+        steps.append(with(omegaAsk("g-keys", "Press G1, G2, G3, G4 and G5 once each", held, doneAnswers), status))
+        steps.append(with(omegaAsk("touchpad", "Rest a finger on the touchpad, slide it a little, lift it, then press the pad down once", held, doneAnswers), status))
+        steps.append(with(omegaAsk("stick", "Move the left stick slowly round in a full circle, twice", held, doneAnswers), status))
+        steps.append(with(omegaAsk("press-a", "Press A once, then let go", held, doneAnswers), status))
+        steps.append(with(omegaAsk("mapping-held", "Press a side button, a paddle and a G-key. Did anything happen, in GDHub or on the Mac?",
+                                   "While the driver holds the receiver, nothing should reach GDHub's mapping or any program.",
+                                   ["Nothing happened", "GDHub's mapping did something", "A key was typed or a Mac key acted", "The Mac's volume or mute changed"]), status))
         steps.append(omegaAsk("volume", "Press G2 and G4 once each. Did the Mac's volume change?", "Look at the volume in the menu bar or in System Settings ▸ Sound.",
                               ["The Mac's volume did not change", "It went down on G2 and up on G4", "It changed, but not the way I pressed",
                                "The mute switched", "The headset changed instead"]))
-        steps.append(omegaAsk("steelseries", "Open SteelSeries GG or SteelSeries Engine. Does it still list the Omega's keyboard?",
-                              "Look in its device list.",
-                              ["SteelSeries is not installed or not open", "The Omega's keyboard is gone from its list", "The Omega's keyboard is still listed",
-                               "It lists the Omega but not its keyboard", "SteelSeries stopped working"]))
         steps.append(omegaAsk("geforce-now", "Open GeForce NOW in a stream and press a paddle, a side button and a G-key. Did the stream get an extra key?",
                               "Look at what the game or the stream's key display shows.",
                               ["GeForce NOW is not installed or not open", "No extra key arrived", "An extra key arrived in the stream", "The stream got a key twice",
@@ -613,25 +608,25 @@ extension DevBuiltins {
                               "Skip this by answering the second one. The question moves on by itself after 5 minutes.",
                               ["Done, the controller came back", "I skipped this step", "The controller did not come back",
                                "The controller came back only after switching it off and on", "The Mac did not wake properly"], seconds: 300))
-        steps.append(with(omegaWindow("after-sleep", "Press a paddle and a G-key once each",
-                                      "GDHub reads the driver: did the claim and the reads survive the sleep, or did the link start again?", seconds: 8,
-                                      shows: ["paddle_outer_left", "g1"]), status))
-        steps.append(with(omegaWindow("disarm", "GDHub disarms its driver now. Leave the controller alone for a moment",
-                                      "The driver keeps what it holds until the controller is switched off and on; the next link is left to Apple's driver, and GDHub's own mapping and pad output come back with it.",
-                                      seconds: 4), status + [op("keysProbeDisarm")]))
-        steps.append(omegaAsk("off-on-apple", "Switch the controller off, wait 5 seconds, then switch it on.",
-                              "Press the answer when it is linked again. The question moves on by itself after 2 minutes.", offOnAnswers, seconds: 120))
+        steps.append(with(omegaAsk("after-sleep", "Press a paddle and a G-key once each",
+                                   "The driver holds the receiver, so this screen shows nothing moving; GDHub reads the driver's count to see whether the claim and the reads survived the sleep. Answer when you have done it.",
+                                   ["Done, nothing happened on the Mac", "Done, something happened on the Mac or in GDHub", "I skipped the sleep step"]), status))
+        // the disarm runs on entry, before the owner switches off: the next link is left to Apple's driver
+        steps.append(with(omegaAsk("off-on-apple", "Switch the controller off, wait 5 seconds, then switch it on.",
+                                   "GDHub has just disarmed the driver. This off and on gives the receiver back to Apple's driver and to GDHub. Press the answer when it is linked again. The question moves on by itself after 2 minutes.",
+                                   offOnAnswers, seconds: 120), status + [op("keysProbeDisarm")]))
         steps.append(with(omegaWindow("apple-back", "Press G1 once and a paddle once",
                                       "GDHub reads the driver: did it leave the interfaces alone this time, so that Apple's driver took them?", seconds: 8,
                                       shows: ["g1", "paddle_outer_left"]), status))
-        steps.append(with(omegaAsk("typed-again", "Did TextEdit get G1's key again?", "Click in TextEdit first if it lost the focus.",
-                                   ["Yes, G1's key was typed again", "Nothing was typed", "Something else was typed", "The Mac's volume or mute changed"]), status))
+        steps.append(with(omegaAsk("mapping-back", "Press a side button, a paddle and a G-key again. Do they do their GDHub mapping again?",
+                                   "The receiver is back with Apple's driver and GDHub.",
+                                   ["Yes, as before", "Some do, some don't", "Nothing happens", "A key was typed or a Mac key acted instead"]), status))
         steps.append(with(omegaAsk("as-was", "Is it as it was?", "Is the controller working on the Mac as it did before the row?", endCheck), status))
-        return omegaRow("omega-keys-probe", keysProbeTitle,
+        return omegaRow("omega-keys-probe", keysProbeTitle, version: 2,
                         notes: "This row is not listen-only: it arms the receiver-keys part of GDHub's own driver, which then takes the receiver's keyboard and game-pad "
                             + "channels from every other program, and from GDHub's own mapping and pad output, while it is armed. It asks first, only reads, and sends "
                             + "nothing to the controller. You switch the controller off and on so the claim happens at the link, press every control once, and say what "
-                            + "TextEdit, the volume, SteelSeries and GeForce NOW did; GDHub writes down the driver's own count at each step. Then it disarms the driver "
+                            + "the Mac, GDHub's mapping and GeForce NOW did; GDHub writes down the driver's own count at each step. Then it disarms the driver "
                             + "and you switch off and on again, which gives the keys, the mapping and the pad back. It needs the driver installed with the receiver-keys "
                             + "path and the controller in the PC position. It is for finding out whether GDHub's driver can hold the receiver's keys.",
                         match: omegaKeyboardMatch, steps: steps)

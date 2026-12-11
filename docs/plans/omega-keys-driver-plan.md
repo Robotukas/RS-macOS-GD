@@ -93,8 +93,8 @@ Rules for the driver:
 | # | Phase | Status |
 |---|---|---|
 | K0 | The owner's approval (2026-12-10 13:09, below); read-only facts with the controller on (above) | shipped ✅ |
-| K1 | The claim's checks, first as a throwaway probe (built, never signed), then **K1b: inside GDHub's own driver** (built and compile-checked, not installed): does the claim win, decline, read and hide the keys? | ▶ current |
-| K2 | The real claim, off by default; the engine feed, mux and status | planned |
+| K1 | The claim's checks, first as a throwaway probe (built, never signed), then **K1b: inside GDHub's own driver** (driver build 27, installed 2026-12-11; the owner's run 12:19–12:35): does the claim win, decline, read and hide the keys? **Yes** (results below) | shipped ✅ |
+| K2 | The real claim, off by default; the engine feed, mux and status | ▶ current |
 | K3 | On by default, plus the status wording (after a mockup) | planned |
 | K4 | Passthrough when GDHub is gone (the owner decides) | planned |
 | K5 | Results in the protocol doc, omega-plan.md and HANDOFF | planned |
@@ -146,29 +146,34 @@ If Q1 or Q3 fails, the next step is Plan S: a seize from the driver's `IOHIDInte
 - **The controller was off, not the switch** (the owner, 12:05: "it was always on PC mode, but it was off"). With the switch on PC, the receiver re-enumerates as **3A29 with interfaces 0–4 when the controller goes off** (07:54:45: the engine's interface 5 read ended, the receiver's keyboard interface went away) and as **3A2A when it links again** (12:05:54). So 3A29 alone does not mean the PlayStation position. Build 27's engine opened interface 5 at 12:05:54 and drives the pad since 12:05:56 (engine pid unchanged since the install); its `refused` count (about 1,600 at link-up) is the receiver's other message types, as this morning.
 - **Open from the review, not in 27:** an arm survives the app going away (each call opens and closes its own connection, so a disarm on client Stop would undo every arm at once); the app or engine should disarm a stale arm at launch (K2). Mac sleep while armed may leave the interfaces held but silent until an off/on (Q6/Q17).
 
-#### K1 results (to be filled after the owner's run of the driver's row)
+#### K1 results (the owner's run of the driver's row, 2026-12-11 12:19–12:35, driver build 27)
+
+- **The run:** saved as `dev-runs/2026-12-11T12-19-06_none_omega-keys-probe.json` in the data folder (complete; an earlier start at 12:09 stopped at step 5). Armed at step 3, the owner's off/on at step 4 (off 12:10:02); the driver claimed both interfaces at the link (12:10:21) and held them until the second off/on (off 12:34:34). The driver's own counts were also read every 2 s from the shell (`.build/k1c-run-poll*.log`, not committed).
+- **The template's fault:** every listen step after the claim waited for reports that only the driver got, so the owner skipped steps 5–11 and 16–18 ("I can't finish test in that case"). The asks still answered Q5. The template is fixed in K1d (row version 2: no listen step while the driver holds, the disarm rides on the second off/on, SteelSeries and the TextEdit questions replaced by GDHub-mapping questions; a test forbids a listen step between the two off/ons). K1d is in the source only; it reaches the app with the next install. The `disarm` step's op ran on entry though the step never started; the shell disarm at 12:26 was the same thing a second time.
+- **The owner's answers while held:** typing "Nothing was typed" (says little: the G-keys send F13–F23 now); volume "did not change"; GeForce NOW "controler buttons do not send any signal"; SteelSeries: "Why SteelSeries is here? This controller is not related to SteelSeries" (K0 had found SteelSeries GG and Engine reading interface 1; the step is removed). After the release: "Done, it came back", "Back as it was".
+- **Verdict:** the claim works as Plan K needs. K2 goes ahead; Q13's CPU is the one number to bring down.
 
 | Q | Question | Result |
 |---|---|---|
-| Q1 | Does the USB match win interface 1, and only it? | **Partly** (build 27, 2026-12-11 12:05:54, not armed): at the receiver's re-enumeration matching offered interfaces 1 and 5, and only those, to the keys driver before Apple's driver; it declined both. Holding interface 1 while armed is still to be seen in the owner's run |
+| Q1 | Does the USB match win interface 1, and only it? | **Yes** (build 27, 2026-12-11). Not armed (12:05:54): offered interfaces 1 and 5 only, before Apple's driver, and declined both. Armed (12:10:21): claimed both and held them 24 min until the controller went off (12:34:34); `ioreg` had no Apple HID device on interface 1 meanwhile |
 | Q2 | Does a second server name give a second process? (the pid in `--keys-probe status` against the driver processes `ps -axo pid,comm` lists, look for VirtualHID) | **Yes** (build 26, 2026-12-11 07:44): kernelmanagerd launched `com.interlinked.gdhub.VirtualHID.keys` as its own process (07:44:04) beside the main one (07:44:05); one main process, one keys process |
-| Q3 | Are packets the same as under Apple's driver (report IDs 1/2/3 first, lengths, rates) without SET_IDLE or SET_PROTOCOL? | |
+| Q3 | Are packets the same as under Apple's driver (report IDs 1/2/3 first, lengths, rates) without SET_IDLE or SET_PROTOCOL? | **Partly:** with no SET_IDLE or SET_PROTOCOL sent, interface 1 gave report 1 (key list, 17 bytes, 396 in the run) and report 2 (touch, 15 bytes, about 850 a second, gap min/mean/max 0.5/1.2/8 ms). Report 3 (consumer) never came: no key the owner pressed sends it with the F-key settings. Byte-for-byte equality with Apple's driver is for K2's feed |
 | Q4 | Does a declined `Start` hand the interface to Apple's driver? | **Yes** (build 27, 2026-12-11 12:05:54, not armed): after both declines interface 1 went to Apple's `AppleUserHIDDevice` and the engine's keyboard open succeeded (shared), and interface 5 was free for the engine's user-space open (success, IN 0x84); the pad drove 2 s later. No replug was needed |
-| Q5 | While held: no `hidutil` keyboard, TextEdit gets nothing, the volume does not move, SteelSeries loses it, GeForce NOW gets no side-button key? | |
-| Q6 | What happens on controller off/on and on Mac sleep/wake? | |
-| Q7 | Does deactivating give Apple's driver back without a replug? | |
-| Q8 | Does self-terminate not rematch? | |
-| Q9 | Does a USB match win interface 5, and does its IN pipe stream under a driver without a start message? | |
-| Q10 | Can both claims share one queue, and in what order and with what latency? | |
+| Q5 | While held: no `hidutil` keyboard, TextEdit gets nothing, the volume does not move, SteelSeries loses it, GeForce NOW gets no side-button key? | **Yes** for all asked: nothing typed, the volume did not move, GeForce NOW got nothing ("controler buttons do not send any signal"), and GDHub's own engine got nothing (Omega disconnected 12:10:02–12:34; its keyboard interface gone; its interface 5 open refused). SteelSeries not asked (the step is removed); `hidutil` not checked |
+| Q6 | What happens on controller off/on and on Mac sleep/wake? | **Off/on, yes:** armed, the next link was claimed; held through the steps; switching off released both cleanly (one stop each; one "not ready" and one aborted read on the way out, no crash); disarmed, the next link was declined and Apple's driver and the engine took it. **Mac sleep/wake:** not run (the owner skipped the optional step) |
+| Q7 | Does deactivating give Apple's driver back without a replug? | **Yes:** disarm plus one off/on gave interface 1 back to Apple's driver and interface 5 to the engine (12:34:5x), with no replug and no driver deactivation; the engine drove again with keys (64 key changes by 12:36). The owner: "Back as it was" |
+| Q8 | Does self-terminate not rematch? | Not run (K1b has `terminate` but the row does not use it; `--dev-terminate-driver` at the 11:16 install ended the keys root and no old match stayed) |
+| Q9 | Does a USB match win interface 5, and does its IN pipe stream under a driver without a start message? | **Yes:** under the driver interface 5's IN pipe streamed with nothing sent to the controller: 1.44 million 20-byte messages (byte 0 = 0), mean gap 1.0 ms (min 12 µs, max 8 ms). Open: the engine counts about 1,600 other messages at each link-up (`refused`), the driver's histogram showed none |
+| Q10 | Can both claims share one queue, and in what order and with what latency? | Not measured (each interface has its own completion path in K1b); for K2 |
 | Q11 | Does a second server name give a second process? Can process 2 create virtual HID devices? (this build answers only the first half: process 2 makes no virtual device) | First half **yes**, as Q2. Second half open for L |
 | Q12 | A second GDHub keyboard: Keyboard Setup Assistant, GeForce NOW, modifiers across keyboards? (not testable by K1b; stays open for K2) | |
-| Q13 | CPU at about 490 XInput and 900 touch completions a second | To be measured from the Mac side (`ps -o %cpu,time -p <keys pid>` reads the keys process, checked 2026-12-11): the driver may not read its own CPU time (see Q15) |
+| Q13 | CPU at about 490 XInput and 900 touch completions a second | **About 10 % of one core while holding:** the keys process used 143.7 s of CPU in 81 min, almost all during the 24 min 13 s hold (about 1,850 completions a second: 850 touch + 1,000 pad); 0.0 % at rest (`ps -o %cpu,time`, 12:37). The main process: 13 s in the same time. K2 should trim the per-packet work (the status histograms and gap timing) |
 | Q14 | A shared-memory mirror ring (not testable by K1b; stays open for K2) | |
 | Q15 | What a driver crash does | **Seen once, by accident** (build 26, 2026-12-11 07:44:45): the first `--keys-probe status` SIGKILLed the keys process (getrusage, reached through `clock_gettime_nsec_np(CLOCK_PROCESS_CPUTIME_ID)`, is forbidden by DriverKit's sandbox). macOS started a new keys process at once; the main process (pad, keyboard, mouse, tap) kept running and the engine kept driving. Fixed in build 27 (no CPU-time call; a source test forbids clock_gettime, rusage and proc_ calls in the driver); after its install (11:17) the status call returned and the keys process kept its pid |
 | Q16 | `bInterval`, `wMaxPacketSize`, endpoint address, and the reads that must be outstanding (1 to 4 buffers) | **Read at the declined Start** (build 27, 12:05:54): interface 1 IN 0x82, interface 5 IN 0x84, both 1 ms interval and 32-byte max packet. The reads in flight are set by the arm (1 to 4), to be tried in the owner's run |
-| Q17 | Sleep and wake order | |
-| Q18 | Do the claims run with no client connected? | |
-| Q19 | Does the engine's own open of interface 5 fail cleanly while the driver holds it? | |
+| Q17 | Sleep and wake order | Not run (no sleep in the run) |
+| Q18 | Do the claims run with no client connected? | **Yes:** the claims read on with no client connected (every status call opened and closed its connection; the counts grew between) |
+| Q19 | Does the engine's own open of interface 5 fail cleanly while the driver holds it? | **Yes:** the engine's IOUSBHost open of interface 5 failed cleanly ("still held by GDHubReceiverKeys"), retried about every 1.5 s (960 tries), and succeeded at the first link after the release |
 | AMFI | Does macOS accept `idVendor 6940` against the profile's `"*"`? | **Moot:** the entitlement now equals the profile's `*`, so there is nothing to compare (K1b) |
 
 ### K2, the claim, off by default
